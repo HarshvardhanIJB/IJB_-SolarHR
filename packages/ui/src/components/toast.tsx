@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
+import { timings } from '../motion/presets';
 import { usePreset } from '../motion/provider';
 import { useUiT } from '../i18n/use-ui-t';
 
@@ -13,7 +14,7 @@ export interface ToastInput {
   tone?: 'info' | 'positive' | 'warning' | 'negative';
   /** e.g. Undo. Runs then dismisses. */
   action?: { label: string; onClick: () => void };
-  /** ms; default 5000. Infinity keeps it until dismissed. */
+  /** ms; default 5000, 10000 for errors and toasts with an action. Infinity keeps it. */
   duration?: number;
 }
 
@@ -102,7 +103,8 @@ function ToastItem({
 }) {
   const paused = useRef(false);
   useEffect(() => {
-    const duration = item.duration ?? 5000;
+    // An error or an Undo needs longer to be read and reached.
+    const duration = item.duration ?? (item.tone === 'negative' || item.action ? 10000 : 5000);
     if (!Number.isFinite(duration)) return;
     let remaining = duration;
     let last = Date.now();
@@ -113,14 +115,14 @@ function ToastItem({
       if (remaining <= 0) toast.dismiss(item.id);
     }, 200);
     return () => clearInterval(iv);
-  }, [item.id, item.duration]);
+  }, [item.id, item.duration, item.tone, item.action]);
 
   return (
     <m.li
       layout
       initial={{ opacity: 0, y: 16, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.15 } }}
+      exit={{ opacity: 0, scale: 0.96, transition: timings.fade }}
       transition={spring}
       drag="x"
       dragConstraints={{ left: 0, right: 0 }}
@@ -147,7 +149,7 @@ function ToastItem({
             item.action?.onClick();
             toast.dismiss(item.id);
           }}
-          className="shrink-0 self-center rounded-control px-2 py-1 text-callout font-semibold text-accent hover:bg-hover"
+          className="shrink-0 self-center rounded-control px-2 py-1 text-callout font-semibold text-accent-ink hover:bg-hover"
         >
           {item.action.label}
         </button>

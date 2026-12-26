@@ -68,7 +68,7 @@ test('4. RecordPage with long tab labels never widens the page at 360 px', async
 
 test('5. canvas controls do not cover content at rest (org chart)', async ({ page }) => {
   await open(page, '/showcase/screens/org-chart');
-  const frame = page.getByRole('application', { name: 'Organisation chart' });
+  const frame = page.getByRole('group', { name: 'Organisation chart' });
   // The canvas still honours its starting zoom (initialZoom = 0.72 on this screen).
   await expect(page.getByText('72%', { exact: true })).toBeVisible();
   const frameBox = (await frame.boundingBox())!;

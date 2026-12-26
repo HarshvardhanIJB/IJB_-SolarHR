@@ -37,6 +37,8 @@ export * from './components/popover';
 export * from './components/menu';
 export * from './components/dialog';
 export * from './components/confirm-dialog';
+export * from './components/unsaved-changes';
+export { requestLeave } from './lib/unsaved-changes';
 export * from './components/sheet';
 export * from './components/field';
 export * from './components/input';

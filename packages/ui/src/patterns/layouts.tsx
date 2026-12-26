@@ -2,8 +2,9 @@
 
 import { Check, CloudOff, LayoutGrid, List } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
+import { useControllableState } from '../lib/use-controllable';
 import { usePreset } from '../motion/provider';
 import { Stagger } from '../motion/primitives';
 import { useUiT } from '../i18n/use-ui-t';
@@ -21,6 +22,9 @@ export interface CollectionPageProps {
   /** Optional card view; when present a Table/Cards switch appears. */
   cards?: ReactNode;
   defaultMode?: 'table' | 'cards';
+  /** Controlled view, e.g. kept in the URL so it survives a reload. */
+  mode?: 'table' | 'cards';
+  onModeChange?: (mode: 'table' | 'cards') => void;
   /** Content above the collection (banners, stat tiles). */
   above?: ReactNode;
 }
@@ -31,10 +35,12 @@ export function CollectionPage({
   table,
   cards,
   defaultMode = 'table',
+  mode: modeProp,
+  onModeChange,
   above,
 }: CollectionPageProps) {
   const t = useUiT();
-  const [mode, setMode] = useState(defaultMode);
+  const [mode, setMode] = useControllableState(modeProp, defaultMode, onModeChange);
   return (
     <Page>
       <PageHeader
@@ -100,6 +106,9 @@ export interface RecordPageProps {
   header: PageHeaderProps;
   tabs: TabItem[];
   defaultTab?: string;
+  /** Controlled tab, e.g. kept in the URL so it can be linked to. */
+  tab?: string;
+  onTabChange?: (value: string) => void;
   /** Tab panels: use <TabPanel value="…"> from Tabs. */
   children: ReactNode;
   /** Right column: timeline, approvals, key facts. */
@@ -115,6 +124,8 @@ export function RecordPage({
   header,
   tabs,
   defaultTab,
+  tab,
+  onTabChange,
   children,
   aside,
   decisionBar,
@@ -130,7 +141,13 @@ export function RecordPage({
           aside && 'lg:grid-cols-[minmax(0,1fr)_320px]',
         )}
       >
-        <Tabs items={tabs} defaultValue={defaultTab ?? tabs[0]?.value ?? ''}>
+        <Tabs
+          items={tabs}
+          {...(tab !== undefined
+            ? { value: tab }
+            : { defaultValue: defaultTab ?? tabs[0]?.value ?? '' })}
+          {...(onTabChange ? { onValueChange: onTabChange } : {})}
+        >
           {children}
         </Tabs>
         {aside && (
@@ -221,16 +238,35 @@ export function WizardPage({
   footer,
 }: WizardPageProps) {
   const spring = usePreset('smooth');
+  const card = useRef<HTMLElement>(null);
+  const shownStep = useRef(stepKey);
+  // A new step starts at its top: the button just pressed belongs to the step that left.
+  useEffect(() => {
+    if (shownStep.current === stepKey) return;
+    shownStep.current = stepKey;
+    const at = document.activeElement;
+    // Leave focus alone when the new step has already taken it, or it is elsewhere on the page.
+    if (at && at !== document.body && !at.closest('footer')) return;
+    [...(card.current?.querySelectorAll<HTMLElement>('[data-step]') ?? [])]
+      .find((el) => el.dataset.step === stepKey)
+      ?.focus({ preventScroll: true });
+  }, [stepKey]);
   return (
     <Page>
       <PageHeader {...header} size="medium" />
       <div className="mb-6">{stepper}</div>
       <div className={cn('grid gap-6', summary && 'lg:grid-cols-[minmax(0,1fr)_380px]')}>
-        <section className="flex min-w-0 flex-col rounded-hero border border-border bg-surface shadow-card">
+        <section
+          ref={card}
+          className="flex min-w-0 flex-col rounded-hero border border-border bg-surface shadow-card"
+        >
           <div className="relative min-h-[360px] overflow-hidden p-5 md:p-8">
             <AnimatePresence mode="popLayout" initial={false} custom={direction}>
               <m.div
                 key={stepKey}
+                data-step={stepKey}
+                tabIndex={-1}
+                className="outline-none"
                 custom={direction}
                 variants={{
                   enter: (d: number) => ({ opacity: 0, x: d * 24 }),

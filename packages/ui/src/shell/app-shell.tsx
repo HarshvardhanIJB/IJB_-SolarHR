@@ -16,10 +16,11 @@ import {
 import { AnimatePresence, LayoutGroup, m } from 'motion/react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { useIsPhone } from '../lib/use-media-query';
 import { useHotkey } from '../lib/use-hotkey';
+import { requestLeave } from '../lib/unsaved-changes';
 import { usePreset } from '../motion/provider';
 import { useThemeOptional, type ThemePreference } from '../theme/theme-provider';
 import { useUiT } from '../i18n/use-ui-t';
@@ -41,6 +42,7 @@ import {
 } from '../components/menu';
 import { Popover, PopoverContent, PopoverTrigger } from '../components/popover';
 import { Sheet, SheetContent } from '../components/sheet';
+import { Tooltip } from '../components/tooltip';
 import { Toaster } from '../components/toast';
 import { Logo } from './logo';
 import { HEADER_END_ID } from '../patterns/page';
@@ -130,7 +132,7 @@ function ShellFrame({
     allItems.filter((i) => i.shortcut).map((i) => i.shortcut as string),
     (_e, combo) => {
       const hit = allItems.find((i) => i.shortcut === combo);
-      if (hit) router.push(hit.href);
+      if (hit) requestLeave(() => router.push(hit.href));
     },
   );
 
@@ -139,8 +141,8 @@ function ShellFrame({
     label: i.label,
     group: t('palette.goTo'),
     icon: i.icon,
-    ...(i.shortcut ? { shortcut: i.shortcut.replace(' ', '+') } : {}),
-    onRun: () => router.push(i.href),
+    ...(i.shortcut ? { shortcut: i.shortcut } : {}),
+    onRun: () => requestLeave(() => router.push(i.href)),
   }));
 
   return (
@@ -275,7 +277,17 @@ function Sidebar({
                       ) : null}
                     </Link>
                   );
-                  return <li key={item.id}>{link}</li>;
+                  return (
+                    <li key={item.id}>
+                      {collapsed ? (
+                        <Tooltip content={item.label} side="right">
+                          {link}
+                        </Tooltip>
+                      ) : (
+                        link
+                      )}
+                    </li>
+                  );
                 })}
               </ul>
             </div>
@@ -319,6 +331,7 @@ function TopBar({
   const theme = useThemeOptional();
   const fade = usePreset('fade');
   const unread = notifications.filter((n) => n.unread).length;
+  const [bellOpen, setBellOpen] = useState(false);
 
   return (
     <header
@@ -363,7 +376,7 @@ function TopBar({
         <span className="flex-1 text-left">{t('shell.searchPlaceholder')}</span>
         <Kbd combo="mod+k" />
       </button>
-      <Popover>
+      <Popover open={bellOpen} onOpenChange={setBellOpen}>
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
@@ -386,7 +399,7 @@ function TopBar({
             <p className="text-headline">{t('shell.notifications')}</p>
             {unread > 0 && <CountBadge count={unread} tone="accent" />}
           </div>
-          <ul className="max-h-96 overflow-y-auto p-1.5">
+          <ul className="max-h-96 overflow-y-auto overscroll-contain p-1.5">
             {notifications.length === 0 && (
               <li className="px-3 py-8 text-center text-callout text-text-2">
                 {t('shell.noNotifications')}
@@ -394,23 +407,19 @@ function TopBar({
             )}
             {notifications.map((n) => (
               <li key={n.id}>
-                <Link
-                  href={n.href ?? '#'}
-                  className="flex gap-3 rounded-card px-3 py-2.5 hover:bg-hover"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={cn(
-                      'mt-1.5 size-2 shrink-0 rounded-full',
-                      n.unread ? 'bg-accent' : 'bg-transparent',
-                    )}
-                  />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-body font-medium">{n.title}</span>
-                    {n.body && <span className="block text-callout text-text-2">{n.body}</span>}
-                    <span className="num block text-caption text-text-2">{n.time}</span>
-                  </span>
-                </Link>
+                {n.href ? (
+                  <Link
+                    href={n.href}
+                    onClick={() => setBellOpen(false)}
+                    className="flex gap-3 rounded-card px-3 py-2.5 hover:bg-hover"
+                  >
+                    <NotificationBody n={n} />
+                  </Link>
+                ) : (
+                  <div className="flex gap-3 rounded-card px-3 py-2.5">
+                    <NotificationBody n={n} />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -473,6 +482,34 @@ function TopBar({
   );
 }
 
+function NotificationBody({ n }: { n: ShellNotification }) {
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className={cn(
+          'mt-1.5 size-2 shrink-0 rounded-full',
+          n.unread ? 'bg-accent' : 'bg-transparent',
+        )}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="block text-body font-medium">{n.title}</span>
+        {n.body && <span className="block text-callout text-text-2">{n.body}</span>}
+        <span className="num block text-caption text-text-2">{n.time}</span>
+      </span>
+    </>
+  );
+}
+
+function isInOverlay(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    !!target.closest(
+      '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]',
+    )
+  );
+}
+
 /* ---------------------------------------------------------------------------------- Inspector */
 function Inspector() {
   const shell = useShell();
@@ -495,7 +532,8 @@ function Inspector() {
     }
   }, [open, phone, shell.inspector?.key]);
 
-  useHotkey('escape', () => shell.closeInspector(), {
+  // An open overlay or menu takes Escape for itself; the panel under it stays.
+  useHotkey('escape', (e) => !isInOverlay(e.target) && shell.closeInspector(), {
     enabled: open && !phone,
     allowInInputs: true,
     preventDefault: false,
@@ -570,7 +608,7 @@ function Inspector() {
             </header>
             <m.div
               key={shell.inspector.key}
-              className="min-h-0 flex-1 overflow-y-auto px-5 pb-5"
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={fade}
@@ -591,6 +629,7 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
   const t = useUiT();
   const spring = usePreset('snappy');
   const [more, setMore] = useState(false);
+  const badgeId = useId();
   const primary = (
     primaryIds
       ? primaryIds.map((id) => nav.find((n) => n.id === id)).filter(Boolean)
@@ -614,9 +653,10 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
                 <Link
                   href={item.href}
                   aria-current={active ? 'page' : undefined}
+                  aria-describedby={item.badge ? `${badgeId}-${item.id}` : undefined}
                   className={cn(
-                    'relative flex h-full flex-col items-center justify-center gap-0.5 text-[10px] font-medium',
-                    active ? 'text-accent' : 'text-text-2',
+                    'relative flex h-full min-w-0 flex-col items-center justify-center gap-0.5 text-caption',
+                    active ? 'text-accent-ink' : 'text-text-2',
                   )}
                 >
                   <m.span
@@ -632,8 +672,13 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
                       />
                     ) : null}
                   </m.span>
-                  {item.label}
+                  <span className="max-w-full truncate px-0.5">{item.label}</span>
                 </Link>
+                {item.badge ? (
+                  <span id={`${badgeId}-${item.id}`} className="sr-only">
+                    {t('shell.unread', { count: item.badge })}
+                  </span>
+                ) : null}
               </li>
             );
           })}
@@ -642,8 +687,8 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
               type="button"
               onClick={() => setMore(true)}
               className={cn(
-                'flex h-full w-full flex-col items-center justify-center gap-0.5 text-[10px] font-medium',
-                moreActive ? 'text-accent' : 'text-text-2',
+                'flex h-full w-full flex-col items-center justify-center gap-0.5 text-caption',
+                moreActive ? 'text-accent-ink' : 'text-text-2',
               )}
             >
               <Ellipsis aria-hidden="true" className="size-[22px]" />

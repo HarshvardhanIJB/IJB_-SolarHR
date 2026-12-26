@@ -29,9 +29,16 @@
   "removeItem": "Remove {item}",
   "search": "Search",
   "select": "Select…",
+  "stepper": {
+    "done": "completed",
+    "upcoming": "not started",
+    "position": "Step {current} of {total}: {label}"
+  },
   "today": "Today",
+  "working": "Working…",
   "calendar": {
-    "dragHint": "Drag across days or times to create an entry. Use the arrow keys to move between days and press Enter to create on the focused day.",
+    "dragHint": "Drag across days or times to create an entry. Use the arrow keys to move between days or hours and press Enter to create one. Press Tab to reach a day's entries.",
+    "newAt": "New entry, {day}, {time}",
     "events": "{count, plural, one {# entry} other {# entries}}",
     "more": "+{count} more",
     "month": "Month",
@@ -101,11 +108,13 @@
     "notifications": "Notifications",
     "notificationsUnread": "Notifications, {count} unread",
     "profile": "Account menu for {name}",
+    "progress": "Progress",
     "search": "Search",
     "searchPlaceholder": "Search or jump to…",
     "shortcuts": "Keyboard shortcuts",
     "signOut": "Sign out",
-    "skipToContent": "Skip to content"
+    "skipToContent": "Skip to content",
+    "unread": "{count} unread"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -141,6 +150,12 @@
     "selected": "{count} selected",
     "views": "Saved views"
   },
+  "unsaved": {
+    "title": "Leave without saving?",
+    "description": "Your changes on this page have not been saved.",
+    "leave": "Leave",
+    "stay": "Stay"
+  },
   "upload": {
     "title": "Drop files here",
     "hint": "PDF, JPG or PNG, up to 10 MB",
@@ -159,6 +174,7 @@
     "failed": "Upload failed",
     "remove": "Remove {name}",
     "retry": "Try again",
+    "notAccepted": "Not added: {name}. This kind of file is not accepted here.",
     "uploading": "Uploading {name}"
   },
   "viewer": {

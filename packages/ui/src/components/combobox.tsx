@@ -60,6 +60,14 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
     }
   };
 
+  const removeLast = () => {
+    if (!props.multiple || props.disabled || field?.disabled) return false;
+    const last = selectedOptions.at(-1);
+    if (!last) return false;
+    toggle(last.value);
+    return true;
+  };
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild disabled={disabled ?? field?.disabled}>
@@ -71,6 +79,11 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
           aria-label={props['aria-label']}
           id={field?.id}
           aria-describedby={field?.describedBy}
+          onKeyDown={(e) => {
+            if (e.key === 'Backspace' || e.key === 'Delete') {
+              if (removeLast()) e.preventDefault();
+            }
+          }}
           data-invalid={field?.invalid ?? false}
           className={cn(
             controlClass,
@@ -95,10 +108,11 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
                   className="inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
                 >
                   {o.label}
+                  {/* A pointer shortcut only (a button cannot hold a button). Keys: Backspace
+                      removes the last pick, and Enter on a picked option in the list removes it. */}
                   <span
-                    role="button"
-                    tabIndex={-1}
-                    aria-label={t('removeItem', { item: o.label })}
+                    aria-hidden="true"
+                    title={t('removeItem', { item: o.label })}
                     onPointerDown={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -119,8 +133,13 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
           <div className="border-b border-border px-3">
             <Command.Input
               autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Backspace' && e.currentTarget.value === '' && removeLast()) {
+                  e.preventDefault();
+                }
+              }}
               placeholder={searchPlaceholder ?? t('search')}
-              className="h-10 w-full bg-transparent text-body outline-none placeholder:text-text-3"
+              className="h-10 w-full bg-transparent text-body outline-none placeholder:text-text-2"
             />
           </div>
           <Command.List className="min-h-0 overflow-y-auto p-1">

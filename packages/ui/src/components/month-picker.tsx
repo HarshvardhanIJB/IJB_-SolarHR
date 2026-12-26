@@ -180,7 +180,7 @@ export function MonthPicker({
           <button
             type="button"
             disabled={outside(thisMonth)}
-            className="rounded-control px-2 py-1 text-callout text-accent hover:bg-hover disabled:opacity-40"
+            className="rounded-control px-2 py-1 text-callout text-accent-ink hover:bg-hover disabled:opacity-40"
             onClick={() => {
               onValueChange(thisMonth);
               setOpen(false);

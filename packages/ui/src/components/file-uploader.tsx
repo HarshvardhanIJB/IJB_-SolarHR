@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { matchesAccept } from '../lib/accept';
 import { cn } from '../lib/cn';
 import { usePreset } from '../motion/provider';
 import { useUiT } from '../i18n/use-ui-t';
@@ -49,13 +50,23 @@ export function FileUploader({
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [rejected, setRejected] = useState<string | null>(null);
+
+  const take = (files: File[]) => {
+    setRejected(null);
+    if (files.length) onFiles(files);
+  };
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
     if (disabled) return;
-    const files = [...e.dataTransfer.files];
+    // The picker applies `accept` itself; a drop does not, so it is applied here.
+    const dropped = [...e.dataTransfer.files];
+    const files = dropped.filter((f) => matchesAccept(f, accept));
+    const bad = dropped.filter((f) => !files.includes(f));
     if (files.length) onFiles(multiple ? files : files.slice(0, 1));
+    setRejected(bad.length ? bad.map((f) => f.name).join(', ') : null);
   };
 
   return (
@@ -93,6 +104,7 @@ export function FileUploader({
             size="sm"
             variant="secondary"
             leading={<ImageUp />}
+            disabled={disabled}
             onClick={() => input.current?.click()}
           >
             {t('upload.browse')}
@@ -102,6 +114,7 @@ export function FileUploader({
               size="sm"
               variant="secondary"
               leading={<Camera />}
+              disabled={disabled}
               onClick={() => setCameraOpen(true)}
             >
               {t('upload.camera')}
@@ -117,18 +130,23 @@ export function FileUploader({
           tabIndex={-1}
           accept={accept}
           multiple={multiple}
+          disabled={disabled}
           onChange={(e) => {
-            const files = [...(e.target.files ?? [])];
-            if (files.length) onFiles(files);
+            take([...(e.target.files ?? [])]);
             e.target.value = '';
           }}
         />
       </div>
+      {rejected && (
+        <p role="alert" className="text-callout text-negative-ink">
+          {t('upload.notAccepted', { name: rejected })}
+        </p>
+      )}
       {camera && (
         <CameraCapture
-          open={cameraOpen}
+          open={cameraOpen && !disabled}
           onOpenChange={setCameraOpen}
-          onCapture={(f) => onFiles([f])}
+          onCapture={(f) => take([f])}
         />
       )}
     </div>
