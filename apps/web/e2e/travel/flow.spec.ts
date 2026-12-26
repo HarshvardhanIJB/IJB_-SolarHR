@@ -200,6 +200,8 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
     await expect(form).toBeVisible();
     await form.getByRole('combobox', { name: 'Class' }).click();
     await me.page.getByRole('option', { name: /^Sleeper/ }).click();
+    // A picture of its own each time: the phone project runs this again in the same database,
+    // and the same picture twice is a bill claimed twice, which cannot be handed in unexplained.
     await form
       .locator('input[type=file]')
       .first()

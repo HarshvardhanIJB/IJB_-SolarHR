@@ -136,6 +136,8 @@ test('each approval and payment step can be done on screen by the right person',
     );
     // Out after in, inside the days travelled: two nights.
     await pickDate(me.page, form.getByRole('button', { name: 'Checked out' }), '2026-10-07');
+    // A picture of its own each time: the phone project runs this again in the same database,
+    // and the same picture twice is a bill claimed twice, which cannot be handed in unexplained.
     await form
       .locator('input[type=file]')
       .first()
