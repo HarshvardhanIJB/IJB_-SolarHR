@@ -22,6 +22,7 @@ import {
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { setObjectStore } from '@solarhr/core/storage';
 import { recomputeDays } from '@solarhr/module-attendance';
+import { createCompStaff } from '@solarhr/module-compensation/testing';
 import { simplePdf } from '@solarhr/module-joining';
 import { convertAbsenceToLossOfPay, reverseLossOfPay } from '@solarhr/module-leave';
 import {
@@ -50,6 +51,7 @@ import {
   verifySettlement,
 } from '@solarhr/module-settlements';
 import {
+  addBank,
   at,
   closeAttendancePeriod,
   pinAllClocks,
@@ -192,7 +194,12 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     await seedOffboardingForTest(t);
     st = await startStory(t, { prefix: 'ABS', clock: at('2026-09-16') });
     today('2026-09-16');
-    hrExec = await t.actor('hrexec');
+    // The story leaves `dev` without a bank account on purpose; here the runs must go through.
+    await addBank(st, 'dev', 7, 4242);
+    // The demo's HR executive is limited to the demo company; this one covers the team's too.
+    hrExec = await (
+      await createCompStaff(t, { name: 'Hema Executive Demo-Absence', roleKey: 'hr_executive' })
+    ).actor();
     hrAdmin = await t.actor('hradmin');
     director = await t.actor('director');
     devLogin = await addEmployeeLogin(t, { name: st.team.fx.names.dev, personId: person('dev') });
@@ -238,14 +245,14 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(view).toMatchObject({
       stage: 'open',
       lastAttendedOn: '2026-09-04',
-      absentFrom: '2026-09-07',
+      absentFrom: '2026-09-05',
     });
     // Who has no right to cases sees none, and the person not HR's side of their own.
     expect(await refusal(as(st.employees.bala, (s) => getAbsenceCase(s, balaCase)))).toBe(
-      'errors.accessDenied',
+      'errors.core.accessDenied',
     );
     expect(await refusal(as(st.preparer, (s) => listAbsenceCases(s, { open: true })))).toBe(
-      'errors.accessDenied',
+      'errors.core.accessDenied',
     );
   });
 
@@ -305,7 +312,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       replyToAbsence(s, { caseId: balaCase, text: 'I was in hospital and am back tomorrow.' }),
     );
     const [mine] = await as(st.employees.bala, (s) => myAbsence(s));
-    expect(mine).toMatchObject({ id: balaCase, open: true, absentFrom: '2026-09-07' });
+    expect(mine).toMatchObject({ id: balaCase, open: true, absentFrom: '2026-09-05' });
     expect(mine!.notices.map((n) => n.step)).toEqual([1]);
     expect(mine!.replies.map((r) => r.text)).toEqual(['I was in hospital and am back tomorrow.']);
     expect(Object.keys(mine!)).not.toContain('note');
@@ -326,7 +333,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
           absenceDocumentLink(s, { caseId: balaCase, documentId: proof }, deps()),
         ),
       ),
-    ).toBe('errors.notFound');
+    ).toBe('errors.core.notFound');
   });
 
   it('keeps HR’s note of a call, and what HR typed about a reply, to HR', async () => {
@@ -340,7 +347,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     const asReply = await upload(balaCase, 'reply');
     expect(
       await refusal(as(hrExec, (s) => recordReply(s, { ...call, uploadId: asReply }, deps()))),
-    ).toBe('errors.notFound');
+    ).toBe('errors.core.notFound');
     const note = await upload(balaCase, 'note');
     await as(hrExec, (s) => recordReply(s, { ...call, uploadId: note }, deps()));
     const [mine] = await as(st.employees.bala, (s) => myAbsence(s));
@@ -365,7 +372,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     await as(hrAdmin, (s) => proposeReturn(s, proposal));
     expect(
       await refusal(as(hrExec, (s) => decideReturn(s, { caseId: balaCase, action: 'approve' }))),
-    ).toBe('errors.accessDenied');
+    ).toBe('errors.core.accessDenied');
     // Who proposed it, although an approver by role, cannot approve it.
     expect(
       await refusal(as(hrAdmin, (s) => decideReturn(s, { caseId: balaCase, action: 'approve' }))),
@@ -461,7 +468,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
           }),
         ),
       ),
-    ).toBe('errors.accessDenied');
+    ).toBe('errors.core.accessDenied');
     await as(hrExec, (s) =>
       chooseAbsencePay(s, {
         caseId: ashaCase,
@@ -709,10 +716,11 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     await closeAttendancePeriod(t, st.team, {
       from: '2026-10-26',
       to: '2026-11-25',
-      absences: workingDays('2026-10-26', '2026-11-25').map((date) => ({
+      absences: workingDays('2026-10-26', '2026-11-25', ['2026-11-11']).map((date) => ({
         person: 'dev' as const,
         date,
       })),
+      holidays: ['2026-11-11'],
       now: clock,
     });
     const [request] = await db()

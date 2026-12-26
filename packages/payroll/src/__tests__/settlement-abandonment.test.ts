@@ -76,26 +76,27 @@ function paidDaysWorked(p: SettlementPolicy): { paid: bigint; result: Settlement
 
 describe('settlement on abandonment', () => {
   it('recovers the unserved notice as for a resignation when the policy says nothing else', () => {
-    // Salary for 10 of 30 days: 30,000 × 10 / 30 = 10,000 + 20,000 × 10 / 30 → 6,667 = 16,667; leave
-    // 30,000 × 12 / 30 = 12,000; PF 10 % of 16,667 → 1,667; notice 50,000 × 30 / 30 = 50,000.
-    // Net = 16,667 + 12,000 − 1,667 − 50,000 = −23,000.
+    // Salary for 10 of 30 days: basic 10,000 + special 6,667 = 16,667; leave 30,000 × 12 / 30 =
+    // 12,000. The leave is over 40 % of the 28,667 paid, so the wage code adds the excess back:
+    // wages 17,200. PF 1,720 and ESI 173 on them. Notice 50,000 × 30 / 30 = 50,000.
+    // Net = 28,667 − 1,893 − 50,000 = −23,226.
     const r = leftOut(policy());
     expect(r.status).toBe('ok');
     expect(r.notice).toMatchObject({ shortfallDays: 30, treatment: 'recover', amount: 5000000n });
     expect(r.totals.gross).toBe(2866700n);
-    expect(r.totals.net).toBe(-2300000n);
+    expect(r.totals.net).toBe(-2322600n);
   });
 
   it('follows the absence policy when it says to recover or to waive', () => {
     const waived = leftOut(policy({ recoverNoticeOnAbandonment: false }));
     expect(waived.notice.treatment).toBe('none');
-    expect(waived.totals.net).toBe(2700000n);
+    expect(waived.totals.net).toBe(2677400n);
     const recovered = leftOut(
       policy({ recoverNoticeShortfall: false, recoverNoticeOnAbandonment: true }),
     );
-    expect(recovered.totals.net).toBe(-2300000n);
+    expect(recovered.totals.net).toBe(-2322600n);
     const neither = leftOut(policy({ recoverNoticeShortfall: false }));
-    expect(neither.totals.net).toBe(2700000n);
+    expect(neither.totals.net).toBe(2677400n);
   });
 
   it('pays no notice to the person: abandonment is not the employer ending with notice owed', () => {
@@ -157,13 +158,15 @@ describe('settlement on abandonment', () => {
     );
     expect(result.status).toBe('ok');
     expect(run.totals.net + result.totals.net).toBe(whole.totals.net);
-    // Net of the claim and the instalment: ₹2,000 more than without them.
-    expect(whole.totals.net).toBe(-2300000n + 200000n);
+    // The one-off run pays the claim itself; and the whole comes to ₹1,802 more than without the
+    // two: 3,000 claimed, less 1,000 of loan, less 198 more of PF and ESI on the added-back wages.
+    expect(result.lines.find((l) => l.code === 'oneoff.claim')?.amount).toBe(300000n);
+    expect(whole.totals.net - leftOut(policy()).totals.net).toBe(180200n);
   });
 
   it('leaves every other reason as it was: no balancing line without pay already given', () => {
     const r = computeSettlement(book, input(policy(), { reason: 'resignation' }));
     expect(r.items.some((i) => i.group === 'balance')).toBe(false);
-    expect(r.totals.net).toBe(-2300000n);
+    expect(r.totals.net).toBe(-2322600n);
   });
 });
