@@ -47,6 +47,7 @@ import {
 } from '@solarhr/module-recruitment';
 import {
   acceptOffer,
+  confirmTypedFigures,
   loadDraft,
   loadWording,
   runLetterSweep,
@@ -707,10 +708,11 @@ async function secondRound(ctx: StoryContext, tally: Tally, applicationId: strin
     // Right under the table of pay and dates.
     const table = blocks.findIndex((b) => b.kind === 'fixed');
     blocks.splice(table + 1, 0, { kind: 'text', text: JOINING_BONUS });
-    const saved = await saveWording(s, applicationId, { blocks });
-    if (!saved.saved) throw new Error('the joining bonus wording was refused');
+    await saveWording(s, applicationId, { blocks });
   });
   const submitted = await ctx.as(team.maker, (s) => submitProposal(s, applicationId));
+  // The bonus is a typed figure: HR ticks that they read it before approving.
+  await ctx.as(team.checker, (s) => confirmTypedFigures(s, offer.id, { versionNo: 2 }));
   await ctx.approve(submitted.approvalRequestId, team.checker, ctx.clock.now);
   tally.add('offers taken to a second round');
 }

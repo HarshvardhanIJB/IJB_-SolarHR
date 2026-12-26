@@ -5,6 +5,7 @@ import { Settings2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { useOffersError } from './hooks';
 
 const days = (text: string) => (/^\d{1,2}$/.test(text.trim()) ? Number(text.trim()) : null);
@@ -21,7 +22,7 @@ export function OfferSettingsDialog() {
   const update = trpc.offers.settings.update.useMutation({
     onSuccess: () => {
       toast({ title: t('saved'), tone: 'positive' });
-      setOpen(false);
+      close();
       void utils.offers.invalidate();
     },
     onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
@@ -31,6 +32,14 @@ export function OfferSettingsDialog() {
   const maximumText = maximum || String(settings.data?.maxValidityDays ?? '');
   const usual = days(validityText);
   const longest = maximumText.trim() ? days(maximumText) : null;
+  // Reminders that would come before the offer is even out are dropped: say which first.
+  const dropped =
+    usual === null ? [] : (settings.data?.reminderDays ?? []).filter((d) => d >= usual);
+  const close = () => {
+    setOpen(false);
+    setValidity('');
+    setMaximum('');
+  };
   const valid =
     usual !== null &&
     usual >= 1 &&
@@ -42,32 +51,24 @@ export function OfferSettingsDialog() {
       <Button leading={<Settings2 />} onClick={() => setOpen(true)} data-testid="offer-settings">
         {t('open')}
       </Button>
-      <Dialog
-        open={open}
-        onOpenChange={(next) => {
-          setOpen(next);
-          if (!next) {
-            setValidity('');
-            setMaximum('');
-          }
-        }}
-      >
+      <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close())}>
         <DialogContent
           title={t('title')}
           description={t('description')}
           size="sm"
           footer={
             <>
-              <Button onClick={() => setOpen(false)}>{t('cancel')}</Button>
+              <Button onClick={close}>{t('cancel')}</Button>
               <Button
                 variant="primary"
-                disabled={!valid || !settings.data}
+                disabled={!valid || !settings.isSuccess}
                 loading={update.isPending}
                 onClick={() =>
                   update.mutate({
                     validityDays: usual!,
                     maxValidityDays: longest,
-                    reminderDays: settings.data!.reminderDays.filter((d) => d < usual!),
+                    // No settings yet: there are no reminders to keep.
+                    reminderDays: (settings.data?.reminderDays ?? []).filter((d) => d < usual!),
                   })
                 }
                 data-testid="save-settings"
@@ -78,6 +79,12 @@ export function OfferSettingsDialog() {
           }
         >
           <div className="flex flex-col gap-3">
+            {settings.isError && <LoadError query={settings} />}
+            {dropped.length > 0 && (
+              <p className="text-callout text-text-2" role="status">
+                {t('dropped', { days: dropped.join(', ') })}
+              </p>
+            )}
             <Field label={t('validityDays')} hint={t('validityHint')} required>
               <Input
                 inputMode="numeric"

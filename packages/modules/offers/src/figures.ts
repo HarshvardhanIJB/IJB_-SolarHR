@@ -1,31 +1,37 @@
 /*
  * Figures typed into the free text of an offer letter (pure). Pay, dates, probation and notice are
- * meant to reach the letter only through merge fields, so what HR types is scanned: amounts (₹, Rs,
- * lakh and crore, 1,00,000 grouping, LPA, per annum, p.m., amounts in words), dates, lengths of time
- * and percentages.
- *
- * A figure is **refused** when its sentence names something the proposal holds (the pay, the joining
- * date, the validity date, notice, probation) and the figure disagrees with it. Every other figure
- * (a joining bonus, one that agrees today) is **flagged** to the approver. This reads patterns, not
- * meaning: a wrong position name, or a term put without a figure, is not caught.
+ * meant to reach the letter through merge fields, so everything typed that is a number, an amount,
+ * a date or a length of time is picked out, placed where it stands, and set beside the proposal's
+ * value of the nearest kind when there is one. **Nothing is ever refused here**: a reading of
+ * patterns cannot tell a disagreement from an honest clause, so the approver reads them and ticks
+ * that they have (see the approval's check).
  */
 
-export type FigureAbout = 'pay' | 'joining' | 'validity' | 'notice' | 'probation';
+export type FigureKind = 'money' | 'date' | 'duration' | 'percent' | 'number';
+
+/** The terms of a proposal a typed figure can be set beside. */
+export type ProposalTerm =
+  'annualPay' | 'monthlyPay' | 'joining' | 'validity' | 'notice' | 'probation';
 
 export interface Figure {
-  kind: 'money' | 'date' | 'duration' | 'percent';
+  kind: FigureKind;
   /** The figure as typed. */
   text: string;
-  sentence: string;
-  verdict: 'refused' | 'flagged';
-  /** What the sentence speaks of, when it is something the proposal holds. */
-  about: FigureAbout | null;
+  /** The paragraph it stands in, and where (offsets), so it can be marked in place. */
+  paragraph: string;
+  start: number;
+  end: number;
+  /**
+   * The nearest value of the proposal: pay in paise, a date, notice in days, probation in months
+   * (empty when the company's policy decides). Null when the proposal holds nothing of the kind.
+   */
+  proposal: { term: ProposalTerm; value: string } | null;
+  differs: boolean;
 }
 
 export interface FigureFacts {
-  /** Every amount a month that restates the offered pay (a twelfth, gross, in hand, cost). */
+  /** The offered pay a month and a year first, then every other amount that restates it. */
   monthlyPaise: readonly bigint[];
-  /** The same for a year. */
   annualPaise: readonly bigint[];
   joiningDate: string;
   validUntil: string;
@@ -66,11 +72,15 @@ const UNITS: Record<string, number> = {
 const SCALES: Record<string, bigint> = {
   thousand: 1_000n,
   k: 1_000n,
+  l: 100_000n,
   lakh: 100_000n,
   lakhs: 100_000n,
   lac: 100_000n,
   lacs: 100_000n,
   lpa: 100_000n,
+  mn: 1_000_000n,
+  million: 1_000_000n,
+  cr: 10_000_000n,
   crore: 10_000_000n,
   crores: 10_000_000n,
 };
@@ -149,35 +159,13 @@ const sameDate = (typed: DateParts, iso: string) => {
   );
 };
 
-const NAMES = {
+const WORD = {
   joining:
     /\b(join|joins|joined|joining|report(ing)? (for|to)|commenc\w*|start(ing)? date|date of appointment)\b/i,
   validity: /\b(valid|validity|accept\w*|sign|signed|lapses?|expir\w*|respond|reply|revert)\b/i,
   notice: /\bnotice\b/i,
   probation: /\bprobation\w*/i,
-  extension: /\bexten(d|ded|sion)\b/i,
 };
-
-// Words that name the pay, and words that name another payment. The nearest one before a figure
-// says which it is, so "your CTC of ... includes gratuity" is still the pay.
-const PAY_WORDS =
-  /\b(salary|ctc|cost to company|compensation|remuneration|emoluments|package|lpa)\b|\b(annual|monthly|fixed|gross|net|your|take[- ]home)\s+(fixed\s+)?pay\b|per annum|\bp\.\s?a\./gi;
-const OTHER_WORDS =
-  /\b(bonus|allowances?|reimburs\w*|relocation|incentives?|advance|bond|deposit|recover\w*|penalt\w*|insurance|gratuity)\b/gi;
-/** "including all allowances": what the pay takes in, unless an amount of its own follows. */
-const INCLUDED =
-  /\b(?:includ(?:es|ing)|inclusive of)\s+(?:(?:all|any|the|and|our|your|of|allowances?|gratuity|insurance|benefits?|bonus(?:es)?|incentives?|reimbursements?|provident fund)\b[\s,]*)+(?!\s*(?:of|at|worth)?\s*(?:₹|rs\.?|inr|\d))/gi;
-
-function speaksOfPay(sentence: string, at: number, length: number): boolean {
-  const text = sentence.replace(INCLUDED, (part) => ' '.repeat(part.length));
-  const words = [
-    ...[...text.matchAll(PAY_WORDS)].map((w) => ({ at: w.index, pay: true })),
-    ...[...text.matchAll(OTHER_WORDS)].map((w) => ({ at: w.index, pay: false })),
-  ];
-  const before = words.filter((w) => w.at < at).sort((a, b) => b.at - a.at)[0];
-  const after = words.filter((w) => w.at >= at + length).sort((a, b) => a.at - b.at)[0];
-  return (before ?? after)?.pay ?? false;
-}
 
 const PERCENT = /\b\d+(?:\.\d+)?\s*(?:%|per\s?cent\b)/gi;
 const DURATION = new RegExp(
@@ -186,136 +174,133 @@ const DURATION = new RegExp(
 );
 const NUMBER = '\\d+(?:,\\d+)*(?:\\.\\d+)?';
 const MONEY = new RegExp(
-  `(?<![\\w.,])(₹|rs\\.?|inr|rupees)?\\s*(${NUMBER})(?:\\s*(lakhs?|lacs?|lpa|crores?|thousand|k)(?![a-z]))?(\\s*(?:\\/-|rupees\\b))?`,
+  `(?<![\\w.,])(₹|rs\\.?|inr|rupees)?\\s*(${NUMBER})(?:\\s*(lakhs?|lacs?|lpa|crores?|cr|l|k|thousand|million|mn)(?![a-z]))?(\\s*(?:\\/-|rupees\\b))?`,
   'gi',
 );
 const WORD_MONEY = new RegExp(
   `(₹|rs\\.?|inr|rupees)?\\s*\\b(${WORDS})(?![a-z])(\\s*rupees\\b)?`,
   'gi',
 );
+const ANY_NUMBER = /\d+(?:[.,]\d+)*/g;
+const ANY_WORD_NUMBER = new RegExp(`\\b(?:${WORDS})(?![a-z])`, 'gi');
 const PER_MONTH = /^\s*(?:\/-)?\s*(per month|a month|monthly|p\.\s?m\b|pm\b|\/\s?month)/i;
 const PER_YEAR = /^\s*(?:\/-)?\s*(per annum|per year|a year|annually|p\.\s?a\b|\/\s?(year|annum))/i;
 
-/** A line that ends mid-thought (no stop, no figure yet) runs on into the next. */
-const lines = (paragraph: string) =>
-  paragraph.split(/\n+/).reduce<string[]>((out, line) => {
-    const last = out.at(-1);
-    if (last !== undefined && !/[.!?;]\s*$/.test(last) && !/[\d₹]/.test(last))
-      out[out.length - 1] = `${last} ${line}`;
-    else out.push(line);
-    return out;
-  }, []);
+/** The sentence around a place in a paragraph, for the words that say what a figure speaks of. */
+function sentenceAt(text: string, at: number): string {
+  const breaks = [...text.matchAll(/(?<!\b(?:rs|p|a|m|no))[.!?;]\s+(?=[A-Z"(₹])|\n/gi)].map(
+    (m) => m.index + m[0].length,
+  );
+  const start = breaks.filter((b) => b <= at).at(-1) ?? 0;
+  const end = breaks.find((b) => b > at) ?? text.length;
+  return text.slice(start, end);
+}
 
-/** Sentences; an abbreviation before a figure ("Rs. 50,000", "p.m.") does not end one. */
-const sentences = (paragraph: string) =>
-  lines(paragraph)
-    .flatMap((line) => line.split(/(?<=[.!?;])(?<!\b(?:rs|p|a|m|no)\.)\s+(?=[A-Z"(₹])/i))
-    .map((s) => s.trim())
-    .filter(Boolean);
+const near = (a: bigint, b: bigint) => a - b < 100n && b - a < 100n;
+const dayNumber = (year: number, month: number, day: number) => Date.UTC(year, month - 1, day);
 
-function scanSentence(sentence: string, facts: FigureFacts): Figure[] {
+function scanParagraph(paragraph: string, facts: FigureFacts): Figure[] {
   const out: Figure[] = [];
-  // What has been read is blanked, so one figure is not read again as another kind.
-  let rest = sentence;
-  const blank = (at: number, length: number) => {
+  // Merge fields and bold marks are not typed figures; blanked at the same length, places hold.
+  let rest = paragraph.replace(/\{\{[^}]*\}\}|\*\*/g, (part) => ' '.repeat(part.length));
+  const take = (
+    kind: FigureKind,
+    at: number,
+    length: number,
+    proposal: Figure['proposal'] = null,
+    differs = false,
+  ) => {
+    const raw = rest.slice(at, at + length);
+    const start = at + (raw.length - raw.trimStart().length);
+    const end = at + raw.trimEnd().length;
+    out.push({ kind, text: paragraph.slice(start, end), paragraph, start, end, proposal, differs });
+    // What has been read is blanked, so one figure is not read again as another kind.
     rest = rest.slice(0, at) + ' '.repeat(length) + rest.slice(at + length);
   };
-  const add = (
-    kind: Figure['kind'],
-    text: string,
-    about: FigureAbout | null,
-    agrees: boolean | null,
-  ) =>
-    out.push({
-      kind,
-      text: text.trim(),
-      sentence,
-      about,
-      verdict: about !== null && agrees === false ? 'refused' : 'flagged',
-    });
 
-  for (const match of [...rest.matchAll(PERCENT)]) {
-    add('percent', match[0], null, null);
-    blank(match.index, match[0].length);
-  }
+  for (const match of [...rest.matchAll(PERCENT)]) take('percent', match.index, match[0].length);
 
-  const joining = NAMES.joining.test(sentence);
-  const validity = NAMES.validity.test(sentence);
   for (const [pattern, parts] of DATE_PATTERNS) {
     for (const match of [...rest.matchAll(pattern)]) {
       const typed = parts(match as unknown as RegExpExecArray);
       if (typed.month < 1 || typed.month > 12) continue;
-      const named = [
-        ...(joining ? [['joining', facts.joiningDate] as const] : []),
-        ...(validity ? [['validity', facts.validUntil] as const] : []),
-      ];
-      const hit = named.find(([, iso]) => sameDate(typed, iso));
-      add('date', match[0], (hit ?? named[0])?.[0] ?? null, named.length ? Boolean(hit) : null);
-      blank(match.index, match[0].length);
+      const context = sentenceAt(paragraph, match.index);
+      // The words name the date meant; failing that, the nearer of the two.
+      const from = (iso: string) => {
+        const [y, m, d] = iso.split('-').map(Number) as [number, number, number];
+        const year = typed.year === null ? y : typed.year < 100 ? 2000 + typed.year : typed.year;
+        return Math.abs(dayNumber(year, typed.month, typed.day ?? d) - dayNumber(y, m, d));
+      };
+      const term: ProposalTerm = WORD.joining.test(context)
+        ? 'joining'
+        : WORD.validity.test(context) || from(facts.validUntil) < from(facts.joiningDate)
+          ? 'validity'
+          : 'joining';
+      const value = term === 'joining' ? facts.joiningDate : facts.validUntil;
+      take('date', match.index, match[0].length, { term, value }, !sameDate(typed, value));
     }
   }
 
-  const notice = NAMES.notice.test(sentence);
-  const probation = NAMES.probation.test(sentence);
-  // "Notice during probation" and "may be extended" speak of other lengths than the two terms.
-  const term = notice !== probation && !NAMES.extension.test(sentence);
   for (const match of [...rest.matchAll(DURATION)]) {
     const amount = /^\d/.test(match[1]!)
       ? Number(match[1])
       : Number(wordValue(match[1]!).hundredths) / 100;
-    const unit = match[2]!.toLowerCase();
-    if (term && notice) {
-      const days = amount * { day: 1, week: 7, month: 30, year: 365 }[unit as 'day']!;
-      add('duration', match[0], 'notice', facts.noticeDays === days);
-    } else if (term && probation) {
-      const months =
-        unit === 'month'
-          ? amount
-          : unit === 'year'
-            ? amount * 12
-            : unit === 'day'
-              ? amount / 30
-              : -1;
-      add('duration', match[0], 'probation', facts.probationMonths === months);
-    } else add('duration', match[0], null, null);
-    blank(match.index, match[0].length);
+    const unit = match[2]!.toLowerCase() as 'day' | 'week' | 'month' | 'year';
+    const context = sentenceAt(paragraph, match.index);
+    const notice = WORD.notice.test(context);
+    const probation = WORD.probation.test(context);
+    if (notice && !probation) {
+      const days = amount * { day: 1, week: 7, month: 30, year: 365 }[unit];
+      take(
+        'duration',
+        match.index,
+        match[0].length,
+        { term: 'notice', value: String(facts.noticeDays ?? '') },
+        facts.noticeDays !== days,
+      );
+    } else if (probation && !notice) {
+      const months = { day: amount / 30, week: amount / 4, month: amount, year: amount * 12 }[unit];
+      take(
+        'duration',
+        match.index,
+        match[0].length,
+        { term: 'probation', value: String(facts.probationMonths ?? '') },
+        facts.probationMonths !== months,
+      );
+    } else take('duration', match.index, match[0].length);
   }
 
-  const money = (at: number, text: string, paise: bigint, yearly: boolean) => {
-    const after = sentence.slice(at + text.length);
-    const period = PER_MONTH.test(after)
-      ? 'month'
-      : yearly || PER_YEAR.test(after)
-        ? 'year'
-        : /\bmonthly\b/i.test(sentence) && !/\bannual/i.test(sentence)
-          ? 'month'
-          : null;
-    const expected = [
-      ...(period === 'year' ? [] : facts.monthlyPaise),
-      ...(period === 'month' ? [] : facts.annualPaise),
-    ];
-    const pay = speaksOfPay(sentence, at, text.length);
-    // Within a rupee: a twelfth of a year's pay rarely comes out even.
-    const agrees = expected.some((v) => v - paise < 100n && paise - v < 100n);
-    add('money', text, pay ? 'pay' : null, pay ? agrees : null);
+  const money = (at: number, length: number, paise: bigint, yearly: boolean) => {
+    const after = paragraph.slice(at + length);
+    const context = sentenceAt(paragraph, at);
+    const monthly =
+      !yearly &&
+      (PER_MONTH.test(after) ||
+        (!PER_YEAR.test(after) && /\bmonthly\b/i.test(context) && !/\bannual/i.test(context)));
+    const expected = monthly ? facts.monthlyPaise : facts.annualPaise;
+    take(
+      'money',
+      at,
+      length,
+      { term: monthly ? 'monthlyPay' : 'annualPay', value: String(expected[0]) },
+      !expected.some((v) => near(v, paise)),
+    );
   };
 
   for (const match of [...rest.matchAll(MONEY)]) {
     const [text, prefix, digits, scale, marker] = match;
-    const after = sentence.slice(match.index + text.length);
-    const grouped = /,\d{2,3}/.test(digits!);
+    const after = paragraph.slice(match.index + text.length);
     const isMoney =
       prefix ||
       scale ||
       marker ||
-      grouped ||
+      /,\d{2,3}/.test(digits!) ||
       digits!.split('.')[0]!.length >= 5 ||
       PER_MONTH.test(after) ||
       PER_YEAR.test(after);
     if (!isMoney) continue;
     const unit = scale ? SCALES[scale.toLowerCase()]! : 1n;
-    money(match.index, text, digitValue(digits!) * unit, scale?.toLowerCase() === 'lpa');
-    blank(match.index, text.length);
+    money(match.index, text.length, digitValue(digits!) * unit, scale?.toLowerCase() === 'lpa');
   }
 
   for (const match of [...rest.matchAll(WORD_MONEY)]) {
@@ -323,30 +308,18 @@ function scanSentence(sentence: string, facts: FigureFacts): Figure[] {
     const value = wordValue(words!);
     // "one of our sites" is not money: a word amount needs a scale or the word rupees.
     if (!value.scaled && !prefix && !suffix) continue;
-    money(match.index, text, value.hundredths, false);
+    money(match.index, text.length, value.hundredths, false);
   }
 
-  return out;
+  // Whatever number is left, in digits or in words.
+  for (const pattern of [ANY_NUMBER, ANY_WORD_NUMBER]) {
+    for (const match of [...rest.matchAll(pattern)]) take('number', match.index, match[0].length);
+  }
+
+  return out.sort((a, b) => a.start - b.start);
 }
 
-/** Every figure in the given paragraphs (merge fields are not figures), refused ones first. */
+/** Every figure typed into the given paragraphs, in reading order. */
 export function scanFigures(paragraphs: readonly string[], facts: FigureFacts): Figure[] {
-  const found = paragraphs.flatMap((paragraph) =>
-    sentences(paragraph.replace(/\{\{[^}]*\}\}/g, ' ').replace(/\*\*/g, '')).flatMap((s) =>
-      scanSentence(s, facts),
-    ),
-  );
-  return found.sort((a, b) => Number(a.verdict === 'flagged') - Number(b.verdict === 'flagged'));
-}
-
-/** True when the words hold this date, in any of the forms the scan reads. */
-export function namesDate(paragraphs: readonly string[], iso: string): boolean {
-  return paragraphs.some((paragraph) =>
-    DATE_PATTERNS.some(([pattern, parts]) =>
-      [...paragraph.matchAll(pattern)].some((match) => {
-        const typed = parts(match as unknown as RegExpExecArray);
-        return typed.day !== null && sameDate(typed, iso);
-      }),
-    ),
-  );
+  return paragraphs.flatMap((paragraph) => scanParagraph(paragraph, facts));
 }

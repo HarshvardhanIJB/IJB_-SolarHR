@@ -204,16 +204,65 @@ export function assembleBody(
 export const paragraphsOf = (bodyHtml: string): string[] =>
   splitBody(bodyHtml).flatMap((b) => (b.kind === 'text' ? [b.text] : []));
 
+/** A fixed part a paragraph sits under; `top` is above the first of them. */
+export type Place = FixedPart | 'top';
+
 export type ParagraphChange =
   | { kind: 'same'; text: string }
   | { kind: 'added'; text: string }
   | { kind: 'removed'; text: string }
-  | { kind: 'changed'; before: string; text: string };
+  | { kind: 'changed'; before: string; text: string }
+  /** The same words in another place: what it now follows, and what it followed. */
+  | { kind: 'moved'; text: string; from: Place; to: Place };
+
+const FIXED = '\u0000';
+
+/**
+ * The reworded letter against the standard one, the fixed parts holding their places: paragraphs
+ * added, removed, reworded, and moved (past the table of pay, the signature, or each other).
+ */
+export function diffLetter(
+  before: readonly BaseBlock[],
+  after: readonly BaseBlock[],
+): ParagraphChange[] {
+  const flat = (blocks: readonly BaseBlock[]) => {
+    let place: Place = 'top';
+    const items: string[] = [];
+    const places = new Map<string, Place>();
+    for (const block of blocks) {
+      if (block.kind === 'fixed') {
+        place = block.part;
+        items.push(`${FIXED}${block.ref}`);
+      } else {
+        items.push(block.text);
+        places.set(block.text, place);
+      }
+    }
+    return { items, places };
+  };
+  const a = flat(before);
+  const b = flat(after);
+  const changes = diffParagraphs(a.items, b.items, (item) => (item.startsWith(FIXED) ? 1000 : 1));
+  const removed = new Set(changes.flatMap((c) => (c.kind === 'removed' ? [c.text] : [])));
+  const added = new Set(changes.flatMap((c) => (c.kind === 'added' ? [c.text] : [])));
+  const moved = new Set([...removed].filter((text) => added.has(text)));
+  return changes.flatMap<ParagraphChange>((c) => {
+    if (c.text.startsWith(FIXED)) return [];
+    if (c.kind === 'removed' && moved.has(c.text)) return [];
+    if (c.kind === 'added' && moved.has(c.text))
+      return [
+        { kind: 'moved', text: c.text, from: a.places.get(c.text)!, to: b.places.get(c.text)! },
+      ];
+    return [c];
+  });
+}
 
 /** Paragraph by paragraph: what was kept, added, removed or reworded. */
 export function diffParagraphs(
   before: readonly string[],
   after: readonly string[],
+  /** How much keeping an item in place is worth: a fixed part is never given up for a paragraph. */
+  weight: (item: string) => number = () => 1,
 ): ParagraphChange[] {
   // Longest common subsequence of whole paragraphs.
   const length = before.map(() => new Array<number>(after.length).fill(0));
@@ -221,13 +270,21 @@ export function diffParagraphs(
   for (let i = before.length - 1; i >= 0; i--) {
     for (let j = after.length - 1; j >= 0; j--) {
       length[i]![j] =
-        before[i] === after[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+        before[i] === after[j]
+          ? Math.max(at(i + 1, j + 1) + weight(before[i]!), at(i + 1, j), at(i, j + 1))
+          : Math.max(at(i + 1, j), at(i, j + 1));
     }
   }
   const out: ParagraphChange[] = [];
   let removed: string[] = [];
   let added: string[] = [];
   const flush = () => {
+    // Words that only moved are not paired off as a rewording of something else.
+    for (const text of removed.filter((t) => added.includes(t))) {
+      out.push({ kind: 'removed', text }, { kind: 'added', text });
+      removed.splice(removed.indexOf(text), 1);
+      added.splice(added.indexOf(text), 1);
+    }
     const pairs = Math.min(removed.length, added.length);
     for (let k = 0; k < pairs; k++)
       out.push({ kind: 'changed', before: removed[k]!, text: added[k]! });
@@ -239,7 +296,12 @@ export function diffParagraphs(
   let i = 0;
   let j = 0;
   while (i < before.length || j < after.length) {
-    if (i < before.length && j < after.length && before[i] === after[j]) {
+    if (
+      i < before.length &&
+      j < after.length &&
+      before[i] === after[j] &&
+      at(i, j) === at(i + 1, j + 1) + weight(before[i]!)
+    ) {
       flush();
       out.push({ kind: 'same', text: after[j]! });
       i++;

@@ -15,6 +15,7 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  ConflictError,
   getFieldCipher,
   hasPermission,
   NotFoundError,
@@ -41,6 +42,7 @@ import {
   type RangeState,
   validUntilOf,
 } from './state';
+import { requireFiguresRead } from './figure-reads';
 import { PAY_MASK } from './format';
 
 /*
@@ -124,6 +126,8 @@ export interface OfferView {
     status: string;
     kind: 'offer' | 'withdrawal' | 'extension';
   } | null;
+  /** A pending approval of a letter with typed figures this viewer has not ticked as read. */
+  figuresToRead: boolean;
   can: {
     edit: boolean;
     submit: boolean;
@@ -446,6 +450,7 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       at: e.createdAt.toISOString(),
     })),
     approval,
+    figuresToRead: await figuresToRead(s, approval, current, extension),
     can: {
       edit: manage && EDITABLE_STATES.includes(state),
       submit: manage && state === 'draft' && current?.status === 'draft',
@@ -467,6 +472,25 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       readWording: manage || reveal,
     },
   };
+}
+
+/** Only a yes or no: what the figures are is read through `getOfferWording`, which is logged. */
+async function figuresToRead(
+  s: ScopedSession,
+  approval: OfferView['approval'],
+  current: VersionRow | undefined,
+  extension: { id: string; toDate: string } | undefined,
+): Promise<boolean> {
+  if (approval?.status !== 'pending' || approval.kind === 'withdrawal' || !current) return false;
+  if (!current.wordingEnc) return false;
+  const waiting = approval.kind === 'extension' ? (extension ?? null) : null;
+  try {
+    await requireFiguresRead(s, current, s.actor.userId, waiting);
+    return false;
+  } catch (error) {
+    if (error instanceof ConflictError && error.code === 'errors.offers.figuresUnread') return true;
+    throw error;
+  }
 }
 
 export async function getOfferById(s: ScopedSession, offerId: string): Promise<OfferView> {

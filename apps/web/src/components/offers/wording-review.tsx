@@ -1,11 +1,20 @@
 'use client';
 
-import { Banner, Button, Card, CardHeader, Skeleton, formatDate } from '@solarhr/ui';
+import {
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  Checkbox,
+  Skeleton,
+  formatDate,
+  toast,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { trpc } from '../../trpc/client';
 import { FigureList } from './figure-list';
-import { useOffersError } from './hooks';
+import { loose, useOffersError } from './hooks';
 
 /**
  * What an approver reads before deciding: the letter as it will print and, when HR reworded it, each
@@ -25,7 +34,17 @@ export function WordingReview({
 }) {
   const t = useTranslations('offers.review');
   const errorText = useOffersError();
+  const tp = loose(useTranslations('offers.review.place'));
+  const utils = trpc.useUtils();
   const review = trpc.offers.wording.review.useMutation();
+  const read = trpc.offers.wording.figuresRead.useMutation({
+    onSuccess: () => {
+      // The approve button waits on the offer's own view; this card shows who has read.
+      void utils.offers.invalidate();
+      review.mutate({ offerId, versionNo });
+    },
+    onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
+  });
   const asked = useRef<string | null>(null);
   const key = `${offerId}:${versionNo}`;
   useEffect(() => {
@@ -64,6 +83,21 @@ export function WordingReview({
             </p>
           )}
           <FigureList figures={data.figures} />
+          {data.figuresToRead ? (
+            <Checkbox
+              checked={false}
+              disabled={read.isPending}
+              onCheckedChange={(v) => v === true && read.mutate({ offerId, versionNo })}
+              label={t('haveRead')}
+              data-testid="figures-read"
+            />
+          ) : (
+            data.figuresReadBy.length > 0 && (
+              <p className="text-caption text-text-2" role="status">
+                {t('readBy', { names: data.figuresReadBy.join(', ') })}
+              </p>
+            )
+          )}
           {data.changes.some((c) => c.kind !== 'same') && (
             <ul className="flex flex-col gap-2" data-testid="wording-changes">
               {data.changes.map((c, i) =>
@@ -83,6 +117,11 @@ export function WordingReview({
                     >
                       {c.text}
                     </p>
+                    {c.kind === 'moved' && (
+                      <p className="text-caption text-text-2">
+                        {t('movedPlaces', { from: tp(c.from), to: tp(c.to) })}
+                      </p>
+                    )}
                   </li>
                 ),
               )}

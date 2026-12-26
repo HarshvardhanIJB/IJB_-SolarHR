@@ -165,9 +165,19 @@ BEGIN
     OR NEW.person_id IS DISTINCT FROM OLD.person_id THEN
     RAISE EXCEPTION 'an onboarding case cannot change whose it is' USING ERRCODE = 'check_violation';
   END IF;
-  -- A cancelled case is reopened only while its joining has been put back to preparing.
+  -- A cancelled case is reopened only by the undo of the "did not join" that cancelled it: its
+  -- joining is back to preparing and the last mark or undo on it is a mark that closed the case.
   IF OLD.status = 'cancelled' AND NEW.status IS DISTINCT FROM OLD.status
-    AND NOT EXISTS (SELECT 1 FROM joinings j WHERE j.case_id = OLD.id AND j.status = 'preparing') THEN
+    AND NOT EXISTS (
+      SELECT 1 FROM joinings j
+      CROSS JOIN LATERAL (
+        SELECT e.kind, e.detail FROM joining_events e
+        WHERE e.joining_id = j.id AND e.kind IN ('did_not_join', 'did_not_join_undone')
+        ORDER BY e.created_at DESC LIMIT 1
+      ) latest
+      WHERE j.case_id = OLD.id AND j.status = 'preparing'
+        AND latest.kind = 'did_not_join' AND latest.detail->>'caseCancelled' = 'true'
+    ) THEN
     RAISE EXCEPTION 'a cancelled onboarding case cannot be reopened' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;

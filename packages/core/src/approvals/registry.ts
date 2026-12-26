@@ -94,6 +94,12 @@ export interface ApprovalEntityDef {
    * system (`withdrawRequestAsSystem`). Off by default: every other type refuses it.
    */
   systemWithdrawable?: boolean;
+  /**
+   * Runs before an approval at any step is recorded, after the engine's own checks; `session` is
+   * the person deciding. Throwing refuses that approval. For a condition of the module's own on
+   * what an approver must have done first.
+   */
+  beforeApprove?: ApprovalOutcomeHandler;
   onApproved?: ApprovalOutcomeHandler;
   onRejected?: ApprovalOutcomeHandler;
   onSentBack?: ApprovalOutcomeHandler;

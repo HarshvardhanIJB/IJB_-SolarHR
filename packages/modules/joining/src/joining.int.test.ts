@@ -26,6 +26,7 @@ import {
   type TestStaff,
 } from '@solarhr/module-recruitment/testing';
 import { issueAppointmentLetter, withdrawOffer } from '@solarhr/module-offers';
+import { cancelCase } from '@solarhr/module-onboarding';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
 import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
 import {
@@ -1218,7 +1219,7 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     ).toEqual([{ status: 'cancelled' }]);
 
     expect(await code(undo(hr))).toBe('errors.joining.sameUser');
-    await markedOn(addDays(TODAY, -2));
+    await markedOn(addDays(TODAY, -15));
     expect(await code(undo(hr2))).toBe('errors.joining.undoTooLate');
     // The next day is still in time.
     await markedOn(addDays(TODAY, -1));
@@ -1239,7 +1240,22 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     await move(ours);
     expect(await code(undo(hr2))).toBe('errors.offers.seatTaken');
     expect(await openTasks()).toHaveLength(0);
+    // One only sent to someone else is a live offer too.
+    const setState = (state: string) =>
+      q(`update offers set state = $2 where id = $1`, [other.offerId, state]);
+    await setState('sent');
+    expect(await code(undo(hr2))).toBe('errors.offers.seatTaken');
+    await setState('accepted');
     await move(theirs);
+    // Someone else's joining on the seat stands in the way on its own.
+    const seatOfJoining = async (positionId: unknown) => {
+      await q('alter table joinings disable trigger joinings_guard');
+      await q(`update joinings set position_id = $2 where id = $1`, [other.joiningId, positionId]);
+      await q('alter table joinings enable trigger joinings_guard');
+    };
+    await seatOfJoining(ours);
+    expect(await code(undo(hr2))).toBe('errors.joining.seatTaken');
+    await seatOfJoining(theirs);
 
     await undo(hr2);
     expect(await offer()).toMatchObject({ state: 'accepted', did_not_join_on: null });
@@ -1263,6 +1279,16 @@ describe.skipIf(!gate.available)('joining (database)', () => {
       markedByName: 'Hana Demo-Prep',
       undoneByName: 'Hema Demo-Check',
     });
+    // A case HR had cancelled themselves stays cancelled through a mark and its undo.
+    await as(hr, (s) => cancelCase(s, j.caseId, 'Cancelled by HR for another reason.'));
+    await mark();
+    await undo(hr2);
+    expect(await one(`select status from onboarding_cases where id = $1`, [j.caseId])).toEqual({
+      status: 'cancelled',
+    });
+    await expect(
+      q(`update onboarding_cases set status = 'open' where id = $1`, [j.caseId]),
+    ).rejects.toThrow();
     // Left as a no-show for the tests that follow.
     await mark();
   });

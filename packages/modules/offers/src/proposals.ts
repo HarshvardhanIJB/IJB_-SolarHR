@@ -50,14 +50,7 @@ import {
   type StructureUse,
   type WageProblem,
 } from './compute';
-import {
-  buildLetterSource,
-  figureFacts,
-  hashSource,
-  openWording,
-  sealSource,
-  versionFigures,
-} from './source';
+import { buildLetterSource, hashSource, openWording, sealSource } from './source';
 import {
   addDays,
   diffVersions,
@@ -357,27 +350,7 @@ export async function evaluateDraft(
   requirePermission(s, p['offers.offer.manage']);
   const app = await loadApplication(s, applicationId, p['offers.offer.manage']);
   const today = await sessionToday(s);
-  const checked = await evaluateFor(s, app, raw, today);
-  const { evaluation, annual, current } = checked;
-  const problems = [...checked.problems];
-  // A draft's rewording is checked against what is being typed, not only what was saved.
-  const offer = await loadOfferByApplication(s, applicationId, p['offers.offer.manage']);
-  const draft = offer ? await currentVersion(s, offer) : null;
-  if (draft?.wordingEnc && evaluation.breakdown) {
-    const figures = await versionFigures(
-      s,
-      draft,
-      figureFacts({
-        annualPayPaise: annual,
-        breakdown: toStored(evaluation.breakdown),
-        joiningDate: checked.input.joiningDate,
-        validUntil: checked.validUntil,
-        probationMonths: evaluation.terms.probationMonths,
-        noticeDays: evaluation.terms.noticeDays,
-      }),
-    );
-    if (figures.some((f) => f.verdict === 'refused')) problems.push('wording_figures');
-  }
+  const { evaluation, problems, annual, current } = await evaluateFor(s, app, raw, today);
   const peers = hasPermission(s.actor, 'compensation.pay.read')
     ? await comparePeers(s, evaluation.seat.gradeCode, evaluation.bandPlace)
     : null;
@@ -630,15 +603,12 @@ export async function saveProposal(
       });
     }
   }
-  const figures = await versionFigures(s, versionRow);
   return {
     offerId: offer.id,
     versionId: versionRow.id,
     versionNo: versionRow.versionNo,
     newVersion,
-    problems: figures.some((f) => f.verdict === 'refused')
-      ? [...checked.problems, 'wording_figures']
-      : checked.problems,
+    problems: checked.problems,
   };
 }
 
@@ -761,20 +731,6 @@ export async function submitProposal(
     probationMonths: evaluation.terms.probationMonths,
     noticeDays: evaluation.terms.noticeDays,
   };
-  const figures = breakdown
-    ? await versionFigures(
-        s,
-        frozenVersion,
-        figureFacts({
-          annualPayPaise: annual,
-          breakdown,
-          joiningDate: version.joiningDate,
-          validUntil: version.validUntil,
-          probationMonths: evaluation.terms.probationMonths,
-          noticeDays: evaluation.terms.noticeDays,
-        }),
-      )
-    : [];
   const problems = submitProblems({
     wageOk: evaluation.wage.ok,
     hasStructure: evaluation.structure !== null && evaluation.breakdown !== null,
@@ -785,7 +741,6 @@ export async function submitProposal(
     validUntil: version.validUntil,
     today,
     maxValidityDays: (await getSettings(s))?.maxValidityDays,
-    refusedFigures: figures.filter((f) => f.verdict === 'refused').length,
   });
   if (problems.length > 0) throw new OfferSubmitError(problems, evaluation.wage.problems);
 

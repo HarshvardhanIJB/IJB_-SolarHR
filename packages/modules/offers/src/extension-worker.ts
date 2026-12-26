@@ -1,6 +1,8 @@
-import { and, eq } from '@solarhr/db/orm';
+import { and, desc, eq } from '@solarhr/db/orm';
 import {
   applications,
+  jobOpenings,
+  offerEvents,
   offerExtensions,
   offers,
   offerVersions,
@@ -16,17 +18,15 @@ import {
   withScope,
 } from '@solarhr/core';
 import { createSigningRequest } from '@solarhr/core/esign';
-import { generateDocument } from '@solarhr/core/templates';
-import { orgToday } from './context';
+import { generateDocument, type PrintedAs } from '@solarhr/core/templates';
 import {
   factsOf,
   LETTER_MAX_ATTEMPTS,
-  offerMergeData,
   sha256Of,
   type LetterDeps,
   type LetterOutcome,
 } from './letter';
-import { messageCandidate, notifyQuietly, offerEvents, offerLink } from './notify';
+import { messageCandidate, notifyQuietly, offerEvents as notices, offerLink } from './notify';
 import {
   OFFER_LETTER_DOCUMENT_TYPE,
   OFFER_LETTER_TEMPLATE,
@@ -80,25 +80,32 @@ export async function processExtension(
         extendedUntil: mine.toDate,
       });
       if (!legalEntityId) throw new NotFoundError('errors.offers.noLegalEntity');
-      const frozen = version.letterSourceEnc
-        ? await openSource(orgId, version.letterSourceEnc)
-        : null;
-      if (frozen && hashSource(frozen) !== version.letterHash)
+      // Only the approved letter is printed again, never today's template with today's facts.
+      if (!version.letterSourceEnc) throw new ConflictError('errors.offers.extension.notFrozen');
+      const frozen = await openSource(orgId, version.letterSourceEnc);
+      if (hashSource(frozen) !== version.letterHash)
         throw new ConflictError('errors.offers.letterChanged');
+      const [first] = await s.tx
+        .select({ detail: offerEvents.detail })
+        .from(offerEvents)
+        .where(and(eq(offerEvents.versionId, version.id), eq(offerEvents.kind, 'letter_ready')))
+        .orderBy(desc(offerEvents.createdAt))
+        .limit(1);
+      const printedAs = (first?.detail as { printedAs?: PrintedAs } | undefined)?.printedAs;
+      if (!printedAs || !version.letterDocumentId)
+        throw new ConflictError('errors.offers.extension.notFrozen');
       const generated = await generateDocument(
         s,
         {
           templateKey: OFFER_LETTER_TEMPLATE,
-          // The approved values, with the approved new date.
-          data: frozen ? { ...frozen.data, validUntil: mine.toDate } : offerMergeData(facts),
-          ...(frozen
-            ? {
-                content: {
-                  templateVersionId: frozen.templateVersionId,
-                  bodyHtml: frozen.bodyHtml,
-                },
-              }
-            : {}),
+          // The approved values, number, issue date and letterhead: only the validity date moves.
+          data: { ...frozen.data, validUntil: mine.toDate },
+          content: {
+            templateVersionId: frozen.templateVersionId,
+            bodyHtml: frozen.bodyHtml,
+            as: printedAs,
+          },
+          documentId: version.letterDocumentId,
           legalEntityId,
           departmentId: offer.departmentId,
           ownerEntityType: OFFER_OWNER_TYPE,
@@ -106,7 +113,6 @@ export async function processExtension(
           subjectUserId: offer.candidateUserId,
           title: `Offer letter · version ${version.versionNo} · open until ${mine.toDate}`,
           documentTypeKey: OFFER_LETTER_DOCUMENT_TYPE,
-          issueDate: await orgToday(s.tx, orgId, (deps.now ?? (() => new Date()))()),
           revealSensitive: true,
         },
         deps,
@@ -186,7 +192,7 @@ export async function processExtension(
         .where(eq(applications.id, offer.applicationId));
       await notifyQuietly(
         s,
-        offerEvents.extended,
+        notices.extended,
         [offer.candidateUserId],
         {
           companyName: org?.name ?? '',
@@ -212,9 +218,55 @@ export async function processExtension(
       .update(offerExtensions)
       .set({ status: gone ? 'cancelled' : giveUp ? 'failed' : 'approved' })
       .where(eq(offerExtensions.id, mine.id));
-    console.warn(`[offers] extension ${mine.id} failed: ${(error as Error).name}`);
+    console.warn(
+      `[offers] extension ${mine.id} failed: ${(error as Error).name} ${(error as { code?: string }).code ?? ''}`,
+    );
+    if (!gone && giveUp) await reportExtensionFailure(db, mine);
     return gone ? 'skipped' : giveUp ? 'failed' : 'retry';
   }
+}
+
+/**
+ * An approved new date that could not be printed: the people who asked for it are told, and it
+ * stands on the offer's history. Without this the offer would simply run out on its old date.
+ */
+export async function reportExtensionFailure(
+  db: Database,
+  extension: typeof offerExtensions.$inferSelect,
+): Promise<void> {
+  await withScope(db, systemActor(extension.orgId), async (s) => {
+    const [offer] = await s.tx.select().from(offers).where(eq(offers.id, extension.offerId));
+    if (!offer) return;
+    await addEvent(s, {
+      offerId: offer.id,
+      versionId: extension.versionId,
+      kind: 'extension_failed',
+      actorKind: 'system',
+      detail: { to: extension.toDate },
+    });
+    await s.audit({
+      action: 'offers.extension.fail',
+      entityType: AUDIT.extension,
+      entityId: extension.id,
+      metadata: { offerId: offer.id, to: extension.toDate },
+    });
+    const [app] = await s.tx
+      .select({ name: applications.fullName, title: jobOpenings.publicTitle })
+      .from(applications)
+      .innerJoin(jobOpenings, eq(jobOpenings.id, applications.openingId))
+      .where(eq(applications.id, offer.applicationId));
+    await notifyQuietly(
+      s,
+      notices.extensionDecided,
+      [extension.createdBy, offer.createdBy],
+      {
+        candidateName: app?.name ?? '',
+        openingTitle: app?.title ?? '',
+        outcome: 'approved but the new letter could not be made, so the old date still stands',
+      },
+      `/staff/hiring/offers/${offer.applicationId}`,
+    );
+  });
 }
 
 async function message(

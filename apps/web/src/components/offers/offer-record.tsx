@@ -223,7 +223,14 @@ export function OfferRecord({
     ...(e.note ? { body: e.note } : e.kind === 'message_refused' ? { body: refusalBody(e) } : {}),
     tone: ['accepted', 'approved'].includes(e.kind)
       ? ('positive' as const)
-      : ['declined', 'rejected', 'withdrawn', 'expired', 'did_not_join'].includes(e.kind)
+      : [
+            'declined',
+            'rejected',
+            'withdrawn',
+            'expired',
+            'did_not_join',
+            'extension_failed',
+          ].includes(e.kind)
         ? ('negative' as const)
         : ('neutral' as const),
   }));
@@ -258,7 +265,8 @@ export function OfferRecord({
           </Banner>
         )}
         {offer.extension &&
-          ['pending', 'approved', 'rendering', 'failed'].includes(offer.extension.status) && (
+          ['pending', 'approved', 'rendering', 'failed'].includes(offer.extension.status) &&
+          (offer.state === 'sent' || offer.state === 'expired') && (
             <Banner
               tone={offer.extension.status === 'failed' ? 'negative' : 'warning'}
               title={t(

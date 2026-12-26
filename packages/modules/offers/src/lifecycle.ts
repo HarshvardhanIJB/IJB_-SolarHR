@@ -180,7 +180,9 @@ export async function runOfferSweep(
         if (outcome === 'reminded') result.reminded += 1;
       } catch (error) {
         result.errors += 1;
-        console.warn(`[offers] sweep failed for an offer: ${(error as Error).name}`);
+        console.warn(
+          `[offers] sweep failed for offer ${row.id}: ${(error as Error).name} ${(error as { code?: string }).code ?? ''}`,
+        );
       }
     }
   }

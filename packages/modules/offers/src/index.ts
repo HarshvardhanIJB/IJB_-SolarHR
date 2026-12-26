@@ -27,6 +27,7 @@ export * from './settings';
 export * from './wording';
 export * from './figures';
 export * from './wording-service';
+export { requireFiguresRead } from './figure-reads';
 export {
   extensionInput,
   EXTENSION_LIMIT_DAYS,

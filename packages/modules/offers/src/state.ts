@@ -184,8 +184,7 @@ export type SubmitProblem =
   | 'joining_in_past'
   | 'validity_in_past'
   | 'validity_after_joining'
-  | 'validity_too_long'
-  | 'wording_figures';
+  | 'validity_too_long';
 
 /**
  * What stops a proposal from being submitted. A proposal that fails the wage rule can never be
@@ -203,8 +202,6 @@ export function submitProblems(input: {
   today: string;
   /** The company's longest validity in days; left out or null, there is none. */
   maxValidityDays?: number | null | undefined;
-  /** Figures in the reworded letter that disagree with the proposal. */
-  refusedFigures?: number | undefined;
 }): SubmitProblem[] {
   const problems: SubmitProblem[] = [];
   if (!input.hasStructure) problems.push('no_structure');
@@ -222,7 +219,6 @@ export function submitProblems(input: {
   if (input.validUntil > input.joiningDate) problems.push('validity_after_joining');
   if (input.maxValidityDays && input.validUntil > addDays(input.today, input.maxValidityDays))
     problems.push('validity_too_long');
-  if (input.refusedFigures) problems.push('wording_figures');
   return problems;
 }
 

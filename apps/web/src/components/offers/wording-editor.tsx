@@ -22,6 +22,13 @@ interface Row {
   block: WordingBlock;
 }
 
+/** Unsaved words, kept by the builder while another tab is open. */
+export interface UnsavedWording {
+  draft: WordingDraft;
+  rows: Row[];
+  figures: Figure[];
+}
+
 /**
  * The words of this offer's letter, paragraph by paragraph. The table of pay and dates, the
  * signature and the annexure are shown but cannot be changed; merge fields are written as
@@ -30,20 +37,26 @@ interface Row {
 export function WordingEditor({
   applicationId,
   onSaved,
+  unsaved,
+  onDirty,
 }: {
   applicationId: string;
   onSaved: () => void;
+  unsaved: { current: UnsavedWording | null };
+  /** While true the proposal is neither saved nor submitted: the words would be left behind. */
+  onDirty: (dirty: boolean) => void;
 }) {
   const t = useTranslations('offers.wording');
   const tp = loose(useTranslations('offers.wording.parts'));
   const errorText = useOffersError();
-  const [draft, setDraft] = useState<WordingDraft | null>(null);
-  const [rows, setRows] = useState<Row[]>([]);
-  const [dirty, setDirty] = useState(false);
-  const [figures, setFigures] = useState<Figure[]>([]);
+  const [kept] = useState(() => unsaved.current);
+  const [draft, setDraft] = useState<WordingDraft | null>(kept?.draft ?? null);
+  const [rows, setRows] = useState<Row[]>(kept?.rows ?? []);
+  const [dirty, setDirty] = useState(kept !== null);
+  const [figures, setFigures] = useState<Figure[]>(kept?.figures ?? []);
   const [confirmReset, setConfirmReset] = useState(false);
   const [focus, setFocus] = useState<number | null>(null);
-  const nextId = useRef(0);
+  const nextId = useRef(Math.max(-1, ...(kept?.rows.map((r) => r.id) ?? [])) + 1);
   const inputs = useRef(new Map<number, HTMLTextAreaElement>());
 
   const load = trpc.offers.wording.load.useMutation();
@@ -61,7 +74,11 @@ export function WordingEditor({
       { applicationId },
       { onSuccess: show, onError: (e) => toast({ title: errorText(e), tone: 'negative' }) },
     );
-  const started = useRef(false);
+  useEffect(() => {
+    unsaved.current = dirty && draft ? { draft, rows, figures } : null;
+    onDirty(dirty);
+  }, [dirty, draft, rows, figures, unsaved, onDirty]);
+  const started = useRef(kept !== null);
   useEffect(() => {
     if (started.current) return;
     started.current = true;
@@ -125,10 +142,7 @@ export function WordingEditor({
       {
         onSuccess: (result) => {
           setFigures(result.figures);
-          if (!result.saved) {
-            toast({ title: t('refused'), tone: 'negative' });
-            return;
-          }
+          setDirty(false);
           toast({ title: t('saved'), tone: 'positive' });
           read();
           onSaved();

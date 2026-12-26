@@ -1,5 +1,5 @@
-import { and, eq, inArray, ne } from '@solarhr/db/orm';
-import { appointmentLetters, offers } from '@solarhr/db';
+import { and, desc, eq, inArray, ne } from '@solarhr/db/orm';
+import { appointmentLetters, offerEvents, offers } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { requirePermission, requireStaff, sessionToday, userNames } from './context';
 import { closeExtensions } from './extensions';
@@ -102,7 +102,8 @@ export async function undoDidNotJoin(
         eq(offers.orgId, s.actor.orgId),
         eq(offers.positionId, offer.positionId),
         ne(offers.id, offer.id),
-        inArray(offers.state, ['accepted', 'withdrawal_pending']),
+        // One already with another candidate counts: two live offers for one seat otherwise.
+        inArray(offers.state, ['sent', 'revision_requested', 'accepted', 'withdrawal_pending']),
       ),
     )
     .limit(1);
@@ -121,11 +122,24 @@ export async function undoDidNotJoin(
   const reopened = [...input.reopened, 'the accepted offer'];
   const names = await userNames(s.tx, s.actor.orgId, [offer.didNotJoinBy, userId]);
   const markedByName = (offer.didNotJoinBy && names.get(offer.didNotJoinBy)) || null;
+  const [mark] = await s.tx
+    .select({ detail: offerEvents.detail })
+    .from(offerEvents)
+    .where(and(eq(offerEvents.offerId, offer.id), eq(offerEvents.kind, 'did_not_join')))
+    .orderBy(desc(offerEvents.createdAt))
+    .limit(1);
+  const lettersLeft = Number(
+    (mark?.detail as { appointmentsCancelled?: number } | undefined)?.appointmentsCancelled ?? 0,
+  );
   await addEvent(s, {
     offerId: offer.id,
     versionId: offer.acceptedVersionId,
     kind: 'did_not_join_undone',
-    note: `${input.reason} Reopened: ${reopened.join(', ')}.`,
+    note: `${input.reason} Reopened: ${reopened.join(', ')}.${
+      lettersLeft > 0
+        ? ' The appointment letter cancelled then stays cancelled: issue it again.'
+        : ''
+    }`,
     detail: { reopened, markedBy: markedByName },
   });
   await s.audit({

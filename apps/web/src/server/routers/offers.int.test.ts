@@ -70,6 +70,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.offers.wording.save({ applicationId: ID, wording: { blocks: [] } }),
   'offers.wording.reset': (c) => c.offers.wording.reset({ applicationId: ID }),
   'offers.wording.review': (c) => c.offers.wording.review({ offerId: ID }),
+  'offers.wording.figuresRead': (c) => c.offers.wording.figuresRead({ offerId: ID, versionNo: 1 }),
 };
 
 const candidatePaths = Object.keys(calls).filter((p) => p.startsWith('offers.candidate.'));

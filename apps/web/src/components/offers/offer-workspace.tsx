@@ -128,6 +128,7 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
           {o.approval && showDecision && (
             <DecisionBar>
               <ApprovalDecisionBar
+                {...(o.figuresToRead ? { approveBlocked: t('readFiguresFirst') } : {})}
                 texts={approvalTexts}
                 requestId={o.approval.requestId}
                 onDecided={() => void utils.offers.invalidate()}

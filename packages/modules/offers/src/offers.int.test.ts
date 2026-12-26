@@ -36,6 +36,7 @@ import {
   acceptOffer,
   declineOffer,
   evaluateDraft,
+  confirmTypedFigures,
   getLetterLink,
   getMyOffer,
   getMyOfferLetter,
@@ -200,6 +201,22 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     ...extra,
   });
 
+  /** The approver's "I have read the typed figures", for whichever request this is. */
+  const tick = async (who: TestStaff | string, requestId: string) => {
+    const [target] = await q<{ offer_id: string; version_no: number }>(
+      `select v.offer_id, v.version_no from approval_requests r
+         join offer_versions v on v.id = r.entity_id
+            or v.id in (select version_id from offer_extensions x where x.id = r.entity_id)
+        where r.id = $1`,
+      [requestId],
+    );
+    if (target) {
+      await as(who, (s) =>
+        confirmTypedFigures(s, target.offer_id, { versionNo: target.version_no }),
+      );
+    }
+  };
+
   /** The decisions of a request, one approver per step, until nothing is left. */
   const approveFully = async (requestId: string) => {
     const approvers: (TestStaff | string)[] = [approver, director];
@@ -212,6 +229,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       let done = false;
       for (const who of approvers) {
         try {
+          await tick(who, requestId);
           await as(who, (s) => approveRequest(s, requestId));
           done = true;
           break;
@@ -1127,10 +1145,11 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       expect.arrayContaining(['table', 'signature', 'annexure']),
     );
 
-    const refused = await save(id, await blocksWith(id, 'Your annual salary will be ₹9,00,000.'));
-    expect(refused.saved).toBe(false);
-    expect(refused.figures).toMatchObject([{ kind: 'money', verdict: 'refused', about: 'pay' }]);
-    expect((await versionRow(wordingOffer)).wording_enc).toBeNull();
+    const typed = await save(id, await blocksWith(id, 'Your annual salary will be ₹9,00,000.'));
+    expect(typed.figures).toMatchObject([
+      { kind: 'money', differs: true, proposal: { term: 'annualPay', value: INSIDE } },
+    ]);
+    await as(maker, (s) => resetWording(s, id));
 
     const blocks = await blocksWith(id);
     expect(
@@ -1167,8 +1186,9 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     await as(maker, (s) => resetWording(s, id));
 
     const saved = await save(id, await blocksWith(id, BONUS));
-    expect(saved).toMatchObject({ saved: true, edited: true });
-    expect(saved.figures).toMatchObject([{ kind: 'money', verdict: 'flagged', about: null }]);
+    expect(saved.edited).toBe(true);
+    // The bonus and its "one-time": both typed, both listed.
+    expect(saved.figures.map((f) => f.text)).toEqual(['one', '₹50,000']);
     const row = await versionRow(wordingOffer);
     expect(String(row.wording_enc)).not.toContain('bonus');
     expect(row.wording_by).toBe(maker.id);
@@ -1190,7 +1210,21 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       agreeing,
       BONUS,
     ]);
-    expect(read.figures.map((f) => f.verdict)).toEqual(['flagged', 'flagged']);
+    expect(read.figures.map((f) => [f.text, f.differs])).toEqual([
+      ['₹7,00,000', false],
+      ['one', false],
+      ['₹50,000', true],
+    ]);
+    expect(read.figuresToRead).toBe(true);
+    // No approval counts until this approver says they read them.
+    expect(await codeOf(as(approver, (s) => approveRequest(s, first.approvalRequestId)))).toBe(
+      'errors.offers.figuresUnread',
+    );
+    await tick(director, first.approvalRequestId);
+    // Someone else's tick is not theirs.
+    expect(await codeOf(as(approver, (s) => approveRequest(s, first.approvalRequestId)))).toBe(
+      'errors.offers.figuresUnread',
+    );
     expect(read.html).toContain('one-time joining bonus');
     expect(await codeOf(as(reader, (s) => getOfferWording(s, wordingOffer)))).toBe(
       'errors.core.accessDenied',
@@ -1208,17 +1242,27 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     );
     const next = await as(maker, (s) => saveProposal(s, id, input(rupees(720_000))));
     expect(next.versionNo).toBe(2);
-    expect(next.problems).toContain('wording_figures');
+    expect(next.problems).toEqual([]);
     const carried = await as(maker, (s) => loadWording(s, id));
     expect(carried.edited).toBe(true);
     expect(carried.blocks.some((b) => b.kind === 'text' && b.text === BONUS)).toBe(true);
-    const error = (await errorOf(as(maker, (s) => submitProposal(s, id)))) as OfferSubmitError;
-    expect(error.problems).toEqual(['wording_figures']);
+    // The carried pay figure now disagrees, and is shown as disagreeing.
+    expect(carried.figures.find((f) => f.text === '₹7,00,000')?.differs).toBe(true);
 
     const fixed = (await blocksWith(id)).filter((b) => !(b.kind === 'text' && b.text === agreeing));
-    expect((await save(id, fixed)).saved).toBe(true);
+    await save(id, fixed);
     const second = await as(maker, (s) => submitProposal(s, id));
-    await approveFully(second.approvalRequestId);
+    await tick(approver, second.approvalRequestId);
+    await as(approver, (s) => approveRequest(s, second.approvalRequestId));
+    const after = await as(approver, (s) => getOfferWording(s, wordingOffer));
+    expect(after.figuresToRead).toBe(false);
+    expect(after.figuresReadBy).toEqual(['Anil Demo-Approver']);
+    const [record] = await q<{ metadata: unknown }>(
+      `select metadata from audit_log where action = 'offers.version.figures_read'
+        order by occurred_at desc limit 1`,
+    );
+    expect(record!.metadata).toMatchObject({ count: 2, differing: 1 });
+    expect(JSON.stringify(record)).not.toContain('50,000');
   });
 
   it('prints, sends and signs exactly what was approved', async () => {
@@ -1335,8 +1379,18 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(await codeOf(ask(maker, addDays(TODAY, 18)))).toBe('errors.offers.expired');
     await until(VALID);
 
+    // An offer approved before letters were frozen is not printed again with today's wording.
+    const frozen = await versionRow(offerId);
+    await tampered(`update offer_versions set letter_source_enc = null where id = $1`, [frozen.id]);
+    expect(await codeOf(ask(maker, addDays(TODAY, 18)))).toBe('errors.offers.extension.notFrozen');
+    await tampered(`update offer_versions set letter_source_enc = $2 where id = $1`, [
+      frozen.id,
+      frozen.letter_source_enc,
+    ]);
+    const firstText = await letterText(frozen.letter_document_id);
+
     const before = await as(maker, (s) => getOfferById(s, offerId));
-    const seen = await getMyOffer(t.client.db, await asCandidate('extend'), offerId);
+    const seen = await getMyOfferLetter(t.client.db, await asCandidate('extend'), offerId, deps());
     // Asked by someone who holds the approver's role: they still cannot decide it themselves.
     const asked = await ask(approver, addDays(TODAY, 18));
     expect(await codeOf(ask(maker, addDays(TODAY, 19)))).toBe(
@@ -1352,6 +1406,23 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     );
     await until(VALID);
     await as('hradmin', (s) => approveRequest(s, asked.approvalRequestId));
+    // The standard letter is changed while the new date waits to be printed.
+    await q(
+      `update document_template_versions set status = 'retired', retired_at = now()
+        where status = 'published' and template_id =
+          (select id from document_templates where org_id = $1 and key = 'offers_offer_letter')`,
+      [t.orgId],
+    );
+    await q(
+      `insert into document_template_versions
+         (org_id, template_id, version_no, status, subject, body_html, fields, options, published_at)
+       select org_id, template_id, version_no + 1, 'published', subject,
+              body_html || '<p>Changed while the extension waited.</p>', fields, options, now()
+         from document_template_versions where template_id =
+          (select id from document_templates where org_id = $1 and key = 'offers_offer_letter')
+        order by version_no desc limit 1`,
+      [t.orgId],
+    );
     // Still sent and still readable while the worker prints, even once the old date has passed.
     await runOfferSweep(t.client.db, { now: at(addDays(VALID, 1)) });
     expect((await getMyOffer(t.client.db, await asCandidate('extend'), offerId)).state).toBe(
@@ -1362,7 +1433,20 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     const after = await getMyOffer(t.client.db, await asCandidate('extend'), offerId);
     expect(after.validUntil).toBe(addDays(TODAY, 18));
     expect(after.extendedFrom).toBe(VALID);
-    expect(after.letterRef).not.toBe(seen.letterRef);
+    const reread = await getMyOfferLetter(
+      t.client.db,
+      await asCandidate('extend'),
+      offerId,
+      deps(),
+    );
+    expect(reread.letterRef).not.toBe(seen.letterRef);
+    // The reissued letter is the approved one: same words, number and date of issue.
+    const text = await letterText((await versionRow(offerId)).letter_document_id);
+    expect(text).not.toContain('Changed while the extension waited');
+    const ref = /Ref: (\S+)/.exec(firstText)![1]!;
+    expect(text).toContain(`Ref: ${ref}`);
+    expect(text).toContain(/Date: (\d+ \w+ \d{4})/.exec(firstText)![0]);
+    expect(text).not.toBe(firstText);
     const [old] = await q<{ status: string; cancel_reason: string }>(
       `select * from signing_requests where id = $1`,
       [seen.letterRef],
@@ -1370,45 +1454,50 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     expect(old!.status).toBe('cancelled');
     expect(JSON.stringify(old)).toContain('replaced');
     expect(
-      await offerForSigningRequest(t.client.db, await asCandidate('extend'), seen.letterRef!),
+      await offerForSigningRequest(t.client.db, await asCandidate('extend'), seen.letterRef),
     ).toEqual({ offerId });
     expect(
-      await offerForSigningRequest(t.client.db, await asCandidate('wording'), seen.letterRef!),
+      await offerForSigningRequest(t.client.db, await asCandidate('wording'), seen.letterRef),
     ).toBeNull();
     const view = await as(maker, (s) => getOfferById(s, offerId));
     expect(view.versions[0]!.validUntil).toBe(addDays(TODAY, 18));
     expect(view.versions[0]!.extendedFrom).toBe(before.versions[0]!.validUntil);
     expect(view.events.map((e) => e.kind)).toContain('extended');
+    // Signing wants the new letter opened: no reference, or the old one, is refused.
+    expect(await codeOf(accept('extend', offerId))).toBe('errors.offers.letterUnread');
     expect(await codeOf(accept('extend', offerId, { letterRef: seen.letterRef }))).toBe(
       'errors.offers.letterReplaced',
     );
     // The old date passes without expiring it; the new one holds.
     expect((await runOfferSweep(t.client.db, { now: at(addDays(VALID, 1)) })).errors).toBe(0);
     expect((await as(maker, (s) => getOfferById(s, offerId))).state).toBe('sent');
-    await accept('extend', offerId, { letterRef: after.letterRef });
+    await accept('extend', offerId, { letterRef: reread.letterRef });
   });
 
-  it('will not lengthen a letter whose typed words name the old date', async () => {
+  it('has the approver of a new date read a typed old date before approving', async () => {
     const id = apps.dated!.id;
     await as(maker, (s) => saveProposal(s, id, input()));
     const [y, m, d] = VALID.split('-');
-    // Said without "accept" or "sign", so only the date itself gives it away.
     const dated = `We would like to hear from you before ${d}/${m}/${y}.`;
-    expect((await save(id, await blocksWith(id, dated))).saved).toBe(true);
+    await save(id, await blocksWith(id, dated));
     const { approvalRequestId, offerId } = await as(maker, (s) => submitProposal(s, id));
     await approveFully(approvalRequestId);
     expect((await sweep()).failed).toBe(0);
     await as(maker, (s) => sendOffer(s, offerId, deps()));
-    expect(
-      await codeOf(
-        as(maker, (s) =>
-          requestExtension(s, offerId, {
-            validUntil: addDays(TODAY, 18),
-            reason: 'Waiting for a relieving letter.',
-          }),
-        ),
-      ),
-    ).toBe('errors.offers.extension.wordingDate');
+    const asked = await as(maker, (s) =>
+      requestExtension(s, offerId, {
+        validUntil: addDays(TODAY, 18),
+        reason: 'Waiting for a relieving letter.',
+      }),
+    );
+    // The tick given for the offer does not cover the new date.
+    expect(await codeOf(as(approver, (s) => approveRequest(s, asked.approvalRequestId)))).toBe(
+      'errors.offers.figuresUnread',
+    );
+    const read = await as(approver, (s) => getOfferWording(s, offerId));
+    expect(read.figures.find((f) => f.kind === 'date')).toMatchObject({ differs: true });
+    await tick(approver, asked.approvalRequestId);
+    await as(approver, (s) => approveRequest(s, asked.approvalRequestId));
   });
 
   it('takes a waiting extension out of the approver’s inbox when the offer is answered', async () => {

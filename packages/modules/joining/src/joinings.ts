@@ -18,6 +18,8 @@ import {
   ScopedSession,
   ValidationError,
 } from '@solarhr/core';
+import { isWeeklyOff, loadDirectory } from '@solarhr/module-attendance';
+import { holidaysAt } from '@solarhr/module-leave';
 import { cancelCase, listCases, reopenCase, type CaseSummary } from '@solarhr/module-onboarding';
 import { offerTermsFor, recordDidNotJoin, undoDidNotJoin } from '@solarhr/module-offers';
 import { getPositionAsOf } from '@solarhr/module-org';
@@ -34,7 +36,7 @@ import {
   trustedSession,
   type JoiningRow,
 } from './context';
-import { daysBetween, isTaskOverdue } from './logic';
+import { addDays, daysBetween, isTaskOverdue, withinUndoWindow } from './logic';
 import { colleaguesWithLogin, managerForSeat } from './lookup';
 import { joiningEvents, notifyQuietly, STAFF_LINKS } from './notify';
 import { joiningPermissions as p } from './permissions';
@@ -382,14 +384,18 @@ export async function markDidNotJoin(
     .set({ status: 'cancelled', updatedBy: s.actor.userId })
     .where(and(eq(joiningTasks.joiningId, row.id), eq(joiningTasks.status, 'open')))
     .returning({ id: joiningTasks.id, assignee: joiningTasks.assigneeUserId });
-  await cancelCase(delegated(s, ['onboarding.case.manage']), row.caseId, reason);
+  const caseCancelled = await cancelCase(
+    delegated(s, ['onboarding.case.manage']),
+    row.caseId,
+    reason,
+  );
   await recordDidNotJoin(delegated(s, ['offers.offer.manage']), row.applicationId, { reason });
-  // The day and the tasks closed here are what an undo goes by.
+  // The day, and what was closed here and not before, are what an undo goes by.
   await addEvent(s, {
     joiningId: row.id,
     kind: 'did_not_join',
     reason,
-    detail: { on: await sessionToday(s), tasks: cancelled.map((c) => c.id) },
+    detail: { on: await sessionToday(s), tasks: cancelled.map((c) => c.id), caseCancelled },
   });
   await auditJoining(
     s,
@@ -409,13 +415,45 @@ export async function markDidNotJoin(
   );
 }
 
-/** A mistake can be undone on the day it was made or the next (a late evening entry). */
-export const UNDO_DID_NOT_JOIN_DAYS = 1;
+/**
+ * The company's days off at the joining's place: the default roster's week and the published
+ * holidays.
+ */
+async function daysOff(
+  t: ScopedSession,
+  row: JoiningRow,
+  from: string,
+): Promise<(date: string) => boolean> {
+  const to = addDays(from, 40);
+  const place = {
+    legalEntityId: row.legalEntityId,
+    locationId: row.locationId,
+    stateCode: (row.facts as { stateCode?: string | null }).stateCode ?? null,
+  };
+  const directory = await loadDirectory(t, [], from, to);
+  const seat = {
+    ...place,
+    positionId: row.positionId,
+    departmentId: row.departmentId,
+    reportsToPositionId: null,
+    gradeId: '',
+    gradeCode: null,
+    locationCode: null,
+  };
+  const holidays = new Set(
+    (await holidaysAt(t, { from, to, ...place })).map((holiday) => holiday.date),
+  );
+  return (date) => {
+    const off = directory.rosterOf(row.personId, seat, date).offDays;
+    return holidays.has(date) || (off !== null && isWeeklyOff(date, off));
+  };
+}
 
 /**
  * Puts a joining marked "did not join" by mistake back to preparing. A second person does it, with
- * a reason, on that day or the next, and only while the seat is still free. The tasks closed by the
- * mark, the onboarding case and the offer are reopened; both names are on the record.
+ * a reason, on that day or the next working day, and only while the seat is still free. What the
+ * mark closed is reopened (a case HR had already cancelled stays cancelled); both names are on the
+ * record. Appointment letters it cancelled are issued again by hand.
  */
 export async function undoMarkDidNotJoin(
   s: ScopedSession,
@@ -433,17 +471,25 @@ export async function undoMarkDidNotJoin(
     .limit(1);
   if (!mark) throw new NotFoundError();
   if (mark.actorId === s.actor.userId) throw new ConflictError('errors.joining.sameUser');
-  const detail = (mark.detail ?? {}) as { on?: string; tasks?: string[] };
+  const detail = (mark.detail ?? {}) as {
+    on?: string;
+    tasks?: string[];
+    caseCancelled?: boolean;
+  };
   const today = await sessionToday(s);
-  if (!detail.on || daysBetween(detail.on, today) > UNDO_DID_NOT_JOIN_DAYS)
+  const t = trustedSession(s);
+  if (!detail.on || !withinUndoWindow(detail.on, today, await daysOff(t, row, detail.on)))
     throw new ConflictError('errors.joining.undoTooLate');
 
-  const t = trustedSession(s);
   const seat = await getPositionAsOf(
     t,
     row.positionId,
     row.joiningDate > today ? row.joiningDate : today,
-  ).catch(() => null);
+  ).catch((error: unknown) => {
+    // Only "there is no such seat now" reads as taken; anything else is a fault to see.
+    if (error instanceof NotFoundError) return null;
+    throw error;
+  });
   const [other] = await t.tx
     .select({ id: joinings.id })
     .from(joinings)
@@ -476,12 +522,13 @@ export async function undoMarkDidNotJoin(
           )
           .returning({ id: joiningTasks.id })
       : [];
-  await reopenCase(delegated(s, ['onboarding.case.manage']), row.caseId, reason);
+  if (detail.caseCancelled)
+    await reopenCase(delegated(s, ['onboarding.case.manage']), row.caseId, reason);
   // The offer adds itself to this list on its own history, when there was one to reopen.
   const reopened = [
     'the joining',
     `${tasks.length} task${tasks.length === 1 ? '' : 's'}`,
-    'the onboarding case',
+    ...(detail.caseCancelled ? ['the onboarding case'] : []),
   ];
   await undoDidNotJoin(delegated(s, ['offers.offer.manage']), row.applicationId, {
     reason,

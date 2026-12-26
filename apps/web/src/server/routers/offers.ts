@@ -6,6 +6,7 @@ import {
   acceptInput,
   acceptOffer,
   appointmentInput,
+  confirmTypedFigures,
   declineInput,
   declineOffer,
   evaluateDraft,
@@ -133,6 +134,12 @@ const wording = router({
   reset: authedProcedure
     .input(z.object({ applicationId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => resetWording(s, input.applicationId))),
+  /** The approver's tick that they read the typed figures. */
+  figuresRead: authedProcedure
+    .input(z.object({ offerId: id, versionNo: z.number().int().min(1) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => confirmTypedFigures(s, input.offerId, { versionNo: input.versionNo })),
+    ),
   /** The letter, its changes from the standard one and the typed figures, for the approver. */
   review: authedProcedure
     .input(z.object({ offerId: id, versionNo: z.number().int().min(1).optional() }))

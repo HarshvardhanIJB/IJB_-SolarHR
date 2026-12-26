@@ -121,14 +121,16 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   const accepted = o.state === 'accepted' || o.state === 'withdrawal_pending';
   const money = (n: number | bigint) => formatMoney(BigInt(n), { paise: 'auto' });
 
+  // A letter issued again with a new date is opened before it can be signed.
+  const mustRead = o.extendedFrom !== null && openedRef === null;
   const signatureReady = consent && (method === 'typed' ? typed.trim().length >= 2 : ink);
   const submitAccept = () => {
     accept.mutate({
       offerId,
       method,
       consentAccepted: true,
-      // The letter opened here, or else the one on screen: a reissued one is not signed unread.
-      letterRef: openedRef ?? o.letterRef,
+      // Only the letter opened here: the page never names one the candidate has not read.
+      ...(openedRef ? { letterRef: openedRef } : {}),
       ...(method === 'typed'
         ? { typedName: typed.trim() }
         : { drawnPng: pad.current?.toPngBase64() ?? '' }),
@@ -247,12 +249,19 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
         </Button>
       )}
 
+      {o.canRespond && mustRead && (
+        <p className="text-callout text-text-2" role="status">
+          {t('readFirst')}
+        </p>
+      )}
+
       {o.canRespond && (
         <div className="material fixed inset-x-3 bottom-[calc(16px+env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-[620px] flex-col gap-2 rounded-sheet border border-border p-3 shadow-modal sm:flex-row sm:items-center">
           <Button
             variant="primary"
             className="sm:flex-1"
             onClick={() => setDialog('accept')}
+            disabled={mustRead}
             data-testid="accept-offer"
           >
             {t('accept')}

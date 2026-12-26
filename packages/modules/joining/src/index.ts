@@ -15,7 +15,6 @@ export {
   listJoiners,
   markDidNotJoin,
   openJoining,
-  UNDO_DID_NOT_JOIN_DAYS,
   undoMarkDidNotJoin,
   postponeJoining,
   type JoinerFilter,

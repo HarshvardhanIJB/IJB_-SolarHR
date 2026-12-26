@@ -624,13 +624,20 @@ export async function refreshChecklist(
   return { added };
 }
 
-/** Closes a case (the offer was withdrawn, the person will not join). The reason is kept in history. */
-export async function cancelCase(s: ScopedSession, caseId: string, reason: string): Promise<void> {
+/**
+ * Closes a case (the offer was withdrawn, the person will not join). The reason is kept in history.
+ * Says whether this call closed it: false when it was already cancelled.
+ */
+export async function cancelCase(
+  s: ScopedSession,
+  caseId: string,
+  reason: string,
+): Promise<boolean> {
   const access = await staffAccess(s, caseId, p['onboarding.case.manage'], { lock: true });
   const text = reason.trim();
   if (text.length < 5 || text.length > 300)
     throw new ValidationError('errors.onboarding.reasonRequired');
-  if (access.row.status === 'cancelled') return;
+  if (access.row.status === 'cancelled') return false;
   await s.tx
     .update(onboardingCases)
     .set({ status: 'cancelled', updatedBy: s.actor.userId })
@@ -650,6 +657,7 @@ export async function cancelCase(s: ScopedSession, caseId: string, reason: strin
     { status: access.row.status },
     { status: 'cancelled' },
   );
+  return true;
 }
 
 /** Undoes a cancellation made by mistake: the case goes back to where it stood. */

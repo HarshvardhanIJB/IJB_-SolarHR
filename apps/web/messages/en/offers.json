@@ -74,6 +74,8 @@
     "useApproval": "Take the proposal back out of approval first.",
     "letterChanged": "The letter does not match what was approved, so it cannot be used. Make a new version.",
     "letterReplaced": "The letter was issued again while you were reading. Read the new one and sign it.",
+    "letterUnread": "Open the new letter before you accept.",
+    "figuresUnread": "Tick that you have read the figures typed into the letter, then approve.",
     "invalidWording": "The wording could not be read. Reload and try again.",
     "withdrawalPending": "A withdrawal of the offer is waiting for its decision. Decide it first.",
     "seatTaken": "Another offer for this seat has been accepted since.",
@@ -83,7 +85,7 @@
       "tooLong": "That is longer than the company allows an offer to stay open.",
       "afterJoining": "The offer must be open on or before the joining date.",
       "alreadyAsked": "A longer validity is already waiting.",
-      "wordingDate": "The letter's own wording names the old date. Make a new version instead."
+      "notFrozen": "This offer was approved before letters were kept as approved. Make a new version to change its date."
     },
     "wording": {
       "fixed_parts": "The table of pay and dates, the signature and the annexure must stay, in their order.",
@@ -101,6 +103,7 @@
   "workspace": {
     "subtitle": "{opening} · {number}",
     "back": "All offers",
+    "readFiguresFirst": "Read the typed figures and tick that you have, then approve.",
     "nothing": "There is no offer for this application yet."
   },
   "builder": {
@@ -162,7 +165,8 @@
       "wording": "Wording"
     },
     "letterFrame": "Preview of the offer letter",
-    "wordingNeedsDraft": "Save the draft first. Its wording can then be changed for this candidate only."
+    "wordingNeedsDraft": "Save the draft first. Its wording can then be changed for this candidate only.",
+    "wordingUnsaved": "The wording has unsaved changes: save it under Wording first."
   },
   "checks": {
     "band": {
@@ -196,8 +200,7 @@
       "not_in_offer_stage": "The candidate is not in the offer stage.",
       "no_approved_decision": "There is no approved hire decision."
     },
-    "validity_too_long": "The offer stays open longer than the company allows.",
-    "wording_figures": "A figure typed into the letter disagrees with the proposal. Change it under Wording."
+    "validity_too_long": "The offer stays open longer than the company allows."
   },
   "wage": {
     "WAGE_ADD_BACK": "Allowances left out of wages ({components}) go above the share the {regime} wage definition allows ({capSharePercent}% of total pay). The excess would count as wages, which this structure does not account for.",
@@ -417,7 +420,9 @@
     "extension_declined": "Longer validity turned down",
     "extended": "Letter issued again with a new date",
     "did_not_join": "Did not join",
-    "did_not_join_undone": "Did not join undone"
+    "did_not_join_undone": "Did not join undone",
+    "figures_read": "Typed figures read",
+    "extension_failed": "The letter with the new date could not be made"
   },
   "entry": {
     "open": "Offer",
@@ -510,6 +515,7 @@
       "withdrawn": "Withdrawn",
       "did_not_join": "Closed"
     },
+    "readFirst": "Open the new letter above; you can accept once you have.",
     "extendedTitle": "The date to reply has changed",
     "extendedBody": "You can now reply until {until} (it was {was}). The letter was issued again with the new date, and the earlier signing link is replaced by this page."
   },
@@ -521,16 +527,19 @@
     "sendBackBody": "It returns to draft with your comment. Changing it makes a new version, which comes back for approval."
   },
   "figures": {
-    "title": {
-      "refused": "{count, plural, one {# figure disagrees} other {# figures disagree}} with the proposal",
-      "flagged": "{count, plural, one {# typed figure} other {# typed figures}} to check"
-    },
-    "about": {
-      "pay": "pay",
-      "joining": "joining date",
-      "validity": "validity date",
-      "notice": "notice period",
-      "probation": "probation"
+    "title": "Figures typed into the letter",
+    "count": "{count, plural, one {# typed figure} other {# typed figures}}",
+    "differs": "Differs from the proposal",
+    "policy": "as per company policy",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "months": "{count, plural, one {# month} other {# months}}",
+    "term": {
+      "annualPay": "Proposal: annual pay {value}",
+      "monthlyPay": "Proposal: monthly pay {value}",
+      "joining": "Proposal: joining {value}",
+      "validity": "Proposal: valid until {value}",
+      "notice": "Proposal: notice {value}",
+      "probation": "Proposal: probation {value}"
     }
   },
   "wording": {
@@ -555,8 +564,7 @@
     "useStandardBody": "This candidate's wording is discarded and the company's standard letter is used.",
     "cancel": "Cancel",
     "unsaved": "Not saved yet",
-    "saved": "Wording saved",
-    "refused": "Not saved: a figure disagrees with the proposal"
+    "saved": "Wording saved"
   },
   "review": {
     "title": "The letter",
@@ -568,7 +576,18 @@
     "changed": "Changed",
     "added": "Added",
     "removed": "Removed",
-    "letterFrame": "The offer letter as it prints"
+    "letterFrame": "The offer letter as it prints",
+    "moved": "Moved",
+    "movedPlaces": "It was {from}; it is now {to}.",
+    "place": {
+      "top": "at the start",
+      "table": "after the table of pay and dates",
+      "signature": "after the signature",
+      "annexure": "in the annexure",
+      "other": "after a fixed part"
+    },
+    "haveRead": "I have read the typed figures",
+    "readBy": "Typed figures read by {names}"
   },
   "settings": {
     "open": "Offer settings",
@@ -580,6 +599,7 @@
     "maxHint": "Optional. At most 90. A longer validity asked later is held to it too, from the day the offer was sent.",
     "cancel": "Cancel",
     "save": "Save",
-    "saved": "Settings saved"
+    "saved": "Settings saved",
+    "dropped": "Reminders {days} days before the end will be removed: they do not fit this validity."
   }
 }

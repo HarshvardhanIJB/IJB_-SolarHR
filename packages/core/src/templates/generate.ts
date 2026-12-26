@@ -57,7 +57,23 @@ export interface GenerateInput {
    * and page stay the version's own, and the body goes through the same validators and escaping as a
    * template's. Never fill it from a request: no router accepts it.
    */
-  content?: { templateVersionId: string; bodyHtml?: string | undefined } | undefined;
+  content?:
+    | {
+        templateVersionId: string;
+        bodyHtml?: string | undefined;
+        /** Printing a letter again: the number, date and letterhead it was first printed with. */
+        as?: PrintedAs | undefined;
+      }
+    | undefined;
+}
+
+/** What a letter takes from the moment it is printed, not from its template or its data. */
+export interface PrintedAs {
+  issueDate: string;
+  letterNumber: string | null;
+  entity: LetterEntity;
+  logoFileKey: string | null;
+  letterheadFileKey: string | null;
 }
 
 export interface GeneratedDocument {
@@ -66,25 +82,42 @@ export interface GeneratedDocument {
   letterNumber: string | null;
   mergeDataHash: string;
   templateVersionId: string;
+  printedAs: PrintedAs;
 }
 
 export interface GenerateDeps extends DocumentDeps {
   renderer: PdfRenderer;
 }
 
-async function loadBranding(s: ScopedSession, legalEntityId: string, store: ObjectStore) {
-  const entity = await s.get(legalEntitiesResource, legalEntityId);
-  const letter: LetterEntity = {
-    legalName: entity.legalName,
-    tradeName: entity.tradeName,
-    cin: entity.cin,
-    addressLines: [
-      entity.addressLine1,
-      entity.addressLine2,
-      `${entity.city} ${entity.pincode}`,
-    ].filter((line): line is string => Boolean(line)),
+async function loadBranding(
+  s: ScopedSession,
+  legalEntityId: string,
+  store: ObjectStore,
+  as: PrintedAs | undefined,
+) {
+  let entity: LetterEntity;
+  let logoFileKey: string | null;
+  let letterheadFileKey: string | null;
+  if (as) {
+    ({ entity, logoFileKey, letterheadFileKey } = as);
+  } else {
+    const row = await s.get(legalEntitiesResource, legalEntityId);
+    entity = {
+      legalName: row.legalName,
+      tradeName: row.tradeName,
+      cin: row.cin,
+      addressLines: [row.addressLine1, row.addressLine2, `${row.city} ${row.pincode}`].filter(
+        (line): line is string => Boolean(line),
+      ),
+    };
+    ({ logoFileKey, letterheadFileKey } = row);
+  }
+  return {
+    entity,
+    logoFileKey,
+    letterheadFileKey,
+    ...(await entityImages({ logoFileKey, letterheadFileKey }, store)),
   };
-  return { entity, letter, ...(await entityImages(entity, store)) };
 }
 
 /**
@@ -114,20 +147,25 @@ export async function generateDocument(
     .select({ timezone: orgs.timezone })
     .from(orgs)
     .where(eq(orgs.id, s.actor.orgId));
+  const as = input.content?.as;
   const issueDate =
-    input.issueDate ?? businessDate(org?.timezone ?? 'UTC', (deps.now ?? (() => new Date()))());
-  const branding = await loadBranding(s, input.legalEntityId, store);
+    as?.issueDate ??
+    input.issueDate ??
+    businessDate(org?.timezone ?? 'UTC', (deps.now ?? (() => new Date()))());
+  const branding = await loadBranding(s, input.legalEntityId, store, as);
 
-  const letterNumber = template.numberKind
-    ? (
-        await nextNumber(s.tx, {
-          orgId: s.actor.orgId,
-          kind: template.numberKind,
-          legalEntityId: input.legalEntityId,
-          onDate: issueDate,
-        })
-      ).formatted
-    : null;
+  const letterNumber = as
+    ? as.letterNumber
+    : template.numberKind
+      ? (
+          await nextNumber(s.tx, {
+            orgId: s.actor.orgId,
+            kind: template.numberKind,
+            legalEntityId: input.legalEntityId,
+            onDate: issueDate,
+          })
+        ).formatted
+      : null;
 
   const merged = mergeTemplate(
     { subject: version.subject, bodyHtml: input.content?.bodyHtml ?? version.bodyHtml, fields },
@@ -138,7 +176,7 @@ export async function generateDocument(
         letterNumber: letterNumber ?? '',
         issueDate: formatDate(issueDate, 'dd MMM yyyy'),
         entityName: branding.entity.tradeName || branding.entity.legalName,
-        entityAddress: branding.letter.addressLines.join(', '),
+        entityAddress: branding.entity.addressLines.join(', '),
         entityCin: branding.entity.cin ?? '',
       },
     },
@@ -150,7 +188,7 @@ export async function generateDocument(
   const html = buildDocumentHtml({
     title,
     bodyHtml: merged.bodyHtml,
-    entity: branding.letter,
+    entity: branding.entity,
     logoDataUri: branding.logo,
     letterheadDataUri: branding.letterhead,
     letterNumber,
@@ -215,5 +253,12 @@ export async function generateDocument(
     letterNumber,
     mergeDataHash,
     templateVersionId: version.id,
+    printedAs: {
+      issueDate,
+      letterNumber,
+      entity: branding.entity,
+      logoFileKey: branding.logoFileKey,
+      letterheadFileKey: branding.letterheadFileKey,
+    },
   };
 }

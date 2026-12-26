@@ -1,4 +1,4 @@
-import { and, asc, eq, lt, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gte, lt, sql } from '@solarhr/db/orm';
 import {
   appointmentLetters,
   documentVersions,
@@ -59,7 +59,7 @@ import {
   type OfferRow,
   type VersionRow,
 } from './views';
-import { processExtension } from './extension-worker';
+import { processExtension, reportExtensionFailure } from './extension-worker';
 import { hashSource, openSource, openWording, templateOf } from './source';
 import { notifyQuietly, offerEvents } from './notify';
 import { getSettings, parseInput, type ProposalInput } from './proposals';
@@ -498,6 +498,8 @@ export async function processOfferLetter(
         versionId: claimed.id,
         kind: 'letter_ready',
         actorKind: 'system',
+        // What a reprint with a new date keeps: number, issue date and letterhead.
+        detail: { printedAs: generated.printedAs },
       });
       await s.audit({
         action: 'offers.letter.generate',
@@ -618,12 +620,26 @@ export async function processAppointmentLetter(
         .where(eq(appointmentLetters.id, claimed.id));
       return 'skipped';
     }
+    const [now] = await db
+      .select({ state: offers.state })
+      .from(offers)
+      .where(eq(offers.id, claimed.offerId));
+    // Queued again, it would never be picked up: an offer that ended takes its letter with it.
+    if (now && !['accepted', 'withdrawal_pending'].includes(now.state)) {
+      await db
+        .update(appointmentLetters)
+        .set({ status: 'cancelled' })
+        .where(eq(appointmentLetters.id, claimed.id));
+      return 'skipped';
+    }
     const giveUp = error instanceof DomainError || claimed.attempts >= LETTER_MAX_ATTEMPTS;
     await db
       .update(appointmentLetters)
       .set({ status: giveUp ? 'failed' : 'queued' })
       .where(eq(appointmentLetters.id, claimed.id));
-    console.warn(`[offers] appointment letter ${claimed.id} failed: ${(error as Error).name}`);
+    console.warn(
+      `[offers] appointment letter ${claimed.id} failed: ${(error as Error).name} ${(error as { code?: string }).code ?? ''}`,
+    );
     return giveUp ? 'failed' : 'retry';
   }
 }
@@ -637,10 +653,31 @@ export async function runLetterSweep(
   const limit = options.limit ?? 20;
   const now = (deps.now ?? (() => new Date()))();
   const stale = new Date(now.getTime() - 10 * 60 * 1000);
+  // A render that keeps killing the process is given up on, not retried for ever.
+  await db
+    .update(offerVersions)
+    .set({ letterState: 'failed' })
+    .where(
+      and(
+        eq(offerVersions.letterState, 'rendering'),
+        lt(offerVersions.updatedAt, stale),
+        gte(offerVersions.letterAttempts, LETTER_MAX_ATTEMPTS),
+      ),
+    );
   await db
     .update(offerVersions)
     .set({ letterState: 'queued' })
     .where(and(eq(offerVersions.letterState, 'rendering'), lt(offerVersions.updatedAt, stale)));
+  await db
+    .update(appointmentLetters)
+    .set({ status: 'failed' })
+    .where(
+      and(
+        eq(appointmentLetters.status, 'rendering'),
+        lt(appointmentLetters.updatedAt, stale),
+        gte(appointmentLetters.attempts, LETTER_MAX_ATTEMPTS),
+      ),
+    );
   await db
     .update(appointmentLetters)
     .set({ status: 'queued' })
@@ -673,6 +710,18 @@ export async function runLetterSweep(
     if (outcome === 'failed') result.failed += 1;
   }
   // Approved longer validities: the letter is printed again with the new date.
+  const given = await db
+    .update(offerExtensions)
+    .set({ status: 'failed' })
+    .where(
+      and(
+        eq(offerExtensions.status, 'rendering'),
+        lt(offerExtensions.updatedAt, stale),
+        gte(offerExtensions.attempts, LETTER_MAX_ATTEMPTS),
+      ),
+    )
+    .returning();
+  for (const row of given) await reportExtensionFailure(db, row);
   await db
     .update(offerExtensions)
     .set({ status: 'approved' })

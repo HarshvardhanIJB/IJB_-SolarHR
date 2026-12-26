@@ -360,6 +360,7 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'offers.states': 'checked',
   'offers.takeBack': 'checked',
   'offers.withdraw': 'checked',
+  'offers.wording.figuresRead': 'checked',
   'offers.wording.load': 'checked',
   'offers.wording.reset': 'checked',
   'offers.wording.review': 'checked',

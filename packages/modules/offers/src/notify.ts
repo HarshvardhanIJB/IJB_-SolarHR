@@ -141,6 +141,7 @@ export async function notifyQuietly(
     );
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
+    console.warn(`[offers] notice ${event.key} not sent: ${error.code}`);
   }
 }
 

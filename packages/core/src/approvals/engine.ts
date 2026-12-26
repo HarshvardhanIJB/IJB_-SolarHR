@@ -935,6 +935,9 @@ export async function decide(
     }
   }
 
+  if (decision === 'approve')
+    await runHandler(s, getApprovalEntity(request.entityType).beforeApprove, request, comment);
+
   const assignmentStatus =
     decision === 'approve' ? 'approved' : decision === 'reject' ? 'rejected' : 'sent_back';
   await s.tx

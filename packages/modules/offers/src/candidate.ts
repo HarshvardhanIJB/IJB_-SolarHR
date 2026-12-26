@@ -84,8 +84,6 @@ export interface CandidateOfferView {
   replies: { kind: string; at: string }[];
   /** The date was moved after the offer was sent: the date it first had. */
   extendedFrom: string | null;
-  /** The signing request of the letter shown, sent back when accepting it. */
-  letterRef: string | null;
 }
 
 async function myOfferRow(s: ScopedSession, userId: string, offerId: string, lock = false) {
@@ -203,7 +201,6 @@ export async function getMyOffer(
       joiningDate: version.joiningDate,
       validUntil: validUntilOf(version),
       extendedFrom: version.extendedUntil ? version.validUntil : null,
-      letterRef: version.signingRequestId,
       probationMonths: version.probationMonths,
       noticeDays: version.noticeDays,
       annualPayPaise: annual.toString(),
@@ -285,7 +282,10 @@ export const acceptInput = z.strictObject({
   /** A drawn signature, as the base64 of a PNG. */
   drawnPng: z.string().max(400_000).nullish(),
   consentAccepted: z.literal(true),
-  /** `letterRef` of the letter the candidate read: a reissued one is not signed unread. */
+  /**
+   * What opening the letter returned. Required once the offer has been extended: the letter was
+   * issued again, and only the one that was opened is signed.
+   */
   letterRef: z.uuid().nullish(),
 });
 export type AcceptInput = z.input<typeof acceptInput>;
@@ -331,6 +331,8 @@ export async function acceptOffer(
     const today = await orgToday(s.tx, actor.orgId);
     if (validUntilOf(version) < today) throw new ConflictError('errors.offers.expired');
     if (!version.signingRequestId) throw new ConflictError('errors.offers.notOpen');
+    if (version.extensionNo > 0 && !input.letterRef)
+      throw new ConflictError('errors.offers.letterUnread');
     if (input.letterRef && input.letterRef !== version.signingRequestId)
       throw new ConflictError('errors.offers.letterReplaced');
     // What is about to be signed is what was printed from what was approved.

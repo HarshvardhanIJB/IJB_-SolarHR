@@ -19,7 +19,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { orgToday, requirePermission, requireStaff, sessionToday, trustedSession } from './context';
-import { namesDate } from './figures';
+import { requireFiguresRead } from './figure-reads';
 import { notifyQuietly, offerEvents } from './notify';
 import {
   AUDIT,
@@ -28,10 +28,8 @@ import {
   offersPermissions as p,
 } from './permissions';
 import { getSettings } from './proposals';
-import { openWording } from './source';
 import { addDays, isIsoDate, validUntilOf } from './state';
 import { addEvent, currentVersion, loadOfferRow } from './views';
-import { paragraphsOf } from './wording';
 
 /*
  * A longer validity for an offer that has been sent: asked with a reason, decided by the offer's
@@ -64,7 +62,8 @@ export async function closeExtensions(s: ScopedSession, offerId: string): Promis
       and(
         eq(offerExtensions.orgId, s.actor.orgId),
         eq(offerExtensions.offerId, offerId),
-        inArray(offerExtensions.status, ['pending', 'approved', 'failed']),
+        // One that failed stays as it is: the offer's screen goes on saying so.
+        inArray(offerExtensions.status, ['pending', 'approved']),
       ),
     )
     .returning({ id: offerExtensions.id });
@@ -105,6 +104,8 @@ export async function requestExtension(
   const offer = await loadOfferRow(s, offerId, p['offers.offer.manage'], { lock: true });
   if (offer.state !== 'sent') throw new ConflictError('errors.offers.notSent');
   const version = await currentVersion(s, offer, { lock: true });
+  // Approved before letters were frozen: there is no approved letter to print with a new date.
+  if (!version.letterSourceEnc) throw new ConflictError('errors.offers.extension.notFrozen');
   const today = await sessionToday(s);
   const from = validUntilOf(version);
   if (from < today) throw new ConflictError('errors.offers.expired');
@@ -116,10 +117,6 @@ export async function requestExtension(
   if (input.validUntil > latest) throw new ValidationError('errors.offers.extension.tooLong');
   if (input.validUntil > version.joiningDate)
     throw new ValidationError('errors.offers.extension.afterJoining');
-  // The approved words are printed again as they are: the old date typed into them would stay.
-  const words = await openWording(s.actor.orgId, version.wordingEnc);
-  if (words !== null && namesDate(paragraphsOf(words), from))
-    throw new ValidationError('errors.offers.extension.wordingDate');
 
   const open = await s.tx
     .select({ id: offerExtensions.id, status: offerExtensions.status })
@@ -133,7 +130,10 @@ export async function requestExtension(
   if (open.some((e) => e.status !== 'failed'))
     throw new ConflictError('errors.offers.extension.alreadyAsked');
   // One whose letter could not be printed is given up for the new request.
-  await closeExtensions(s, offer.id);
+  await s.tx
+    .update(offerExtensions)
+    .set({ status: 'cancelled' })
+    .where(and(eq(offerExtensions.offerId, offer.id), eq(offerExtensions.status, 'failed')));
 
   const [row] = await s.tx
     .insert(offerExtensions)
@@ -257,6 +257,14 @@ defineApprovalEntity({
     'candidates are not people records until conversion; internal applicants are an open item',
   // Closed by the system when the offer is answered, withdrawn or runs out.
   systemWithdrawable: true,
+  // The approved words print again with the new date: typed figures are read against it.
+  beforeApprove: async (c) => {
+    const { extension, version } = await context(c);
+    await requireFiguresRead(c.trusted, version, c.session.actor.userId, {
+      id: extension.id,
+      toDate: extension.toDate,
+    });
+  },
   onApproved: async (c) => {
     const { extension, offer, version } = await context(c);
     if (extension.status !== 'pending') throw new ConflictError('errors.offers.notPending');

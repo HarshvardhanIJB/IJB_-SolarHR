@@ -11,6 +11,7 @@ import {
 } from '@solarhr/core';
 import { cancelSigning } from './signing';
 import { closeExtensions } from './extensions';
+import { requireFiguresRead } from './figure-reads';
 import { cancelQueuedAppointments } from './outcome';
 import {
   AUDIT,
@@ -89,6 +90,11 @@ defineApprovalEntity({
   subject: 'none',
   noSubjectReason:
     'candidates are not people records until conversion; internal applicants are an open item',
+  // Every approver of a letter with typed figures has ticked that they read them.
+  beforeApprove: async (c) => {
+    const { version } = await context(c);
+    await requireFiguresRead(c.trusted, version, c.session.actor.userId);
+  },
   onApproved: async (c) => {
     const { version, offer, candidateName, openingTitle } = await context(c);
     if (version.status !== 'pending') throw new ConflictError('errors.offers.notPending');

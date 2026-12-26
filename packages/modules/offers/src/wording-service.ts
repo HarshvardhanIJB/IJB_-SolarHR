@@ -17,7 +17,8 @@ import {
   validateTemplateDefinition,
   validateTemplateHtml,
 } from '@solarhr/core/templates';
-import { loadApplication, requirePermission, requireStaff, userNames } from './context';
+import { loadApplication, loadSeat, requirePermission, requireStaff, userNames } from './context';
+import { factsFor, figureReads, recordFiguresRead, waitingExtension } from './figure-reads';
 import type { Figure } from './figures';
 import { entityLetter } from './letter';
 import { AUDIT, offersPermissions as p } from './permissions';
@@ -42,8 +43,7 @@ import {
 } from './views';
 import {
   assembleBody,
-  diffParagraphs,
-  paragraphsOf,
+  diffLetter,
   splitBody,
   WORDING_LIMITS,
   type FixedPart,
@@ -141,9 +141,8 @@ export async function loadWording(s: ScopedSession, applicationId: string): Prom
 }
 
 export interface SavedWording {
-  /** False when a typed figure disagrees with the proposal: nothing was stored. */
-  saved: boolean;
   edited: boolean;
+  /** Every figure typed into it, set beside the proposal; the approver will tick that they read them. */
   figures: Figure[];
 }
 
@@ -185,9 +184,9 @@ async function store(
 }
 
 /**
- * Saves a rewording of the draft. The fixed parts must all stay, the body passes the template
- * service's checks (every required field still in it, no undeclared one), and a figure that
- * disagrees with the proposal refuses the save.
+ * Saves a rewording of the draft. The fixed parts must all stay and the body passes the template
+ * service's checks (every required field still in it, no undeclared one). Typed figures are never
+ * a reason to refuse: they are listed, here and to the approver.
  */
 export async function saveWording(
   s: ScopedSession,
@@ -231,8 +230,6 @@ export async function saveWording(
     wordingTemplateVersionId: unchanged ? null : template.version.id,
   };
   const figures = await versionFigures(s, next);
-  if (figures.some((f) => f.verdict === 'refused'))
-    return { saved: false, edited: version.wordingEnc !== null, figures };
   await store(
     s,
     offer,
@@ -243,7 +240,7 @@ export async function saveWording(
     },
     reworded(assembled.html, template.version.bodyHtml).length,
   );
-  return { saved: true, edited: !unchanged, figures };
+  return { edited: !unchanged, figures };
 }
 
 /** Puts the draft back to the standard letter as it is published now. */
@@ -264,6 +261,10 @@ export interface OfferWording {
   /** Paragraph by paragraph against the standard letter it was reworded from. */
   changes: ParagraphChange[];
   figures: Figure[];
+  /** There are typed figures and this person has not yet ticked that they read them. */
+  figuresToRead: boolean;
+  /** Who has, for the record. */
+  figuresReadBy: string[];
   /** The letter as it prints (or will print), for a sandboxed frame. */
   html: string;
 }
@@ -298,8 +299,12 @@ export async function getOfferWording(
 
   const template = await templateOf(s, version);
   const frozen = version.letterSourceEnc ? await openSource(orgId, version.letterSourceEnc) : null;
-  const built = frozen ?? (await buildLetterSource(s, offer, version)).source;
-  const entity = await entityLetter(s.tx, orgId, offer.legalEntityId);
+  const stored = frozen ?? (await buildLetterSource(s, offer, version)).source;
+  // What prints now carries the date as extended, or as asked while that waits.
+  const validUntil = extension?.toDate ?? version.extendedUntil;
+  const built = validUntil ? { ...stored, data: { ...stored.data, validUntil } } : stored;
+  const seat = await loadSeat(s.tx, orgId, offer.positionId, version.joiningDate);
+  const entity = await entityLetter(s.tx, orgId, offer.legalEntityId ?? seat.legalEntityId);
   const merged = mergeTemplate(
     {
       subject: template.version.subject,
@@ -316,7 +321,16 @@ export async function getOfferWording(
       },
     },
   );
-  const names = await userNames(s.tx, orgId, [version.wordingBy]);
+  // A longer validity waiting for a decision: the figures are read against the new date.
+  const extension = await waitingExtension(s, offer.id, version.id);
+  const figures = await versionFigures(
+    s,
+    version,
+    extension ? await factsFor(s, version, extension.toDate) : undefined,
+  );
+  const reads = await figureReads(s, version.id);
+  const forThis = reads.filter((r) => r.extensionId === (extension?.id ?? null));
+  const names = await userNames(s.tx, orgId, [version.wordingBy, ...forThis.map((r) => r.by)]);
   const edited = version.wordingEnc !== null;
   return {
     versionNo: version.versionNo,
@@ -324,9 +338,11 @@ export async function getOfferWording(
     editedByName: version.wordingBy ? (names.get(version.wordingBy) ?? null) : null,
     editedAt: version.wordingAt?.toISOString() ?? null,
     changes: edited
-      ? diffParagraphs(paragraphsOf(template.version.bodyHtml), paragraphsOf(built.bodyHtml))
+      ? diffLetter(splitBody(template.version.bodyHtml), splitBody(built.bodyHtml))
       : [],
-    figures: await versionFigures(s, version),
+    figures,
+    figuresToRead: figures.length > 0 && !forThis.some((r) => r.by === s.actor.userId),
+    figuresReadBy: [...new Set(forThis.map((r) => names.get(r.by ?? '') ?? ''))].filter(Boolean),
     html: buildDocumentHtml({
       title: template.template.name,
       bodyHtml: merged.bodyHtml,
@@ -335,4 +351,32 @@ export async function getOfferWording(
       fontCss: '',
     }),
   };
+}
+
+/**
+ * The approver's tick: "I have read the figures typed into this letter", kept with the list. Asked
+ * of everyone who approves a letter holding any, before their approval counts.
+ */
+export async function confirmTypedFigures(
+  s: ScopedSession,
+  offerId: string,
+  input: { versionNo: number },
+): Promise<{ count: number }> {
+  const userId = requireStaff(s);
+  // The same people who may read the letter may say they read it; this call reads it again.
+  const review = await getOfferWording(s, offerId, { versionNo: input.versionNo });
+  const offer = await loadOfferRow(s, offerId, p['offers.offer.read']);
+  const version = (await versionsOf(s, offer.id)).find((v) => v.versionNo === input.versionNo);
+  if (!version) throw new NotFoundError();
+  if (review.figures.length > 0 && review.figuresToRead) {
+    const extension = await waitingExtension(s, offer.id, version.id);
+    await recordFiguresRead(s, {
+      offerId: offer.id,
+      versionId: version.id,
+      extensionId: extension?.id ?? null,
+      userId,
+      figures: review.figures,
+    });
+  }
+  return { count: review.figures.length };
 }
