@@ -15,3 +15,4 @@
 **Limits.** Database backups keep swept coordinates until they expire. A check-in's place name or note can itself say where, and is kept. A purged photo leaves its document row and a `document.purge` audit row. With location check off a check-in keeps place and time only.
 **Saved pictures** of the settings screen and HR's attendance tabs differ since this landed.
 **Selfies** stored twice by a double submit before the per-press lock stay until their retention date marks them due.
+**No test** covers the sweep carrying on when writing its photo count fails: nothing found that makes that one write fail.
