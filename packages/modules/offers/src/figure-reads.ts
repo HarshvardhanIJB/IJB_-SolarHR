@@ -1,9 +1,9 @@
 import { and, eq, inArray } from '@solarhr/db/orm';
-import { offerEvents, offerExtensions } from '@solarhr/db';
+import { approvalRequests, approvalRequestSteps, offerEvents, offerExtensions } from '@solarhr/db';
 import { ConflictError, getFieldCipher, type ScopedSession } from '@solarhr/core';
 import { openBreakdown } from './compute';
 import type { Figure, FigureFacts } from './figures';
-import { AUDIT, WORDING_PURPOSE } from './permissions';
+import { AUDIT, OFFER_APPROVAL, OFFER_EXTENSION_APPROVAL, WORDING_PURPOSE } from './permissions';
 import { figureFacts, versionFigures } from './source';
 import { addEvent, openPay, type VersionRow } from './views';
 
@@ -47,16 +47,38 @@ export async function waitingExtension(s: ScopedSession, offerId: string, versio
   return row ?? null;
 }
 
-/** Who has ticked for a version, and for which extension of it (null: the version itself). */
+/** The step now waiting for a decision on a version, or on its extension; null when none is. */
+export async function waitingStep(
+  s: ScopedSession,
+  versionId: string,
+  extensionId: string | null,
+): Promise<string | null> {
+  const [row] = await s.tx
+    .select({ id: approvalRequestSteps.id })
+    .from(approvalRequestSteps)
+    .innerJoin(approvalRequests, eq(approvalRequests.id, approvalRequestSteps.requestId))
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, extensionId ? OFFER_EXTENSION_APPROVAL : OFFER_APPROVAL),
+        eq(approvalRequests.entityId, extensionId ?? versionId),
+        eq(approvalRequests.status, 'pending'),
+        eq(approvalRequestSteps.status, 'active'),
+      ),
+    );
+  return row?.id ?? null;
+}
+
+/** Who has ticked for a version: at which step, and for which extension (null: the version). */
 export async function figureReads(s: ScopedSession, versionId: string) {
   const rows = await s.tx
     .select({ by: offerEvents.actorId, detail: offerEvents.detail })
     .from(offerEvents)
     .where(and(eq(offerEvents.versionId, versionId), eq(offerEvents.kind, READ)));
-  return rows.map((r) => ({
-    by: r.by,
-    extensionId: (r.detail as { extensionId?: string | null }).extensionId ?? null,
-  }));
+  return rows.map((r) => {
+    const detail = r.detail as { extensionId?: string | null; stepId?: string };
+    return { by: r.by, extensionId: detail.extensionId ?? null, stepId: detail.stepId ?? null };
+  });
 }
 
 export async function recordFiguresRead(
@@ -65,6 +87,8 @@ export async function recordFiguresRead(
     offerId: string;
     versionId: string;
     extensionId: string | null;
+    /** The approval step this tick is for: the next step asks again. */
+    stepId: string;
     userId: string;
     figures: readonly Figure[];
   },
@@ -78,6 +102,7 @@ export async function recordFiguresRead(
   );
   const detail = {
     extensionId: input.extensionId,
+    stepId: input.stepId,
     count: input.figures.length,
     differing: input.figures.filter((f) => f.differs).length,
   };
@@ -111,7 +136,8 @@ export async function requireFiguresRead(
     extension ? await factsFor(s, version, extension.toDate) : undefined,
   );
   if (figures.length === 0) return;
+  const step = await waitingStep(s, version.id, extension?.id ?? null);
   const reads = await figureReads(s, version.id);
-  if (!reads.some((r) => r.by === userId && r.extensionId === (extension?.id ?? null)))
+  if (!reads.some((r) => r.by === userId && r.stepId === step))
     throw new ConflictError('errors.offers.figuresUnread');
 }

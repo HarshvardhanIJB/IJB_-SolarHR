@@ -18,7 +18,13 @@ import {
   validateTemplateHtml,
 } from '@solarhr/core/templates';
 import { loadApplication, loadSeat, requirePermission, requireStaff, userNames } from './context';
-import { factsFor, figureReads, recordFiguresRead, waitingExtension } from './figure-reads';
+import {
+  factsFor,
+  figureReads,
+  recordFiguresRead,
+  waitingExtension,
+  waitingStep,
+} from './figure-reads';
 import type { Figure } from './figures';
 import { entityLetter } from './letter';
 import { AUDIT, offersPermissions as p } from './permissions';
@@ -330,6 +336,7 @@ export async function getOfferWording(
   );
   const reads = await figureReads(s, version.id);
   const forThis = reads.filter((r) => r.extensionId === (extension?.id ?? null));
+  const step = await waitingStep(s, version.id, extension?.id ?? null);
   const names = await userNames(s.tx, orgId, [version.wordingBy, ...forThis.map((r) => r.by)]);
   const edited = version.wordingEnc !== null;
   return {
@@ -341,7 +348,11 @@ export async function getOfferWording(
       ? diffLetter(splitBody(template.version.bodyHtml), splitBody(built.bodyHtml))
       : [],
     figures,
-    figuresToRead: figures.length > 0 && !forThis.some((r) => r.by === s.actor.userId),
+    // Asked of each approver at each step: nothing to tick once no step is waiting.
+    figuresToRead:
+      step !== null &&
+      figures.length > 0 &&
+      !forThis.some((r) => r.by === s.actor.userId && r.stepId === step),
     figuresReadBy: [...new Set(forThis.map((r) => names.get(r.by ?? '') ?? ''))].filter(Boolean),
     html: buildDocumentHtml({
       title: template.template.name,
@@ -368,15 +379,19 @@ export async function confirmTypedFigures(
   const offer = await loadOfferRow(s, offerId, p['offers.offer.read']);
   const version = (await versionsOf(s, offer.id)).find((v) => v.versionNo === input.versionNo);
   if (!version) throw new NotFoundError();
-  if (review.figures.length > 0 && review.figuresToRead) {
+  if (review.figuresToRead) {
     const extension = await waitingExtension(s, offer.id, version.id);
-    await recordFiguresRead(s, {
-      offerId: offer.id,
-      versionId: version.id,
-      extensionId: extension?.id ?? null,
-      userId,
-      figures: review.figures,
-    });
+    const stepId = await waitingStep(s, version.id, extension?.id ?? null);
+    if (stepId) {
+      await recordFiguresRead(s, {
+        offerId: offer.id,
+        versionId: version.id,
+        extensionId: extension?.id ?? null,
+        stepId,
+        userId,
+        figures: review.figures,
+      });
+    }
   }
   return { count: review.figures.length };
 }

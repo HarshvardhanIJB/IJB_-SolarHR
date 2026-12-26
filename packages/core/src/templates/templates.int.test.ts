@@ -451,6 +451,35 @@ describe.skipIf(!gate.available)(
         (await as('hrexec', async (s) => readDocument(s, result.documentId, {}, deps))).bytes,
       );
       expect(pdf.text).toContain('See you in January.');
+
+      // Printing it again repeats its number and date; a caller cannot write in others.
+      const content = { templateVersionId: versionId, as: result.printedAs };
+      const reprint = (as: typeof result.printedAs, documentId = result.documentId) =>
+        errorOf(
+          as('hrexec', async (s) =>
+            generateDocument(
+              s,
+              { ...offer(), issueDate: '2030-01-01', documentId, content: { ...content, as } },
+              deps,
+            ),
+          ),
+        );
+      for (const forged of [
+        { ...result.printedAs, letterNumber: 'OFR/DHE/26-27/9999' },
+        { ...result.printedAs, issueDate: '2025-01-01' },
+        { ...result.printedAs, documentId: randomUUID() },
+      ]) {
+        const refused = await reprint(forged, forged.documentId);
+        expect((refused as TemplateError).code).toBe('errors.templates.notThatDocument');
+      }
+      // Another document cannot borrow them.
+      const elsewhere = await reprint(result.printedAs, randomUUID());
+      expect((elsewhere as TemplateError).code).toBe('errors.templates.notThatDocument');
+      const again = await as('hrexec', async (s) =>
+        generateDocument(s, { ...offer(), documentId: result.documentId, content }, deps),
+      );
+      expect(again.letterNumber).toBe(result.letterNumber);
+      expect(again.printedAs.issueDate).toBe(result.printedAs.issueDate);
     });
   },
 );

@@ -7,7 +7,7 @@ import { storeDocument, type DocumentDeps } from '../documents/service';
 import { nextNumber } from '../sequences/sequences';
 import { getObjectStore, type ObjectStore } from '../storage';
 import { AccessDeniedError, NotFoundError } from '../errors';
-import { formatDate, type MergeData } from './fields';
+import { formatDate, TemplateError, type MergeData } from './fields';
 import { entityImages } from './images';
 import { buildDocumentHtml, pageSpecSchema, type LetterEntity, type PageSpec } from './layout';
 import { hashMergeData, mergeTemplate, parseFields } from './merge';
@@ -67,8 +67,14 @@ export interface GenerateInput {
     | undefined;
 }
 
-/** What a letter takes from the moment it is printed, not from its template or its data. */
+/**
+ * What a letter takes from the moment it is printed, not from its template or its data. Sealed by
+ * the printing with the document's id, so a reprint can only repeat what was printed on it: a
+ * number or a date written in by a caller is refused.
+ */
 export interface PrintedAs {
+  documentId: string;
+  seal: string;
   issueDate: string;
   letterNumber: string | null;
   entity: LetterEntity;
@@ -148,6 +154,8 @@ export async function generateDocument(
     .from(orgs)
     .where(eq(orgs.id, s.actor.orgId));
   const as = input.content?.as;
+  if (as && (input.documentId !== as.documentId || as.seal !== sealOf(as)))
+    throw new TemplateError('errors.templates.notThatDocument');
   const issueDate =
     as?.issueDate ??
     input.issueDate ??
@@ -253,12 +261,30 @@ export async function generateDocument(
     letterNumber,
     mergeDataHash,
     templateVersionId: version.id,
-    printedAs: {
+    printedAs: sealed({
+      documentId: stored.document.id,
       issueDate,
       letterNumber,
       entity: branding.entity,
       logoFileKey: branding.logoFileKey,
       letterheadFileKey: branding.letterheadFileKey,
-    },
+    }),
   };
 }
+
+/** Keyed, with a fixed order of parts, so it reads the same after a round trip through JSON. */
+function sealOf(p: Omit<PrintedAs, 'seal'>): string {
+  const e = p.entity;
+  return hashMergeData({
+    '@printed': JSON.stringify([
+      p.documentId,
+      p.issueDate,
+      p.letterNumber,
+      [e.legalName, e.tradeName ?? null, e.cin ?? null, e.addressLines],
+      p.logoFileKey,
+      p.letterheadFileKey,
+    ]),
+  });
+}
+
+const sealed = (p: Omit<PrintedAs, 'seal'>): PrintedAs => ({ ...p, seal: sealOf(p) });

@@ -111,6 +111,11 @@
     "compensation": {
       "budgetBelowBand": "The lowest budget is below the salary band of this grade. Raise it to at least the band minimum.",
       "budgetAboveBand": "The highest budget is above the salary band of this grade. Lower it to at most the band maximum."
+    },
+    "offers": {
+      "figuresUnread": "Tick that you have read the figures typed into the letter, then approve.",
+      "expired": "This offer ran out while it waited, so the new date cannot be approved.",
+      "notOpen": "This offer is no longer open for a longer validity."
     }
   },
   "requisitions": {
