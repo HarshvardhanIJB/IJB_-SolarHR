@@ -224,13 +224,15 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
 
     it('keep the time, place and position, once per press, with a photo stripped of its position', async () => {
       const press = key();
-      const first = await checkIn(ist(day, '11:00'), {
+      const sent = {
         idempotencyKey: press,
         note: 'Meter cubicle checked',
         position: AWAY,
         photo: { base64: JPEG },
-      });
-      const again = await checkIn(ist(day, '11:01'), { idempotencyKey: press });
+      };
+      const first = await checkIn(ist(day, '11:00'), sent);
+      // A retry sends what the first try sent.
+      const again = await checkIn(ist(day, '11:01'), sent);
       expect(again).toMatchObject({ duplicate: true, checkInId: first.checkInId });
       const rows = await t.client.db.select().from(attendanceCheckIns);
       expect(rows).toHaveLength(1);
