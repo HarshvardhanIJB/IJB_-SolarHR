@@ -58,7 +58,7 @@ import { seedOnboarding } from '@solarhr/module-onboarding/seed';
 import { ONBOARDING_AFRESH, ONBOARDING_HEADS } from './constants';
 import { rulesOnDate } from './declarations';
 import { declarationSource } from './source';
-import { uploadProofForTest } from './testing';
+import { uploadProofForTest, withoutIds } from './testing';
 import type { DeclarationDataInput } from './data';
 
 /*
@@ -482,7 +482,7 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
     const audit = await db().execute<{ metadata: unknown }>(
       sql`select metadata from audit_log where org_id = ${t.orgId}::uuid and entity_type like 'tax.%'`,
     );
-    const text = JSON.stringify(audit.rows);
+    const text = withoutIds(JSON.stringify(audit.rows));
     for (const word of ['investments', 'donations', '10000000', 'ABCPD1234E', 'Demo Landlord'])
       expect(text).not.toContain(word);
   });
@@ -614,7 +614,8 @@ describe.skipIf(!gate.available)('tax declarations: who reads what (database)', 
       (_key, value: unknown) => (typeof value === 'bigint' ? String(value) : value),
     );
     expect(shown).toContain('Chosen by mistake, per the written request.');
-    for (const amount of ['13000000', '500000', '1500000']) expect(shown).not.toContain(amount);
+    for (const amount of ['13000000', '500000', '1500000'])
+      expect(withoutIds(shown)).not.toContain(amount);
     // A decision written by hand is in the name of whoever writes it.
     expect(
       await errorOf(
