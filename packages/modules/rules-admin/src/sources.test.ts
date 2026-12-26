@@ -9,6 +9,7 @@ import {
   noteBesideRecord,
   PREVIOUSLY_CITED,
   provenanceAfterChange,
+  supportedConfidence,
   type StoredSource,
   type ValueProvenance,
 } from './sources';
@@ -205,5 +206,21 @@ describe('an uploaded file', () => {
         section: 's.7',
       },
     ]);
+  });
+});
+
+describe('confidence with no verification behind it', () => {
+  const shipped: StoredSource = { ...act, applies: { place: 'IN-KA', from: '2025-04-01' } };
+  const at = (state: string) => ({
+    scope: { country: 'IN', state },
+    effectiveFrom: '2026-04-01',
+  });
+
+  it('is confirmed only by a citation that states the value, here and on these dates', () => {
+    expect(supportedConfidence([shipped], count('50'), at('KA'))).toBe('primary_confirmed');
+    expect(supportedConfidence([shipped], count('40'), at('KA'))).toBe('secondary_only');
+    expect(supportedConfidence([shipped], count('50'), at('MH'))).toBe('secondary_only');
+    const typed: StoredSource = { id: 'reviewer', title: 'What I read', kind: 'primary' };
+    expect(supportedConfidence([typed], count('50'), at('KA'))).toBe('assumed');
   });
 });

@@ -273,8 +273,8 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
     for (const f of (await hr().get({ id })).fields) {
       expect(f.confidence, f.field).toBe('assumed');
       expect(f.verification, f.field).toBe('unverified');
-      // Whoever made or moved the copy entered it, so cannot verify it.
-      expect(f.enteredBy, f.field).toBe(t.userId('hradmin'));
+      // The value keeps its author (nobody, for a shipped one); the bar on verifying is separate.
+      expect(f.enteredBy, f.field).toBeNull();
       expect(
         f.sources.some((s) => s.forValue),
         f.field,
@@ -290,7 +290,14 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
   it('carries confirmation and sign-off to later days of the same place only', async () => {
     await signOff();
     await expectCarried((await copyKarnataka('2031-04-01')).id);
-    await expectNothingCarried((await copyKarnataka('2032-04-01', maharashtra)).id);
+    const elsewhere = await copyKarnataka('2032-04-01', maharashtra);
+    await expectNothingCarried(elsewhere.id);
+    const saved = await hr().save({
+      id: elsewhere.id,
+      patch: { values: { overtime_limit_hours: fifty } },
+    });
+    expect(saved.ok).toBe(true);
+    expect((await overtime(elsewhere.id)).confidence).toBe('assumed');
   });
 
   it('drops them when a copy is moved to another state by a later save', async () => {

@@ -3,10 +3,10 @@
 **State:** no pack value changed; nothing is `verified`. Citations: `packs/primary.ts` (government hosts only); CA list: `docs/compliance/SIGNOFF.md` (a section each for differs, central sphere only, to confirm, official summary only).
 **Existing sites:** reference change `rules:change:0001-primary-citations` updates provenance rows only (identical seed values, nothing typed by a person), audited; no migration. `version.source` on approved versions stays frozen, so it is stale there by design.
 **Counts (516 rows):** 290 confirmed (251 on Act, Rules or notification text; 39 on a department’s summary page or release only, labelled "official summary"), 32 differ, 6 central sphere only, 28 to confirm, 31 not found, 129 assumed. The 70 regime-selector rows are unread.
-**Drafts:** nothing becomes "primary confirmed" but by verification. A changed value is "assumed" and keeps only a citation stating the new figure; a rewritten citation or link is a new, uncited source; moving a version to another place or other dates (at copy or by a save) resets confirmation and sign-off, and the mover counts as having entered it.
+**Drafts:** nothing becomes "primary confirmed" but by verification. A changed value is "assumed" and keeps only a citation stating the new figure; a rewritten citation or link is a new, uncited source; moving a version to another place or other dates (at copy or by a save) resets confirmation and sign-off. Nobody verifies a value they entered, or a version they created, moved or edited.
 **Confirm (no difference):** the product tests the ESI ceiling on Code wages (`esi.ts` covered; `payroll/src/wiring.ts`), not gross, as s.2(88) reads.
 **No stated figure recorded** (the text gives no formula): NPS cap, deceased gratuity, mid-year leave; on a change their citation moves to the note.
-**A person should open** the Delhi Labour Welfare Board page (contribution clauses sit under a title about other things).
+**A person should check:** the Delhi Labour Welfare Board page (contribution clauses under a title about other things), and Gujarat Act 1 of 2026’s in-force date, 16 Dec 2025, set by hand and not checked against the gazette.
 
 ## For the CA: pack value -> primary text (nothing changed)
 - ESI: disability waiver before 8 May 2026 `false`/0 -> yes, 36 months (ESI Rules r.51A). "Covered to period end" (r.50 proviso) superseded 21 Nov 2026, no replacement seen.

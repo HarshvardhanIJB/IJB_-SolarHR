@@ -313,8 +313,8 @@ const within = (v: RuleVersion, base: RuleVersion) =>
     (v.effectiveTo !== undefined && v.effectiveTo <= base.effectiveTo));
 
 /**
- * A version moved to another place or other dates: nothing on it stays confirmed or signed off,
- * and whoever moved it has entered it, so somebody else has to verify it.
+ * A version moved to another place or other dates: nothing on it stays confirmed or signed off.
+ * Each value keeps its author; who may not verify the version is decided at verification.
  */
 async function resetForMove(s: ScopedSession, versionId: string): Promise<void> {
   const now = new Date();
@@ -328,8 +328,6 @@ async function resetForMove(s: ScopedSession, versionId: string): Promise<void> 
       verificationNote: null,
       firstVerifiedBy: null,
       firstVerifiedAt: null,
-      enteredBy: s.actor.userId,
-      enteredAt: now,
       updatedAt: now,
     })
     .where(
@@ -369,7 +367,10 @@ async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRo
         sources: b.sources,
         review: b.review,
         note: b.note,
-        // Moved: the rows keep what a new row has, assumed, unverified and entered by the actor.
+        // Unchanged values keep their original author: copying is not entering.
+        enteredBy: b.enteredBy,
+        enteredAt: b.enteredAt,
+        // Moved: the rows keep what a new row has, assumed and unverified.
         ...(moved
           ? {}
           : {
@@ -378,9 +379,6 @@ async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRo
               verifiedBy: b.verifiedBy,
               verifiedAt: b.verifiedAt,
               verificationNote: b.verificationNote,
-              // Unchanged values keep their original author: copying is not entering.
-              enteredBy: b.enteredBy,
-              enteredAt: b.enteredAt,
             }),
       })
       .where(eq(ruleFieldProvenance.id, row.id));

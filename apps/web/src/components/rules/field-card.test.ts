@@ -41,7 +41,7 @@ describe('the sources of a field', () => {
 });
 
 describe('the confidence badge', () => {
-  const badge = (kind: string) =>
+  const badge = (...kinds: string[]) =>
     renderToStaticMarkup(
       createElement(NextIntlClientProvider, {
         locale: 'en',
@@ -49,7 +49,7 @@ describe('the confidence badge', () => {
         timeZone: 'Asia/Kolkata',
         children: createElement(ConfidenceBadge, {
           confidence: 'primary_confirmed',
-          sources: [{ kind }],
+          sources: kinds.map((kind, i) => ({ id: i === 0 ? 'shipped' : `entered_${i}`, kind })),
         }),
       }),
     );
@@ -58,5 +58,8 @@ describe('the confidence badge', () => {
     expect(badge('primary')).toContain('Primary source confirmed');
     expect(badge('official_summary')).toContain('Confirmed on an official summary');
     expect(badge('official_summary')).not.toContain('Primary source');
+    // A note typed beside it does not turn it into the primary source.
+    for (const typed of ['secondary', 'primary'])
+      expect(badge('official_summary', typed)).toContain('Confirmed on an official summary');
   });
 });

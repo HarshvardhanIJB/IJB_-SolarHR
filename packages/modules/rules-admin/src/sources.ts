@@ -6,7 +6,7 @@
 
 import { ValidationError } from '@solarhr/core';
 import { isBusinessDate, type FieldValue } from '@solarhr/rules';
-import { statesValue, type FieldProvenance } from '@solarhr/rules/packs';
+import { citationFits, statesValue, type FieldProvenance } from '@solarhr/rules/packs';
 
 export type StoredSource = FieldProvenance['sources'][number];
 
@@ -110,6 +110,26 @@ export function draftConfidence(
 ): FieldProvenance['confidence'] {
   if (!asked || !unchanged) return current;
   return asked === 'primary_confirmed' ? current : asked;
+}
+
+/**
+ * The confidence the sources support with no verification behind them: confirmed only by a
+ * shipped or cited official text that states the value, for this place and these dates.
+ */
+export function supportedConfidence(
+  sources: readonly StoredSource[],
+  value: FieldValue,
+  version: Parameters<typeof citationFits>[1],
+): FieldProvenance['confidence'] {
+  const official = sources.some(
+    (s) =>
+      !isPersonSource(s) &&
+      (s.kind === 'primary' || s.kind === 'official_summary') &&
+      statesValue(s.states, value) &&
+      citationFits(s.applies, version),
+  );
+  if (official) return 'primary_confirmed';
+  return sources.some((s) => s.url) ? 'secondary_only' : 'assumed';
 }
 
 /** The record of earlier citations inside a note, without its heading. */

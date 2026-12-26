@@ -56,6 +56,7 @@ const errorOf = (promise: Promise<unknown>) =>
   );
 const MH: Scope = { country: 'IN', state: 'MH' };
 const KA: Scope = { country: 'IN', state: 'KA' };
+const GJ: Scope = { country: 'IN', state: 'GJ' };
 
 async function workbook(headers: string[], rows: (string | number | undefined)[][]) {
   const wb = new ExcelJS.Workbook();
@@ -179,9 +180,15 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
 
     const queue = await as('hradmin', (s) => signoffQueue(s, draft.id));
     expect(queue.queue.length).toBe(version.fields.length - 1);
+    // The maker created the version, so verifies none of it, unchanged fields included.
+    expect(queue.queue.some((f) => f.canVerify)).toBe(false);
+    const unchanged = await as('hradmin', (s) =>
+      errorOf(verifyField(s, { versionId: draft.id, field: 'applies', note: 'checked' })),
+    );
+    expect((unchanged as AccessDeniedError).code).toBe('errors.rules.cannotVerifyOwnVersion');
     let last;
     for (const [i, item] of queue.queue.entries()) {
-      last = await as('hradmin', (s) =>
+      last = await as('admin', (s) =>
         verifyField(s, { versionId: draft.id, field: item.field, note: `checked ${item.field}` }),
       );
       expect(last.versionVerified).toBe(i === queue.queue.length - 1);
@@ -218,6 +225,79 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
       payrollBlockers(s, { state: 'MH', asOf: '2027-02-01' }),
     );
     expect(lwfNow.find((b) => b.packKey === 'lwf')!.status).toBe('unverified');
+  });
+
+  it('nobody verifies a value they entered, or a version they created or moved', async () => {
+    const lwf = await inForce('lwf', GJ, '2026-06-15');
+    // A enters a value, B moves the version.
+    const draft = await as('hradmin', (s) =>
+      createDraft(s, {
+        mode: 'new_effective',
+        baseVersionId: lwf.id,
+        effectiveFrom: '2029-04-01',
+        changeNote: 'Test',
+      }),
+    );
+    await as('hradmin', (s) =>
+      saveDraft(s, draft.id, { values: { employee_amount: { kind: 'money', paise: '4200' } } }),
+    );
+    const moved = await as('admin', (s) => saveDraft(s, draft.id, { effectiveFrom: '2029-05-01' }));
+    expect(moved.ok).toBe(true);
+    await as('hradmin', (s) => submitDraft(s, draft.id));
+    await decide(draft.id, 'admin');
+
+    const version = await as('admin', (s) => getVersionDetail(s, draft.id));
+    // The move kept the value's author.
+    expect(version.fields.find((f) => f.field === 'employee_amount')!.enteredByName).toBe(
+      'Kavita Demo-Rao',
+    );
+    const code = async (who: string, field: string) =>
+      (
+        (await as(who, (s) =>
+          errorOf(verifyField(s, { versionId: draft.id, field, note: 'checked' })),
+        )) as AccessDeniedError | undefined
+      )?.code;
+    expect(await code('hradmin', 'employee_amount')).toBe('errors.rules.cannotVerifyOwn');
+    expect(await code('admin', 'employee_amount')).toBe('errors.rules.cannotVerifyOwnVersion');
+    expect(await code('hradmin', 'applies')).toBe('errors.rules.cannotVerifyOwnVersion');
+    expect(await code('admin', 'applies')).toBe('errors.rules.cannotVerifyOwnVersion');
+
+    // A third person with the same rights, who touched neither.
+    const third = { ...(await t.actor('hradmin')), userId: t.userId('director') };
+    const queue = await withScope(t.client.db, third, (s) => signoffQueue(s, draft.id));
+    expect(queue.queue.every((f) => f.canVerify)).toBe(true);
+    const done = await withScope(t.client.db, third, (s) =>
+      verifyField(s, { versionId: draft.id, field: 'employee_amount', note: 'checked' }),
+    );
+    expect(done.field.verification).toBe('verified');
+  });
+
+  it('takes back the confirmation a verification gave when it is withdrawn', async () => {
+    const pf = await inForce('pf', { country: 'IN' }, '2026-10-01');
+    const { fields } = await as('admin', (s) => getVersionDetail(s, pf.id));
+    const open = fields.find((f) => f.confidence !== 'primary_confirmed')!.field;
+    const shipped = fields.find((f) => f.confidence === 'primary_confirmed')!.field;
+    const verifyAndReopen = async (field: string, source?: { title: string }) => {
+      const signed = await as('admin', (s) =>
+        verifyField(s, {
+          versionId: pf.id,
+          field,
+          note: 'checked',
+          ...(source ? { source: { ...source, kind: 'primary' as const } } : {}),
+        }),
+      );
+      const reopened = await as('admin', (s) =>
+        reopenField(s, { versionId: pf.id, field, reason: 'Read it wrong.' }),
+      );
+      return [signed.field.confidence, reopened.fields.find((f) => f.field === field)!.confidence];
+    };
+    // Confirmed only by the verification: goes back to what the typed source alone supports.
+    expect(await verifyAndReopen(open, { title: 'What I read' })).toEqual([
+      'primary_confirmed',
+      'assumed',
+    ]);
+    // Confirmed by its own citation before anybody verified it: stays.
+    expect(await verifyAndReopen(shipped)).toEqual(['primary_confirmed', 'primary_confirmed']);
   });
 
   it('change log lists who changed what and when; whatChangedSince works against a recorded pin', async () => {
