@@ -251,7 +251,8 @@ function MonthView({
                         tabIndex={d === focused ? 0 : -1}
                         onClick={() => onEventOpen?.(ev)}
                         className={cn(
-                          'truncate rounded-xs border-l-2 px-1.5 py-0.5 text-left text-caption',
+                          // 24px tall: the smallest target WCAG 2.2 AA allows.
+                          'min-h-6 truncate rounded-xs border-l-2 px-1.5 py-0.5 text-left text-caption leading-5',
                           tintBlock[ev.tint ?? 0],
                           ev.tentative && 'border-dashed',
                         )}
@@ -265,7 +266,7 @@ function MonthView({
                           <button
                             type="button"
                             tabIndex={d === focused ? 0 : -1}
-                            className="self-start rounded-xs px-1.5 text-left text-caption text-text-2 hover:bg-hover hover:text-text"
+                            className="min-h-6 self-start rounded-xs px-1.5 text-left text-caption text-text-2 hover:bg-hover hover:text-text"
                           >
                             {t('calendar.more', { count: list.length - 3 })}
                           </button>
@@ -477,7 +478,7 @@ function WeekView({
               {dayEvents.map((ev) => {
                 const top = (((ev.startMinute ?? 0) - dayStartHour * 60) / 60) * ROW_PX;
                 const height = Math.max(
-                  22,
+                  24,
                   (((ev.endMinute ?? 0) - (ev.startMinute ?? 0)) / 60) * ROW_PX - 2,
                 );
                 return (
