@@ -123,7 +123,10 @@ export async function commitBillPhoto(
       });
     }
   }
-  const result = await completeUpload(input.documents, input.intentId, deps);
+  const result = await completeUpload(input.documents, input.intentId, {
+    ...deps,
+    completing: owner.ownerEntityType,
+  });
   if (result.status === 'rejected') throw new ValidationError(result.code);
   const zone = await orgTimeZone(s);
   const [capture] = await s.tx

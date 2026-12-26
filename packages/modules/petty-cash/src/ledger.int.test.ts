@@ -25,6 +25,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { completeUpload } from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import {
   addBill,
@@ -783,6 +784,10 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     );
     const intent = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));
     await upload(intent);
+    // Only petty cash finishes a petty cash bill: the generic document route is refused.
+    expect(
+      await refusal(() => as(farhan, (s) => completeUpload(s, intent.intentId, deps()))),
+    ).toMatch(/moduleOnly/);
     await as(farhan, (s) => completeBillUpload(s, photo.id, intent.intentId, deps()));
     // A better photo replaces it.
     const again = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));

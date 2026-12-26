@@ -15,7 +15,7 @@ import { businessDate } from '../access/actor';
 import { getObjectStore, sha256Hex, type ObjectStore } from '../storage';
 import { assertUploadAllowed, isSupportedMediaType } from './media';
 import { documentPermissions as p, documentsResource, documentTypesResource } from './permissions';
-import { resolveDocumentOwner } from './owners';
+import { isModuleCompletedOwner, resolveDocumentOwner } from './owners';
 import { getVirusScanner, type VirusScanner } from './scan';
 
 /*
@@ -32,6 +32,8 @@ export interface DocumentDeps {
   store?: ObjectStore;
   scanner?: VirusScanner;
   now?: () => Date;
+  /** The owner type a module finishes an upload for (see `registerModuleCompletedOwner`). */
+  completing?: string;
 }
 
 /** Lifetime of signed upload and download URLs. A delivery mechanic, not a policy. */
@@ -975,6 +977,9 @@ export async function completeUpload(
     .for('update');
   if (!intent || intent.requestedBy !== s.actor.userId) throw new NotFoundError();
   if (intent.status !== 'pending') throw new ConflictError('errors.documents.intentClosed');
+  // Thrown, not rejected: the upload stays pending for its module to finish.
+  if (isModuleCompletedOwner(intent.ownerEntityType) && deps.completing !== intent.ownerEntityType)
+    throw new ConflictError('errors.documents.moduleOnly');
   const store = storeOf(deps);
   const reject = async (code: string): Promise<CompleteUploadResult> => {
     await store.delete(intent.storageKey).catch(() => undefined);

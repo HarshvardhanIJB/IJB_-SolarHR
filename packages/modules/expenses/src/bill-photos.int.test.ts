@@ -6,6 +6,7 @@ import {
   billReaderSettings,
   billReads,
   documentUploadIntents,
+  documentVersions,
   expenseBills,
 } from '@solarhr/db';
 import {
@@ -49,6 +50,7 @@ import {
   readerSettings,
   removeBill,
   requestBillPhoto,
+  requestBillUpload,
   runBillReadSweep,
   runCoordinatePurge,
   SAMPLE_MARK,
@@ -586,6 +588,41 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect(kept).toMatchObject({ locationState: 'recorded', lat: 18.5211 });
     });
 
+    it('lets no other route finish an upload of a bill, even for the employee’s own', async () => {
+      const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo other routes' }))).id;
+      const put = async (intentId: string, bytes: Buffer) => {
+        const [intent] = await db()
+          .select()
+          .from(documentUploadIntents)
+          .where(eq(documentUploadIntents.id, intentId));
+        await storage.store.put(intent!.storageKey, bytes, { contentType: 'image/png' });
+      };
+      const generic = (intentId: string) =>
+        rejection(as(asha, (s) => completeUpload(s, intentId, deps())));
+      const file = sample('meal', 14);
+      const picture = { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: file.length };
+
+      // A photo's upload, and an upload for a line, issued by the claim screens' routes.
+      const photo = await as(asha, (s) => requestBillPhoto(s, claim, picture, deps()));
+      await put(photo.ticket.intentId, file);
+      expect(await generic(photo.ticket.intentId)).toContain('moduleOnly');
+      // Left for its module, which finishes it.
+      await as(asha, (s) =>
+        completeBillPhoto(
+          s,
+          { claimId: claim, billId: photo.billId, intentId: photo.ticket.intentId },
+          deps(),
+          KEY,
+        ),
+      );
+      const line = await as(asha, (s) =>
+        addBill(s, claim, manual({ vendor: 'Demo Door', amountPaise: 6_100n })),
+      );
+      const forLine = await as(asha, (s) => requestBillUpload(s, line.id, picture, deps()));
+      await put(forLine.intentId, file);
+      expect(await generic(forLine.intentId)).toContain('moduleOnly');
+    });
+
     it('says nothing of a file put there by another road', async () => {
       const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo replaced' }))).id;
       const photo = await upload(asha, claim, sample('meal', 10), HERE);
@@ -598,9 +635,14 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       );
       expect((await viewBill(asha, claim, line.id)).photo!.location!.place).not.toBeNull();
       const [bill] = await db().select().from(expenseBills).where(eq(expenseBills.id, line.id));
+      const versions = () =>
+        db()
+          .select()
+          .from(documentVersions)
+          .where(eq(documentVersions.documentId, bill!.documentId!));
       const other = sample('hotel', 11);
-      // The document store's own routes take a new version of the file, past the claim screens.
-      const ticket = await as(hr, (s) =>
+      // The employee may ask the document store for a new version of their own bill file...
+      const ticket = await as(asha, (s) =>
         requestOwnedUpload(
           s,
           {
@@ -622,7 +664,15 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         .from(documentUploadIntents)
         .where(eq(documentUploadIntents.id, ticket.intentId));
       await storage.store.put(intent!.storageKey, other, { contentType: 'image/png' });
-      await as(hr, (s) => completeUpload(s, ticket.intentId, deps()));
+      // ...but not finish it there, so no version is added.
+      expect(
+        await rejection(as(asha, (s) => completeUpload(s, ticket.intentId, deps()))),
+      ).toContain('moduleOnly');
+      expect(await versions()).toHaveLength(1);
+      // A version that arrives some other way (written by the server) has no capture.
+      await as(asha, (s) =>
+        completeUpload(s, ticket.intentId, { ...deps(), completing: 'expenses.bill' }),
+      );
       const seen = (await viewBill(asha, claim, line.id)).photo!;
       expect(seen.location).toMatchObject({ state: 'none', reason: 'not_asked', place: null });
       expect(seen.reading).toBeNull();

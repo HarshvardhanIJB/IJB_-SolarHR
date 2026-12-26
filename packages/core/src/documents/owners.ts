@@ -41,6 +41,23 @@ export function registerDocumentOwner(ownerEntityType: string, resolver: OwnerRe
   owners.set(ownerEntityType, resolver);
 }
 
+/*
+ * Owner types whose uploads only their own module may finish. A module that must do something to a
+ * file as it arrives (a bill photo: record where it was taken, blank its location) registers its
+ * owner type, and finishes such an upload by naming the type in the call. The generic routes name
+ * none, so an upload they are asked to finish for such an owner is refused. An owner type nobody
+ * registered here is finished by anyone, as before.
+ */
+const completedByModule = new Set<string>();
+
+export function registerModuleCompletedOwner(ownerEntityType: string): void {
+  completedByModule.add(ownerEntityType);
+}
+
+export function isModuleCompletedOwner(ownerEntityType: string): boolean {
+  return completedByModule.has(ownerEntityType);
+}
+
 /** Test helper: removes a registration. */
 export function unregisterDocumentOwner(ownerEntityType: string): void {
   owners.delete(ownerEntityType);
