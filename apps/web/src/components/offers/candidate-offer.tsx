@@ -31,6 +31,7 @@ import { OnboardingEntry } from '../onboarding/candidate-entry';
 import { BreakdownTable } from './breakdown-table';
 import { loose, useOffersError } from './hooks';
 import { SignaturePad, type SignaturePadHandle } from './signature-pad';
+import { useSignatureMethods } from '../signature-methods';
 
 type Dialogs = 'accept' | 'revision' | 'decline' | null;
 
@@ -47,7 +48,7 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   const query = trpc.offers.candidate.get.useQuery({ offerId }, { retry: false });
   const [dialog, setDialog] = useState<Dialogs>(null);
   const [celebrate, setCelebrate] = useState(false);
-  const [method, setMethod] = useState<'typed' | 'drawn'>('typed');
+  const { method, setMethod, offered } = useSignatureMethods();
   const [typed, setTyped] = useState('');
   const [consent, setConsent] = useState(false);
   const [ink, setInk] = useState(false);
@@ -267,16 +268,18 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
           }
         >
           <div className="flex flex-col gap-4">
-            <SegmentedControl
-              aria-label={t('method')}
-              value={method}
-              onValueChange={setMethod}
-              fullWidth
-              options={[
-                { value: 'typed', label: t('typeName') },
-                { value: 'drawn', label: t('drawName') },
-              ]}
-            />
+            {offered.length > 1 && (
+              <SegmentedControl
+                aria-label={t('method')}
+                value={method}
+                onValueChange={setMethod}
+                fullWidth
+                options={offered.map((value) => ({
+                  value,
+                  label: t(value === 'typed' ? 'typeName' : 'drawName'),
+                }))}
+              />
+            )}
             {method === 'typed' ? (
               <Field label={t('fullName')} hint={t('typedHint')} required>
                 <Input

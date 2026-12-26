@@ -36,7 +36,8 @@ export type ModuleKey =
   | 'timesheets'
   | 'petty_cash'
   | 'benefits'
-  | 'engagement';
+  | 'engagement'
+  | 'vault';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -436,6 +437,18 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'rules',
     screen: (id) => `/staff/settings/rules/versions/${id}`,
   },
+  // The vault's three second-user decisions, each made on the screen that shows what is asked.
+  'vault.signature_policy': {
+    key: 'vault_signature_policy',
+    module: 'vault',
+    screen: to('/staff/vault/settings'),
+  },
+  'vault.hold_release': {
+    key: 'vault_hold_release',
+    module: 'vault',
+    screen: to('/staff/vault/holds'),
+  },
+  'vault.export': { key: 'vault_export', module: 'vault', screen: to('/staff/vault/exports') },
   'core.company_change': {
     key: 'core_company_change',
     module: 'company',

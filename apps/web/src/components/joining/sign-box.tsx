@@ -3,6 +3,7 @@
 import { Button, Checkbox, Field, Input, SegmentedControl } from '@solarhr/ui';
 import { useRef, useState } from 'react';
 import { SignaturePad, type SignaturePadHandle } from '../offers/signature-pad';
+import { useSignatureMethods } from '../signature-methods';
 import { useT } from './hooks';
 
 export interface Signature {
@@ -26,7 +27,7 @@ export function SignBox({
   testId: string;
 }) {
   const t = useT('sign');
-  const [method, setMethod] = useState<'typed' | 'drawn'>('typed');
+  const { method, setMethod, offered } = useSignatureMethods();
   const [name, setName] = useState('');
   const [agree, setAgree] = useState(false);
   const [ink, setInk] = useState(false);
@@ -34,16 +35,15 @@ export function SignBox({
   const ok = method === 'typed' ? name.trim().length >= 2 && agree : ink && agree;
   return (
     <div className="flex flex-col gap-4" data-testid={testId}>
-      <SegmentedControl
-        aria-label={t('method')}
-        value={method}
-        onValueChange={setMethod}
-        options={[
-          { value: 'typed', label: t('typed') },
-          { value: 'drawn', label: t('drawn') },
-        ]}
-        fullWidth
-      />
+      {offered.length > 1 && (
+        <SegmentedControl
+          aria-label={t('method')}
+          value={method}
+          onValueChange={setMethod}
+          options={offered.map((value) => ({ value, label: t(value) }))}
+          fullWidth
+        />
+      )}
       {method === 'typed' ? (
         <Field label={t('typedLabel')} hint={t('typedHint')}>
           <Input

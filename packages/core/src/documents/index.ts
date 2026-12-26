@@ -1,5 +1,7 @@
 export * from './events';
 export * from './generated';
+export * from './holds';
+export * from './person-links';
 export * from './media';
 export * from './owners';
 export * from './permissions';

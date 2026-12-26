@@ -61,6 +61,7 @@ import { settlements } from './settlements';
 import { signing } from './signing';
 import { statutory } from './statutory';
 import { dayCodesRouter, lateArrivalsRouter, musterRouter } from './muster';
+import { vaultRouter } from './vault';
 import { templates } from './templates';
 
 // Start-up: every gate the settlement screens rely on is in front of them (the routers above
@@ -131,6 +132,7 @@ export const appRouter = router({
   dayCodes: dayCodesRouter,
   lateArrivals: lateArrivalsRouter,
   muster: musterRouter,
+  vault: vaultRouter,
 });
 
 export type AppRouter = typeof appRouter;

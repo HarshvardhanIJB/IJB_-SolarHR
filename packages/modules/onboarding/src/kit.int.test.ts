@@ -75,6 +75,7 @@ import {
   readSettings,
   registerKitSource,
   registerLeavingPeople,
+  assistedRecordPaperForm,
   requestCaseKitScan,
   requestMyKitScan,
   retireKitForm,
@@ -1099,6 +1100,62 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     );
     await storage.store.put(intent!.storage_key, bytes, { contentType: 'application/pdf' });
   };
+
+  it('files nothing signed on paper where the company does not count paper', async () => {
+    const caseId = await caseIdOf('office');
+    const bytes = tinyPdf();
+    const ticket = await as(hr, (s) =>
+      requestCaseKitScan(
+        s,
+        caseId,
+        F08,
+        { fileName: 'late.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+        deps(),
+      ),
+    );
+    await putBytes(ticket.intentId, bytes);
+    // An approved policy with paper off (the vault's two-user change has its own tests).
+    const [policy] = await q<{ id: string }>(
+      `insert into signature_policy_changes
+         (org_id, typed_accepted, drawn_accepted, paper_accepted, status, reason,
+          created_by, decided_by, decided_at)
+       select org_id, true, true, false, 'approved', 'A test of the refusal',
+              gen_random_uuid(), gen_random_uuid(), now()
+         from onboarding_cases where id = $1
+       returning id`,
+      [caseId],
+    );
+    const [intent] = await q<{ storage_key: string }>(
+      `select storage_key from document_upload_intents where id = $1`,
+      [ticket.intentId],
+    );
+    try {
+      // No ticket is given while paper is off, so no bytes are sent at all.
+      expect(
+        await codeOf(
+          as(hr, (s) =>
+            requestCaseKitScan(
+              s,
+              caseId,
+              F08,
+              { fileName: 'no.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+              deps(),
+            ),
+          ),
+        ),
+      ).toBe('errors.esign.paperRefused');
+      expect(
+        await codeOf(as(hr, (s) => completeCaseKitScan(s, caseId, F08, ticket.intentId, deps()))),
+      ).toBe('errors.esign.paperRefused');
+      // What had already been uploaded under the earlier ticket is gone.
+      expect(await storage.store.head(intent!.storage_key)).toBeNull();
+      expect(
+        await codeOf(as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination'))),
+      ).toBe('errors.esign.paperRefused');
+    } finally {
+      await q(`delete from signature_policy_changes where id = $1`, [policy!.id]);
+    }
+  });
 
   it('takes a joiner’s scan for their own box only, and HR’s for every box', async () => {
     const actor = await cand('office');

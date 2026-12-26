@@ -121,7 +121,8 @@
       "team-timesheets": "Team timesheets",
       "timesheet-reports": "Where hours went",
       "timesheet-projects": "Projects",
-      "timesheet-settings": "Timesheets"
+      "timesheet-settings": "Timesheets",
+      "vault": "Records vault"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -577,7 +578,8 @@
       "company": "Company set-up",
       "timesheets": "Timesheets",
       "benefits": "Benefits",
-      "engagement": "Recognition"
+      "engagement": "Recognition",
+      "vault": "Records vault"
     },
     "kinds": {
       "leave_request": {
@@ -911,6 +913,18 @@
       "timesheets_week": {
         "name": "Timesheet",
         "needs": "{count, plural, one {# timesheet} other {# timesheets}} to decide"
+      },
+      "vault_signature_policy": {
+        "name": "Signature methods",
+        "needs": "{count, plural, one {# signature method change} other {# signature method changes}} to decide"
+      },
+      "vault_hold_release": {
+        "name": "Legal hold release",
+        "needs": "{count, plural, one {# legal hold release} other {# legal hold releases}} to decide"
+      },
+      "vault_export": {
+        "name": "Records export",
+        "needs": "{count, plural, one {# records export} other {# records exports}} to decide"
       }
     },
     "delegations": {

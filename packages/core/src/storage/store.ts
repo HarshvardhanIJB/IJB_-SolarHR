@@ -15,6 +15,8 @@ export interface PresignGetOptions {
   /** Suggested download name (sent as Content-Disposition). */
   fileName: string;
   contentType: string;
+  /** Tell browsers and proxies not to keep a copy of what they fetch. */
+  noStore?: boolean;
 }
 
 export interface PresignPutOptions {

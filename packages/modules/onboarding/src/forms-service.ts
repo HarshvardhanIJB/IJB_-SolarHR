@@ -15,7 +15,12 @@ import {
   withScope,
   type ScopedSession,
 } from '@solarhr/core';
-import { createSigningRequest, requestSigningDownload, signDocument } from '@solarhr/core/esign';
+import {
+  assertSignatureMethodAccepted,
+  createSigningRequest,
+  requestSigningDownload,
+  signDocument,
+} from '@solarhr/core/esign';
 import {
   buildDocumentHtml,
   generateDocument,
@@ -219,6 +224,7 @@ export async function signForm(
  */
 export async function recordPaperForm(access: CaseAccess, kind: FormKind): Promise<void> {
   if (access.via !== 'hr') throw new ConflictError('errors.onboarding.hrRecords');
+  await assertSignatureMethodAccepted(access.s, 'paper');
   const itemKey = FORM_ITEM_KEYS[kind];
   const problems = await dataProblems(access, kind);
   if (problems.length > 0) throw new IncompleteError(problems);

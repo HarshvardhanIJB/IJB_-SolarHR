@@ -195,9 +195,22 @@ export async function runRetentionSweep(
             inArray(documents.status, ['active', 'deleted']),
             lte(documents.retentionUntil, today),
             isNull(documents.purgedAt),
+            // What a legal hold covers is not even offered for purging.
+            sql`not document_is_held(${documents.id})`,
           ),
         )
         .for('update');
+      // Kept without knowing whose it is: said aloud, so the owner type gets mapped.
+      const unplaced = await s.tx.execute<{ type: string }>(sql`
+        select distinct owner_entity_type as type from documents
+         where org_id = ${org.id}::uuid and status in ('active', 'deleted') and purged_at is null
+           and retention_until <= ${today} and not document_owner_is_mapped(owner_entity_type)
+           and document_is_held(id)`);
+      for (const row of unplaced.rows) {
+        console.warn(
+          `[documents] retention: ${row.type} is mapped to no person; kept under a hold`,
+        );
+      }
       if (due.length === 0) return;
       await s.tx
         .update(documents)
