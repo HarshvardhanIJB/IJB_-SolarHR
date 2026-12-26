@@ -19,7 +19,7 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useCan } from '../org/hooks';
 import { saveBase64 } from '../payroll-outputs/hooks';
-import { day, openLink, useNs } from '../records/shared';
+import { day, openLink, useNs, useReturnFocus } from '../records/shared';
 import { ExportDialog } from './export-dialog';
 import { HoldDialog, type HoldChoice } from './hold-dialog';
 import {
@@ -190,6 +190,7 @@ function FileRow({
   const fail = useVaultFail();
   const [asking, setAsking] = useState(false);
   const [signing, setSigning] = useState(false);
+  useReturnFocus(asking);
   const [reason, setReason] = useState('');
   const open = trpc.vault.open.useMutation({
     onSuccess: (link) => {
@@ -285,6 +286,7 @@ function Signatures({
 }) {
   const t = useNs('vault.file');
   const tm = useNs('vault.methods');
+  useReturnFocus(true);
   const fail = useVaultFail();
   const list = trpc.vault.signatures.useQuery({ personId, documentId }, { retry: false });
   const evidence = trpc.vault.evidence.useMutation({

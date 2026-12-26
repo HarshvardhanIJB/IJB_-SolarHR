@@ -20,7 +20,7 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useCan } from '../org/hooks';
-import { useNs } from '../records/shared';
+import { useNs, useReturnFocus } from '../records/shared';
 import { onDay, useVaultFail, VaultLinks, type Hold } from './shared';
 
 /** The legal holds that stand: what they cover, who placed them and why. */
@@ -58,6 +58,7 @@ function HoldCard({ hold, mayAsk }: { hold: Hold; mayAsk: boolean }) {
   const utils = trpc.useUtils();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState('');
+  useReturnFocus(asking);
   const release = trpc.vault.holds.requestRelease.useMutation({
     onSuccess: () => {
       setAsking(false);

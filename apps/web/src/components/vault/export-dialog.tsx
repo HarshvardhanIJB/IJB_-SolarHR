@@ -13,7 +13,7 @@ import {
 } from '@solarhr/ui';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useNs } from '../records/shared';
+import { useNs, useReturnFocus } from '../records/shared';
 import { useVaultFail } from './shared';
 
 /** Asks for a bundle: one person's file, or one period's statutory records. A second user approves. */
@@ -28,6 +28,7 @@ export function ExportDialog({
   onClose: () => void;
 }) {
   const t = useNs('vault.export');
+  useReturnFocus(open);
   const fail = useVaultFail();
   const utils = trpc.useUtils();
   const entities = trpc.vault.exports.entities.useQuery(undefined, {

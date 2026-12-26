@@ -3,7 +3,7 @@
 import { Button, Dialog, DialogContent, Field, Select, Textarea, toast } from '@solarhr/ui';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { useNs } from '../records/shared';
+import { useNs, useReturnFocus } from '../records/shared';
 import { useVaultFail } from './shared';
 
 export interface HoldChoice {
@@ -24,6 +24,7 @@ export function HoldDialog({
   onClose: () => void;
 }) {
   const t = useNs('vault.hold');
+  useReturnFocus(open);
   const fail = useVaultFail();
   const utils = trpc.useUtils();
   const [picked, setPicked] = useState('');
