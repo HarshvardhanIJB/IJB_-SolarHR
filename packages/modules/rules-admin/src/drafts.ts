@@ -31,6 +31,7 @@ import { RuleInvalidError, RuleRefusedError, type FieldIssue } from './errors';
 import { rulesPermissions as p } from './permissions';
 import { rulePacksResource, ruleVersionsResource } from './resources';
 import { basePack, getVersionDetail, userNames, type VersionDetail } from './read';
+import { mergeSources, noteBesideRecord, type SourceInput, type StoredSource } from './sources';
 import {
   assertEndDateMoveAllowed,
   bumpRevision,
@@ -40,8 +41,6 @@ import {
   rowToVersion,
   ruleRepository,
   type VersionRow,
-  isCited,
-  PREVIOUSLY_CITED,
 } from './repository';
 
 export { ENTITY_TYPE };
@@ -336,59 +335,6 @@ async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRo
 
 // ---------------------------------------------------------------- edit
 
-export interface SourceInput {
-  id?: string | undefined;
-  title: string;
-  url?: string | undefined;
-  kind?: 'primary' | 'secondary' | 'catalogue' | undefined;
-  accessed?: string | undefined;
-  issuer?: string | undefined;
-  number?: string | undefined;
-  date?: string | undefined;
-  section?: string | undefined;
-}
-
-type StoredSource = FieldProvenance['sources'][number];
-
-/** What a save may leave out of a source it sends again, and must not blank. */
-const KEPT_WHEN_ABSENT = ['url', 'accessed', 'issuer', 'number', 'date', 'section'] as const;
-
-/**
- * The sources to store: those sent, each keeping the citation details already stored for the same
- * source (same id, link or title). While the value is still the one the citations were recorded
- * for (`keepCited`), a cited source the save does not mention stays too.
- */
-function mergeSources(
-  stored: readonly StoredSource[],
-  sent: readonly SourceInput[],
-  keepCited: boolean,
-): StoredSource[] {
-  const matched = new Set<StoredSource>();
-  const next = sent.map((src, i) => {
-    const old = stored.find(
-      (s) =>
-        !matched.has(s) &&
-        ((!!src.id && s.id === src.id) ||
-          (!!src.url && s.url === src.url) ||
-          s.title === src.title),
-    );
-    if (old) matched.add(old);
-    const merged: Record<string, string> = {
-      id: src.id ?? old?.id ?? `entered_${i + 1}`,
-      title: src.title.slice(0, 300),
-      // A cited source stays what it was: the screen sends every typed source as secondary.
-      kind: old && isCited(old) ? old.kind : (src.kind ?? old?.kind ?? 'secondary'),
-    };
-    for (const key of KEPT_WHEN_ABSENT) {
-      const value = src[key] || old?.[key];
-      if (value) merged[key] = key === 'url' ? value.slice(0, 500) : value;
-    }
-    return merged as unknown as StoredSource;
-  });
-  if (keepCited) next.push(...stored.filter((s) => isCited(s) && !matched.has(s)));
-  return next.slice(0, 10);
-}
-
 export interface DraftPatch {
   values?: Record<string, FieldValue> | undefined;
   effectiveFrom?: string | undefined;
@@ -518,11 +464,8 @@ async function applyProvenance(
         !!current && current.valueHash === base.get(field),
       );
     if (update.confidence) set.confidence = update.confidence;
-    if (update.note !== undefined) {
-      // The record of what was cited before a value changed stays beside a new note.
-      const previous = current?.note?.startsWith(PREVIOUSLY_CITED) ? current.note : null;
-      set.note = [update.note, previous].filter(Boolean).join(' ').slice(0, 1000) || null;
-    }
+    // The record of what was cited before a value changed stays beside a new note.
+    if (update.note !== undefined) set.note = noteBesideRecord(update.note, current?.note ?? null);
     await s.tx
       .update(ruleFieldProvenance)
       .set(set)

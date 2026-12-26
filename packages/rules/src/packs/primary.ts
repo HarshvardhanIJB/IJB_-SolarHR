@@ -12,6 +12,8 @@
  * `primary_confirmed` is not `verified`: only the CA's sign-off verifies a version. State texts are
  * India Code or department copies and may lag later amendments.
  */
+import type { FieldValue } from '../model';
+import { stableStringify } from '../serialize';
 import type { FieldProvenance, SourceRef } from './provenance';
 
 const READ = '2026-12-25';
@@ -28,6 +30,33 @@ const doc = (
   accessed: string = READ,
 ): Doc => ({ id, issuer, title, number, date, url, accessed, kind: 'primary' });
 
+/**
+ * The only hosts a confirming citation may sit on, and whose each one is. A copy on a private
+ * site is not the primary text, however faithful.
+ */
+export const OFFICIAL_HOSTS: Readonly<Record<string, string>> = {
+  'egazette.gov.in': 'Gazette of India',
+  'indiacode.gov.in': 'India Code, Legislative Department, Government of India',
+  'labour.maharashtra.gov.in': 'Labour Department, Government of Maharashtra',
+  'cdnbbsr.s3waas.gov.in': 'Government of India file store for government websites (S3WaaS)',
+  'labour.delhi.gov.in': 'Labour Department, Government of NCT of Delhi',
+  'dlwb.delhi.gov.in': 'Delhi Labour Welfare Board',
+  'pdunass.epfo.gov.in': 'EPFO’s national training academy',
+  'pmvbry-cdn.epfindia.gov.in': 'Employees’ Provident Fund Organisation',
+  'www.epfo.gov.in': 'Employees’ Provident Fund Organisation',
+  'esic.gov.in': 'Employees’ State Insurance Corporation',
+  'wm.incometaxindia.gov.in': 'Income Tax Department',
+  'www.incometax.gov.in': 'Income Tax Department, e-filing portal',
+  'www.mahagst.gov.in': 'Goods and Services Tax Department, Maharashtra',
+  'dpal.karnataka.gov.in': 'Department of Parliamentary Affairs and Legislation, Karnataka',
+  'commercialtax.gujarat.gov.in': 'Commercial Tax Department, Gujarat',
+  'col.gujarat.gov.in': 'Commissionerate of Labour, Gujarat',
+  'glwb.gujarat.gov.in': 'Gujarat Labour Welfare Board',
+  'klwb.karnataka.gov.in': 'Karnataka Labour Welfare Board',
+  'chennaicorporation.gov.in': 'Greater Chennai Corporation',
+  'portal.mcgm.gov.in': 'Municipal Corporation of Greater Mumbai',
+};
+
 /** A document and the section, rule or paragraph of it that states the value. */
 const at = (d: Doc, section: string): SourceRef => ({ ...d, section });
 
@@ -37,7 +66,7 @@ const MOLE = 'Ministry of Labour and Employment';
 const PARLIAMENT = 'Parliament of India';
 const CBDT = 'Central Board of Direct Taxes';
 
-const PRS = 'https://prsindia.org/files/bills_acts';
+const MHCODES = 'https://labour.maharashtra.gov.in/sites/default/files';
 const PDUNASS =
   'https://pdunass.epfo.gov.in/wp-content/uploads/pdunass-documents/research/e-resources/labour-codes';
 const EGAZETTE = 'https://egazette.gov.in/WriteReadData/2026';
@@ -47,18 +76,20 @@ const MHLABOUR = 'https://labour.maharashtra.gov.in/sites/default/files/2025-11'
 const SS_CODE = doc(
   'ss_code',
   PARLIAMENT,
-  'Code on Social Security, 2020',
+  'Code on Social Security, 2020 (India Code, as on 21 Nov 2025)',
   '36 of 2020',
   '2020-09-28',
-  `${PRS}/acts_parliament/2020/Code%20On%20Social%20Security,%202020.pdf`,
+  `${INDIACODE}/0d5654a4-6119-4ef2-98d5-2a2fecd979dc/content`,
+  '2026-12-26',
 );
 const SS_RULES = doc(
   'ss_central_rules',
   MOLE,
-  'Social Security (Central) Rules, 2026',
+  'Social Security (Central) Rules, 2026 (gazette, Maharashtra Labour Department copy)',
   'G.S.R. 344(E)',
   '2026-05-08',
-  `${PRS}/bills_parliament/2026/Social_Security_(Central)_Rules_2026.pdf`,
+  `${MHCODES}/2026-05/social-security-central-rules-2026.pdf`,
+  '2026-12-26',
 );
 const EPF_2026 = doc(
   'epf_scheme_2026',
@@ -176,26 +207,29 @@ const WAGES_CODE = doc(
 const OSH_CODE = doc(
   'osh_code',
   PARLIAMENT,
-  'Occupational Safety, Health and Working Conditions Code, 2020',
+  'Occupational Safety, Health and Working Conditions Code, 2020 (Maharashtra Labour Department copy)',
   '37 of 2020',
   '2020-09-28',
-  `${PRS}/acts_parliament/2020/Occupational%20Safety,%20Health%20And%20Working%20Conditions%20Code,%202020.pdf`,
+  `${MHCODES}/2026-04/the-occupational-safety-health-and-working-conditions-code-2020.pdf`,
+  '2026-12-26',
 );
 const OSH_RULES = doc(
   'osh_central_rules',
   MOLE,
-  'Occupational Safety, Health and Working Conditions (Central) Rules, 2026',
+  'OSH and Working Conditions (Central) Rules, 2026 (gazette, Maharashtra Labour Department copy)',
   'G.S.R. 345(E)',
   '2026-05-08',
-  `${PRS}/bills_parliament/2026/Occupational_Safety_Rules,%202026.pdf`,
+  `${MHCODES}/2026-05/occupational-safety-health-and-working-conditions-central-rules-2026.pdf`,
+  '2026-12-26',
 );
 const IR_CODE = doc(
   'ir_code',
   PARLIAMENT,
-  'Industrial Relations Code, 2020',
+  'Industrial Relations Code, 2020 (Maharashtra Labour Department copy)',
   '35 of 2020',
   '2020-09-28',
-  `${PRS}/acts_parliament/2020/Industrial%20Relations%20Code,%202020.pdf`,
+  `${MHCODES}/2026-04/the-industrial-relations-code-2020-no-35-of-2020.pdf`,
+  '2026-12-26',
 );
 const SO_4711 = doc(
   'so_4711',
@@ -355,10 +389,11 @@ const TN_PT = doc(
 const MH_LWF = doc(
   'mh_lwf_act',
   'Maharashtra State Legislature',
-  'Maharashtra Labour Welfare Fund Act, 1953 (Board copy, amended 18 Mar 2024)',
+  'Maharashtra Labour Welfare Fund Act, 1953, with Mah. 25 of 2024 (government file store copy)',
   'Bombay Act XL of 1953',
   '2024-03-18',
-  'https://mlwb.in/react-static-files/pdf/homepage/Quick-Links/MLWB-Fund-Act-and-Rules-english-version.pdf',
+  'https://cdnbbsr.s3waas.gov.in/s36a4cbdaedcbda0fa8ddc7ea32073c475/uploads/2025/02/202502061067892559.pdf',
+  '2026-12-26',
 );
 const KA_LWF = doc(
   'ka_lwf_amendment',
@@ -463,7 +498,7 @@ const DELHI_MW = doc(
   'F.No.(142)/02/MW/VIII/Part file/429-443',
   '2023-04-20',
   'https://labour.delhi.gov.in/sites/default/files/Labour/generic_multiple_files/minimum_wages_current.pdf',
-  '2026-11-19',
+  '2026-12-26',
 );
 
 // ------------------------------------------------------------------ findings
@@ -475,6 +510,8 @@ export interface Finding {
   readonly fields: readonly string[];
   readonly cites: readonly SourceRef[];
   readonly note?: string;
+  /** Where the text differs and states a plain value: that value, by field. */
+  readonly law?: Readonly<Record<string, FieldValue>>;
 }
 
 const finding = (
@@ -483,12 +520,14 @@ const finding = (
   fields: string,
   cites: readonly SourceRef[],
   note?: string,
+  law?: Finding['law'],
 ): Finding => ({
   status,
   ids: typeof ids === 'string' ? [ids] : ids,
   fields: fields.split(' '),
   cites,
   ...(note !== undefined ? { note } : {}),
+  ...(law !== undefined ? { law } : {}),
 });
 const ok = (
   ids: string | readonly string[],
@@ -501,13 +540,17 @@ const differs = (
   fields: string,
   cites: readonly SourceRef[],
   note: string,
-) => finding('differs', ids, fields, cites, note);
+  law?: Finding['law'],
+) => finding('differs', ids, fields, cites, note, law);
 const unsettled = (
   ids: string | readonly string[],
   fields: string,
   cites: readonly SourceRef[],
   note: string,
 ) => finding('unsettled', ids, fields, cites, note);
+const count = (value: string): FieldValue => ({ kind: 'count', value });
+const text = (value: string): FieldValue => ({ kind: 'text', value });
+const bool = (value: boolean): FieldValue => ({ kind: 'boolean', value });
 
 // ---- pf
 
@@ -522,7 +565,7 @@ const PF_FINDINGS: Finding[] = [
     PF3,
     'wage_ceiling',
     [at(SO_5109, 'the notification')],
-    'In force from the date of publication, 17 Sep 2026. No text read says how September is split.',
+    'In force from the date of publication, 17 Sep 2026. The notification does not say how September is split.',
   ),
   ok(PF3, 'edli_wage_ceiling', [at(EDLI_2026, 'para 5(1)'), at(SO_5109, 'the notification')]),
   ok([PF2, PF3], 'eps_age_limit', [at(SS_CODE, 's.2(82), proviso for Chapter III')]),
@@ -584,7 +627,8 @@ const ESI_FINDINGS: Finding[] = [
     ESI1,
     'disability_employer_waiver disability_employer_waiver_months',
     [at(ESI_RULES, 'r.51A')],
-    'seeded no waiver, 0 months. r.51A: the employer share is not payable for up to 3 years for an employee with disability (reimbursed by the Central Government).',
+    'r.51A: the employer share is not payable for up to 3 years for an employee with disability (reimbursed by the Central Government).',
+    { disability_employer_waiver: bool(true), disability_employer_waiver_months: count('36') },
   ),
   ok(ESI2, 'disability_employer_waiver disability_employer_waiver_months', [
     at(SS_RULES, 'r.19(2)'),
@@ -625,8 +669,14 @@ const NPS_CAP =
 const IT_2025_26: Finding[] = [
   ok(
     IT1,
-    'law tax_year new_regime_section rebate_section new_slabs old_slabs_below_60 old_slabs_60_to_79 old_slabs_80_plus new_rebate_income_limit new_rebate_max new_rebate_marginal_relief old_rebate_income_limit old_rebate_max new_surcharge_rates new_surcharge_floor old_surcharge_rates old_surcharge_floor cess_rate',
+    'law tax_year new_regime_section rebate_section new_slabs old_slabs_below_60 old_slabs_60_to_79 old_slabs_80_plus new_rebate_income_limit new_rebate_max old_rebate_income_limit old_rebate_max new_surcharge_rates new_surcharge_floor old_surcharge_rates old_surcharge_floor cess_rate',
     [at(PORTAL, 'AY 2026-27: slabs, rebate u/s 87A, surcharge and cess')],
+  ),
+  unsettled(
+    IT1,
+    'new_rebate_marginal_relief',
+    [at(PORTAL, 'AY 2026-27: rebate u/s 87A')],
+    'The portal states the rebate and its limit, not the marginal relief on it; the copy of s.87A opened still shows the earlier figures.',
   ),
   ok(IT1, 'new_standard_deduction old_standard_deduction standard_deduction_section', [sec16]),
   ok(IT1, 'professional_tax_section professional_tax_new_regime', [sec16, sec115bac]),
@@ -645,7 +695,15 @@ const IT_2025_26: Finding[] = [
   ok(IT1, 'deposit_interest_limit', [sec80tta]),
   ok(IT1, 'deposit_interest_senior_limit', [sec80ttb]),
   ok(IT1, 'new_regime_deduction_heads', [sec115bac]),
-  ok(IT1, 'deduction_sections', [sec80cce, sec80ccd, sec80d]),
+  ok(IT1, 'deduction_sections', [
+    sec80cce,
+    sec80ccd,
+    sec80d,
+    act1961('s80e', 'section-80e-59', 's.80E(1)'),
+    act1961('s80g', 'section-80g-58', 's.80G(1)'),
+    sec80tta,
+    sec80ttb,
+  ]),
   differs(IT1, 'deductions', [sec80ccd], `the formula has ${NPS_CAP}`),
   unsettled(
     IT1,
@@ -685,6 +743,10 @@ const IT_2026_27: Finding[] = [
     act2025('s123', 'section-123-92', 's.123'),
     act2025('s124', 'section-124-94', 's.124'),
     act2025('schxv', 'schedule-xv-3', 'Schedule XV para 1(x) and (y)'),
+    act2025('s126', 'section-126-92', 's.126'),
+    act2025('s129', 'section-129-90', 's.129'),
+    act2025('s133', 'section-133-90', 's.133'),
+    act2025('s153', 'section-153-86', 's.153'),
   ]),
   ok(IT2, 'hra_rent_excess_share hra_metro_share hra_other_share hra_city_class', [rule('r.279')]),
   ok(IT2, 'hra_exemption', [rule('r.279(1)'), SCH3]),
@@ -749,41 +811,31 @@ const OTHER_TAX: Finding[] = [
   ok(TDS2, 'annual_certificate_form', [rule('r.215(1), Table')]),
   ok(TDS2, 'quarterly_statement_form', [rule('r.219(1), Table')]),
   ok(TDS2, 'due', [rule('rr.215, 218(2) and 219(4)')]),
-  differs(
-    TDS2,
-    'declaration_form',
-    [rule('r.205(1)')],
-    'seeded blank; the Rules name Form No. 124.',
-  ),
-  differs(
-    TDS2,
-    'previous_employer_form',
-    [rule('r.204(1)')],
-    'seeded blank; the Rules name Form No. 122.',
-  ),
+  differs(TDS2, 'declaration_form', [rule('r.205(1)')], 'the Rules name Form No. 124.', {
+    declaration_form: text('Form 124'),
+  }),
+  differs(TDS2, 'previous_employer_form', [rule('r.204(1)')], 'the Rules name Form No. 122.', {
+    previous_employer_form: text('Form 122'),
+  }),
   ok(
     SEP1,
     'gratuity_section leave_encashment_section leave_encashment_salary_months leave_days_per_year',
     [sec10],
   ),
-  differs(
-    SEP2,
-    'gratuity_section',
-    [S19],
-    'seeded blank; the exemption is s.19(1) Table Sl. No. 5 and 6.',
-  ),
-  differs(
-    SEP2,
-    'leave_encashment_section',
-    [S19],
-    'seeded blank; the exemption is s.19(1) Table Sl. No. 14.',
-  ),
+  differs(SEP2, 'gratuity_section', [S19], 'the exemption is s.19(1) Table Sl. No. 5 and 6.', {
+    gratuity_section: text('19(1) Table Sl. No. 5 and 6'),
+  }),
+  differs(SEP2, 'leave_encashment_section', [S19], 'the exemption is s.19(1) Table Sl. No. 14.', {
+    leave_encashment_section: text('19(1) Table Sl. No. 14'),
+  }),
   ok(SEP2, 'leave_encashment_salary_months leave_days_per_year', [
     act2025('s19', 'section-19-199', 's.19(1) Table Sl. No. 14'),
   ]),
   ok(AFTER1, 'missing_pan_section missing_pan_rate', [sec206aa]),
   ok(AFTER2, 'missing_pan_rate', [sec397]),
-  differs(AFTER2, 'missing_pan_section', [sec397], 'seeded blank; it is s.397(2).'),
+  differs(AFTER2, 'missing_pan_section', [sec397], 'it is s.397(2).', {
+    missing_pan_section: text('397(2)'),
+  }),
   ok(
     'statutory_calendar.IN.2025-04-01',
     'due',
@@ -802,7 +854,7 @@ const WP1 = 'wage_payment.IN.old_act.2025-04-01';
 const WP2 = 'wage_payment.IN.new_code.2025-11-21';
 const WD2 = 'wages_definition.IN.new_code.2025-11-21';
 const CENTRAL_SPHERE =
-  'A central notification: for a private establishment the appropriate government is usually the State.';
+  'Central sphere only: a central notification. For a private establishment the appropriate government is usually the State.';
 
 const PAY_FINDINGS: Finding[] = [
   ok(WD2, 'exclusion_cap_share pf_includes_other_allowances', [
@@ -822,15 +874,17 @@ const PAY_FINDINGS: Finding[] = [
     at(SS_CODE, 's.53(2) and Explanation 3'),
   ]),
   ok(GR2, 'minimum_service_years', [at(SS_CODE, 's.53(1)')]),
-  ok(GR2, 'fixed_term_minimum_service_years', [
-    at(IR_CODE, 's.2(o)(c)'),
-    at(SS_RULES, 'r.33(1)(a), second proviso'),
-  ]),
-  ok(
+  unsettled(
+    GR2,
+    'fixed_term_minimum_service_years',
+    [at(IR_CODE, 's.2(o)(c)'), at(SS_RULES, 'r.33(1)(a), second proviso')],
+    'To confirm: the IR Code states one year for a “worker” and the Central Rules for the central sphere; the Code on Social Security states no number.',
+  ),
+  unsettled(
     GR2,
     'fixed_term_pro_rata',
-    [at(SS_CODE, 's.53(2), last proviso')],
-    'The Act says pro rata; Central Rules r.33(1)(a) rounds a part year over six months up. To confirm.',
+    [at(SS_CODE, 's.53(2), last proviso'), at(SS_RULES, 'r.33(1)(a), second proviso')],
+    'To confirm: the Act says pro rata; Central Rules r.33(1)(a) rounds a part year over six months up.',
   ),
   ok(GR2, 'payment_within_days', [at(SS_CODE, 's.56(3)')]),
   differs(
@@ -845,8 +899,8 @@ const PAY_FINDINGS: Finding[] = [
   ok(BO1, 'maximum_rate', [at(BONUS_ACT, 's.11')]),
   ok(BO1, 'minimum_days_worked', [at(BONUS_ACT, 's.8')]),
   ok(BO1, 'payment_within_months', [at(BONUS_ACT, 's.19')]),
-  ok(BO2, 'eligibility_wage_ceiling', [at(SO_4711, 'paras 1 and 2')], CENTRAL_SPHERE),
-  ok(BO2, 'calculation_ceiling', [at(SO_4710, 'paras 1 and 2')], CENTRAL_SPHERE),
+  unsettled(BO2, 'eligibility_wage_ceiling', [at(SO_4711, 'paras 1 and 2')], CENTRAL_SPHERE),
+  unsettled(BO2, 'calculation_ceiling', [at(SO_4710, 'paras 1 and 2')], CENTRAL_SPHERE),
   ok(BO2, 'minimum_rate minimum_amount minimum_days_worked', [at(WAGES_CODE, 's.26(1)')]),
   ok(BO2, 'maximum_rate', [at(WAGES_CODE, 's.26(3)')]),
   ok(BO2, 'payment_within_months', [at(WAGES_CODE, 's.39(1)')]),
@@ -875,7 +929,7 @@ const LEAVE = (state: string) => `leave_statutory.IN-${state}.old_act.2025-04-01
 const HOURS_CODE = 'working_hours.IN.new_code.2025-11-21';
 const LEAVE_CODE = 'leave_statutory.IN.new_code.2025-11-21';
 const CENTRAL_RULE =
-  'From the Central Rules, which bind the central sphere; a State makes its own rules.';
+  'Central sphere only: from the Central Rules; a State makes its own rules for a private establishment.';
 const MH_UNRESOLVED =
   'Ordinance VIII of 2025 (1 Oct 2025) set 10 hours a day, a spread-over of 12 and 144 overtime hours a quarter; whether an Act replaced it was not established.';
 const FROM_DEC_2025 = 'from 16 Dec 2025 (Gujarat Act 1 of 2026)';
@@ -883,13 +937,13 @@ const FROM_DEC_2025 = 'from 16 Dec 2025 (Gujarat Act 1 of 2026)';
 const HOURS_FINDINGS: Finding[] = [
   ok(HOURS_CODE, 'daily_hours', [at(OSH_CODE, 's.25(1)(a)')]),
   ok(HOURS_CODE, 'overtime_multiplier', [at(OSH_CODE, 's.27')]),
-  ok(HOURS_CODE, 'weekly_hours', [at(OSH_RULES, 'r.69(1)(b)')], CENTRAL_RULE),
-  ok(HOURS_CODE, 'overtime_day_divisor', [at(OSH_RULES, 'r.69(3)')], CENTRAL_RULE),
-  differs(
+  unsettled(HOURS_CODE, 'weekly_hours', [at(OSH_RULES, 'r.69(1)(b)')], CENTRAL_RULE),
+  unsettled(HOURS_CODE, 'overtime_day_divisor', [at(OSH_RULES, 'r.69(3)')], CENTRAL_RULE),
+  unsettled(
     HOURS_CODE,
     'overtime_limit_hours overtime_limit_period',
     [at(OSH_RULES, 'r.69, proviso')],
-    'seeded no limit; the Central Rules allow at most 144 overtime hours a quarter.',
+    `${CENTRAL_RULE} They allow at most 144 overtime hours a quarter.`,
   ),
 
   ok(HOURS('MH'), 'weekly_hours', [at(MH_SHOPS, 's.12')]),
@@ -908,18 +962,21 @@ const HOURS_FINDINGS: Finding[] = [
     'daily_hours',
     [at(GJ_SHOPS_2026, 'cl. 4 (s.12)')],
     `10 hours a day ${FROM_DEC_2025}.`,
+    { daily_hours: count('10') },
   ),
   differs(
     HOURS('GJ'),
     'spread_over_hours',
     [at(GJ_SHOPS, 's.14')],
     'the spread-over is 10.5 hours.',
+    { spread_over_hours: count('10.5') },
   ),
   differs(
     HOURS('GJ'),
     'overtime_limit_hours',
     [at(GJ_SHOPS_2026, 'cl. 6 (s.15)')],
     `144 overtime hours a quarter ${FROM_DEC_2025}.`,
+    { overtime_limit_hours: count('144') },
   ),
 
   ok(HOURS('KA'), 'daily_hours weekly_hours', [at(KA_SHOPS, 's.7(1)')]),
@@ -929,7 +986,8 @@ const HOURS_FINDINGS: Finding[] = [
     HOURS('KA'),
     'overtime_limit_hours overtime_limit_period',
     [at(KA_SHOPS, 's.7(1), second proviso')],
-    'seeded no limit; at most 50 overtime hours in three months.',
+    'at most 50 overtime hours in three months.',
+    { overtime_limit_hours: count('50'), overtime_limit_period: text('quarter') },
   ),
 
   ok(HOURS('TN'), 'daily_hours weekly_hours', [at(TN_SHOPS, 'ss.9 and 14')]),
@@ -939,6 +997,7 @@ const HOURS_FINDINGS: Finding[] = [
     'spread_over_hours',
     [at(TN_SHOPS, 'ss.10 and 15')],
     'the spread-over is 12 hours.',
+    { spread_over_hours: count('12') },
   ),
   unsettled(
     HOURS('TN'),
@@ -954,7 +1013,8 @@ const HOURS_FINDINGS: Finding[] = [
     HOURS('DL'),
     'overtime_limit_hours overtime_limit_period',
     [at(DL_SHOPS, 's.8, first proviso')],
-    'seeded no limit; at most 150 overtime hours a year.',
+    'at most 150 overtime hours a year.',
+    { overtime_limit_hours: count('150'), overtime_limit_period: text('year') },
   ),
 
   ok(HOURS('RJ'), 'daily_hours weekly_hours', [at(RJ_SHOPS, 's.7(1)')]),
@@ -964,12 +1024,14 @@ const HOURS_FINDINGS: Finding[] = [
     'overtime_multiplier',
     [at(RJ_SHOPS, 's.8(1)')],
     'overtime is paid at one and a half times the ordinary rate, not twice.',
+    { overtime_multiplier: count('1.5') },
   ),
   differs(
     HOURS('RJ'),
     'overtime_limit_hours overtime_limit_period',
     [at(RJ_SHOPS, 's.7(1), second proviso')],
-    'seeded no limit; at most 50 overtime hours in a quarter.',
+    'at most 50 overtime hours in a quarter.',
+    { overtime_limit_hours: count('50'), overtime_limit_period: text('quarter') },
   ),
 
   ok(LEAVE_CODE, 'eligibility_days_worked work_days_per_leave_day fixed_annual_days', [
@@ -1006,6 +1068,7 @@ const HOURS_FINDINGS: Finding[] = [
     'sick_leave_days',
     [at(GJ_SHOPS, 's.18(3)')],
     '7 days of leave on medical grounds a year.',
+    { sick_leave_days: count('7') },
   ),
 
   ok(LEAVE('KA'), 'work_days_per_leave_day fixed_annual_days', [at(KA_SHOPS, 's.15(1)')]),
@@ -1015,12 +1078,14 @@ const HOURS_FINDINGS: Finding[] = [
     'eligibility_days_worked',
     [at(KA_SHOPS, 's.15(1)')],
     'no number of days has to be worked before leave is earned.',
+    { eligibility_days_worked: count('0') },
   ),
   differs(
     LEAVE('KA'),
     'carry_forward_cap',
     [at(KA_SHOPS, 's.15(7), proviso')],
     '45 days may be carried forward.',
+    { carry_forward_cap: count('45') },
   ),
 
   ok(
@@ -1033,12 +1098,14 @@ const HOURS_FINDINGS: Finding[] = [
     'sick_leave_days',
     [at(TN_SHOPS, 's.25(2)(a)')],
     '12 days of sick leave a year, beside 12 days of casual leave.',
+    { sick_leave_days: count('12') },
   ),
   differs(
     LEAVE('TN'),
     'carry_forward_cap',
     [at(TN_SHOPS, 's.25(1), proviso')],
     'leave accumulates up to 45 days.',
+    { carry_forward_cap: count('45') },
   ),
 
   ok(
@@ -1056,6 +1123,7 @@ const HOURS_FINDINGS: Finding[] = [
     'work_days_per_leave_day',
     [at(RJ_SHOPS, 's.14(1)(i)')],
     'an adult earns one day for every 12 days worked, not 20.',
+    { work_days_per_leave_day: count('12') },
   ),
 ];
 
@@ -1114,7 +1182,7 @@ const STATE_FINDINGS: Finding[] = [
     [at(KA_LWF, 'principal Act 1965, s.2(2)')],
     'The Act’s “employee” is skilled or unskilled, manual or clerical work; managerial and supervisory staff may be outside it.',
   ),
-  ok(LWF('DL'), `${LWF_FIELDS} due`, [at(DL_LWF, 'the contribution section')]),
+  ok(LWF('DL'), `${LWF_FIELDS} due`, [at(DL_LWF, 'the contributions provision on the page')]),
   unsettled(
     LWF('TN'),
     'employee_amount employer_amount frequency',
@@ -1143,26 +1211,62 @@ const BY_FIELD = new Map<string, Finding>(
   ),
 );
 
-/** A field's provenance with what the government sources say laid over it. */
+/** The seeded value in a few words, for a "differs" note. */
+function short(value: FieldValue): string {
+  switch (value.kind) {
+    case 'count':
+    case 'date':
+      return value.value;
+    case 'rate':
+      return `${value.percent} %`;
+    case 'money':
+      return `₹${Number(BigInt(value.paise) / 100n)}`;
+    case 'text':
+      return value.value === '' ? 'blank' : `“${value.value}”`;
+    case 'boolean':
+      return value.value ? 'yes' : 'no';
+    case 'calendar':
+      return value.entries
+        .map((e) => `${e.id} in months ${(e.months ?? []).join(', ') || 'all'}`)
+        .join('; ');
+    default:
+      return 'a formula';
+  }
+}
+
+/** What a confirmed row's reviewer is told: what was read, where and when. */
+const readText = (cites: readonly SourceRef[]): string =>
+  `Read in ${cites
+    .map((c) => `${c.number}, ${c.section} (${new URL(c.url!).hostname}, ${c.accessed})`)
+    .join('; ')}. Confirm the value against it.`.slice(0, 1000);
+
+/**
+ * A field's provenance with what the government sources say laid over it. Each citation records
+ * the value its text states, so a later change knows which citations still support the figure.
+ */
 export function withPrimary(
   versionId: string,
   field: string,
+  value: FieldValue,
   seeded: FieldProvenance,
 ): FieldProvenance {
   const f = BY_FIELD.get(`${versionId}|${field}`);
   if (!f) return seeded;
   if (f.status === 'confirmed') {
+    const states = stableStringify(value);
     return {
       confidence: 'primary_confirmed',
-      sources: f.cites,
-      review: seeded.review,
+      sources: f.cites.map((c) => ({ ...c, states })),
+      review: readText(f.cites),
       ...(f.note !== undefined ? { note: f.note } : {}),
     };
   }
-  const note = f.status === 'differs' ? `DIFFERS: ${f.note}` : f.note;
+  const law = f.law?.[field];
+  const cites = law ? f.cites.map((c) => ({ ...c, states: stableStringify(law) })) : f.cites;
+  const note = f.status === 'differs' ? `DIFFERS: seeded ${short(value)}; ${f.note}` : f.note;
   return {
     confidence: seeded.confidence,
-    sources: [...f.cites, ...seeded.sources],
+    sources: [...cites, ...seeded.sources],
     review: seeded.review,
     ...(note !== undefined ? { note } : {}),
   };

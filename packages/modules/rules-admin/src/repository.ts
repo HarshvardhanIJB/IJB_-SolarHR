@@ -36,6 +36,7 @@ import {
 } from '@solarhr/rules';
 import { RuleRefusedError } from './errors';
 import { rulesPermissions as p } from './permissions';
+import { provenanceAfterChange, type StoredSource, type ValueProvenance } from './sources';
 import { ruleVersionsResource, rulePacksResource } from './resources';
 
 /*
@@ -533,23 +534,18 @@ export async function getVersionRowByKey(
   return row;
 }
 
-/** A source that cites a document: it vouches for the value it was recorded for, no other. */
-export const isCited = (s: { issuer?: string; number?: string; section?: string }): boolean =>
-  !!(s.issuer || s.number || s.section);
-
-export const PREVIOUSLY_CITED = 'Previously cited for the old value:';
-
-type CitedSource = { issuer?: string; number?: string; date?: string; section?: string };
-
-const previouslyCited = (sources: readonly CitedSource[]): string =>
-  `${PREVIOUSLY_CITED} ${sources
-    .map((s) => [s.issuer, s.number, s.date, s.section].filter(Boolean).join(', '))
-    .join('; ')}.`.slice(0, 1000);
+const asValueProvenance = (row: typeof ruleFieldProvenance.$inferSelect) => ({
+  valueHash: row.valueHash,
+  sources: row.sources as StoredSource[],
+  confidence: row.confidence as ValueProvenance['confidence'],
+  review: row.review,
+  note: row.note,
+});
 
 /**
  * Makes the provenance rows of a draft match its values: a row for every field, and a changed
- * value starts again, unverified and assumed, entered by the actor. Cited sources come off it (a
- * citation for the old figure under a new one is worse than none); the note keeps what they were.
+ * value starts again, unverified, entered by the actor. What becomes of its sources is
+ * `provenanceAfterChange`: a citation stays only under a figure its text states.
  */
 export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise<void> {
   const values = row.values as Record<string, FieldValue>;
@@ -560,6 +556,18 @@ export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise
       and(eq(ruleFieldProvenance.orgId, s.actor.orgId), eq(ruleFieldProvenance.versionId, row.id)),
     );
   const byField = new Map(existing.map((e) => [e.field, e]));
+  const based = row.basedOnId
+    ? await s.tx
+        .select()
+        .from(ruleFieldProvenance)
+        .where(
+          and(
+            eq(ruleFieldProvenance.orgId, s.actor.orgId),
+            eq(ruleFieldProvenance.versionId, row.basedOnId),
+          ),
+        )
+    : [];
+  const baseByField = new Map(based.map((e) => [e.field, asValueProvenance(e)]));
   const now = new Date();
   for (const [field, value] of Object.entries(values)) {
     const hash = hashValue(value);
@@ -574,19 +582,20 @@ export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise
         valueHash: hash,
       });
     } else if (current.valueHash !== hash) {
-      const sources = (current.sources ?? []) as CitedSource[];
-      const cited = sources.filter(isCited);
+      const next = provenanceAfterChange(
+        value,
+        hash,
+        asValueProvenance(current),
+        baseByField.get(field),
+      );
       await s.tx
         .update(ruleFieldProvenance)
         .set({
           valueHash: hash,
-          confidence: 'assumed',
-          ...(cited.length > 0
-            ? {
-                sources: sources.filter((x) => !isCited(x)) as unknown as object,
-                note: previouslyCited(cited),
-              }
-            : {}),
+          sources: next.sources as unknown as object,
+          confidence: next.confidence,
+          review: next.review,
+          note: next.note,
           verification: 'unverified',
           verifiedBy: null,
           verifiedAt: null,

@@ -29,6 +29,7 @@ import {
   statutoryBundleJson,
   type FieldProvenance,
 } from '@solarhr/rules/packs';
+import { isPersonSource, type StoredSource } from './sources';
 import { hashValue, rowToVersion, versionColumns } from './repository';
 
 /*
@@ -265,8 +266,10 @@ export async function seedStatutoryRules(
  * confidence, review text and note of `rule_field_provenance` change: never a value, a date, a
  * verification or anything on the version itself (its `source` text is frozen by the database once
  * approved, and the rules screen reads the provenance rows). A version whose stored values differ
- * from the shipped ones is refused whole; a field somebody entered or (even once) verified is left.
- * One audit entry names the versions changed.
+ * from the shipped ones is refused whole; a field somebody entered or (even once) verified is left,
+ * and so is one holding a source a person on this site typed. One audit entry names the fields
+ * changed and the versions refused. A refusal is not retried: an approved version's values are
+ * frozen and a shipped version never changes, so it would only be refused again.
  */
 export async function refreshProvenance(
   tx: Executor,
@@ -296,6 +299,7 @@ export async function refreshProvenance(
 
   let fields = 0;
   const versions: string[] = [];
+  const changed: Record<string, string[]> = {};
   const refused: string[] = [];
   for (const version of shipped) {
     const row = byKey.get(version.id);
@@ -304,12 +308,13 @@ export async function refreshProvenance(
       refused.push(version.id);
       continue;
     }
-    let changed = false;
+    const updated: string[] = [];
     for (const field of Object.keys(version.values)) {
       const p = STATUTORY_PROVENANCE[version.id]?.[field];
       const have = byField.get(`${row.id}|${field}`);
       if (!p || !have) continue;
       if (have.verification !== 'unverified' || have.firstVerifiedBy || have.enteredBy) continue;
+      if ((have.sources as StoredSource[]).some(isPersonSource)) continue;
       const next = {
         sources: p.sources as unknown as object,
         confidence: p.confidence,
@@ -328,16 +333,19 @@ export async function refreshProvenance(
         .set({ ...next, updatedAt: new Date() })
         .where(and(eq(ruleFieldProvenance.orgId, orgId), eq(ruleFieldProvenance.id, have.id)));
       fields += 1;
-      changed = true;
+      updated.push(field);
     }
-    if (changed) versions.push(version.id);
+    if (updated.length > 0) {
+      versions.push(version.id);
+      changed[version.id] = updated;
+    }
   }
-  if (fields > 0) {
+  if (fields > 0 || refused.length > 0) {
     await writeAudit(tx, systemActor(orgId), {
       action: 'rules.provenance.update',
       entityType: 'rules.pack',
       entityId: orgId,
-      metadata: { fields, versions, refused },
+      metadata: { fields, changed, refused },
     });
   }
   return { fields, versions, refused };

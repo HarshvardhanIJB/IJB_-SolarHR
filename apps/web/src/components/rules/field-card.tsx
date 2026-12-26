@@ -45,7 +45,7 @@ export function ProvenanceBlock({ field }: { field: FieldState }) {
         <ul aria-label={t('sources')} className="flex flex-col gap-1">
           {field.sources.map((s, i) => (
             <li key={`${s.id}-${i}`} className="flex flex-wrap items-baseline gap-x-2">
-              {s.url ? (
+              {s.url && /^https?:/i.test(s.url) ? (
                 <a
                   href={s.url}
                   target="_blank"
@@ -62,7 +62,10 @@ export function ProvenanceBlock({ field }: { field: FieldState }) {
               <span className="text-caption text-text-2">
                 {s.section ? `${s.section} · ` : ''}
                 {t(`sourceKind.${s.kind}`)}
-                {s.accessed ? ` · ${t('accessed', { date: formatDate(s.accessed) })}` : ''}
+                {/* Stored data is not trusted: a date that is not one would throw. */}
+                {s.accessed && !Number.isNaN(Date.parse(s.accessed))
+                  ? ` · ${t('accessed', { date: formatDate(s.accessed) })}`
+                  : ''}
               </span>
             </li>
           ))}

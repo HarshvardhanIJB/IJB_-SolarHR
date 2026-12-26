@@ -116,4 +116,48 @@ describe.skipIf(!gate.available)('provenance of an existing site', () => {
     expect((await fieldRow('wage_ceiling')).confidence).toBe('secondary_only');
     expect((await fieldRow('eps_rate')).confidence).toBe('primary_confirmed');
   });
+
+  it('never overwrites a source a person on the site typed, even after a reopen', async () => {
+    await makeOld();
+    const typed = [{ id: 'reviewer', title: 'What our auditor read', kind: 'primary' as const }];
+    await t.client.db
+      .update(ruleFieldProvenance)
+      .set({ sources: typed, enteredBy: null, verification: 'unverified' })
+      .where(eq(ruleFieldProvenance.id, (await fieldRow('wage_ceiling')).id));
+    await t.client.db.transaction((tx) => refreshProvenance(tx, t.orgId, shipped));
+    expect((await fieldRow('wage_ceiling')).sources).toEqual(typed);
+  });
+
+  it('audits a refusal even when nothing updates, and names the fields it changes', async () => {
+    const entries = () =>
+      t.client.db
+        .select({ metadata: auditLog.metadata })
+        .from(auditLog)
+        .where(and(eq(auditLog.orgId, t.orgId), eq(auditLog.action, 'rules.provenance.update')));
+    const only = shipped.filter((v) => v.id === VERSION);
+    const altered = only.map((v) => ({
+      ...v,
+      values: { ...v.values, employee_rate: { kind: 'rate' as const, percent: '10' } },
+    }));
+    const before = (await entries()).length;
+    await t.client.db.transaction((tx) => refreshProvenance(tx, t.orgId, altered));
+    let after = await entries();
+    expect(after).toHaveLength(before + 1);
+    expect(after.map((e) => e.metadata)).toContainEqual({
+      fields: 0,
+      changed: {},
+      refused: [VERSION],
+    });
+
+    await makeOld();
+    await t.client.db.transaction((tx) => refreshProvenance(tx, t.orgId, only));
+    after = await entries();
+    expect(
+      after.some((e) =>
+        (e.metadata as { changed?: Record<string, string[]> }).changed?.[VERSION]?.includes(
+          'eps_rate',
+        ),
+      ),
+    ).toBe(true);
+  });
 });

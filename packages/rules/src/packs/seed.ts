@@ -153,7 +153,7 @@ export function seed(input: SeedInput): Seeded {
   const provenance: Record<string, FieldProvenance> = {};
   for (const [name, [value, p]] of Object.entries(input.fields)) {
     values[name] = value;
-    provenance[name] = withPrimary(id, name, p);
+    provenance[name] = withPrimary(id, name, value, p);
   }
   const version: RuleVersion = {
     id,

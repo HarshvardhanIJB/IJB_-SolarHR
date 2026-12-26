@@ -18,6 +18,7 @@ import type { FieldIssue } from './errors';
 import { rulesPermissions as p } from './permissions';
 import { requirePermission, rowToVersion, ruleRepository, type VersionRow } from './repository';
 import { rulePacksResource, ruleVersionsResource } from './resources';
+import { importedSources } from './sources';
 
 /*
  * Pack files (RULE-04). A file is the engine's `solarhr.rules/1` bundle (packs and versions)
@@ -332,7 +333,7 @@ export async function importPackFile(
         .update(ruleFieldProvenance)
         .set({
           // A file that names no sources leaves the stored ones.
-          ...(value.sources ? { sources: value.sources as unknown as object } : {}),
+          ...(value.sources ? { sources: importedSources(value.sources) } : {}),
           confidence: ['assumed', 'secondary_only', 'primary_confirmed'].includes(value.confidence)
             ? value.confidence
             : 'assumed',

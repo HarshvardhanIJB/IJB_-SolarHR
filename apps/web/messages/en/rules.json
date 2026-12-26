@@ -647,6 +647,7 @@
       "secondVerifierNeeded": "You verified this shipped value already. A second person has to verify it too.",
       "unverifiedInUse": "Some rules these figures use are not verified yet. Verify them in the rules studio first.",
       "noteRequired": "Write what you checked.",
+      "tooManySources": "A value can list at most ten sources. Remove one first.",
       "verifyApprovedOnly": "Only approved versions are signed off.",
       "alreadyVerified": "That value is already verified.",
       "notVerified": "That value is not verified.",

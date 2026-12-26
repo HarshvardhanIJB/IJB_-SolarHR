@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { TRPCError } from '@trpc/server';
-import { fieldValueSchema, RulesError, scopeSchema } from '@solarhr/rules';
+import { fieldValueSchema, RulesError, scopeSchema, dateSchema } from '@solarhr/rules';
 import {
   compareVersions,
   createDraft,
@@ -43,6 +43,12 @@ import { permissionProcedure, router } from '../trpc';
 const id = z.uuid();
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const ident = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/);
+/** A source's link is shown as a link: web addresses only. */
+const webUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((v) => v === '' || /^https?:\/\/\S+$/i.test(v), 'Use an http or https address.');
 const base64 = z.string().min(1).max(7_200_000);
 
 /** Scope selectors of the screens: state, entity and grade are optional. */
@@ -104,13 +110,13 @@ const patch = z.object({
             z.object({
               id: z.string().max(64).optional(),
               title: z.string().min(1).max(300),
-              url: z.string().max(500).optional(),
+              url: webUrl.optional(),
               kind: z.enum(['primary', 'secondary', 'catalogue']).optional(),
-              accessed: date.optional(),
+              accessed: dateSchema.optional(),
               // The citation of a government source. Left out, what is stored is kept.
               issuer: z.string().max(200).optional(),
               number: z.string().max(120).optional(),
-              date: date.optional(),
+              date: dateSchema.optional(),
               section: z.string().max(200).optional(),
             }),
           )
@@ -198,7 +204,7 @@ export const rules = router({
           source: z
             .object({
               title: z.string().trim().min(1).max(300),
-              url: z.string().trim().max(500).optional(),
+              url: webUrl.optional(),
               kind: z.enum(['primary', 'secondary', 'catalogue']).optional(),
             })
             .optional(),

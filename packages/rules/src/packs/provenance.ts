@@ -42,6 +42,11 @@ export interface SourceRef {
   readonly date?: string;
   /** Section, rule, paragraph or entry that states the value. */
   readonly section?: string;
+  /**
+   * The value the cited text states, in canonical form (`stableStringify`). It may differ from the
+   * seeded one; when a draft's value changes, only a citation stating the new value stays.
+   */
+  readonly states?: string;
 }
 
 export interface FieldProvenance {

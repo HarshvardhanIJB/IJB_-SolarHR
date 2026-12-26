@@ -3,7 +3,8 @@
  * finding points at a real seeded field, and nothing is verified.
  */
 import { describe, expect, it } from 'vitest';
-import { PRIMARY_FINDINGS } from '../primary';
+import { stableStringify } from '../../serialize';
+import { OFFICIAL_HOSTS, PRIMARY_FINDINGS } from '../primary';
 import { STATUTORY_SEEDS, STATUTORY_VERSIONS } from '../index';
 
 const fields = STATUTORY_SEEDS.flatMap((s) =>
@@ -29,6 +30,62 @@ describe('citations from primary sources', () => {
       );
       expect(complete.length, at).toBeGreaterThan(0);
     }
+  });
+
+  it('confirms a field only on an official host', () => {
+    for (const { id, field, p } of fields) {
+      if (p.confidence !== 'primary_confirmed') continue;
+      for (const s of p.sources)
+        expect(Object.keys(OFFICIAL_HOSTS), `${id}.${field} ${s.url}`).toContain(
+          new URL(s.url!).hostname,
+        );
+    }
+  });
+
+  it('a confirmed field says what was read, and never that it was not', () => {
+    for (const { id, field, p } of fields) {
+      if (p.confidence !== 'primary_confirmed') continue;
+      const at = `${id}.${field}`;
+      expect(p.review, at).toMatch(/^Read in /);
+      expect(`${p.review} ${p.note ?? ''}`, at).not.toMatch(
+        /could not|not be (read|opened|text)|central sphere|to confirm:/i,
+      );
+    }
+  });
+
+  it('does not confirm from a text that does not govern a private establishment', () => {
+    const open = fields.filter(
+      (f) =>
+        ['eligibility_wage_ceiling', 'calculation_ceiling', 'fixed_term_pro_rata'].includes(
+          f.field,
+        ) ||
+        (f.id.startsWith('working_hours.IN.new_code') &&
+          ['weekly_hours', 'overtime_day_divisor'].includes(f.field)),
+    );
+    expect(open.length).toBeGreaterThanOrEqual(5);
+    for (const { id, field, p } of open)
+      expect(p.confidence, `${id}.${field}`).not.toBe('primary_confirmed');
+  });
+
+  it('records the value each citation states: the seeded one where confirmed', () => {
+    for (const seed of STATUTORY_SEEDS)
+      for (const [field, p] of Object.entries(seed.provenance))
+        if (p.confidence === 'primary_confirmed')
+          for (const s of p.sources)
+            expect(s.states, `${seed.version.id}.${field}`).toBe(
+              stableStringify(seed.version.values[field]),
+            );
+    const ka = STATUTORY_SEEDS.find(
+      (s) => s.version.id.startsWith('working_hours.IN-KA') && s.provenance.overtime_limit_hours,
+    )!;
+    const law = ka.provenance.overtime_limit_hours!.sources.find((s) => s.states)!;
+    expect(law.states).toBe(stableStringify({ kind: 'count', value: '50' }));
+  });
+
+  it('a difference gives the seeded value beside the law', () => {
+    for (const { id, field, p } of fields)
+      if (p.note?.startsWith('DIFFERS:'))
+        expect(p.note, `${id}.${field}`).toMatch(/^DIFFERS: seeded [^;]+; /);
   });
 
   it('every finding names seeded versions and fields, and no field has two findings', () => {

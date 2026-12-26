@@ -149,4 +149,25 @@ describe.skipIf(!gate.available)('rule citations survive a save (database)', () 
     expect(changed.confidence).toBe('assumed');
     expect(changed.note).toContain('Previously cited');
   });
+
+  it('refuses a date that is not one and a link that is not a web address', async () => {
+    const draft = await hr().create({
+      mode: 'new_effective',
+      baseVersionId,
+      effectiveFrom: '2030-04-01',
+      changeNote: 'Test',
+    });
+    const send = (source: { accessed?: string; date?: string; url?: string }) =>
+      hr().save({
+        id: draft.id,
+        patch: { provenance: { wage_ceiling: { sources: [{ title: 'A note', ...source }] } } },
+      });
+    for (const bad of [
+      { accessed: '2026-99-99' },
+      { date: '2026-02-30' },
+      { url: 'javascript:alert(1)' },
+      { url: 'file:///etc/hosts' },
+    ])
+      await expect(send(bad), JSON.stringify(bad)).rejects.toThrow();
+  });
 });
