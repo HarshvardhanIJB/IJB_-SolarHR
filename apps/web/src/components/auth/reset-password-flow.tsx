@@ -242,7 +242,10 @@ export function ResetPasswordFlow({ minLength }: { minLength: number }) {
         <PasswordField
           label={t('newPassword')}
           value={password}
-          onChange={setPassword}
+          onChange={(value) => {
+            setPassword(value);
+            setLengthError(undefined);
+          }}
           error={lengthError}
           autoComplete="new-password"
           name="new-password"

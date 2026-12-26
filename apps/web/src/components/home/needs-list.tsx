@@ -1,6 +1,16 @@
 'use client';
 
-import { Card, CardHeader, CountBadge, EmptyState, Stagger, cn, formatDate } from '@solarhr/ui';
+import {
+  Card,
+  CardHeader,
+  CountBadge,
+  EmptyState,
+  LoadingRegion,
+  SkeletonRow,
+  Stagger,
+  cn,
+  formatDate,
+} from '@solarhr/ui';
 import {
   CalendarClock,
   ChevronRight,
@@ -186,6 +196,25 @@ function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
         className="size-4 text-text-3 transition-transform group-hover:translate-x-0.5"
       />
     </Link>
+  );
+}
+
+/** The list's place while its rows are still arriving. */
+export function NeedsSkeleton({ label }: { label: string }) {
+  const t = useTranslations('home.needs');
+  return (
+    <section aria-labelledby="home-needs">
+      <h2 id="home-needs" className="mb-3 text-title-2">
+        {t('title')}
+      </h2>
+      <LoadingRegion label={label}>
+        <Card padding="none" className="px-5 py-2">
+          <SkeletonRow />
+          <SkeletonRow />
+          <SkeletonRow />
+        </Card>
+      </LoadingRegion>
+    </section>
   );
 }
 

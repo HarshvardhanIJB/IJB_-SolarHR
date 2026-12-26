@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, PortalShell } from '@solarhr/ui';
+import { Button, PortalShell, uiMessages } from '@solarhr/ui';
 import { NextIntlClientProvider, useTranslations } from 'next-intl';
 import app from '../../messages/en/app.json';
 import { ProblemScreen } from '../components/problem-screen';
@@ -14,7 +14,7 @@ export default function GlobalError() {
   return (
     <html lang="en">
       <body>
-        <NextIntlClientProvider locale="en" messages={{ app }}>
+        <NextIntlClientProvider locale="en" messages={{ app, ui: uiMessages.en }}>
           <Problem />
         </NextIntlClientProvider>
       </body>
