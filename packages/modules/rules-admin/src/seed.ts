@@ -1,4 +1,4 @@
-import { and, eq, sql } from '@solarhr/db/orm';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import {
   rulePacks,
   ruleFieldProvenance,
@@ -21,6 +21,7 @@ import {
   serializeBundle,
   stableStringify,
   type FieldValue,
+  type RuleVersion,
 } from '@solarhr/rules';
 import {
   STATUTORY_PROVENANCE,
@@ -28,6 +29,7 @@ import {
   statutoryBundleJson,
   type FieldProvenance,
 } from '@solarhr/rules/packs';
+import { isPersonSource, type StoredSource } from './sources';
 import { hashValue, rowToVersion, versionColumns } from './repository';
 
 /*
@@ -39,7 +41,9 @@ import { hashValue, rowToVersion, versionColumns } from './repository';
  *    someone may have changed or verified it since (the ids whose seed data differs are
  *    reported);
  *  - a version that is not stored yet arrives approved and UNVERIFIED, with every field's
- *    provenance (sources, confidence, what to confirm). Nothing arrives verified.
+ *    provenance (sources, confidence, what to confirm). Nothing arrives verified;
+ *  - once per site, the provenance of stored versions nobody has touched is brought up to the
+ *    shipped one (`refreshProvenance`), so citations read later reach it.
  */
 
 export interface SeedSummary {
@@ -55,6 +59,9 @@ export interface SeedSummary {
   /** Stored packs still identical to an earlier shipped definition, upgraded to the current one. */
   packsUpgraded: string[];
   provenanceAdded: number;
+  provenanceUpdated: number;
+  /** Stored versions whose values differ from the shipped ones: their provenance was left. */
+  provenanceRefused: string[];
 }
 
 /** Earlier shipped definitions of a pack, in the stored (bundle) form. */
@@ -95,6 +102,8 @@ export async function seedStatutoryRules(
     packsDiffering: [],
     packsUpgraded: [],
     provenanceAdded: 0,
+    provenanceUpdated: 0,
+    provenanceRefused: [],
   };
 
   const storedPacks = new Map(
@@ -225,6 +234,15 @@ export async function seedStatutoryRules(
   }
   summary.provenanceAdded = rows.length;
 
+  // The citations read in government sources reach a site seeded before them. A later set of
+  // citations gets the next number.
+  await ctx.once('rules:change:0001-primary-citations', async () => {
+    const done = await refreshProvenance(tx, orgId, bundle.versions);
+    summary.provenanceUpdated = done.fields;
+    summary.provenanceRefused = done.refused;
+    return done.fields > 0;
+  });
+
   if (summary.versionsAdded > 0 || summary.packsAdded > 0 || summary.packsUpgraded.length > 0) {
     await tx
       .insert(ruleRevisions)
@@ -241,6 +259,96 @@ export async function seedStatutoryRules(
     });
   }
   return summary;
+}
+
+/**
+ * Brings the provenance of shipped versions stored earlier up to the shipped one. Only the sources,
+ * confidence, review text and note of `rule_field_provenance` change: never a value, a date, a
+ * verification or anything on the version itself (its `source` text is frozen by the database once
+ * approved, and the rules screen reads the provenance rows). A version whose stored values differ
+ * from the shipped ones is refused whole; a field somebody entered or (even once) verified is left,
+ * and so is one holding a source a person on this site typed. One audit entry names the fields
+ * changed and the versions refused. A refusal is not retried: an approved version's values are
+ * frozen and a shipped version never changes, so it would only be refused again.
+ */
+export async function refreshProvenance(
+  tx: Executor,
+  orgId: string,
+  shipped: readonly RuleVersion[],
+): Promise<{ fields: number; versions: string[]; refused: string[] }> {
+  const stored = await tx
+    .select({ id: ruleVersions.id, key: ruleVersions.versionKey, values: ruleVersions.values })
+    .from(ruleVersions)
+    .where(and(eq(ruleVersions.orgId, orgId), eq(ruleVersions.origin, 'seed')));
+  const byKey = new Map(stored.map((r) => [r.key, r]));
+  const rows = stored.length
+    ? await tx
+        .select()
+        .from(ruleFieldProvenance)
+        .where(
+          and(
+            eq(ruleFieldProvenance.orgId, orgId),
+            inArray(
+              ruleFieldProvenance.versionId,
+              stored.map((r) => r.id),
+            ),
+          ),
+        )
+    : [];
+  const byField = new Map(rows.map((r) => [`${r.versionId}|${r.field}`, r]));
+
+  let fields = 0;
+  const versions: string[] = [];
+  const changed: Record<string, string[]> = {};
+  const refused: string[] = [];
+  for (const version of shipped) {
+    const row = byKey.get(version.id);
+    if (!row) continue;
+    if (stableStringify(row.values) !== stableStringify(version.values)) {
+      refused.push(version.id);
+      continue;
+    }
+    const updated: string[] = [];
+    for (const field of Object.keys(version.values)) {
+      const p = STATUTORY_PROVENANCE[version.id]?.[field];
+      const have = byField.get(`${row.id}|${field}`);
+      if (!p || !have) continue;
+      if (have.verification !== 'unverified' || have.firstVerifiedBy || have.enteredBy) continue;
+      if ((have.sources as StoredSource[]).some(isPersonSource)) continue;
+      const next = {
+        sources: p.sources as unknown as object,
+        confidence: p.confidence,
+        review: p.review,
+        note: p.note ?? null,
+      };
+      const now = {
+        sources: have.sources,
+        confidence: have.confidence,
+        review: have.review,
+        note: have.note,
+      };
+      if (stableStringify(now) === stableStringify(next)) continue;
+      await tx
+        .update(ruleFieldProvenance)
+        .set({ ...next, updatedAt: new Date() })
+        .where(and(eq(ruleFieldProvenance.orgId, orgId), eq(ruleFieldProvenance.id, have.id)));
+      fields += 1;
+      updated.push(field);
+    }
+    if (updated.length > 0) {
+      versions.push(version.id);
+      changed[version.id] = updated;
+    }
+  }
+  if (fields > 0 || refused.length > 0) {
+    await writeAudit(tx, systemActor(orgId), {
+      action: 'rules.provenance.update',
+      entityType: 'rules.pack',
+      entityId: orgId,
+      metadata: { fields, changed, refused },
+    });
+  }
+  return { fields, versions, refused };
 }
 
 /** The statutory packs and their shipped versions as reference data (module `rules`). */

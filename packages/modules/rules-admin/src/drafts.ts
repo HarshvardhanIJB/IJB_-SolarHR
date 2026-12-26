@@ -17,6 +17,7 @@ import {
   regimeSelectorDefinition,
   regimeSelectorKey,
   ruleVersionSchema,
+  stableStringify,
   versionShapeIssues,
   type FieldValue,
   type PackDefinition,
@@ -25,12 +26,19 @@ import {
   type RuleVersion,
   type Scope,
 } from '@solarhr/rules';
-import type { FieldProvenance } from '@solarhr/rules/packs';
+import { statesValue, type FieldProvenance } from '@solarhr/rules/packs';
 import { ENTITY_TYPE } from './constants';
 import { RuleInvalidError, RuleRefusedError, type FieldIssue } from './errors';
 import { rulesPermissions as p } from './permissions';
 import { rulePacksResource, ruleVersionsResource } from './resources';
 import { basePack, getVersionDetail, userNames, type VersionDetail } from './read';
+import {
+  draftConfidence,
+  mergeSources,
+  noteBesideRecord,
+  type SourceInput,
+  type StoredSource,
+} from './sources';
 import {
   assertEndDateMoveAllowed,
   bumpRevision,
@@ -295,8 +303,48 @@ export async function createDraft(
   return getVersionDetail(s, row.id);
 }
 
-/** Copies source, confidence and sign-off of fields whose value is unchanged from the base version. */
+// A version's confirmation and sign-off belong to its place and its dates.
+const placeOf = (v: RuleVersion) => stableStringify([v.scope, v.regime ?? null]);
+const datesOf = (v: RuleVersion) => `${v.effectiveFrom}|${v.effectiveTo ?? ''}`;
+/** Whether every day of `v` is a day `base` already covered. */
+const within = (v: RuleVersion, base: RuleVersion) =>
+  v.effectiveFrom >= base.effectiveFrom &&
+  (base.effectiveTo === undefined ||
+    (v.effectiveTo !== undefined && v.effectiveTo <= base.effectiveTo));
+
+/**
+ * A version moved to another place or other dates: nothing on it stays confirmed or signed off.
+ * Each value keeps its author; who may not verify the version is decided at verification.
+ */
+async function resetForMove(s: ScopedSession, versionId: string): Promise<void> {
+  const now = new Date();
+  await s.tx
+    .update(ruleFieldProvenance)
+    .set({
+      confidence: 'assumed',
+      verification: 'unverified',
+      verifiedBy: null,
+      verifiedAt: null,
+      verificationNote: null,
+      firstVerifiedBy: null,
+      firstVerifiedAt: null,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(ruleFieldProvenance.orgId, s.actor.orgId),
+        eq(ruleFieldProvenance.versionId, versionId),
+      ),
+    );
+}
+
+/**
+ * Copies source, confidence and sign-off of fields whose value is unchanged from the base version.
+ * A copy for another place, or for days the base did not cover, takes the sources only.
+ */
 async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRow): Promise<void> {
+  const [first, copy] = [rowToVersion(from), rowToVersion(to)];
+  const moved = placeOf(first) !== placeOf(copy) || !within(copy, first);
   const base = await s.tx
     .select()
     .from(ruleFieldProvenance)
@@ -317,29 +365,27 @@ async function carryProvenance(s: ScopedSession, from: VersionRow, to: VersionRo
       .update(ruleFieldProvenance)
       .set({
         sources: b.sources,
-        confidence: b.confidence,
         review: b.review,
         note: b.note,
-        verification: b.verification,
-        verifiedBy: b.verifiedBy,
-        verifiedAt: b.verifiedAt,
-        verificationNote: b.verificationNote,
         // Unchanged values keep their original author: copying is not entering.
         enteredBy: b.enteredBy,
         enteredAt: b.enteredAt,
+        // Moved: the rows keep what a new row has, assumed and unverified.
+        ...(moved
+          ? {}
+          : {
+              confidence: b.confidence,
+              verification: b.verification,
+              verifiedBy: b.verifiedBy,
+              verifiedAt: b.verifiedAt,
+              verificationNote: b.verificationNote,
+            }),
       })
       .where(eq(ruleFieldProvenance.id, row.id));
   }
 }
 
 // ---------------------------------------------------------------- edit
-
-export interface SourceInput {
-  id?: string | undefined;
-  title: string;
-  url?: string | undefined;
-  kind?: 'primary' | 'secondary' | 'catalogue' | undefined;
-}
 
 export interface DraftPatch {
   values?: Record<string, FieldValue> | undefined;
@@ -428,6 +474,9 @@ export async function saveDraft(
   if (found.length > 0) return { ok: false, issues: found };
   const repo = ruleRepository(s);
   const { row: saved } = await repo.saveVersionRow(version);
+  const before = rowToVersion(row);
+  if (placeOf(before) !== placeOf(version) || datesOf(before) !== datesOf(version))
+    await resetForMove(s, saved.id);
   if (patch.provenance) await applyProvenance(s, saved, patch.provenance);
   return { ok: true, version: await getVersionDetail(s, saved.id) };
 }
@@ -446,17 +495,41 @@ async function applyProvenance(
   row: VersionRow,
   provenance: NonNullable<DraftPatch['provenance']>,
 ): Promise<void> {
+  const rowsOf = (versionId: string) =>
+    s.tx
+      .select()
+      .from(ruleFieldProvenance)
+      .where(
+        and(
+          eq(ruleFieldProvenance.orgId, s.actor.orgId),
+          eq(ruleFieldProvenance.versionId, versionId),
+        ),
+      );
+  const stored = new Map((await rowsOf(row.id)).map((r) => [r.field, r]));
+  const base = new Map(
+    (row.basedOnId ? await rowsOf(row.basedOnId) : []).map((r) => [r.field, r.valueHash]),
+  );
+  const values = row.values as Record<string, FieldValue>;
   for (const [field, update] of Object.entries(provenance)) {
+    const current = stored.get(field);
+    const value = values[field];
+    if (!current || !value) continue;
+    const unchanged = current.valueHash === base.get(field);
     const set: Partial<typeof ruleFieldProvenance.$inferInsert> = { updatedAt: new Date() };
     if (update.sources)
-      set.sources = update.sources.map((src, i) => ({
-        id: src.id ?? `entered_${i + 1}`,
-        title: src.title.slice(0, 300),
-        ...(src.url ? { url: src.url.slice(0, 500) } : {}),
-        kind: src.kind ?? 'secondary',
-      }));
-    if (update.confidence) set.confidence = update.confidence;
-    if (update.note !== undefined) set.note = update.note ? update.note.slice(0, 1000) : null;
+      set.sources = mergeSources(
+        current.sources as StoredSource[],
+        update.sources,
+        (cited) => unchanged || statesValue(cited.states, value),
+      );
+    if (update.confidence)
+      set.confidence = draftConfidence(
+        update.confidence,
+        current.confidence as FieldProvenance['confidence'],
+        unchanged,
+      );
+    // The record of what was cited before a value changed stays beside a new note.
+    if (update.note !== undefined) set.note = noteBesideRecord(update.note, current.note);
     await s.tx
       .update(ruleFieldProvenance)
       .set(set)

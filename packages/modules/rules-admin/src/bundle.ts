@@ -12,12 +12,13 @@ import {
   type PackDefinition,
   type RuleVersion,
 } from '@solarhr/rules';
-import type { FieldProvenance } from '@solarhr/rules/packs';
+import { statesValue, type FieldProvenance } from '@solarhr/rules/packs';
 import { validateVersion } from './drafts';
 import type { FieldIssue } from './errors';
 import { rulesPermissions as p } from './permissions';
 import { requirePermission, rowToVersion, ruleRepository, type VersionRow } from './repository';
 import { rulePacksResource, ruleVersionsResource } from './resources';
+import { draftConfidence, importedSources, mergeSources, type StoredSource } from './sources';
 
 /*
  * Pack files (RULE-04). A file is the engine's `solarhr.rules/1` bundle (packs and versions)
@@ -326,15 +327,45 @@ export async function importPackFile(
     });
     entry.draftId = row.id;
     const detail = provenance[entry.versionKey] ?? {};
+    const rowsOf = (versionId: string) =>
+      s.tx
+        .select()
+        .from(ruleFieldProvenance)
+        .where(
+          and(
+            eq(ruleFieldProvenance.orgId, s.actor.orgId),
+            eq(ruleFieldProvenance.versionId, versionId),
+          ),
+        );
+    const mine = new Map((await rowsOf(row.id)).map((r) => [r.field, r]));
+    const earlier = new Map((base ? await rowsOf(base.id) : []).map((r) => [r.field, r.valueHash]));
     for (const [field, value] of Object.entries(detail)) {
-      if (!version.values[field]) continue;
+      const seeded = version.values[field];
+      const current = mine.get(field);
+      if (!seeded || !current) continue;
+      const unchanged = current.valueHash === earlier.get(field);
+      const asked = (['assumed', 'secondary_only', 'primary_confirmed'] as const).find(
+        (c) => c === value.confidence,
+      );
       await s.tx
         .update(ruleFieldProvenance)
         .set({
-          sources: (value.sources ?? []) as unknown as object,
-          confidence: ['assumed', 'secondary_only', 'primary_confirmed'].includes(value.confidence)
-            ? value.confidence
-            : 'assumed',
+          // A file that names no sources leaves the stored ones, and one that does cannot
+          // take off or rewrite a citation that still speaks for the value.
+          ...(value.sources
+            ? {
+                sources: mergeSources(
+                  current.sources as StoredSource[],
+                  importedSources(value.sources),
+                  (cited) => unchanged || statesValue(cited.states, seeded),
+                ) as unknown as object,
+              }
+            : {}),
+          confidence: draftConfidence(
+            asked,
+            current.confidence as FieldProvenance['confidence'],
+            unchanged,
+          ),
           review: String(value.review ?? '').slice(0, 1000),
           note: value.note ? String(value.note).slice(0, 1000) : null,
         })
