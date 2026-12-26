@@ -161,7 +161,9 @@
     "sentForApproval": "Sent for approval",
     "sentOverLimit": "Above the voucher limit, so it needs approval first.",
     "sentDuplicate": "This bill looks already paid, so it needs approval first.",
-    "notCustodian": "Only the custodian of this float records vouchers."
+    "notCustodian": "Only the custodian of this float records vouchers.",
+    "discardTitle": "Discard this draft?",
+    "discardText": "The draft is dropped and cannot be posted."
   },
   "dayForm": {
     "title": "Close the day",
@@ -213,7 +215,9 @@
     "signedToast": "Signed",
     "withdraw": "Withdraw the handover",
     "withdrawn": "Handover withdrawn",
-    "receive": "Confirm cash received"
+    "receive": "Confirm cash received",
+    "withdrawTitle": "Withdraw this change?",
+    "withdrawText": "It will not be decided or applied."
   },
   "payment": {
     "title": "Petty cash payment",

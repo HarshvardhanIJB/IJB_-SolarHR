@@ -9,6 +9,7 @@ import {
   SegmentedControl,
   Select,
   useIsPhone,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { formatHours, parseHours } from '@solarhr/module-timesheets/pure';
 import { Plus, Trash2 } from 'lucide-react';
@@ -17,6 +18,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { countedMinutes, DayCheck, DayKind, hoursOrDash } from './day-summary';
 import { dayTotal, lineKey, type Cell, type Draft, type Line } from './draft';
 import { useDayLabel, type WeekDay, type WeekView } from './hooks';
+import { useAsk } from '../use-ask';
 
 /*
  * The week: a grid of days by project on a wide screen, one day at a time on a phone. Up and down
@@ -40,6 +42,7 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
     [...week.days].reverse().find((d) => d.editable)?.date ??
     (week.days.find((d) => d.date === week.today) ?? week.days[0]!).date;
   const [shown, setShown] = useState<string | null>(null);
+  const removing = useAsk<{ key: string; project: string }>();
   const active = shown && week.days.some((d) => d.date === shown) ? shown : firstOpen;
 
   const projectName = (line: Line) => {
@@ -66,6 +69,23 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
     onChange?.({ ...draft, breaks: { ...draft.breaks, [date]: text } });
   const remove = (key: string) =>
     onChange?.({ ...draft, lines: draft.lines.filter((l) => l.key !== key) });
+  // A line with nothing typed on it goes at once; one with hours or notes is asked about first.
+  const askRemove = (line: Line) => {
+    if (Object.values(line.cells).some((c) => c.text.trim() || c.note.trim()))
+      removing.ask({ key: line.key, project: projectName(line) });
+    else remove(line.key);
+  };
+  const confirmRemove = (
+    <ConfirmDialog
+      open={removing.asked !== null}
+      onOpenChange={removing.onOpenChange}
+      title={t('removeTitle', { project: removing.asked?.project ?? '' })}
+      description={t('removeText')}
+      confirmLabel={t('remove')}
+      destructive
+      onConfirm={() => remove(removing.asked!.key)}
+    />
+  );
 
   const move = (event: KeyboardEvent<HTMLInputElement>, row: number, date: string) => {
     const step = event.key === 'ArrowUp' ? -1 : ['ArrowDown', 'Enter'].includes(event.key) ? 1 : 0;
@@ -139,7 +159,7 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
                     size="sm"
                     label={t('removeLine', { project: projectName(line) })}
                     icon={<Trash2 />}
-                    onClick={() => remove(line.key)}
+                    onClick={() => askRemove(line)}
                   />
                 ) : null}
               </div>
@@ -149,6 +169,7 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
                   <Input
                     aria-label={t('noteFor', { project: projectName(line), day: day.long(d.date) })}
                     placeholder={t('note')}
+                    autoComplete="off"
                     value={line.cells[d.date]?.note ?? ''}
                     maxLength={300}
                     boxClassName="min-w-0 flex-1"
@@ -184,6 +205,7 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
           <DayCheck day={d} />
         </Card>
         {addLine}
+        {confirmRemove}
       </div>
     );
   }
@@ -192,7 +214,13 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
   const noteDay = selected ? week.days.find((d) => d.date === selected.date) : undefined;
   return (
     <div className="flex flex-col gap-3" data-testid="week-grid">
-      <Card padding="none" className="overflow-x-auto">
+      <Card
+        padding="none"
+        className="overflow-x-auto focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+        tabIndex={0}
+        role="region"
+        aria-label={t('sheetLabel')}
+      >
         <table className="w-full min-w-[46rem] border-collapse text-callout">
           <caption className="sr-only">{t('sheetLabel')}</caption>
           <thead>
@@ -220,7 +248,7 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
                         size="sm"
                         label={t('removeLine', { project: projectName(line) })}
                         icon={<Trash2 />}
-                        onClick={() => remove(line.key)}
+                        onClick={() => askRemove(line)}
                       />
                     ) : null}
                   </span>
@@ -300,6 +328,7 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
         )
       ) : null}
       {addLine}
+      {confirmRemove}
     </div>
   );
 }

@@ -104,7 +104,7 @@ export function PaymentsPage() {
           cell: (info) => (
             <Link
               href={`/staff/expenses/claims/${info.row.original.id}`}
-              className="flex flex-col outline-none hover:underline focus-visible:underline"
+              className="flex flex-col rounded-control outline-none hover:underline focus-visible:ring-3 focus-visible:ring-accent-soft"
               data-testid="pay-row"
               data-id={info.row.original.id}
             >
@@ -513,7 +513,7 @@ function PhoneList({
                 />
                 <Link
                   href={`/staff/expenses/claims/${r.id}`}
-                  className="flex min-w-0 flex-1 flex-col outline-none focus-visible:underline"
+                  className="flex min-w-0 flex-1 flex-col rounded-control outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
                 >
                   <span className="text-callout">{r.personName}</span>
                   <span className="text-caption text-text-2">{r.serial}</span>

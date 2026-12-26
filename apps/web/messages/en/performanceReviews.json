@@ -63,7 +63,9 @@
     "noMatches": "No colleague matches that name.",
     "resultsLabel": "Colleagues found",
     "nominateLabel": "Nominate {name} as a peer",
-    "nominate": "Nominate"
+    "nominate": "Nominate",
+    "withdrawTitle": "Withdraw the nomination of {name}?",
+    "withdrawText": "They will not be asked to write about you."
   },
   "result": {
     "lockedTitle": "Your manager’s review and your rating are shared when HR releases the cycle",

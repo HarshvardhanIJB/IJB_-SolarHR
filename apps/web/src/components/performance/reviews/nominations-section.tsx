@@ -1,6 +1,15 @@
 'use client';
 
-import { Badge, Banner, Button, Skeleton, SearchField, toast, type Tone } from '@solarhr/ui';
+import {
+  Badge,
+  Banner,
+  Button,
+  Skeleton,
+  SearchField,
+  toast,
+  type Tone,
+  ConfirmDialog,
+} from '@solarhr/ui';
 import { UserPlus, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -9,6 +18,7 @@ import { useErrorText } from '../hooks';
 import type { ReviewView } from '../hooks';
 import { useDebounced } from './common';
 import { LoadError } from '../../load-error';
+import { useAsk } from '../../use-ask';
 
 const NOMINATION_TONE: Record<ReviewView['nominations'][number]['status'], Tone> = {
   nominated: 'accent',
@@ -23,6 +33,7 @@ export function NominationsSection({ review }: { review: ReviewView }) {
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const [q, setQ] = useState('');
+  const removing = useAsk<{ id: string; name: string }>();
   const settled = useDebounced(q.trim(), 300);
   const search = trpc.performance.colleagues.search.useQuery(
     { q: settled, limit: 8 },
@@ -94,7 +105,7 @@ export function NominationsSection({ review }: { review: ReviewView }) {
                     size="sm"
                     leading={<X />}
                     loading={withdraw.isPending && withdraw.variables?.nominationId === n.id}
-                    onClick={() => withdraw.mutate({ nominationId: n.id })}
+                    onClick={() => removing.ask({ id: n.id, name: n.peerName })}
                     aria-label={t('withdrawLabel', { name: n.peerName })}
                     data-testid="withdraw-nomination"
                   >
@@ -176,6 +187,15 @@ export function NominationsSection({ review }: { review: ReviewView }) {
           )}
         </div>
       )}
+      <ConfirmDialog
+        open={removing.asked !== null}
+        onOpenChange={removing.onOpenChange}
+        title={t('withdrawTitle', { name: removing.asked?.name ?? '' })}
+        description={t('withdrawText')}
+        confirmLabel={t('withdraw')}
+        destructive
+        onConfirm={() => withdraw.mutate({ nominationId: removing.asked!.id })}
+      />
     </div>
   );
 }

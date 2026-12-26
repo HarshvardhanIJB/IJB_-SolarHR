@@ -233,7 +233,16 @@
     "exceptionTitle": "{count, plural, one {# choice is} other {# choices are}} above your entitlement",
     "exceptionText": "This is allowed with a reason, and the trip then goes to one more approver.",
     "reason": "Why is it needed?",
-    "reasonHint": "At least 10 characters. The approvers read this."
+    "reasonHint": "At least 10 characters. The approvers read this.",
+    "need": {
+      "purpose": "Write what the trip is for (at least 3 letters) to continue.",
+      "legs": "Fill in every leg to continue.",
+      "issues": "Fix the problems shown in the route to continue.",
+      "returnLeg": "Add a return leg to continue.",
+      "back": "Go back and complete the purpose and the route to submit.",
+      "reason": "Give a reason of at least 10 letters to submit.",
+      "advance": "Bring the advance within its limit to submit."
+    }
   },
   "payment": {
     "amount": "Amount",
@@ -425,7 +434,9 @@
     "entitledStay": "Your cap in {city}: {amount} a night.",
     "entitledNoStay": "Your grade has no hotel cap in {city}.",
     "approvedFare": "{class} was approved for this trip.",
-    "approvedStay": "Approved for this trip in {city}: {amount} a night."
+    "approvedStay": "Approved for this trip in {city}: {amount} a night.",
+    "removeTitle": "Remove this bill?",
+    "removeText": "The bill and its file are removed from this trip."
   },
   "behalf": {
     "title": "Do it for {name}",

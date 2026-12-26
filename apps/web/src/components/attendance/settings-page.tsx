@@ -247,13 +247,31 @@ function BoundarySheet({ value, onClose }: { value: BoundaryRow; onClose: () => 
         <div className="flex flex-col gap-5">
           {failure && <Banner tone="negative" title={failure} />}
           <Field label={t('latitude')} required>
-            <Input inputMode="decimal" value={lat} onChange={(e) => setLat(e.target.value)} />
+            <Input
+              name="latitude"
+              autoComplete="off"
+              inputMode="decimal"
+              value={lat}
+              onChange={(e) => setLat(e.target.value)}
+            />
           </Field>
           <Field label={t('longitude')} required>
-            <Input inputMode="decimal" value={lng} onChange={(e) => setLng(e.target.value)} />
+            <Input
+              name="longitude"
+              autoComplete="off"
+              inputMode="decimal"
+              value={lng}
+              onChange={(e) => setLng(e.target.value)}
+            />
           </Field>
           <Field label={t('radius')} required>
-            <Input inputMode="numeric" value={radius} onChange={(e) => setRadius(e.target.value)} />
+            <Input
+              name="radius"
+              autoComplete="off"
+              inputMode="numeric"
+              value={radius}
+              onChange={(e) => setRadius(e.target.value)}
+            />
           </Field>
         </div>
       </SheetContent>
