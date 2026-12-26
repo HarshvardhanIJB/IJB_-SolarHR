@@ -550,6 +550,17 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       expect(await storage.store.get(intent!.storageKey)).toBeNull();
     });
 
+    it('says a PDF was not searched for a place of its own', async () => {
+      const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo PDF' }))).id;
+      const file = Buffer.from('%PDF-1.4 an invented invoice');
+      const pdf = await upload(asha, claim, file, HERE, 'application/pdf');
+      expect(pdf.location).toMatchObject({ fileSearched: false, photoPlace: null });
+      // It goes as it came.
+      expect(await storedBytes(pdf.captureId)).toEqual(file);
+      const picture = await upload(asha, claim, sample('meal', 22), HERE);
+      expect(picture.location!.fileSearched).toBe(true);
+    });
+
     it('records a refusal as no location', async () => {
       const photo = await upload(asha, claimA, sample('meal', 8), REFUSED);
       expect(photo.location).toMatchObject({ state: 'none', reason: 'refused', place: null });

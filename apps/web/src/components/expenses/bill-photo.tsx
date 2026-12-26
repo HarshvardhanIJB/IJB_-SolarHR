@@ -90,6 +90,9 @@ export function PlaceNote({ place }: { place: Place | null | undefined }) {
             {place.state === 'removed' ? t('removed') : t(`none_${place.reason}` as never)}
           </span>
         )}
+        {!place.fileSearched && !place.photoPlace && (
+          <span data-testid="pdf-not-searched">{t('pdfNotSearched')}</span>
+        )}
         {place.photoTakenOn && (
           <span>
             {t('photoTaken', { date: day(place.photoTakenOn), time: place.photoTakenTime ?? '' })}

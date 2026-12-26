@@ -604,7 +604,8 @@
     "fromSite": "{distance} from {name} (trip destination)",
     "noCoordinates": "No coordinates for the destination ({cities}).",
     "metres": "{value} m",
-    "kilometres": "{value} km"
+    "kilometres": "{value} km",
+    "pdfNotSearched": "A PDF: a location inside the file was not looked for."
   },
   "duplicate": {
     "title": "Looks claimed or paid before",
@@ -628,7 +629,7 @@
     "title": "Reading bill photos",
     "on": "On",
     "off": "Off",
-    "statement": "With reading switched on, the image or PDF of each bill, with the names, vendor and amounts on it, is sent to Anthropic, the model provider, to be read. No employee name, id or company name is added to it.",
+    "statement": "With reading switched on, the image or PDF of each bill, with the names, vendor and amounts on it, is sent to Anthropic, the model provider, to be read. A photo goes as its picture only; a PDF goes as it is, with its document details. No employee name, id or company name is added.",
     "noKey": "No key is set for this site, so nothing is read even when switched on.",
     "askOn": "Ask to switch on",
     "asked": "Sent for a second person’s approval.",

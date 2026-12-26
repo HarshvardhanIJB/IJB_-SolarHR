@@ -176,7 +176,11 @@ export async function commitBillPhoto(
     metadata: {
       documentId: result.document.id,
       location: position.state,
-      photoHasPlace: facts.place !== null,
+      photoPlace: facts.place
+        ? 'found'
+        : intent.declaredMediaType === 'application/pdf'
+          ? 'not_searched'
+          : 'none',
     },
   });
   return { documentId: result.document.id, capture: capture! };
@@ -326,6 +330,8 @@ export interface LocationView {
   reason: string | null;
   place: { lat: number; lng: number; accuracyM: number } | null;
   photoPlace: { lat: number; lng: number } | null;
+  /** False for a PDF: it is not rebuilt or searched through, so no place found says nothing. */
+  fileSearched: boolean;
   /** The organisation's date and time, never the browser's. */
   capturedOn: string;
   capturedTime: string;
@@ -384,6 +390,7 @@ export async function locationView(
     reason: capture.noLocationReason,
     place,
     photoPlace,
+    fileSearched: capture.mediaType !== 'application/pdf',
     capturedOn,
     capturedTime: clock.format(capture.capturedAt),
     photoTakenOn: capture.photoTakenAt ? businessDate(zone, capture.photoTakenAt) : null,

@@ -34,7 +34,7 @@ export const READER_SWITCH_ENTITY = 'expenses.bill_reader_switch';
 
 /** The sentence both people agree to; kept with the request. */
 export const READER_STATEMENT =
-  'With reading switched on, the image or PDF of each bill, with the names, vendor and amounts on it, is sent to Anthropic, the model provider, to be read. No employee name, id or company name is added to it.';
+  'With reading switched on, the image or PDF of each bill, with the names, vendor and amounts on it, is sent to Anthropic, the model provider, to be read. A photo goes as its picture only; a PDF goes as it is, with its document details. No employee name, id or company name is added.';
 
 export interface ReaderSettingsView {
   enabled: boolean;

@@ -53,11 +53,21 @@ describe('a JPEG as it is kept', () => {
 
   it('keeps only the way it is to be turned', () => {
     const done = scrubPhotoLocation(cameraJpeg({ ...PLACE, turned: 6 }));
-    const again = scrubPhotoLocation(done.bytes!);
-    expect(has(done.bytes, 'Exif')).toBe(true);
-    expect(has(done.bytes, '2026:09:21')).toBe(false);
-    expect(again.place).toBeNull();
-    expect(again.changed).toBe(false);
+    // The whole of what is stored: a camera block of one value, then the picture.
+    const onlyTheTurn = Buffer.from(
+      '457869660000' + '49492a0008000000' + '0100' + '120103000100000006000000' + '00000000',
+      'hex',
+    );
+    expect(Buffer.from(done.bytes!)).toEqual(
+      Buffer.concat([
+        Buffer.from([0xff, 0xd8]),
+        jpegSegment(0xe1, onlyTheTurn),
+        jpegSegment(0xdb, Buffer.from('invented')),
+        jpegSegment(0xda, Buffer.from([1, 1, 0, 0, 63, 0])),
+        Buffer.from([0x12, 0x34, 0xff, 0xd9]),
+      ]),
+    );
+    expect(scrubPhotoLocation(done.bytes!)).toMatchObject({ changed: false, place: null });
   });
 
   it('drops a moving picture appended after it, with the place inside', () => {
