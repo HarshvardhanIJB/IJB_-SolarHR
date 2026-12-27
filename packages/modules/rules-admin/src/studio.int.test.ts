@@ -250,7 +250,8 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
 
     // B saved it once, so cannot decide it, though the version's columns no longer name them.
     const pending = await as('admin', (s) => getVersionDetail(s, draft.id));
-    const refused = await as('admin', (s) => errorOf(approveRequest(s, pending.request!.id)));
+    // Caught outside the transaction, as a screen would see it: the decision rolls back with it.
+    const refused = await errorOf(as('admin', (s) => approveRequest(s, pending.request!.id)));
     expect((refused as RuleRefusedError).code).toBe('errors.rules.approverIsMaker');
 
     // A third person: the director, an HR administrator for the length of this test.
