@@ -17,6 +17,7 @@ import { assertUploadAllowed, isSupportedMediaType } from './media';
 import { documentPermissions as p, documentsResource, documentTypesResource } from './permissions';
 import { resolveDocumentOwner } from './owners';
 import { getVirusScanner, type VirusScanner } from './scan';
+import { assertNotHeld, isHeldForRemoval, keptError } from './holds';
 
 /*
  * Document store service (CORE-08). Every function takes the caller's ScopedSession, so scope
@@ -581,7 +582,7 @@ export async function readDocument(
 export async function requestDownload(
   s: ScopedSession,
   documentId: string,
-  options: { versionId?: string } = {},
+  options: { versionId?: string; noStore?: boolean } = {},
   deps: DocumentDeps = {},
 ): Promise<{ url: string; expiresInSeconds: number; fileName: string; version: PublicVersion }> {
   const { document, type } = await loadReadable(s, documentId);
@@ -591,6 +592,7 @@ export async function requestDownload(
     expiresInSeconds: SIGNED_URL_TTL_SECONDS,
     fileName: version.fileName,
     contentType: version.mediaType,
+    ...(options.noStore ? { noStore: true } : {}),
   });
   await s.audit({
     action: 'document.download',
@@ -749,6 +751,10 @@ export async function storeDocument(
   deps: DocumentDeps = {},
 ): Promise<{ document: DocumentRow; version: DocumentVersionRow }> {
   const type = await getDocumentTypeByKey(s, input.typeKey);
+  // An archive is only ever one the product made: a person never files one.
+  if (input.mediaType === 'application/zip' && input.source === 'upload') {
+    throw new ValidationError('errors.documents.mediaTypeNotAllowed');
+  }
   assertUploadAllowed(type, { mediaType: input.mediaType, size: input.bytes.length }, input.bytes);
   validateExpiry(type, input.expiresOn);
   // A new version never changes who the document is about: the existing record decides.
@@ -815,6 +821,9 @@ export async function requestUpload(
   requested: RequestUploadInput,
   deps: DocumentDeps = {},
 ): Promise<UploadTicket> {
+  if (requested.mediaType === 'application/zip') {
+    throw new ValidationError('errors.documents.mediaTypeNotAllowed');
+  }
   const type = await getDocumentTypeByKey(s, requested.typeKey);
   let input = requested;
   if (requested.documentId) {
@@ -1058,6 +1067,25 @@ export async function completeUpload(
   return { status: 'completed', ...result };
 }
 
+/**
+ * A rule outside the store refused the file before it was completed: the stored object of the
+ * caller's own pending upload goes. It is not undone by the refusal's rollback.
+ */
+export async function dropPendingUpload(
+  s: ScopedSession,
+  intentId: string,
+  deps: DocumentDeps = {},
+): Promise<void> {
+  const [intent] = await s.tx
+    .select()
+    .from(documentUploadIntents)
+    .where(
+      and(eq(documentUploadIntents.orgId, s.actor.orgId), eq(documentUploadIntents.id, intentId)),
+    );
+  if (!intent || intent.requestedBy !== s.actor.userId || intent.status !== 'pending') return;
+  await storeOf(deps).delete(intent.storageKey);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Delete, correction, retention
 
@@ -1086,6 +1114,7 @@ export async function deleteDocument(
   if (reason.trim().length < 3) throw new ValidationError('errors.documents.reasonRequired');
   const before = await lockWith(s, documentId, p['documents.document.delete']);
   if (before.status !== 'active') throw new ConflictError('errors.documents.notActive');
+  await assertNotHeld(s, before);
   const [after] = await s.tx
     .update(documents)
     .set({ status: 'deleted', deletedAt: new Date(), updatedBy: s.actor.userId })
@@ -1171,10 +1200,20 @@ export async function confirmPurge(
   if (input.reason.trim().length < 5) throw new ValidationError('errors.documents.reasonRequired');
   if (input.documentIds.length === 0) return { purged: 0 };
   const store = storeOf(deps);
-  let purged = 0;
+  // Every document is checked before the first object is removed: a stored file cannot be put
+  // back when a later one of the batch turns out to be held or not due.
+  const batch: DocumentRow[] = [];
+  const held: DocumentRow[] = [];
   for (const documentId of new Set(input.documentIds)) {
     const document = await lockWith(s, documentId, p['documents.retention.purge']);
     if (document.status !== 'purge_due') throw new ConflictError('errors.documents.notDueForPurge');
+    if (await isHeldForRemoval(s, document.id)) held.push(document);
+    batch.push(document);
+  }
+  // All of them are named, so the rest can be confirmed again without guessing.
+  if (held.length > 0) throw keptError(held);
+  let purged = 0;
+  for (const document of batch) {
     const versions = await versionsOf(s, document.id);
     for (const version of versions) {
       if (version.purgedAt) continue;

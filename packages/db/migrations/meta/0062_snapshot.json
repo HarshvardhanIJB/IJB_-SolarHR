@@ -1,5 +1,5 @@
 {
-  "id": "e9c35d8e-909b-4206-846d-31b71668dc4f",
+  "id": "ab76f605-fd65-45f3-8dc8-48f6f22db273",
   "prevId": "dc5e7cb1-ce83-4b4b-8efb-53710c5b8fd8",
   "version": "7",
   "dialect": "postgresql",
@@ -25369,7 +25369,7 @@
       "checkConstraints": {
         "appointment_letters_status_ck": {
           "name": "appointment_letters_status_ck",
-          "value": "\"appointment_letters\".\"status\" in ('queued', 'rendering', 'ready', 'failed', 'cancelled')"
+          "value": "\"appointment_letters\".\"status\" in ('queued', 'rendering', 'ready', 'failed')"
         }
       },
       "isRLSEnabled": false
@@ -25535,259 +25535,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.offer_extensions": {
-      "name": "offer_extensions",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "offer_id": {
-          "name": "offer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "from_date": {
-          "name": "from_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "to_date": {
-          "name": "to_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "previous_document_id": {
-          "name": "previous_document_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_signing_request_id": {
-          "name": "previous_signing_request_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_sha256": {
-          "name": "previous_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_by": {
-          "name": "updated_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "offer_extensions_offer_idx": {
-          "name": "offer_extensions_offer_idx",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "offer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "offer_extensions_status_idx": {
-          "name": "offer_extensions_status_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "offer_extensions_open_uq": {
-          "name": "offer_extensions_open_uq",
-          "columns": [
-            {
-              "expression": "offer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"offer_extensions\".\"status\" in ('pending', 'approved', 'rendering', 'failed')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "offer_extensions_org_id_orgs_id_fk": {
-          "name": "offer_extensions_org_id_orgs_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "offer_extensions_offer_id_offers_id_fk": {
-          "name": "offer_extensions_offer_id_offers_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "offers",
-          "columnsFrom": [
-            "offer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "offer_extensions_version_id_offer_versions_id_fk": {
-          "name": "offer_extensions_version_id_offer_versions_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "offer_versions",
-          "columnsFrom": [
-            "version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "offer_extensions_previous_document_id_documents_id_fk": {
-          "name": "offer_extensions_previous_document_id_documents_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "documents",
-          "columnsFrom": [
-            "previous_document_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "offer_extensions_previous_signing_request_id_signing_requests_id_fk": {
-          "name": "offer_extensions_previous_signing_request_id_signing_requests_id_fk",
-          "tableFrom": "offer_extensions",
-          "tableTo": "signing_requests",
-          "columnsFrom": [
-            "previous_signing_request_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {
-        "org_isolation": {
-          "name": "org_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "solarhr_app"
-          ],
-          "using": "\"offer_extensions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"offer_extensions\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
-        }
-      },
-      "checkConstraints": {
-        "offer_extensions_status_ck": {
-          "name": "offer_extensions_status_ck",
-          "value": "\"status\" in ('pending', 'approved', 'rendering', 'applied', 'rejected', 'cancelled', 'failed')"
-        },
-        "offer_extensions_date_ck": {
-          "name": "offer_extensions_date_ck",
-          "value": "\"offer_extensions\".\"to_date\" > \"offer_extensions\".\"from_date\""
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.offer_reminders": {
       "name": "offer_reminders",
       "schema": "",
@@ -25823,13 +25570,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "extension_no": {
-          "name": "extension_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "sent": {
           "name": "sent",
           "type": "boolean",
@@ -25863,12 +25603,6 @@
             },
             {
               "expression": "lead_days",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "extension_no",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -25961,12 +25695,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "max_validity_days": {
-          "name": "max_validity_days",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "reminder_days": {
           "name": "reminder_days",
           "type": "smallint[]",
@@ -26050,10 +25778,6 @@
         "offer_settings_validity_ck": {
           "name": "offer_settings_validity_ck",
           "value": "\"offer_settings\".\"validity_days\" between 1 and 90"
-        },
-        "offer_settings_max_validity_ck": {
-          "name": "offer_settings_max_validity_ck",
-          "value": "\"offer_settings\".\"max_validity_days\" is null or \"offer_settings\".\"max_validity_days\" between \"offer_settings\".\"validity_days\" and 90"
         }
       },
       "isRLSEnabled": false
@@ -26246,61 +25970,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "wording_enc": {
-          "name": "wording_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "wording_template_version_id": {
-          "name": "wording_template_version_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "wording_by": {
-          "name": "wording_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "wording_at": {
-          "name": "wording_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "letter_source_enc": {
-          "name": "letter_source_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "letter_hash": {
-          "name": "letter_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "letter_sha256": {
-          "name": "letter_sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "extended_until": {
-          "name": "extended_until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "extension_no": {
-          "name": "extension_no",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "sent_at": {
           "name": "sent_at",
           "type": "timestamp with time zone",
@@ -26471,32 +26140,6 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "offer_versions_wording_template_version_id_document_template_versions_id_fk": {
-          "name": "offer_versions_wording_template_version_id_document_template_versions_id_fk",
-          "tableFrom": "offer_versions",
-          "tableTo": "document_template_versions",
-          "columnsFrom": [
-            "wording_template_version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "offer_versions_wording_by_users_id_fk": {
-          "name": "offer_versions_wording_by_users_id_fk",
-          "tableFrom": "offer_versions",
-          "tableTo": "users",
-          "columnsFrom": [
-            "wording_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -26658,24 +26301,6 @@
         },
         "withdraw_reason": {
           "name": "withdraw_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "did_not_join_on": {
-          "name": "did_not_join_on",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "did_not_join_by": {
-          "name": "did_not_join_by",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "did_not_join_reason": {
-          "name": "did_not_join_reason",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -26896,19 +26521,6 @@
           ],
           "onDelete": "no action",
           "onUpdate": "no action"
-        },
-        "offers_did_not_join_by_users_id_fk": {
-          "name": "offers_did_not_join_by_users_id_fk",
-          "tableFrom": "offers",
-          "tableTo": "users",
-          "columnsFrom": [
-            "did_not_join_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -26928,7 +26540,7 @@
       "checkConstraints": {
         "offers_state_ck": {
           "name": "offers_state_ck",
-          "value": "\"state\" in ('draft', 'pending_approval', 'rejected', 'approved', 'sent', 'revision_requested', 'accepted', 'declined', 'expired', 'withdrawal_pending', 'withdrawn', 'did_not_join')"
+          "value": "\"state\" in ('draft', 'pending_approval', 'rejected', 'approved', 'sent', 'revision_requested', 'accepted', 'declined', 'expired', 'withdrawal_pending', 'withdrawn')"
         }
       },
       "isRLSEnabled": false
@@ -78916,6 +78528,815 @@
         "opening_pay_settings_floor_ck": {
           "name": "opening_pay_settings_floor_ck",
           "value": "\"opening_pay_settings\".\"tolerance_floor_paise\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.file_checklist_items": {
+      "name": "file_checklist_items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "employment_type": {
+          "name": "employment_type",
+          "type": "employment_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_kind": {
+          "name": "source_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_key": {
+          "name": "source_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "needs_signature": {
+          "name": "needs_signature",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "needs_verification": {
+          "name": "needs_verification",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "file_checklist_items_uq": {
+          "name": "file_checklist_items_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "employment_type",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "source_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "file_checklist_items_org_id_orgs_id_fk": {
+          "name": "file_checklist_items_org_id_orgs_id_fk",
+          "tableFrom": "file_checklist_items",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"file_checklist_items\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"file_checklist_items\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.legal_holds": {
+      "name": "legal_holds",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_kind": {
+          "name": "target_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "target_id": {
+          "name": "target_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_ids": {
+          "name": "person_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "party_user_ids": {
+          "name": "party_user_ids",
+          "type": "uuid[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::uuid[]"
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "placed_by": {
+          "name": "placed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "placed_at": {
+          "name": "placed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "release_status": {
+          "name": "release_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'none'"
+        },
+        "release_reason": {
+          "name": "release_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "release_requested_by": {
+          "name": "release_requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "release_requested_at": {
+          "name": "release_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "release_approval_id": {
+          "name": "release_approval_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_by": {
+          "name": "released_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_at": {
+          "name": "released_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "legal_holds_target_idx": {
+          "name": "legal_holds_target_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "target_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "legal_holds_open_idx": {
+          "name": "legal_holds_open_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"legal_holds\".\"released_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "legal_holds_org_id_orgs_id_fk": {
+          "name": "legal_holds_org_id_orgs_id_fk",
+          "tableFrom": "legal_holds",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"legal_holds\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"legal_holds\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "legal_holds_kind_ck": {
+          "name": "legal_holds_kind_ck",
+          "value": "\"legal_holds\".\"target_kind\" in ('person', 'document', 'onboarding_case', 'exit_case')"
+        },
+        "legal_holds_release_status_ck": {
+          "name": "legal_holds_release_status_ck",
+          "value": "\"legal_holds\".\"release_status\" in ('none', 'pending')"
+        },
+        "legal_holds_second_ck": {
+          "name": "legal_holds_second_ck",
+          "value": "\"legal_holds\".\"released_at\" is null or (\"legal_holds\".\"released_by\" is not null and \"legal_holds\".\"release_requested_by\" is not null and \"legal_holds\".\"released_by\" <> \"legal_holds\".\"release_requested_by\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.signature_policy_changes": {
+      "name": "signature_policy_changes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "typed_accepted": {
+          "name": "typed_accepted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "drawn_accepted": {
+          "name": "drawn_accepted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paper_accepted": {
+          "name": "paper_accepted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approval_request_id": {
+          "name": "approval_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "signature_policy_changes_status_idx": {
+          "name": "signature_policy_changes_status_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "decided_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "signature_policy_changes_open_uq": {
+          "name": "signature_policy_changes_open_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"signature_policy_changes\".\"status\" = 'pending'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "signature_policy_changes_org_id_orgs_id_fk": {
+          "name": "signature_policy_changes_org_id_orgs_id_fk",
+          "tableFrom": "signature_policy_changes",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"signature_policy_changes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"signature_policy_changes\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "signature_policy_changes_status_ck": {
+          "name": "signature_policy_changes_status_ck",
+          "value": "\"signature_policy_changes\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn')"
+        },
+        "signature_policy_changes_online_ck": {
+          "name": "signature_policy_changes_online_ck",
+          "value": "\"signature_policy_changes\".\"typed_accepted\" or \"signature_policy_changes\".\"drawn_accepted\""
+        },
+        "signature_policy_changes_second_ck": {
+          "name": "signature_policy_changes_second_ck",
+          "value": "\"signature_policy_changes\".\"status\" <> 'approved' or (\"signature_policy_changes\".\"decided_by\" is not null and \"signature_policy_changes\".\"decided_by\" is distinct from \"signature_policy_changes\".\"created_by\")"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.vault_exports": {
+      "name": "vault_exports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "period_from": {
+          "name": "period_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "period_to": {
+          "name": "period_to",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "in_full": {
+          "name": "in_full",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "plan": {
+          "name": "plan",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "requested_by": {
+          "name": "requested_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "approval_request_id": {
+          "name": "approval_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ready_at": {
+          "name": "ready_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "error_code": {
+          "name": "error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "manifest": {
+          "name": "manifest",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "parts": {
+          "name": "parts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "vault_exports_status_idx": {
+          "name": "vault_exports_status_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "vault_exports_requester_idx": {
+          "name": "vault_exports_requester_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "requested_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "vault_exports_org_id_orgs_id_fk": {
+          "name": "vault_exports_org_id_orgs_id_fk",
+          "tableFrom": "vault_exports",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"vault_exports\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"vault_exports\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "vault_exports_kind_ck": {
+          "name": "vault_exports_kind_ck",
+          "value": "\"vault_exports\".\"kind\" in ('person', 'period')"
+        },
+        "vault_exports_status_ck": {
+          "name": "vault_exports_status_ck",
+          "value": "\"vault_exports\".\"status\" in ('pending', 'approved', 'running', 'ready', 'failed', 'rejected', 'withdrawn', 'expired')"
+        },
+        "vault_exports_target_ck": {
+          "name": "vault_exports_target_ck",
+          "value": "(\"vault_exports\".\"kind\" = 'person' and \"vault_exports\".\"person_id\" is not null) or (\"vault_exports\".\"kind\" = 'period' and \"vault_exports\".\"legal_entity_id\" is not null and \"vault_exports\".\"period_from\" is not null and \"vault_exports\".\"period_to\" is not null)"
+        },
+        "vault_exports_second_ck": {
+          "name": "vault_exports_second_ck",
+          "value": "\"vault_exports\".\"status\" in ('pending', 'rejected', 'withdrawn') or (\"vault_exports\".\"decided_by\" is not null and \"vault_exports\".\"decided_by\" <> \"vault_exports\".\"requested_by\")"
         }
       },
       "isRLSEnabled": false
