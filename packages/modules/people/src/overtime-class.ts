@@ -10,7 +10,7 @@ import {
   ConflictError,
   defineApprovalEntity,
   NotFoundError,
-  overtimeDefaultOn,
+  overtimeDefaults,
   submitForApproval,
   ValidationError,
   type ApprovalOutcomeContext,
@@ -87,6 +87,9 @@ export async function overtimeClassesOn(
       });
   const rest = personIds.filter((id) => !out.has(id));
   if (rest.length === 0) return out;
+  // While the company has chosen no default, nobody's joining date matters.
+  const defaultOn = await overtimeDefaults(ex, orgId);
+  if (!defaultOn) return out;
   const jobs = await ex
     .select({
       personId: employments.personId,
@@ -103,11 +106,9 @@ export async function overtimeClassesOn(
     const known = joinedOn.get(job.personId);
     if (!known || day < known) joinedOn.set(job.personId, day);
   }
-  const defaults = new Map<string, OvertimeClass | null>();
   for (const [personId, day] of joinedOn) {
     if (day > date) continue;
-    if (!defaults.has(day)) defaults.set(day, await overtimeDefaultOn(ex, orgId, day));
-    const value = defaults.get(day);
+    const value = defaultOn(day);
     if (value) out.set(personId, { overtimeClass: value, source: 'default' });
   }
   return out;

@@ -59,6 +59,8 @@ const PRIOR = '2026-10-06';
 const AFTER = '2026-10-08';
 const SUNDAY_ASKED = '2026-10-04';
 const SUNDAY_UNASKED = '2026-10-11';
+/** Gandhi Jayanti, a holiday among the weekdays both of them work, and nobody had approved it. */
+const HOLIDAY = '2026-10-02';
 
 describe.skipIf(!gate.available)('overtime classes (database)', () => {
   let t: SeededTestDatabase;
@@ -217,8 +219,9 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     const found = await as(hr, (s) =>
       unapprovedWork(s, { from: TEST_PERIOD.from, to: TEST_PERIOD.to }),
     );
-    // Asha's Sunday, and the long day approved only the next morning. Bala's longer working day earns
-    // an exempt person nothing either way, and bala's Sunday was approved.
+    // Asha's Sunday, the long day approved only the next morning, and the holiday both worked.
+    // Bala's longer working day earns an exempt person nothing either way, and bala's Sunday was
+    // approved.
     expect(
       found
         .filter((w) => w.personId === fx.persons.asha || w.personId === fx.persons.bala)
@@ -226,6 +229,8 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     ).toEqual([
       [fx.names.asha, SUNDAY_UNASKED, 'off_day'],
       [fx.names.asha, AFTER, 'overtime'],
+      [fx.names.asha, HOLIDAY, 'off_day'],
+      [fx.names.bala, HOLIDAY, 'off_day'],
     ]);
   });
 

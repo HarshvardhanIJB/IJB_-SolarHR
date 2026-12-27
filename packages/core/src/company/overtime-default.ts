@@ -1,4 +1,4 @@
-import { and, desc, eq, lte } from '@solarhr/db/orm';
+import { and, desc, eq } from '@solarhr/db/orm';
 import { approvalRequests, companyChangeRequests, type Executor } from '@solarhr/db';
 import { z } from 'zod';
 import { corePermissions as p } from '../access/permissions';
@@ -29,20 +29,37 @@ const approvedSetting = (orgId: string) =>
     eq(companyChangeRequests.status, 'approved'),
   );
 
+/**
+ * The company's choices, read once: what gives the default in force on any date (null for a date
+ * before the first choice). Null itself while the company has never chosen.
+ */
+export async function overtimeDefaults(
+  ex: Executor,
+  orgId: string,
+): Promise<((date: string) => OvertimeClass | null) | null> {
+  const changes = await ex
+    .select({
+      payload: companyChangeRequests.payload,
+      effectiveOn: companyChangeRequests.effectiveOn,
+    })
+    .from(companyChangeRequests)
+    .where(approvedSetting(orgId))
+    .orderBy(desc(companyChangeRequests.decidedAt), desc(companyChangeRequests.id));
+  if (changes.length === 0) return null;
+  return (date) => {
+    const change = changes.find((c) => c.effectiveOn !== null && c.effectiveOn <= date);
+    const value = change?.payload['overtimeDefaultClass'];
+    return value === 'eligible' || value === 'exempt' ? value : null;
+  };
+}
+
 /** The default in force on a date, or null while the company has not chosen one. */
 export async function overtimeDefaultOn(
   ex: Executor,
   orgId: string,
   date: string,
 ): Promise<OvertimeClass | null> {
-  const [change] = await ex
-    .select({ payload: companyChangeRequests.payload })
-    .from(companyChangeRequests)
-    .where(and(approvedSetting(orgId), lte(companyChangeRequests.effectiveOn, date)))
-    .orderBy(desc(companyChangeRequests.decidedAt), desc(companyChangeRequests.id))
-    .limit(1);
-  const value = change?.payload['overtimeDefaultClass'];
-  return value === 'eligible' || value === 'exempt' ? value : null;
+  return (await overtimeDefaults(ex, orgId))?.(date) ?? null;
 }
 
 /** The setting is the whole company's: it needs the set-up right for every legal entity. */

@@ -10,6 +10,7 @@ import type { ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { holidaysFor } from '@solarhr/module-attendance';
 import { balancesFor } from '@solarhr/module-leave';
+import { overtimeClassesOn } from '@solarhr/module-people';
 import {
   heldPayOf,
   previewPersonPay,
@@ -33,7 +34,13 @@ import { delegated, keyedHash, trustedSession, unsealJson, unsealText } from './
 import { gratuityPaidFor, serviceOf } from './service';
 import { claimRows, lockDueRows, lockForSettlement, releaseSettlementClaims } from './claims';
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
-import { accountingYearOf, monthStart, workingDaysAfter, type SettlementFingerprint } from './pure';
+import {
+  accountingYearOf,
+  encashableLeave,
+  monthStart,
+  workingDaysAfter,
+  type SettlementFingerprint,
+} from './pure';
 
 /*
  * The facts a settlement is computed from, gathered from the modules that own them: the final
@@ -258,13 +265,19 @@ export async function gatherFacts(
 
   // Leave balances on the last working day.
   const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });
+  const classes = await overtimeClassesOn(d.tx, d.actor.orgId, [row.personId], lwd);
+  const overtimeClass = classes.get(row.personId)?.overtimeClass ?? null;
   const leave: SettlementLeave[] = balances
     .filter((b) => b.tracked)
     .map((b) => ({
       code: b.code,
       label: b.name,
       balanceDays: milliText(b.balanceMilli > 0 ? b.balanceMilli : 0),
-      encashable: policy.encashable.has(b.code.toUpperCase()),
+      encashable: encashableLeave({
+        listed: policy.encashable.has(b.code.toUpperCase()),
+        category: b.category,
+        overtimeClass,
+      }),
       capDays: policy.capDays,
     }));
 
