@@ -1,5 +1,5 @@
 {
-  "id": "1228ba40-f03b-4cf6-8cc1-d91afbc625f7",
+  "id": "8443d00f-23a6-4879-8301-3565390c60dc",
   "prevId": "076b5669-c219-47df-b755-3c4c515c5cb0",
   "version": "7",
   "dialect": "postgresql",
@@ -23093,6 +23093,233 @@
       },
       "isRLSEnabled": false
     },
+    "public.attendance_duty_requests": {
+      "name": "attendance_duty_requests",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "department_id": {
+          "name": "department_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "work_date": {
+          "name": "work_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "planned_minutes": {
+          "name": "planned_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "late": {
+          "name": "late",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "attendance_duty_requests_person_idx": {
+          "name": "attendance_duty_requests_person_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "work_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attendance_duty_requests_open_uq": {
+          "name": "attendance_duty_requests_open_uq",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "work_date",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "kind",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"attendance_duty_requests\".\"status\" in ('pending', 'approved', 'sent_back')",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "attendance_duty_requests_org_id_orgs_id_fk": {
+          "name": "attendance_duty_requests_org_id_orgs_id_fk",
+          "tableFrom": "attendance_duty_requests",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "attendance_duty_requests_person_id_people_id_fk": {
+          "name": "attendance_duty_requests_person_id_people_id_fk",
+          "tableFrom": "attendance_duty_requests",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"attendance_duty_requests\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"attendance_duty_requests\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "attendance_duty_requests_kind_ck": {
+          "name": "attendance_duty_requests_kind_ck",
+          "value": "\"attendance_duty_requests\".\"kind\" in ('overtime', 'off_day')"
+        },
+        "attendance_duty_requests_minutes_ck": {
+          "name": "attendance_duty_requests_minutes_ck",
+          "value": "\"attendance_duty_requests\".\"planned_minutes\" between 1 and 1440"
+        },
+        "attendance_duty_requests_status_ck": {
+          "name": "attendance_duty_requests_status_ck",
+          "value": "\"attendance_duty_requests\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.attendance_holiday_claims": {
       "name": "attendance_holiday_claims",
       "schema": "",
@@ -23177,6 +23404,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'pending'"
+        },
+        "duty_request_id": {
+          "name": "duty_request_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "decided_at": {
           "name": "decided_at",
@@ -29600,6 +29833,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "comp_off_credit_days": {
+          "name": "comp_off_credit_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -32450,6 +32689,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "overtime_class": {
+          "name": "overtime_class",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "holiday_work": {
           "name": "holiday_work",

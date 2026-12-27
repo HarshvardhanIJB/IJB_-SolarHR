@@ -551,6 +551,8 @@ export const leaveSettings = pgTable(
     absenceAlertDays: integer('absence_alert_days'),
     /** A posting that began more than this many days ago needs a reason; null = none are allowed. */
     postingBackdateDays: integer('posting_backdate_days'),
+    /** Comp off should be credited within this many days of the day worked; null = no due date. */
+    compOffCreditDays: integer('comp_off_credit_days'),
     ...makers(),
     ...timestamps(),
   },

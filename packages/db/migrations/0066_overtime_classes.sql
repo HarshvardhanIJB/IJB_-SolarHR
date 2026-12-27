@@ -18,11 +18,42 @@ CREATE TABLE "person_overtime_classes" (
 );
 --> statement-breakpoint
 ALTER TABLE "person_overtime_classes" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "attendance_duty_requests" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"person_id" uuid NOT NULL,
+	"legal_entity_id" uuid,
+	"department_id" uuid,
+	"work_date" date NOT NULL,
+	"kind" text NOT NULL,
+	"planned_minutes" integer NOT NULL,
+	"reason" text NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"late" boolean DEFAULT false NOT NULL,
+	"decided_at" timestamp with time zone,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "attendance_duty_requests_kind_ck" CHECK ("attendance_duty_requests"."kind" in ('overtime', 'off_day')),
+	CONSTRAINT "attendance_duty_requests_minutes_ck" CHECK ("attendance_duty_requests"."planned_minutes" between 1 and 1440),
+	CONSTRAINT "attendance_duty_requests_status_ck" CHECK ("attendance_duty_requests"."status" in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back'))
+);
+--> statement-breakpoint
+ALTER TABLE "attendance_duty_requests" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "attendance_holiday_claims" ADD COLUMN "duty_request_id" uuid;--> statement-breakpoint
+ALTER TABLE "leave_settings" ADD COLUMN "comp_off_credit_days" integer;--> statement-breakpoint
+ALTER TABLE "period_close_snapshot_people" ADD COLUMN "overtime_class" text;--> statement-breakpoint
 ALTER TABLE "person_overtime_classes" ADD CONSTRAINT "person_overtime_classes_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "person_overtime_classes" ADD CONSTRAINT "person_overtime_classes_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "attendance_duty_requests" ADD CONSTRAINT "attendance_duty_requests_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "attendance_duty_requests" ADD CONSTRAINT "attendance_duty_requests_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "person_overtime_classes_person_idx" ON "person_overtime_classes" USING btree ("org_id","person_id","effective_from");--> statement-breakpoint
 CREATE UNIQUE INDEX "person_overtime_classes_pending_uq" ON "person_overtime_classes" USING btree ("org_id","person_id") WHERE "person_overtime_classes"."status" = 'pending';--> statement-breakpoint
+CREATE INDEX "attendance_duty_requests_person_idx" ON "attendance_duty_requests" USING btree ("org_id","person_id","work_date");--> statement-breakpoint
+CREATE UNIQUE INDEX "attendance_duty_requests_open_uq" ON "attendance_duty_requests" USING btree ("org_id","person_id","work_date","kind") WHERE "attendance_duty_requests"."status" in ('pending', 'approved', 'sent_back');--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "person_overtime_classes" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("person_overtime_classes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("person_overtime_classes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "attendance_duty_requests" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_duty_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_duty_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- A class record is never deleted, starts pending, and once decided never changes: an approval names a
 -- second person, not the one who proposed it.
 REVOKE DELETE ON person_overtime_classes FROM solarhr_app;

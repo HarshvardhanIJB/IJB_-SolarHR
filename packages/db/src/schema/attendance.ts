@@ -415,6 +415,8 @@ export const attendanceHolidayClaims = pgTable(
     legalEntityId: uuid('legal_entity_id'),
     departmentId: uuid('department_id'),
     status: text('status').notNull().default('pending'),
+    /** The approval beforehand this duty rests on; null where none is asked for (unclassed). */
+    dutyRequestId: uuid('duty_request_id'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     ...makers(),
     ...timestamps(),
@@ -631,6 +633,45 @@ export const attendanceLocationNotices = pgTable(
   },
   (t) => [
     index('attendance_location_notices_person_idx').on(t.orgId, t.personId, t.acceptedAt),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * Approval asked before extra work: overtime on a working day, or duty on a weekly off or holiday.
+ * Work counts only when it rests on one approved before it began. A request raised once the work has
+ * begun is marked late and needs a second approver.
+ */
+export const attendanceDutyRequests = pgTable(
+  'attendance_duty_requests',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    workDate: date('work_date').notNull(),
+    kind: text('kind').notNull(),
+    plannedMinutes: integer('planned_minutes').notNull(),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('pending'),
+    /** Raised after the work had begun. */
+    late: boolean('late').notNull().default(false),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('attendance_duty_requests_person_idx').on(t.orgId, t.personId, t.workDate),
+    uniqueIndex('attendance_duty_requests_open_uq')
+      .on(t.orgId, t.personId, t.workDate, t.kind)
+      .where(sql`${t.status} in ('pending', 'approved', 'sent_back')`),
+    check('attendance_duty_requests_kind_ck', sql`${t.kind} in ('overtime', 'off_day')`),
+    check('attendance_duty_requests_minutes_ck', sql`${t.plannedMinutes} between 1 and 1440`),
+    check(
+      'attendance_duty_requests_status_ck',
+      sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
