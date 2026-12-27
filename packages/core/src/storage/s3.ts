@@ -212,6 +212,7 @@ export function createS3ObjectStore(config: S3StoreConfig): StreamingObjectStore
           Key: full(key),
           ResponseContentType: options.contentType,
           ResponseContentDisposition: `attachment; filename="${safeName}"`,
+          ...(options.noStore ? { ResponseCacheControl: 'no-store' } : {}),
         }),
         { expiresIn: options.expiresInSeconds },
       );

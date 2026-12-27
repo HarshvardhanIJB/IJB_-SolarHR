@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '../auth/fixtures';
-import { HR_STATE } from './env';
+import { EMPLOYEE_STATE, HR_STATE } from './env';
 import { skipToContent } from '../shared/skip-link';
 
 test.use({ storageState: HR_STATE });
@@ -67,4 +67,61 @@ test('keyboard: find a person with the palette and reveal a value with a reason'
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByTestId('masked-pan')).toBeVisible();
+});
+
+/**
+ * The person's file in the records vault, by keyboard only: find the person, open their file, ask
+ * for an export with a reason, and look at the legal-hold dialog and leave it again.
+ */
+test('keyboard: open a person’s file, ask for an export and leave the hold dialog', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/staff/vault');
+  await expect(page.getByRole('heading', { name: 'Records vault', exact: true })).toBeVisible();
+
+  await skipToContent(page);
+  await tabTo(page, (label) => label.endsWith('|input'));
+  await page.keyboard.type('Isha Demo');
+  await expect(page.getByTestId('vault-found').getByRole('link')).toHaveText([
+    'Isha Demo-Banerjee',
+  ]);
+  await tabTo(page, (label) => label.includes('|Isha Demo-Banerjee|'));
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/staff\/vault\/people\/[0-9a-f-]{36}$/);
+  await expect(page.getByTestId('checklist')).toBeVisible();
+
+  // The link just pressed is gone, and the browser's next Tab starts from where it was, not from the
+  // top. The skip link is the first Tab of a page as loaded, so load this one by its address.
+  await page.reload();
+  await expect(page.getByTestId('checklist')).toBeVisible();
+  await skipToContent(page);
+  await tabTo(page, (label) => label.startsWith('|Ask for an export|'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await tabTo(page, (label) => label.endsWith('|textarea'));
+  await page.keyboard.type('Checking the file before the audit');
+  await tabTo(page, (label) => label.startsWith('|Ask for approval|'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByText('Sent for approval.').first()).toBeVisible();
+
+  await tabTo(page, (label) => label.startsWith('|Place a hold|'));
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+test.describe('the records vault without the right to see files', () => {
+  test.use({ storageState: EMPLOYEE_STATE });
+
+  test('is refused in words when opened by its address, with no entry in the menu', async ({
+    page,
+  }) => {
+    await page.goto('/staff/vault');
+    await expect(page.getByText("You don't have access to this")).toBeVisible();
+    await expect(page.getByTestId('vault-find')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Records vault' })).toHaveCount(0);
+  });
 });
