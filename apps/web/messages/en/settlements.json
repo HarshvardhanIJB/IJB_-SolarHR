@@ -114,7 +114,7 @@
     "noPayRunText": "The last working month has no pay run for this person’s pay group, and none can be made: the group’s settings do not reach that month. It stays listed as unpaid. A payment made outside a pay run cannot be recorded here."
   },
   "stale": {
-    "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
+    "pay_changed": "Pay, attendance or a payroll input changed, for the leaving month or an earlier one.",
     "leave_changed": "The leave balance changed.",
     "policy_changed": "A rule or the company policy changed.",
     "held_changed": "Pay held in an earlier month changed.",
