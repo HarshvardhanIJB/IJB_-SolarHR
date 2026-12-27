@@ -1,6 +1,6 @@
 import { and, eq } from '@solarhr/db/orm';
 import { periodCloseOvertime } from '@solarhr/db';
-import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { ConflictError, overtimeNotUsed, type ScopedSession } from '@solarhr/core';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
 import { require_, trustedSession } from './context';
