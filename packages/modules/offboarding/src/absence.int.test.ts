@@ -76,6 +76,8 @@ import {
 } from '@solarhr/module-settlements/testing';
 import {
   absenceDocumentLink,
+  absenceCandidates,
+  recordEnquiry,
   chooseAbsencePay,
   decideAbsencePay,
   decideExit,
@@ -173,7 +175,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
   /** Uploads a scan as HR would: a signed URL, the bytes, then the completed upload's id. */
   async function upload(
     caseId: string,
-    purpose: 'proof' | 'reply' | 'note' = 'proof',
+    purpose: 'proof' | 'reply' | 'note' | 'enquiry' | 'charge_sheet' = 'proof',
   ): Promise<string> {
     const bytes = simplePdf('Receipt', ['An invented postal receipt.']);
     const ticket = await as(hrExec, (s) =>
@@ -271,7 +273,14 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(await refusal(as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') })))).toBe(
       'errors.offboarding.notAbsentLongEnough',
     );
+    const listed = async () =>
+      (await as(hrExec, (s) => absenceCandidates(s))).rows.map((r) => r.personId);
+    // Three working days away: fewer than the policy asks.
+    expect(await listed()).not.toContain(person('bala'));
     today('2026-09-16');
+    // The list is the policy's own threshold over the attendance records: the leave module's
+    // warning has never run here and is not asked.
+    expect(await listed()).toContain(person('bala'));
     // Nobody opens a case about themself.
     const [before] = await db()
       .select({ userId: people.userId })
@@ -751,7 +760,69 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       'errors.offboarding.cameBack',
     );
     await undo();
+
+    // The demo policy holds a domestic enquiry: nothing is proposed until it is on record.
+    expect(await refusal(as(hrAdmin, (s) => proposeAbsenceExit(s, ending)))).toBe(
+      'errors.offboarding.enquiryNeeded',
+    );
+    const shownCase = () => as(hrExec, (s) => getAbsenceCase(s, ashaCase));
+    expect((await shownCase()).enquiry).toEqual({ record: null, canRecord: true });
+    // Where the policy holds none, the step is neither shown nor asked: the next thing wanted of a
+    // proposal is its last day, and there is nothing to record.
+    const policyHolds = (value: 'required' | 'not_required') =>
+      force(
+        `update absence_cases set terms = jsonb_set(terms, '{enquiry}', to_jsonb($1::text))
+          where id = $2`,
+        [value, ashaCase],
+      );
+    await policyHolds('not_required');
+    expect((await shownCase()).enquiry).toBeNull();
+    expect(
+      await refusal(
+        as(hrAdmin, (s) => proposeAbsenceExit(s, { caseId: ashaCase, outcome: 'abandoned' })),
+      ),
+    ).toBe('errors.offboarding.lastDayNeeded');
+    const held = {
+      caseId: ashaCase,
+      heldOn: '2026-11-23',
+      heldBy: 'Meera Invented, enquiry officer',
+      attended: false,
+      response: null,
+      finding: 'Away without leave since 7 October; did not attend or answer.',
+    };
+    const nothing = '00000000-0000-4000-8000-000000000000';
+    expect(
+      await refusal(as(hrExec, (s) => recordEnquiry(s, { ...held, uploadId: nothing }, deps()))),
+    ).toBe('errors.offboarding.noEnquiryStep');
+    await policyHolds('required');
+
+    const uploadId = await upload(ashaCase, 'enquiry');
+    const chargeUpload = await upload(ashaCase, 'charge_sheet');
+    const record = (datedOn: string) =>
+      as(hrExec, (s) =>
+        recordEnquiry(
+          s,
+          { ...held, uploadId, chargeSheet: { uploadId: chargeUpload, datedOn } },
+          deps(),
+        ),
+      );
+    // A charge sheet comes before the enquiry it charges for.
+    expect(await refusal(record('2026-11-24'))).toBe('errors.offboarding.badChargeSheetDate');
+    await record('2026-11-16');
+    const onRecord = {
+      heldOn: '2026-11-23',
+      attended: false,
+      response: null,
+      finding: held.finding,
+      chargeSheet: { datedOn: '2026-11-16' },
+    };
+    expect((await shownCase()).enquiry!.record).toMatchObject(onRecord);
+
     const { exitCaseId } = await as(hrAdmin, (s) => proposeAbsenceExit(s, ending));
+    // The approver reads it with the exit.
+    expect((await as(st.approver, (s) => getExit(s, exitCaseId))).absence!.enquiry).toMatchObject(
+      onRecord,
+    );
     // Who proposed it holds the right to approve exits, and still cannot approve this one.
     expect(
       await refusal(as(hrAdmin, (s) => decideExit(s, { caseId: exitCaseId, action: 'approve' }))),
@@ -816,6 +887,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
         'offboarding.absence.opened',
         'offboarding.absence.pay_chosen',
         'offboarding.absence.notice_sent',
+        'offboarding.absence.enquiry_recorded',
         'offboarding.absence.exit_proposed',
         'offboarding.absence.abandoned',
       ]),

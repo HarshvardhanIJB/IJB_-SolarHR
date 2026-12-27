@@ -49,6 +49,10 @@ export function parseNoticePlan(table: LookupValue): NoticeStep[] {
 export const countsAsNotice = (channel: string): boolean =>
   channel === 'registered_post' || channel === 'by_hand';
 
+/** The last letter is "final" only where the policy sends more than one. */
+export const noticeHeading = (planned: number): 'Notice' | 'Final notice' =>
+  planned > 1 ? 'Final notice' : 'Notice';
+
 export const replyDueOn = (sentOn: string, replyDays: number): string => addDays(sentOn, replyDays);
 
 export interface SentStep {

@@ -27,6 +27,7 @@ import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
 import { openLink, Row, useNs } from '../records/shared';
 import { absenceTone, OwedMonths } from './absence-list-page';
+import { EnquiryFacts } from './enquiry-facts';
 import { day, ExitDate, useExitError, useExitFail } from './shared';
 
 /**
@@ -63,6 +64,7 @@ export function AbsenceCasePage({ caseId }: { caseId: string }) {
         <Next view={view} />
         <Notices view={view} />
         <Replies view={view} />
+        {view.enquiry && <Enquiry view={view} enquiry={view.enquiry} />}
         <Days view={view} />
         <PayMonths view={view} />
         <Trail view={view} />
@@ -129,7 +131,9 @@ function Next({ view }: { view: AbsenceView }) {
         title={t('next')}
         subtitle={
           progress.complete
-            ? t('noticesDone')
+            ? view.enquiry && !view.enquiry.record
+              ? t('enquiryFirst')
+              : t('noticesDone')
             : progress.waitUntil
               ? t('waitUntil', { date: day(progress.waitUntil) })
               : progress.canPrepare
@@ -162,7 +166,7 @@ function Next({ view }: { view: AbsenceView }) {
               {t('resigned')}
             </Button>
             <Button
-              disabled={!progress.complete}
+              disabled={!progress.complete || (!!view.enquiry && !view.enquiry.record)}
               data-testid="end-abandoned"
               onClick={() => setAsking('abandoned')}
             >
@@ -579,7 +583,10 @@ function Attach({
 
 function useUpload(caseId: string) {
   const ticket = trpc.offboarding.absence.upload.useMutation();
-  return async (file: File, purpose: 'proof' | 'reply' | 'note'): Promise<string> => {
+  return async (
+    file: File,
+    purpose: 'proof' | 'reply' | 'note' | 'enquiry' | 'charge_sheet',
+  ): Promise<string> => {
     const got = await ticket.mutateAsync({
       caseId,
       purpose,
@@ -812,6 +819,159 @@ function Replies({ view }: { view: AbsenceView }) {
         </div>
       )}
     </Card>
+  );
+}
+
+/** The domestic enquiry, shown only where the case's policy holds one. */
+function Enquiry({
+  view,
+  enquiry,
+}: {
+  view: AbsenceView;
+  enquiry: NonNullable<AbsenceView['enquiry']>;
+}) {
+  const t = useNs('offboarding.absenceEnquiry');
+  const document = useDocument(view.id);
+  const record = enquiry.record;
+  return (
+    <Card data-testid="enquiry">
+      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      {record ? (
+        <div className="flex flex-col gap-2">
+          <EnquiryFacts record={record} />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => document.open(record.documentId, record.versionId)}>
+              {t('openRecord')}
+            </Button>
+            {record.chargeSheet && (
+              <Button
+                size="sm"
+                onClick={() =>
+                  document.open(record.chargeSheet!.documentId, record.chargeSheet!.versionId)
+                }
+              >
+                {t('openChargeSheet')}
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p className="text-callout text-text-2">{t('none')}</p>
+      )}
+      {enquiry.canRecord && <EnquiryForm view={view} again={!!record} />}
+    </Card>
+  );
+}
+
+function EnquiryForm({ view, again }: { view: AbsenceView; again: boolean }) {
+  const t = useNs('offboarding.absenceEnquiry');
+  const fail = useExitFail();
+  const done = useDone();
+  const save = trpc.offboarding.absence.recordEnquiry.useMutation();
+  const upload = useUpload(view.id);
+  const [heldOn, setHeldOn] = useState(view.today);
+  const [heldBy, setHeldBy] = useState('');
+  const [attended, setAttended] = useState<'yes' | 'no'>('yes');
+  const [answered, setAnswered] = useState<'yes' | 'no'>('yes');
+  const [response, setResponse] = useState('');
+  const [finding, setFinding] = useState('');
+  const [file, setFile] = useState<File | null>(null);
+  const [charge, setCharge] = useState<File | null>(null);
+  const [chargeOn, setChargeOn] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready =
+    !!file &&
+    heldBy.trim().length >= 3 &&
+    finding.trim().length >= 5 &&
+    (answered === 'no' || response.trim().length > 0) &&
+    (!charge || !!chargeOn);
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const uploadId = await upload(file!, 'enquiry');
+      const chargeSheet = charge
+        ? { uploadId: await upload(charge, 'charge_sheet'), datedOn: chargeOn }
+        : null;
+      await save.mutateAsync({
+        caseId: view.id,
+        heldOn,
+        heldBy,
+        attended: attended === 'yes',
+        response: answered === 'yes' ? response : null,
+        finding,
+        uploadId,
+        chargeSheet,
+      });
+      setFile(null);
+      setCharge(null);
+      done(t('recorded'));
+    } catch (error) {
+      fail(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-4 flex flex-col gap-4 border-t border-border pt-4">
+      <p className="text-headline">{t(again ? 'recordAgain' : 'recordTitle')}</p>
+      <Field label={t('heldOn')}>
+        <ExitDate value={heldOn} onChange={setHeldOn} today={view.today} testId="enquiry-date" />
+      </Field>
+      <Field label={t('heldBy')}>
+        <Input value={heldBy} onChange={(e) => setHeldBy(e.target.value)} maxLength={120} />
+      </Field>
+      <Field label={t('attended')}>
+        <Select
+          value={attended}
+          onValueChange={(v) => setAttended(v as 'yes' | 'no')}
+          options={[
+            { value: 'yes', label: t('attendedYes') },
+            { value: 'no', label: t('attendedNo') },
+          ]}
+          aria-label={t('attended')}
+        />
+      </Field>
+      <Field label={t('answered')}>
+        <Select
+          value={answered}
+          onValueChange={(v) => setAnswered(v as 'yes' | 'no')}
+          options={[
+            { value: 'yes', label: t('answeredYes') },
+            { value: 'no', label: t('answeredNo') },
+          ]}
+          aria-label={t('answered')}
+        />
+      </Field>
+      {answered === 'yes' && (
+        <Field label={t('response')}>
+          <Textarea
+            value={response}
+            onChange={(e) => setResponse(e.target.value)}
+            maxLength={4000}
+          />
+        </Field>
+      )}
+      <Field label={t('finding')}>
+        <Textarea value={finding} onChange={(e) => setFinding(e.target.value)} maxLength={4000} />
+      </Field>
+      <Attach file={file} onFile={setFile} title={t('document')} />
+      <Attach file={charge} onFile={setCharge} title={t('chargeSheet')} />
+      {charge && (
+        <Field label={t('chargeSheetOn')}>
+          <ExitDate value={chargeOn} onChange={setChargeOn} today={heldOn} />
+        </Field>
+      )}
+      <div>
+        <Button
+          disabled={!ready}
+          loading={busy}
+          data-testid="enquiry-save"
+          onClick={() => void submit()}
+        >
+          {t('save')}
+        </Button>
+      </div>
+    </div>
   );
 }
 

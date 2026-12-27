@@ -31,6 +31,7 @@ import { SignBox } from '../joining/sign-box';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { openLink, Row, useNs } from '../records/shared';
 import { InterviewForm } from './interview-form';
+import { EnquiryFacts } from './enquiry-facts';
 import { ReleaseField } from './release-field';
 import {
   blockText,
@@ -650,6 +651,12 @@ function AbsenceFacts({ view, absence }: { view: View; absence: NonNullable<View
         )}
         {absence.approvedServed !== null && (
           <p className="text-body">{t('approvedServed', { served: absence.approvedServed })}</p>
+        )}
+        {absence.enquiry && (
+          <div data-testid="exit-enquiry">
+            <p className="text-headline">{t('enquiry')}</p>
+            <EnquiryFacts record={absence.enquiry} />
+          </div>
         )}
         <div>
           <p className="text-headline">{t('replies')}</p>

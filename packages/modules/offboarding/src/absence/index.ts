@@ -21,6 +21,7 @@ export {
   uploadInput,
   type NoticeDeps,
 } from './notices';
+export { recordEnquiry, recordEnquiryInput, type EnquiryView } from './enquiry';
 export {
   decideReturn,
   decideReturnInput,

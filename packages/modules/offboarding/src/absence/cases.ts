@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { and, desc, eq, gte, inArray } from '@solarhr/db/orm';
-import { absenceCases, leaveAbsenceAlerts, people, ABSENCE_LIVE_STAGES } from '@solarhr/db';
+import { and, asc, desc, eq, gte, inArray, lt, sql } from '@solarhr/db/orm';
+import { absenceCases, attendanceDailyRecords, people, ABSENCE_LIVE_STAGES } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -10,17 +10,27 @@ import {
 } from '@solarhr/core';
 import { ABSENCE_AUDIT } from '../constants';
 import { can, myPersonId, orgToday, requireUser, trustedSession } from '../context';
-import { liveCaseOf, liveJob } from '../load';
+import { liveCaseOf, liveJob, liveJobsOf } from '../load';
 import { offboardingPermissions as p } from '../permissions';
 import { currentSpell } from '../pure/absence';
 import { addDays } from '../pure/dates';
 import { absencePolicyOn } from './policy';
-import { absenceEvent, absenceResource, personLogin, spellDays, UnknownDaysError } from './shared';
+import {
+  absenceEvent,
+  absenceResource,
+  LOOKBACK_DAYS,
+  personLogin,
+  spellDays,
+  UnknownDaysError,
+} from './shared';
 
 /*
  * Opening a case: from the absence alert or by hand, for a person who has been absent without leave
  * for at least the working days the company's policy asks, on the attendance records as they stand.
  */
+
+/** A run of absences whose latest day is older than this is no longer offered. */
+const RECENT_DAYS = 60;
 
 export const openAbsenceInput = z.object({
   personId: z.uuid(),
@@ -114,8 +124,9 @@ export interface AbsenceCandidate {
 }
 
 /**
- * People the absence alert named who are still away long enough and have no open case. No policy to
- * judge "long enough" by is a stated answer, never "nobody is absent"; any other failure is an
+ * People who are away long enough by the absence policy's own threshold, as the attendance records
+ * stand, and have no open case. No setting of the leave module's warnings enters into it. No policy
+ * to judge "long enough" by is a stated answer, never "nobody is absent"; any other failure is an
  * error.
  */
 export async function absenceCandidates(
@@ -124,22 +135,6 @@ export async function absenceCandidates(
   if (!can(s, p['offboarding.absence.open'])) throw new AccessDeniedError();
   const t = trustedSession(s);
   const today = await orgToday(s.tx, s.actor.orgId);
-  const alerts = await t.tx
-    .select({
-      personId: leaveAbsenceAlerts.personId,
-      name: people.fullName,
-      legalEntityId: leaveAbsenceAlerts.legalEntityId,
-      departmentId: leaveAbsenceAlerts.departmentId,
-    })
-    .from(leaveAbsenceAlerts)
-    .innerJoin(people, eq(people.id, leaveAbsenceAlerts.personId))
-    .where(
-      and(
-        eq(leaveAbsenceAlerts.orgId, s.actor.orgId),
-        gte(leaveAbsenceAlerts.toDate, addDays(today, -60)),
-      ),
-    )
-    .orderBy(desc(leaveAbsenceAlerts.toDate));
   let policy;
   try {
     policy = await absencePolicyOn(s, today);
@@ -147,7 +142,26 @@ export async function absenceCandidates(
     if ((error as { code?: string }).code !== 'errors.offboarding.noAbsencePolicy') throw error;
     return { noPolicy: true, rows: [] };
   }
-  if (alerts.length === 0) return { noPolicy: false, rows: [] };
+  // Whoever has that many absent days lately may be in such a run; the spell says who is.
+  const absent = await t.tx
+    .select({ personId: attendanceDailyRecords.personId, name: people.fullName })
+    .from(attendanceDailyRecords)
+    .innerJoin(people, eq(people.id, attendanceDailyRecords.personId))
+    .where(
+      and(
+        eq(attendanceDailyRecords.orgId, s.actor.orgId),
+        eq(attendanceDailyRecords.status, 'absent'),
+        gte(attendanceDailyRecords.workDate, addDays(today, -LOOKBACK_DAYS)),
+        lt(attendanceDailyRecords.workDate, today),
+      ),
+    )
+    .groupBy(attendanceDailyRecords.personId, people.fullName)
+    .having(
+      sql`count(*) >= ${policy.openAfterDays}
+        and max(${attendanceDailyRecords.workDate}) >= ${addDays(today, -RECENT_DAYS)}`,
+    )
+    .orderBy(desc(sql`max(${attendanceDailyRecords.workDate})`), asc(people.fullName));
+  if (absent.length === 0) return { noPolicy: false, rows: [] };
   const open = await t.tx
     .select({ personId: absenceCases.personId })
     .from(absenceCases)
@@ -160,22 +174,29 @@ export async function absenceCandidates(
   const seen = new Set(open.map((o) => o.personId));
   const own = await myPersonId(s);
   if (own) seen.add(own);
+  const others = absent.filter((a) => !seen.has(a.personId));
+  const jobs = await liveJobsOf(
+    s,
+    others.map((a) => a.personId),
+    today,
+  );
   const out: AbsenceCandidate[] = [];
-  for (const alert of alerts) {
-    if (seen.has(alert.personId)) continue;
-    seen.add(alert.personId);
+  for (const person of others) {
+    const job = jobs.get(person.personId);
+    // Gone, or already leaving: there is no case to open.
+    if (!job || job.endDate) continue;
     const visible = await s.allows(absenceResource, p['offboarding.absence.open'], {
       orgId: s.actor.orgId,
-      legalEntityId: alert.legalEntityId,
-      departmentId: alert.departmentId,
-      personId: alert.personId,
+      legalEntityId: job.legalEntityId,
+      departmentId: job.departmentId,
+      personId: person.personId,
     });
     if (!visible) continue;
-    const spell = currentSpell(await spellDays(s, alert.personId, today));
+    const spell = currentSpell(await spellDays(s, person.personId, today));
     if (!spell || spell.workingDays < policy.openAfterDays) continue;
     out.push({
-      personId: alert.personId,
-      personName: alert.name,
+      personId: person.personId,
+      personName: person.name,
       absentFrom: spell.absentFrom,
       workingDays: spell.workingDays,
       asOf: spell.asOf,

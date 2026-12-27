@@ -10,6 +10,7 @@ import {
 import { ABSENCE_REPLY_SEAL } from '../constants';
 import { can, casesResource, trustedSession, unsealJson } from '../context';
 import { offboardingPermissions as p } from '../permissions';
+import { enquiryOf, type EnquiryView } from './enquiry';
 import { repliesOf } from './shared';
 
 /*
@@ -37,6 +38,8 @@ export interface ExitAbsence {
   attended: { served: number; absent: number; toCome: number; unknown: string[] } | null;
   /** The count kept when it was approved, which the settlement uses. */
   approvedServed: number | null;
+  /** The domestic enquiry, where the case's policy holds one. */
+  enquiry: EnquiryView | null;
 }
 
 /**
@@ -172,5 +175,6 @@ export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<E
     unserved,
     attended,
     approvedServed,
+    enquiry: found.terms.enquiry === 'required' ? await enquiryOf(s, found) : null,
   };
 }

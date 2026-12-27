@@ -39,6 +39,7 @@ export const ABSENCE_POLICY_PACK = 'absence_policy';
 export const ABSENCE_DOCUMENT_TYPE = 'absence_record';
 export const ABSENCE_ADDRESS_SEAL = 'offboarding.absence_address';
 export const ABSENCE_REPLY_SEAL = 'offboarding.absence_reply';
+export const ABSENCE_ENQUIRY_SEAL = 'offboarding.absence_enquiry';
 /** Notice templates by kind; a company edits their wording in Settings. */
 export const ABSENCE_NOTICE_TEMPLATE_KEYS = {
   first: defineTemplateKey('document', 'offboarding_absence_notice_first'),

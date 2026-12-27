@@ -1,5 +1,5 @@
 {
-  "id": "9ea70f37-b8bb-4c4b-8b94-e9c10f5ea26f",
+  "id": "d558c2e1-ac24-4c3b-857c-3481fcfbba43",
   "prevId": "076b5669-c219-47df-b755-3c4c515c5cb0",
   "version": "7",
   "dialect": "postgresql",
@@ -53642,6 +53642,189 @@
         "absence_dispatches_hand_ck": {
           "name": "absence_dispatches_hand_ck",
           "value": "\"absence_dispatches\".\"channel\" <> 'by_hand' or \"absence_dispatches\".\"witness\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.absence_enquiries": {
+      "name": "absence_enquiries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "case_id": {
+          "name": "case_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "held_on": {
+          "name": "held_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "held_by": {
+          "name": "held_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attended": {
+          "name": "attended",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "response_enc": {
+          "name": "response_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finding_enc": {
+          "name": "finding_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "document_id": {
+          "name": "document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "charge_sheet_document_id": {
+          "name": "charge_sheet_document_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "charge_sheet_version_id": {
+          "name": "charge_sheet_version_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "charge_sheet_on": {
+          "name": "charge_sheet_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recorded_by": {
+          "name": "recorded_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "absence_enquiries_case_idx": {
+          "name": "absence_enquiries_case_idx",
+          "columns": [
+            {
+              "expression": "case_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "absence_enquiries_org_id_orgs_id_fk": {
+          "name": "absence_enquiries_org_id_orgs_id_fk",
+          "tableFrom": "absence_enquiries",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "absence_enquiries_case_id_absence_cases_id_fk": {
+          "name": "absence_enquiries_case_id_absence_cases_id_fk",
+          "tableFrom": "absence_enquiries",
+          "tableTo": "absence_cases",
+          "columnsFrom": [
+            "case_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "absence_enquiries_person_id_people_id_fk": {
+          "name": "absence_enquiries_person_id_people_id_fk",
+          "tableFrom": "absence_enquiries",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"absence_enquiries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"absence_enquiries\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "absence_enquiries_charge_sheet_ck": {
+          "name": "absence_enquiries_charge_sheet_ck",
+          "value": "(\"absence_enquiries\".\"charge_sheet_document_id\" is null) = (\"absence_enquiries\".\"charge_sheet_on\" is null)\n        and (\"absence_enquiries\".\"charge_sheet_document_id\" is null) = (\"absence_enquiries\".\"charge_sheet_version_id\" is null)\n        and (\"absence_enquiries\".\"charge_sheet_on\" is null or \"absence_enquiries\".\"charge_sheet_on\" <= \"absence_enquiries\".\"held_on\")"
         }
       },
       "isRLSEnabled": false

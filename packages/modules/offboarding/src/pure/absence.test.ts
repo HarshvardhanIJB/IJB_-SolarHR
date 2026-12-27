@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   countsAsNotice,
   currentSpell,
+  noticeHeading,
   noticeProgress,
   parseNoticePlan,
   replyDueOn,
@@ -124,6 +125,13 @@ describe('the run of absences a person is in now', () => {
       lastAttendedOn: '2027-03-01',
     });
     expect(currentSpell(days('aaaa'))).toMatchObject({ lastAttendedOn: null });
+  });
+});
+
+describe('the heading of the last notice', () => {
+  it('says "final" only where the policy sends more than one', () => {
+    expect(noticeHeading(1)).toBe('Notice');
+    expect(noticeHeading(3)).toBe('Final notice');
   });
 });
 

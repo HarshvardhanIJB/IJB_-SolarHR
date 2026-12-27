@@ -77,6 +77,10 @@ const NOTICE_FIELDS = [
   field('lastAttendedOn', 'Last attended on'),
   field('absentFrom', 'Absent from'),
   field('noticeNumber', 'Notice number'),
+  field(
+    'noticeHeading',
+    'Notice heading (“Final notice” only where the policy sends more than one)',
+  ),
   field('replyDays', 'Days to reply'),
   field('earlierNotices', 'Earlier notices'),
 ];
@@ -106,9 +110,9 @@ const NOTICES = {
   },
   final: {
     name: 'Absence notice: final',
-    subject: 'Final notice: your absence from work since {{absentFrom}}',
+    subject: '{{noticeHeading}}: your absence from work since {{absentFrom}}',
     body: `
-<p class="subject">Final notice about your absence (notice {{noticeNumber}})</p>
+<p class="subject">{{noticeHeading}} about your absence (notice {{noticeNumber}})</p>
 <p>Dear {{employeeName}} ({{employeeCode}}),</p>
 <p>You have been absent since <strong>{{absentFrom}}</strong> without leave. Earlier notices: {{earlierNotices}}.</p>
 <p>Please report to work, or write to us with your reason, within <strong>{{replyDays}} days</strong> of the day this notice is posted or handed to you. If we do not hear from you, the company may treat you as having left the service without notice and end your employment from the last day you attended, <strong>{{lastAttendedOn}}</strong>. Your dues will be settled as company policy and the law require.</p>

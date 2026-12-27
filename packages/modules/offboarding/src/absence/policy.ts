@@ -59,6 +59,13 @@ export const absencePolicyPack: PackDefinition = {
       label: 'Day that deadline is counted from (start with approval; confirm with your lawyer)',
     },
     {
+      name: 'enquiry_before_abandonment',
+      kind: 'text',
+      options: ['required', 'not_required'],
+      label:
+        'Domestic enquiry before services end for abandonment (required where your written policy holds one)',
+    },
+    {
       name: 'reply_clock_from',
       kind: 'text',
       options: ['posting', 'delivery'],
@@ -102,6 +109,7 @@ export async function absencePolicyOn(s: ScopedSession, date: string): Promise<A
         deadlineAs: one('settlement_deadline_as', ['employer_ended', 'resignation']),
         deadlineFrom: one('settlement_deadline_from', ['approval', 'last_working_day']),
         replyClockFrom: one('reply_clock_from', ['posting', 'delivery']),
+        enquiry: one('enquiry_before_abandonment', ['required', 'not_required']),
       },
     };
   } catch {
@@ -141,6 +149,7 @@ export function demoAbsencePolicy(effectiveFrom: string): RuleVersion {
       settlement_deadline_as: { kind: 'text', value: 'employer_ended' },
       settlement_deadline_from: { kind: 'text', value: 'approval' },
       reply_clock_from: { kind: 'text', value: 'posting' },
+      enquiry_before_abandonment: { kind: 'text', value: 'required' },
     },
   } as RuleVersion;
 }

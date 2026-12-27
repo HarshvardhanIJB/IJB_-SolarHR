@@ -424,6 +424,8 @@ export interface AbsenceTerms {
   deadlineFrom: 'approval' | 'last_working_day';
   replyClockFrom: 'posting' | 'delivery';
   noticeRecovery: 'as_resignation' | 'recover' | 'waive';
+  /** Whether a domestic enquiry must be on record before services end for abandonment. */
+  enquiry: 'required' | 'not_required';
 }
 
 /** The notices a case will send, copied from the policy pack when it is opened. */
@@ -665,6 +667,47 @@ export const absenceDeliveries = pgTable(
 );
 
 /** The trail of a case: append-only. */
+/**
+ * A domestic enquiry held on a case, where the company's policy asks for one before services end
+ * for abandonment. A record of what a person did and found: the product decides nothing from it.
+ * Append-only; the latest one stands.
+ */
+export const absenceEnquiries = pgTable(
+  'absence_enquiries',
+  {
+    id: id(),
+    orgId: orgRef(),
+    caseId: uuid('case_id')
+      .notNull()
+      .references(() => absenceCases.id),
+    personId: personRef(),
+    heldOn: date('held_on').notNull(),
+    heldBy: text('held_by').notNull(),
+    attended: boolean('attended').notNull(),
+    /** What the person answered, sealed; null when they gave no response. */
+    responseEnc: text('response_enc'),
+    findingEnc: text('finding_enc').notNull(),
+    /** The record of the enquiry. */
+    documentId: uuid('document_id').notNull(),
+    versionId: uuid('version_id').notNull(),
+    chargeSheetDocumentId: uuid('charge_sheet_document_id'),
+    chargeSheetVersionId: uuid('charge_sheet_version_id'),
+    chargeSheetOn: date('charge_sheet_on'),
+    recordedBy: uuid('recorded_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('absence_enquiries_case_idx').on(t.caseId),
+    check(
+      'absence_enquiries_charge_sheet_ck',
+      sql`(${t.chargeSheetDocumentId} is null) = (${t.chargeSheetOn} is null)
+        and (${t.chargeSheetDocumentId} is null) = (${t.chargeSheetVersionId} is null)
+        and (${t.chargeSheetOn} is null or ${t.chargeSheetOn} <= ${t.heldOn})`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
 export const absenceEvents = pgTable(
   'absence_events',
   {

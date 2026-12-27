@@ -49,6 +49,7 @@ import {
   updateAbsence,
   UnknownDaysError,
 } from './shared';
+import { enquiryOf } from './enquiry';
 
 /*
  * How a case ends, each proposed by HR and approved by a second person. Returned to work: every
@@ -378,6 +379,9 @@ export async function proposeAbsenceExit(
     const progress = noticeProgress(row.noticePlan, await noticesOf(s, row.id), today);
     if (!progress.complete) throw new ConflictError('errors.offboarding.noticesIncomplete');
     await requireStillAway(s, row.personId, row.absentFrom, today);
+    // Where the policy holds a domestic enquiry, it is on record first.
+    if (row.terms.enquiry === 'required' && !(await enquiryOf(s, row)))
+      throw new ConflictError('errors.offboarding.enquiryNeeded');
   } else if (input.outcome === 'resigned' && !theirs)
     // Recorded by HR for someone away: nothing is decided while a day of the absence is unknown.
     await requireKnownDays(s, row.personId, row.absentFrom, addDays(today, -1));

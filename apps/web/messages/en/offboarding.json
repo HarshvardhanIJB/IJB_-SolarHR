@@ -419,6 +419,10 @@
     "generic": "That could not be done.",
     "sentBeforeLetter": "A notice cannot have been sent before the day its letter was made.",
     "cameBack": "The person has attended since the absence began, so their services cannot be ended for abandonment. Close the case as returned instead.",
+    "enquiryNeeded": "Record the domestic enquiry first: the policy this case opened under holds one before services end for abandonment.",
+    "noEnquiryStep": "This case's policy holds no domestic enquiry.",
+    "badEnquiryDate": "The enquiry is dated from the first day of absence up to today.",
+    "badChargeSheetDate": "The charge sheet is dated from the first day of absence up to the day of the enquiry.",
     "leaveSince": "Approved leave covers days since the absence began, so services cannot be ended for abandonment.",
     "absenceRelease": "Notice after an absence follows the company’s absence policy. It cannot be waived here.",
     "lastDayNeeded": "Confirm the last working day, today or earlier.",
@@ -552,7 +556,7 @@
     "open": "Open",
     "closed": "Closed",
     "emptyTitle": "No cases",
-    "emptyBody": "A case is opened here from the absence alert, or by finding the person.",
+    "emptyBody": "A case is opened here from the list of people absent long enough, or by finding the person.",
     "absentFrom": "Absent since {date}",
     "notices": "{sent} of {planned} notices served",
     "owed": "No pay run has paid: {months}",
@@ -580,6 +584,7 @@
     "subtitle": "Absent since {from}; last attended on {last}",
     "next": "What happens next",
     "noticesDone": "Every notice has been served and the last time to reply has passed.",
+    "enquiryFirst": "Every notice has been served. Record the domestic enquiry before services can be ended for abandonment.",
     "waitUntil": "The person has until {date} to reply.",
     "prepareNow": "The next notice may be prepared now.",
     "recordSending": "Send the prepared notice and record how it was sent.",
@@ -767,6 +772,35 @@
     "reject": "Refuse",
     "decided": "Recorded"
   },
+  "absenceEnquiry": {
+    "title": "Domestic enquiry",
+    "subtitle": "The policy this case opened under holds one before services end for abandonment. It is recorded here; nothing is decided from it automatically.",
+    "none": "None recorded yet.",
+    "recordTitle": "Record the enquiry",
+    "recordAgain": "Record it again (this one then stands)",
+    "heldOn": "Held on",
+    "heldBy": "Who held it",
+    "attended": "Did the person attend?",
+    "attendedYes": "Attended",
+    "attendedNo": "Did not attend",
+    "answered": "Did they respond?",
+    "answeredYes": "They responded",
+    "answeredNo": "No response",
+    "response": "What they said",
+    "finding": "What the person who held it found",
+    "document": "Attach the record of the enquiry",
+    "chargeSheet": "Attach the charge sheet (if one was served)",
+    "chargeSheetOn": "Charge sheet dated",
+    "save": "Record the enquiry",
+    "recorded": "Enquiry recorded",
+    "openRecord": "Open the record",
+    "openChargeSheet": "Open the charge sheet",
+    "held": "Held on {date} by {by}",
+    "chargedOn": "Charge sheet dated {date}",
+    "saidNothing": "They gave no response.",
+    "said": "Their response: {response}",
+    "found": "Finding: {finding}"
+  },
   "absenceTrail": {
     "title": "The case in order",
     "subtitle": "Every notice, proof, reply and decision, with its time.",
@@ -795,7 +829,9 @@
       "return_resubmitted": "Return to work sent again",
       "pay_pay_worked_asked": "Pay asked: days worked",
       "pay_leave_out_asked": "Pay asked: left out",
-      "notice_email_not_sent": "Notice {step} not sent by e-mail"
+      "notice_email_not_sent": "Notice {step} not sent by e-mail",
+      "enquiry_recorded": "Domestic enquiry recorded",
+      "charge_sheet_filed": "Charge sheet filed"
     }
   },
   "myNotices": {
@@ -813,6 +849,7 @@
     "unreadable": "This reply cannot be shown. Tell HR."
   },
   "exitAbsence": {
+    "enquiry": "Domestic enquiry",
     "title": "Absence without notice",
     "subtitle": "Last attended on {date}.",
     "lastDayWhy": "Last working day differs from the last day attended: {reason}",

@@ -25,6 +25,8 @@ import {
   deliveryInput,
   recordDelivery,
   recordDispatch,
+  recordEnquiry,
+  recordEnquiryInput,
   recordReply,
   resubmitReturn,
   resubmitReturnInput,
@@ -145,6 +147,10 @@ const absence = router({
     }),
   recordReply: authedProcedure.input(recordReplyInput).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => recordReply(s, input));
+    return ok;
+  }),
+  recordEnquiry: authedProcedure.input(recordEnquiryInput).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => recordEnquiry(s, input));
     return ok;
   }),
   proposeReturn: authedProcedure.input(proposeReturnInput).mutation(async ({ ctx, input }) => {

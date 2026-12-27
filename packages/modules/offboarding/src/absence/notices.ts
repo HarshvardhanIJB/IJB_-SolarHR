@@ -42,7 +42,13 @@ import { can, myPersonId, orgToday, requireUser, sealJson, trustedSession } from
 import { jobWords, longDate } from '../letters';
 import { absenceNotify, notifyQuietly } from '../notify';
 import { offboardingPermissions as p } from '../permissions';
-import { countsAsNotice, noticeProgress, replyDueOn, type NoticeTemplate } from '../pure/absence';
+import {
+  countsAsNotice,
+  noticeHeading,
+  noticeProgress,
+  replyDueOn,
+  type NoticeTemplate,
+} from '../pure/absence';
 import { isIsoDate } from '../pure/dates';
 import {
   absenceEvent,
@@ -179,6 +185,7 @@ export async function runAbsenceNotices(
           lastAttendedOn: longDate(row.lastAttendedOn),
           absentFrom: longDate(row.absentFrom),
           noticeNumber: String(notice.step),
+          noticeHeading: noticeHeading(row.noticePlan.length),
           replyDays: String(step.replyDays),
           earlierNotices: await earlierWords(s, row.id, notice.step),
         };
@@ -242,7 +249,7 @@ export async function runAbsenceNotices(
 /** "Notice 1 of 3 March 2027; notice 2 of …": the earlier notices a later one refers to. */
 async function earlierWords(s: ScopedSession, caseId: string, before: number): Promise<string> {
   const notices = (await noticesOf(s, caseId)).filter((n) => n.step < before);
-  if (notices.length === 0) return '—';
+  if (notices.length === 0) return 'none';
   const sent = await s.tx
     .select({
       id: absenceDispatches.id,
@@ -286,11 +293,19 @@ export const uploadInput = z.object({
    * A scan of the postal receipt, the reply the person sent, or HR's note of a call: only the
    * person's own reply is a file they read.
    */
-  purpose: z.enum(['proof', 'reply', 'note']),
+  purpose: z.enum(['proof', 'reply', 'note', 'enquiry', 'charge_sheet']),
   fileName: z.string().min(1).max(200),
   mediaType: z.string().max(120),
   sizeBytes: z.number().int().positive(),
 });
+
+const UPLOAD_TITLES = {
+  proof: 'Proof of sending',
+  reply: 'Reply received',
+  note: 'Note of a call',
+  enquiry: 'Record of the enquiry',
+  charge_sheet: 'Charge sheet',
+} as const;
 
 /** Step 1 of an upload for a case: a signed PUT URL into the person's file. */
 export async function requestAbsenceUpload(
@@ -303,12 +318,7 @@ export async function requestAbsenceUpload(
   const row = await actOn(s, input.caseId, p['offboarding.absence.notice']);
   notClosed(row);
   const target = await uploadTarget(s, row, {
-    title:
-      input.purpose === 'proof'
-        ? 'Proof of sending'
-        : input.purpose === 'reply'
-          ? 'Reply received'
-          : 'Note of a call',
+    title: UPLOAD_TITLES[input.purpose],
     fileName: input.fileName,
     forPerson: input.purpose === 'reply',
   });
@@ -323,7 +333,7 @@ export async function requestAbsenceUpload(
  * Step 2: the file is checked and becomes a document of this person; its id. `forPerson` says
  * whether the person may read it, and the upload must have been asked for that way.
  */
-async function completed(
+export async function completed(
   s: ScopedSession,
   row: AbsenceCaseRow,
   uploadId: string,

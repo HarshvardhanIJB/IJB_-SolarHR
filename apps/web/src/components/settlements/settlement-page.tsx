@@ -47,6 +47,7 @@ import {
   type WireLine,
   type WireResult,
 } from './hooks';
+import { approvalOf } from './approval';
 import { RevealGate } from './reveal';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { FullStatement } from '../pay-documents/full-copy';
@@ -459,22 +460,20 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
       </Button>,
     );
   // Days found absent since the exit was approved: approving says they are recovered.
-  const extra = view.noticeExtra.days > 0 && view.noticeExtra.decision !== 'waive';
+  const approval = approvalOf(view);
   if (view.can.approve)
     buttons.push(
       <Button
         key="approve"
         variant="primary"
         loading={approve.isPending}
-        onClick={() =>
-          approve.mutate({ id: view.id, ...(extra ? { recoverNoticeDays: true } : {}) })
-        }
+        onClick={() => approve.mutate(approval.input)}
         data-testid="approve"
       >
-        {extra ? t('approveRecover', { days: view.noticeExtra.days }) : t('approve')}
+        {t(approval.label, approval.values)}
       </Button>,
     );
-  if (view.can.approve && extra)
+  if (view.can.approve && approval.recover)
     buttons.push(
       <Button key="waive" onClick={() => setPending('waiveNotice')} data-testid="waive-notice">
         {t('waiveNotice')}

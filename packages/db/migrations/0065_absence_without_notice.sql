@@ -73,6 +73,29 @@ CREATE TABLE "absence_dispatches" (
 );
 --> statement-breakpoint
 ALTER TABLE "absence_dispatches" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "absence_enquiries" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"case_id" uuid NOT NULL,
+	"person_id" uuid NOT NULL,
+	"held_on" date NOT NULL,
+	"held_by" text NOT NULL,
+	"attended" boolean NOT NULL,
+	"response_enc" text,
+	"finding_enc" text NOT NULL,
+	"document_id" uuid NOT NULL,
+	"version_id" uuid NOT NULL,
+	"charge_sheet_document_id" uuid,
+	"charge_sheet_version_id" uuid,
+	"charge_sheet_on" date,
+	"recorded_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "absence_enquiries_charge_sheet_ck" CHECK (("absence_enquiries"."charge_sheet_document_id" is null) = ("absence_enquiries"."charge_sheet_on" is null)
+        and ("absence_enquiries"."charge_sheet_document_id" is null) = ("absence_enquiries"."charge_sheet_version_id" is null)
+        and ("absence_enquiries"."charge_sheet_on" is null or "absence_enquiries"."charge_sheet_on" <= "absence_enquiries"."held_on"))
+);
+--> statement-breakpoint
+ALTER TABLE "absence_enquiries" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "absence_events" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
@@ -177,6 +200,9 @@ ALTER TABLE "absence_dispatches" ADD CONSTRAINT "absence_dispatches_org_id_orgs_
 ALTER TABLE "absence_dispatches" ADD CONSTRAINT "absence_dispatches_case_id_absence_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."absence_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "absence_dispatches" ADD CONSTRAINT "absence_dispatches_notice_id_absence_notices_id_fk" FOREIGN KEY ("notice_id") REFERENCES "public"."absence_notices"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "absence_dispatches" ADD CONSTRAINT "absence_dispatches_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "absence_enquiries" ADD CONSTRAINT "absence_enquiries_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "absence_enquiries" ADD CONSTRAINT "absence_enquiries_case_id_absence_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."absence_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "absence_enquiries" ADD CONSTRAINT "absence_enquiries_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "absence_events" ADD CONSTRAINT "absence_events_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "absence_events" ADD CONSTRAINT "absence_events_case_id_absence_cases_id_fk" FOREIGN KEY ("case_id") REFERENCES "public"."absence_cases"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "absence_events" ADD CONSTRAINT "absence_events_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -197,6 +223,7 @@ ALTER TABLE "absence_replies" ADD CONSTRAINT "absence_replies_person_id_people_i
 CREATE UNIQUE INDEX "absence_cases_live_uq" ON "absence_cases" USING btree ("employment_id") WHERE "absence_cases"."stage" in ('open', 'deciding');--> statement-breakpoint
 CREATE INDEX "absence_cases_person_idx" ON "absence_cases" USING btree ("person_id");--> statement-breakpoint
 CREATE INDEX "absence_dispatches_case_idx" ON "absence_dispatches" USING btree ("case_id");--> statement-breakpoint
+CREATE INDEX "absence_enquiries_case_idx" ON "absence_enquiries" USING btree ("case_id");--> statement-breakpoint
 CREATE INDEX "absence_events_case_idx" ON "absence_events" USING btree ("case_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "absence_pay_choices_pending_uq" ON "absence_pay_choices" USING btree ("case_id","month") WHERE "absence_pay_choices"."status" = 'pending';--> statement-breakpoint
 CREATE UNIQUE INDEX "absence_pay_choices_approved_uq" ON "absence_pay_choices" USING btree ("case_id","month") WHERE "absence_pay_choices"."status" = 'approved';--> statement-breakpoint
@@ -206,10 +233,12 @@ ALTER TABLE "exit_letters" ADD CONSTRAINT "exit_letters_kind_ck" CHECK ("exit_le
 CREATE POLICY "org_isolation" ON "absence_cases" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_cases"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_cases"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "absence_deliveries" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_deliveries"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_deliveries"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "absence_dispatches" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_dispatches"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_dispatches"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "absence_enquiries" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_enquiries"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_enquiries"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "absence_events" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_events"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "absence_notices" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_notices"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_notices"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "absence_pay_choices" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_pay_choices"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_pay_choices"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "absence_replies" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_replies"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_replies"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "absence_replies" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("absence_replies"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("absence_replies"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
+--> statement-breakpoint
 -- Guards of the absence cases (hand-written, appended after the generated part). The trail, the
 -- dispatches, the replies and HR's pay choices are records of what was done: nothing is hard-deleted,
 -- dispatches, replies and the trail are append-only, and a closed case cannot be rewritten.
@@ -297,6 +326,6 @@ CREATE TRIGGER absence_pay_choices_guard_ck
   BEFORE UPDATE ON absence_pay_choices
   FOR EACH ROW EXECUTE FUNCTION absence_pay_choices_guard();
 --> statement-breakpoint
-REVOKE UPDATE, DELETE, TRUNCATE ON absence_events, absence_dispatches, absence_replies, absence_deliveries FROM solarhr_app;
+REVOKE UPDATE, DELETE, TRUNCATE ON absence_events, absence_dispatches, absence_replies, absence_deliveries, absence_enquiries FROM solarhr_app;
 --> statement-breakpoint
 REVOKE DELETE, TRUNCATE ON absence_cases, absence_notices, absence_pay_choices FROM solarhr_app;

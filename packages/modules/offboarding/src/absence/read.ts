@@ -25,6 +25,7 @@ import { offboardingPermissions as p } from '../permissions';
 import { monthOf, noticeProgress } from '../pure/absence';
 import { addDays, monthEnd } from '../pure/dates';
 import { isOwnResignation } from '../pure/stages';
+import { enquiryOf, type EnquiryView } from './enquiry';
 import { payChoicesOf } from './pay';
 import {
   absenceResource,
@@ -222,6 +223,8 @@ export interface AbsenceView {
   replies: ReplyView[];
   days: { date: string; state: string }[];
   payMonths: PayMonthView[];
+  /** Null where the case's policy holds no domestic enquiry: the step is not shown. */
+  enquiry: { record: EnquiryView | null; canRecord: boolean } | null;
   /** Months of the absence no pay run has paid. */
   owed: OwedMonthView[];
   trail: TrailEntry[];
@@ -528,6 +531,13 @@ export async function getAbsenceCase(s: ScopedSession, caseId: string): Promise<
       addDays(row.closedOn ?? today, -1),
     ),
     payMonths: await payMonths(s, row, today),
+    enquiry:
+      row.terms.enquiry === 'required'
+        ? {
+            record: await enquiryOf(s, row),
+            canRecord: row.stage === 'open' && can(s, p['offboarding.absence.decide']),
+          }
+        : null,
     owed: (await owedOfCases(t, [row])).map(owedView),
     trail: await trailOf(s, row, notices),
     progress: {
@@ -639,6 +649,8 @@ export async function absenceDocumentLink(
         n.dispatches.map((d) => ({ documentId: d.proofDocumentId, versionId: d.proofVersionId })),
       ),
       ...view.replies,
+      ...(view.enquiry?.record ? [view.enquiry.record] : []),
+      ...(view.enquiry?.record?.chargeSheet ? [view.enquiry.record.chargeSheet] : []),
       // Records that only the trail names (decisions), which have one version.
       ...view.trail.map((e) => ({ documentId: e.documentId, versionId: null })),
     );
