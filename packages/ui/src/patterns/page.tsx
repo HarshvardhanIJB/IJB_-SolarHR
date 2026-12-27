@@ -91,7 +91,7 @@ export function PageHeader({
       {back && (
         <Link
           href={back.href}
-          className="-ml-1 mb-3 inline-flex items-center gap-0.5 rounded-control px-1 text-callout text-accent hover:underline"
+          className="-ml-1 mb-3 inline-flex items-center gap-0.5 rounded-control px-1 text-callout text-accent-ink hover:underline"
         >
           <ChevronLeft aria-hidden="true" className="size-4" />
           {back.label}

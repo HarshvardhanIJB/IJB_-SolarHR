@@ -21,7 +21,10 @@ export interface OtpInputProps {
   /** Called once when every box is filled (typing the last digit, or pasting a full code). */
   onComplete?: (code: string) => void;
   invalid?: boolean;
+  /** Locked: no code can be entered (expired, too many tries). */
   disabled?: boolean;
+  /** A request is running: read-only, so focus stays where it is. */
+  busy?: boolean;
   autoFocus?: boolean;
   /** `lg` for the candidate portal's large type. */
   size?: 'md' | 'lg';
@@ -42,6 +45,7 @@ export function OtpInput({
   onComplete,
   invalid = false,
   disabled = false,
+  busy = false,
   autoFocus = false,
   size = 'md',
   describedBy,
@@ -70,6 +74,7 @@ export function OtpInput({
 
   /** Writes `value` (digits only) into the boxes starting at `from`. */
   const fill = (from: number, value: string) => {
+    if (busy) return;
     const incoming = value.replace(/\D/g, '');
     if (!incoming) return;
     const next = [...digits];
@@ -84,6 +89,10 @@ export function OtpInput({
 
   const onKeyDown = (index: number) => (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (busy && (/^\d$/.test(event.key) || ['Backspace', 'Delete'].includes(event.key))) {
+      event.preventDefault();
+      return;
+    }
     if (/^\d$/.test(event.key)) {
       event.preventDefault();
       const next = [...digits];
@@ -134,6 +143,15 @@ export function OtpInput({
 
   // Fallback for soft keyboards that do not report keys, and for OS one-time-code autofill.
   const onInput = (index: number) => (event: ChangeEvent<HTMLInputElement>) => {
+    if (busy) return;
+    // A soft keyboard that does not report keys deletes by emptying the box.
+    if (event.target.value === '' && digits[index]) {
+      const next = [...digits];
+      next[index] = '';
+      commit(next);
+      if (index > 0) focusBox(index - 1);
+      return;
+    }
     const raw = event.target.value.replace(/\D/g, '');
     if (!raw) return;
     const current = digits[index] ?? '';
@@ -147,7 +165,7 @@ export function OtpInput({
   const onPaste = (event: ClipboardEvent<HTMLInputElement>) => {
     event.preventDefault();
     const pasted = event.clipboardData.getData('text').replace(/\D/g, '');
-    if (!pasted) return;
+    if (!pasted || busy) return;
     // A full code replaces everything; a short one fills from the first empty box.
     if (pasted.length >= length) {
       const next = Array.from({ length }, (_, i) => pasted[i] ?? '');
@@ -189,6 +207,8 @@ export function OtpInput({
             aria-label={t('digit', { n: index + 1, total: length })}
             aria-invalid={invalid || undefined}
             disabled={disabled}
+            readOnly={busy}
+            aria-busy={busy || undefined}
             value={digit}
             onChange={onInput(index)}
             onKeyDown={onKeyDown(index)}

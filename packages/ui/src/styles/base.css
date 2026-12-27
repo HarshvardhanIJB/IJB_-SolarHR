@@ -9,6 +9,23 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+    /* Keeps a focused or linked element clear of the 56px sticky top bar. */
+    scroll-padding-top: 72px;
+  }
+
+  /* No double-tap zoom delay on controls. */
+  a,
+  button,
+  input,
+  select,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
   }
 
   body {
@@ -40,7 +57,8 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--sh-text-3);
+    /* Placeholders are text: text-3 is below 4.5:1. */
+    color: var(--sh-text-2);
     opacity: 1;
   }
 

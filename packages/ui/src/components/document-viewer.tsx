@@ -55,8 +55,28 @@ export function DocumentViewer({
     y.set(0);
   };
 
+  // Arrow keys do what dragging does, held to the same edges.
+  const pan = (dx: number, dy: number) => {
+    const el = frame.current;
+    if (!el) return;
+    const hold = (v: number, size: number) => {
+      const max = (size * (zoom - 1)) / 2;
+      return Math.max(-max, Math.min(max, v));
+    };
+    x.set(hold(x.get() + dx, el.clientWidth));
+    y.set(hold(y.get() + dy, el.clientHeight));
+  };
+
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === '+' || e.key === '=') step(1);
+    const arrows: Record<string, [number, number]> = {
+      ArrowLeft: [48, 0],
+      ArrowRight: [-48, 0],
+      ArrowUp: [0, 48],
+      ArrowDown: [0, -48],
+    };
+    const arrow = zoom > 1 && e.target === e.currentTarget ? arrows[e.key] : undefined;
+    if (arrow) pan(...arrow);
+    else if (e.key === '+' || e.key === '=') step(1);
     else if (e.key === '-') step(-1);
     else if (e.key === '0') reset();
     else if (e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) setRotate((r) => r + 90);
@@ -109,7 +129,8 @@ export function DocumentViewer({
       <div
         ref={frame}
         tabIndex={0}
-        role="img"
+        // As an image its insides are hidden from screen readers; custom content must stay readable.
+        role={src ? 'img' : 'group'}
         aria-label={alt}
         onKeyDown={onKey}
         className="relative min-h-0 flex-1 overflow-hidden outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"

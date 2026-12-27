@@ -114,6 +114,8 @@ export interface EmptyStateProps {
   action?: ReactNode;
   className?: string | undefined;
   compact?: boolean;
+  /** Heading level of the title; default "h3". */
+  as?: 'h2' | 'h3' | 'h4';
 }
 
 /** Empty / first-run: illustration, one sentence, one action. */
@@ -124,6 +126,7 @@ export function EmptyState({
   action,
   className,
   compact,
+  as: Heading = 'h3',
 }: EmptyStateProps) {
   return (
     <div
@@ -135,8 +138,8 @@ export function EmptyState({
       )}
     >
       <Illustration name={illustration} className={compact ? 'h-20' : 'h-28'} />
-      <h3 className="mt-2 text-headline">{title}</h3>
-      {description && <p className="max-w-sm text-body text-text-2">{description}</p>}
+      <Heading className="mt-2 text-headline">{title}</Heading>
+      {description && <p className="max-w-sm text-pretty text-body text-text-2">{description}</p>}
       {action && <div className="mt-3">{action}</div>}
     </div>
   );

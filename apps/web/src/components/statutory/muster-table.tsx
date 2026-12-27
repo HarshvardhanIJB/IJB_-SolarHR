@@ -90,7 +90,7 @@ export function MusterSheet({
                       <button
                         type="button"
                         onClick={() => onRow(r)}
-                        aria-label={t('editRow', { row: r + 1 })}
+                        aria-label={`${t('editRow', { row: r + 1 })}: ${value}`}
                         data-testid="muster-row"
                         className="rounded-control px-2 text-accent-ink underline outline-none focus-visible:ring-3 focus-visible:ring-accent"
                       >

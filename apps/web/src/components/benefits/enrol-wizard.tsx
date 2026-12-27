@@ -111,6 +111,10 @@ function Steps({
   const p = preview.data;
   const problems = p?.problems ?? [];
   const stopped = problems.length > 0 || p?.esi === 'covered';
+  // What keeps the step's main button off, said in words under the step.
+  const why =
+    problems.length > 0 ? t('need.problems') : p?.esi === 'covered' ? t('need.esi') : null;
+  const describedBy = why ? 'why-blocked' : undefined;
   const nameOf = (dependantId: string | null) =>
     p?.lines.find((l) => l.dependantId === dependantId)?.fullName ??
     overview.dependants.find((d) => d.id === dependantId)?.fullName ??
@@ -173,6 +177,7 @@ function Steps({
               variant="primary"
               onClick={() => go(step + 1)}
               disabled={!p || stopped}
+              aria-describedby={describedBy}
               data-testid="wizard-next"
             >
               {t('next')}
@@ -182,6 +187,7 @@ function Steps({
               variant="primary"
               loading={submit.isPending}
               disabled={!p || stopped}
+              aria-describedby={describedBy}
               onClick={() => submit.mutate({ policyId: policy.id, dependantIds: selected })}
               data-testid="wizard-submit"
             >
@@ -265,6 +271,11 @@ function Steps({
           </>
         )}
         {error && <Banner tone="negative" title={error} />}
+        {why && (
+          <p id="why-blocked" className="text-callout text-text-2" data-testid="why-blocked">
+            {why}
+          </p>
+        )}
       </div>
     </WizardPage>
   );

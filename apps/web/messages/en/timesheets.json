@@ -115,7 +115,12 @@
     "lapsedText": "Your correction was not sent before attendance closed. The approved hours stand.",
     "refusedTitle": "Your correction was rejected",
     "leftOut": "Not submitted, period closed",
-    "leftOutText": "{hours} on closed days are not submitted and do not count."
+    "leftOutText": "{hours} on closed days are not submitted and do not count.",
+    "removeTitle": "Remove {project}?",
+    "removeText": "The hours and notes typed on this line are removed.",
+    "remove": "Remove line",
+    "discardTitle": "Drop the correction?",
+    "discardText": "What you changed in this correction is removed. The approved hours stand."
   },
   "team": {
     "title": "Team timesheets",

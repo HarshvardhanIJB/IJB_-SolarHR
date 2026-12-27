@@ -18,6 +18,7 @@ import { NoAccess } from '../hiring/no-access';
 import { loose, OFFER_PATHS, stateTone, useCan, type OfferListRow } from './hooks';
 import { OfferSettingsDialog } from './settings-dialog';
 import { LoadError } from '../load-error';
+import { RowLink } from '../org/row-link';
 
 const helper = createDataTableColumns<OfferListRow>();
 
@@ -35,7 +36,11 @@ export function OffersPage() {
         header: t('cols.candidate'),
         cell: (c) => (
           <span className="flex flex-col">
-            <span className="font-medium">{c.getValue()}</span>
+            <span className="font-medium">
+              <RowLink href={OFFER_PATHS.workspace(c.row.original.applicationId)}>
+                {c.getValue()}
+              </RowLink>
+            </span>
             <span className="text-caption text-text-2">{c.row.original.openingTitle}</span>
           </span>
         ),

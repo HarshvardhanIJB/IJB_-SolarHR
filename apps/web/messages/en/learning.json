@@ -165,7 +165,9 @@
     "correctHint": "For a mistake in what was recorded. This replaces the record, keeps its file and counts at once.",
     "correctReason": "What was wrong",
     "correctSave": "Save correction",
-    "correctSaved": "Corrected"
+    "correctSaved": "Corrected",
+    "withdrawTitle": "Withdraw {name}?",
+    "withdrawText": "It will not go to be confirmed."
   },
   "catalogue": {
     "title": "Catalogue",
@@ -295,7 +297,13 @@
     "notCounted": "Not counted: the training was assigned after this session.",
     "countIt": "Count it",
     "counted": "Counted",
-    "markClear": "Clear mark"
+    "markClear": "Clear mark",
+    "cancelTitle": "Cancel this session?",
+    "cancelText": "Everyone booked loses their seat and is told. This cannot be undone.",
+    "keepSession": "Keep the session",
+    "withdrawTitle": "Cancel the booking of {name}?",
+    "withdrawText": "The seat becomes free for someone else.",
+    "keepBooking": "Keep the booking"
   },
   "tracking": {
     "title": "Training tracking",
@@ -480,6 +488,8 @@
     "questionText": "Question",
     "choice": "Choice {number}",
     "isRight": "Choice {number} is right",
-    "creditMonths": "Months an earlier session can still be counted, where no rule repeats it"
+    "creditMonths": "Months an earlier session can still be counted, where no rule repeats it",
+    "removeTitle": "Remove {title}?",
+    "removeText": "It is removed from the content of this training."
   }
 }

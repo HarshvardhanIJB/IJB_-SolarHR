@@ -30,6 +30,7 @@ import {
 import { HiringSectionNav } from './section-nav';
 import { stageKinds } from '@solarhr/module-recruitment/client';
 import { LoadError } from '../load-error';
+import { RowLink } from '../org/row-link';
 
 type Row = RouterOutputs['pipeline']['candidates']['list']['items'][number];
 const helper = createDataTableColumns<Row>();
@@ -87,7 +88,9 @@ export function CandidatesPage() {
         enableHiding: false,
         cell: (c) => (
           <span className="block min-w-0">
-            <span className="block truncate font-medium">{c.getValue()}</span>
+            <span className="block truncate font-medium">
+              <RowLink href={PIPELINE_PATHS.candidate(c.row.original.id)}>{c.getValue()}</RowLink>
+            </span>
             <span className="num block truncate text-callout text-text-2">
               {c.row.original.phone ?? ''}
             </span>

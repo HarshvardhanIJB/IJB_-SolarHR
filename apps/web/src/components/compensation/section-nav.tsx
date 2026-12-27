@@ -36,7 +36,7 @@ export function CompensationSectionNav() {
               href={item.href}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
+                'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent',
                 active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
               )}
             >

@@ -14,6 +14,7 @@ import {
   SegmentedControl,
   Select,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { Camera } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -26,6 +27,7 @@ import { askPosition } from '../expenses/position';
 import { LoadError } from '../load-error';
 import { useErrorText, useFail, useMoney } from './hooks';
 import { voucherValues } from './read-values';
+import { useAsk } from '../use-ask';
 
 /**
  * A new voucher or a draft, short enough for a phone at a site: amount, who, what, the bill from
@@ -66,6 +68,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
   const [reason, setReason] = useState('');
   /** "Use these values" was pressed: only then is a save a confirmation of what was read. */
   const [usedReading, setUsedReading] = useState(false);
+  const discarding = useAsk<true>();
 
   const loaded = existing.data?.draft;
   useEffect(() => {
@@ -316,7 +319,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
             </Field>
             <div className="flex flex-col gap-1">
               <span className="text-caption text-text-2">{t('billHint')}</span>
-              <label className="inline-flex">
+              <label className="inline-flex rounded-control focus-within:ring-3 focus-within:ring-accent-soft">
                 <input
                   type="file"
                   className="sr-only"
@@ -445,7 +448,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
                   type="button"
                   variant="ghost"
                   loading={discard.isPending}
-                  onClick={() => discard.mutate({ draftId: savedId }, { onSuccess: done })}
+                  onClick={() => discarding.ask(true)}
                 >
                   {t('discard')}
                 </Button>
@@ -454,6 +457,15 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
           </form>
         </Card>
       )}
+      <ConfirmDialog
+        open={discarding.asked !== null}
+        onOpenChange={discarding.onOpenChange}
+        title={t('discardTitle')}
+        description={t('discardText')}
+        confirmLabel={t('discard')}
+        destructive
+        onConfirm={() => savedId && discard.mutate({ draftId: savedId }, { onSuccess: done })}
+      />
     </Page>
   );
 }

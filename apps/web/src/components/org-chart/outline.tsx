@@ -380,7 +380,7 @@ function OutlineItem(props: ItemProps) {
               e.stopPropagation();
               actions.hire(id);
             }}
-            className="inline-flex h-7 shrink-0 items-center rounded-full bg-accent-fill px-3 text-caption text-on-accent outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+            className="inline-flex h-7 shrink-0 items-center rounded-full bg-accent-soft px-3 text-caption text-accent-ink outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
           >
             {ts('hire')}
             <span className="sr-only"> {node.title}</span>

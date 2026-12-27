@@ -21,6 +21,7 @@ import { useCan } from '../org/hooks';
 import { day, Row, useErrorText, useFail, useNs } from '../records/shared';
 import { moveTone } from './shared';
 import { LoadError } from '../load-error';
+import { useUrlParam } from '../org/url-params';
 
 export function MovesPage() {
   const t = useNs('movements.list');
@@ -30,7 +31,7 @@ export function MovesPage() {
   const fail = useFail();
   const utils = trpc.useUtils();
   const { can } = useCan();
-  const [view, setView] = useState<'open' | 'all'>('all');
+  const [view, setView] = useUrlParam<'open' | 'all'>('view', 'all', ['open', 'all']);
   const query = trpc.movements.list.useQuery({ open: view === 'open' }, { retry: false });
   const markers = trpc.movements.payRevisions.pending.useQuery(undefined, {
     enabled: can('movements.pay_marker.read'),

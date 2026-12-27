@@ -137,6 +137,10 @@ test('another person verifies after marking the flagged changes as looked at, a 
   await open(prep.page, `/staff/payroll/runs/${octRunId}`);
   await expect(prep.page.getByTestId('send')).toBeEnabled();
   await prep.page.getByTestId('send').click();
+  await prep.page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Send for checking' })
+    .click();
   await expect(prep.page.getByTestId('run-status')).toHaveText('With the verifier');
   await expect(
     prep.page.getByText('You sent this run for checking, so someone else verifies it.'),
@@ -151,10 +155,15 @@ test('another person verifies after marking the flagged changes as looked at, a 
   const markAll = ver.page.getByTestId('mark-all');
   if ((await markAll.count()) > 0) {
     await markAll.click();
+    await ver.page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Mark all as looked at' })
+      .click();
     await expect(markAll).toHaveCount(0);
   }
   await ver.page.getByRole('tab', { name: 'Overview' }).click();
   await ver.page.getByTestId('verify').click();
+  await ver.page.getByRole('alertdialog').getByRole('button', { name: 'Pass to approval' }).click();
   await expect(ver.page.getByTestId('run-status')).toHaveText('With the approver');
   await expect(
     ver.page.getByText('You verified this run, so someone else approves it.'),
@@ -162,6 +171,7 @@ test('another person verifies after marking the flagged changes as looked at, a 
 
   await open(appr.page, `/staff/payroll/runs/${octRunId}`);
   await appr.page.getByTestId('approve').click();
+  await appr.page.getByRole('alertdialog').getByRole('button', { name: 'Approve' }).click();
   await expect(appr.page.getByTestId('run-status')).toHaveText('Approved');
   await expect(
     appr.page.getByText('You approved this run, so someone else locks it.'),
@@ -271,6 +281,7 @@ test('September’s supplementary run releases the held pay and goes as far as t
   await expect(dev).toContainText('Releases held pay');
   await page.getByRole('tab', { name: 'Overview' }).click();
   await page.getByTestId('send').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Send for checking' }).click();
   await expect(page.getByTestId('run-status')).toHaveText('With the verifier');
   await prep.context.close();
   await appr.context.close();

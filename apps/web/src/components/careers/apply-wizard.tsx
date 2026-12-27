@@ -132,6 +132,8 @@ export function ApplyWizard({
   const [done, setDone] = useState<{ number: string } | null>(null);
   const hydrated = useRef(false);
   const headingRef = useRef<HTMLDivElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const [refusals, setRefusals] = useState(0);
 
   // Restore what was typed before a reload; save as it changes.
   useEffect(() => {
@@ -170,6 +172,11 @@ export function ApplyWizard({
     const active = document.activeElement;
     if (heading && !heading.closest('form')?.contains(active)) heading.focus();
   }, [step]);
+
+  // A refused "Continue" takes the focus to the first field that needs attention.
+  useEffect(() => {
+    if (refusals > 0) formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
+  }, [refusals]);
 
   const apply = trpc.careers.submit.useMutation();
 
@@ -212,7 +219,10 @@ export function ApplyWizard({
   const go = (delta: 1 | -1) => {
     if (delta === 1) {
       setTouched(true);
-      if (problem(step)) return;
+      if (problem(step)) {
+        setRefusals((n) => n + 1);
+        return;
+      }
     }
     setTouched(false);
     setDirection(delta);
@@ -360,6 +370,7 @@ export function ApplyWizard({
       }
     >
       <form
+        ref={formRef}
         className="flex flex-col gap-6"
         noValidate
         onSubmit={(e) => {

@@ -22,6 +22,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { AudiencePicker } from './audience-picker';
 import { NOBODY, useErrorText, type SurveyDraft } from './hooks';
+import { useAsk } from '../use-ask';
 
 type Kind = SurveyDraft['questions'][number]['kind'];
 type Repeats = 'none' | 'weekly' | 'fortnightly' | 'monthly' | 'quarterly';
@@ -72,6 +73,8 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
       : [{ key: 0, kind: 'scale', prompt: '', options: '', required: true }],
   );
   const [confirming, setConfirming] = useState(false);
+  const replacing = useAsk<true>();
+  const removing = useAsk<{ key: number; number: number }>();
 
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const create = trpc.engagement.surveys.create.useMutation({ onError: fail });
@@ -130,6 +133,9 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
   const change = (key: number, patch: Partial<Question>) =>
     setQuestions((qs) => qs.map((q) => (q.key === key ? { ...q, ...patch } : q)));
   const nextKey = () => Math.max(0, ...questions.map((q) => q.key)) + 1;
+  const typed = (q: Question) => q.prompt.trim() !== '' || q.options.trim() !== '';
+  const applyPulse = () => setQuestions(PULSE.map((q, key) => ({ ...q, key })));
+  const drop = (key: number) => setQuestions((qs) => qs.filter((x) => x.key !== key));
 
   return (
     <div className="flex flex-col gap-6">
@@ -193,7 +199,7 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setQuestions(PULSE.map((q, key) => ({ ...q, key })))}
+              onClick={() => (questions.some(typed) ? replacing.ask(true) : applyPulse())}
             >
               {t('pulse')}
             </Button>
@@ -240,7 +246,9 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
                 <IconButton
                   label={t('remove', { number: i + 1 })}
                   icon={<Trash2 />}
-                  onClick={() => setQuestions((qs) => qs.filter((x) => x.key !== q.key))}
+                  onClick={() =>
+                    typed(q) ? removing.ask({ key: q.key, number: i + 1 }) : drop(q.key)
+                  }
                 />
               )}
             </div>
@@ -270,6 +278,24 @@ export function SurveyEditor({ survey, today }: { survey?: SurveyDraft; today: s
           {t('publish')}
         </Button>
       </div>
+      <ConfirmDialog
+        open={replacing.asked !== null}
+        onOpenChange={replacing.onOpenChange}
+        title={t('pulseTitle')}
+        description={t('pulseText')}
+        confirmLabel={t('pulseConfirm')}
+        destructive
+        onConfirm={applyPulse}
+      />
+      <ConfirmDialog
+        open={removing.asked !== null}
+        onOpenChange={removing.onOpenChange}
+        title={t('removeTitle', { number: removing.asked?.number ?? 0 })}
+        description={t('removeText')}
+        confirmLabel={t('removeConfirm')}
+        destructive
+        onConfirm={() => drop(removing.asked!.key)}
+      />
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

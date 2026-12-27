@@ -5,7 +5,8 @@ import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useDroppable,
   useSensor,
   useSensors,
@@ -57,7 +58,11 @@ export interface KanbanProps<T> {
   /** Plain-text name for screen-reader announcements. */
   getLabel: (item: T) => string;
   renderCard: (item: T, state: { overlay: boolean }) => ReactNode;
-  onMove: (move: KanbanMove, next: Record<string, T[]>) => void;
+  /**
+   * Save the move. The board shows it at once; return the save's promise (e.g. `mutateAsync`) and a
+   * rejection puts the card back. Without one, pass new `items` to change what is shown.
+   */
+  onMove: (move: KanbanMove, next: Record<string, T[]>) => void | Promise<unknown>;
   onQuickAdd?: (columnId: string) => void;
   onOpen?: (item: T) => void;
   label: string;
@@ -99,6 +104,9 @@ export function Kanban<T>({
   const origin = useRef<{ col: string; index: number } | null>(null);
   const dndId = useId();
   const [mounted, setMounted] = useState(false);
+  // What the parent holds now, for putting a card back after a save fails.
+  const latest = useRef(items);
+  latest.current = items;
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
@@ -106,7 +114,9 @@ export function Kanban<T>({
   }, [items, activeId]);
 
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    // A finger must rest before it lifts a card; a swipe still scrolls the board.
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 8 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
@@ -194,7 +204,8 @@ export function Kanban<T>({
     }
     const index = (next[to] ?? []).findIndex((it) => getId(it) === id);
     if (origin.current.col !== to || origin.current.index !== index) {
-      onMove({ itemId: id, from: origin.current.col, to, index }, next);
+      const saved = onMove({ itemId: id, from: origin.current.col, to, index }, next);
+      if (saved instanceof Promise) void saved.catch(() => setLocal(latest.current));
     }
     origin.current = null;
   };
@@ -357,7 +368,7 @@ function SortableCard({
       className={cn('list-none', isDragging && 'opacity-30')}
     >
       <div
-        className="rounded-card outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="touch-manipulation rounded-card outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         {...attributes}
         {...listeners}
         onKeyDown={(e) => {
