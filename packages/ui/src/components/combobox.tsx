@@ -83,15 +83,26 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
     'aria-haspopup': 'listbox' as const,
     'aria-label': props['aria-label'],
     id: field?.id,
-    // The chips sit outside the button, so they are named here to be read with it.
+    // With several picks the chips, or the placeholder, sit outside the button, so they are named
+    // here to be read with it.
     'aria-describedby':
-      [...chips.map((_, i) => `${chipId}-${i}`), field?.describedBy].filter(Boolean).join(' ') ||
-      undefined,
+      [
+        ...(props.multiple && chips.length === 0 ? [`${chipId}-empty`] : []),
+        ...chips.map((_, i) => `${chipId}-${i}`),
+        field?.describedBy,
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined,
     'data-invalid': field?.invalid ?? false,
   };
   const chevron = <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-text-2" />;
   const empty = selectedOptions.length === 0 && (
-    <span className="min-w-0 truncate text-text-2">{placeholder ?? t('select')}</span>
+    <span
+      id={props.multiple ? `${chipId}-empty` : undefined}
+      className="min-w-0 truncate text-text-2"
+    >
+      {placeholder ?? t('select')}
+    </span>
   );
 
   return (

@@ -179,7 +179,10 @@
       "approve": "Approve settlement",
       "net": "Net amount: {amount}.",
       "owes": "{name} owes {amount}.",
-      "moved": "The settlement changed while you were confirming. Check it, then try again."
+      "moved": "The settlement changed while you were confirming. Check it, then try again.",
+      "verifyTextNoAmount": "You are saying you have checked this settlement. It then goes for approval.",
+      "approveTextNoAmount": "You are approving this settlement for the payroll run to pay.",
+      "approveTextNoRun": "You are approving this settlement. No pay run here can pay it."
     }
   },
   "dialog": {

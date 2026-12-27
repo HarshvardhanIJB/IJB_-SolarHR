@@ -25,3 +25,9 @@ No unit tests added for the combobox or dialog changes.
 Settlements now confirm send, verify and approve (settlement-page.tsx, settlements.actions.confirm.*). No server change.
 The dialog says the amount only once the person has opened the figures. Specs changed, not run:
 settlements/flow.spec.ts and settlements/keyboard.spec.ts (after-exit's clicks are pay-run steps that already confirm).
+
+Third review: the settlement amount shows only when the figures were fetched after the latest change (a change refetches them,
+which logs another opening); approve has a no-pay-run sentence; stale refusals clear; an empty multi-select's placeholder is read out.
+MERGE WARNING (absconding branch, same page): it calls approve.mutate({ id, recoverNoticeDays: true }) with "Recover N days and approve".
+Our dialog sends only { id } and says "Approve settlement". Whoever merges second must carry the flag into onConfirm, the days into the
+dialog's words and label, and view.noticeExtra into the dialog's version, or the recovery is silently lost. Not implemented here.
