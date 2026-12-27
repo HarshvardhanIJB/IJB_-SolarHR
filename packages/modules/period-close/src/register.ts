@@ -1,4 +1,6 @@
+import { registerClassStarts } from '@solarhr/module-people';
 import { registerAdjustmentApproval } from './adjustments';
+import { classStarts } from './class-starts';
 import { registerCloseApprovals } from './close';
 import { registerPeriodCloseLock } from './lock';
 import { registerOvertimeApproval } from './overtime';
@@ -17,4 +19,5 @@ export function registerPeriodCloseModule(): void {
   registerCloseApprovals();
   registerOvertimeApproval();
   registerAdjustmentApproval();
+  registerClassStarts(classStarts);
 }

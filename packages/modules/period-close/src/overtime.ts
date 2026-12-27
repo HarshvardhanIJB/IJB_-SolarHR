@@ -1,3 +1,5 @@
+import { countingDutyRequests } from '@solarhr/module-attendance';
+import { overtimeClassesOn } from '@solarhr/module-people';
 import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, ne, gte, lte } from '@solarhr/db/orm';
 import {
@@ -152,6 +154,16 @@ async function workOutOvertime(
   ).length;
   const book = await policyBook(s);
   const directory = await loadDirectory(t, ids, period.fromDate, period.toDate);
+  // A person's class on the period's first day decides: exempt earns no overtime; eligible earns it
+  // only on days approved beforehand. Unclassed people are counted by their grade's policy, as before.
+  const classes = await overtimeClassesOn(t.tx, s.actor.orgId, ids, period.fromDate);
+  const approvals = await countingDutyRequests(
+    t.tx,
+    s.actor.orgId,
+    ids,
+    period.fromDate,
+    period.toDate,
+  );
   const existing = await t.tx
     .select()
     .from(periodCloseOvertime)
@@ -166,6 +178,7 @@ async function workOutOvertime(
 
   for (const person of targets) {
     const recs = records.get(person.personId) ?? [];
+    const classed = classes.get(person.personId)?.overtimeClass ?? null;
     const days: OvertimeDay[] = [];
     let raw = 0;
     let counted = 0;
@@ -174,7 +187,13 @@ async function workOutOvertime(
     let yearStartMonth: number | null = null;
     for (const r of recs) {
       const policy = readOvertimePolicy(book, r.gradeCode, r.workDate);
-      const effective = policy ?? NO_POLICY;
+      const approved = approvals.has(`${person.personId}|${r.workDate}|overtime`);
+      const effective =
+        classed === null
+          ? (policy ?? NO_POLICY)
+          : classed === 'eligible' && policy && approved
+            ? { ...policy, eligible: true }
+            : NO_POLICY;
       if (policy) {
         policy.versionIds.forEach((v) => versionIds.add(v));
         yearStartMonth = policy.yearStartMonth;
@@ -196,7 +215,8 @@ async function workOutOvertime(
       if (result.countedMinutes > 0 && effective.needsApproval) needsApproval = true;
     }
     const before = rowOf.get(person.personId);
-    if (raw === 0 && !before) continue;
+    // Nothing is recorded for an exempt person: extra hours on a working day earn nothing.
+    if ((raw === 0 || classed === 'exempt') && !before) continue;
 
     // The statutory limit, as a flag.
     const lastDay = recs.length > 0 ? recs[recs.length - 1]!.workDate : period.toDate;
