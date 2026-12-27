@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { findOrgIdBySlug, getEnv, loadActor, systemActor, withScope } from '@solarhr/core';
 import { createTestClient } from '@solarhr/db/testing';
 import { recomputeDays, requestRegularisation } from '@solarhr/module-attendance';
-import { zonedMs } from '@solarhr/module-attendance/client';
+import { LOCATION_NOTICE_VERSION, zonedMs } from '@solarhr/module-attendance/client';
 import { SCREEN_NOW } from './env';
 
 /*
@@ -134,6 +134,41 @@ export async function flagLocationFromTwentieth(): Promise<void> {
   } finally {
     c.release();
   }
+}
+
+/** Turns the location test's policy to refuse a punch without a good location inside the boundary. */
+export async function refuseLocationFromTwentieth(): Promise<void> {
+  const c = await database().pool.connect();
+  try {
+    await c.query('begin');
+    await c.query('set local session_replication_role = replica');
+    const changed = await c.query(
+      `update rule_versions
+          set values = jsonb_set(jsonb_set(values, '{location_check,rows,0,value}', '"refuse"'),
+                                 '{location_check,default}', '"refuse"')
+        where version_key = $1`,
+      [LOCATION_TEST_VERSION],
+    );
+    if (changed.rowCount !== 1) throw new Error('the location test policy is not there to change');
+    await c.query(MOVE_RULE_REVISION);
+    await c.query('commit');
+  } catch (error) {
+    await c.query('rollback');
+    throw error;
+  } finally {
+    c.release();
+  }
+}
+
+/** Records that the person on a seat accepted the location notice in force, without showing it. */
+export async function acceptNoticeOf(seatCode: string): Promise<void> {
+  const personId = await personIdBySeat(seatCode);
+  await database().pool.query(
+    `insert into attendance_location_notices
+       (org_id, person_id, text_version, retention_days, text_sha256, accepted_at)
+     select org_id, $1, $2, retention_days, 'e2e', now() from attendance_location_settings`,
+    [personId, LOCATION_NOTICE_VERSION],
+  );
 }
 
 /** Links a login to the invented person who holds a seat (so "self" and "team" resolve for them). */

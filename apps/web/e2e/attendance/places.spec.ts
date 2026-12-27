@@ -1,7 +1,13 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../auth/fixtures';
 import { restoreServerClock, setServerClockIst } from './clock';
-import { closeAttendanceDb, flagLocationFromTwentieth, resetAttendanceData } from './db';
+import {
+  acceptNoticeOf,
+  closeAttendanceDb,
+  flagLocationFromTwentieth,
+  refuseLocationFromTwentieth,
+  resetAttendanceData,
+} from './db';
 import { EMPLOYEE_STATE, MANAGER_STATE } from './env';
 
 /*
@@ -187,4 +193,93 @@ test('a punch or check-in without a location says so, also when the prompt is ne
   await expect(page.getByText('Punched out at 18:00')).toBeVisible({ timeout: 40_000 });
   await expect(page.getByText('No location was recorded.')).toBeVisible();
   await employee.close();
+});
+
+test('the home punch card speaks in the same words: no location, a poor one, waiting and each refusal', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(240_000);
+  await acceptNoticeOf('POS-0005');
+  /** A fresh phone on the home page, so that no earlier message is left; `position` is what it can read. */
+  const home = async (position?: { latitude: number; longitude: number; accuracy: number }) => {
+    const context = await browser.newContext({
+      baseURL: baseURL!,
+      viewport: { width: 375, height: 812 },
+      hasTouch: true,
+      reducedMotion: 'reduce',
+      storageState: EMPLOYEE_STATE,
+      ...(position ? { geolocation: position, permissions: ['geolocation'] } : {}),
+    });
+    const page = await context.newPage();
+    return {
+      context,
+      page,
+      button: page.getByTestId('home-punch-button'),
+      async open() {
+        await open(page, '/staff');
+      },
+    };
+  };
+  const office = { latitude: 18.5204, longitude: 73.8567, accuracy: 10 };
+
+  // Under "flag" the punch goes through, and says what it lacks.
+  setServerClockIst('2026-11-25', '09:00');
+  let phone = await home();
+  await phone.open();
+  await phone.button.click();
+  await expect(phone.page.getByText('No location was recorded.')).toBeVisible();
+  await fits(phone.page);
+  await phone.context.close();
+
+  setServerClockIst('2026-11-25', '10:00');
+  phone = await home({ ...AWAY, accuracy: 900 });
+  await phone.open();
+  await phone.button.click();
+  await expect(phone.page.getByText('Your location was too inaccurate to check.')).toBeVisible();
+  await phone.context.close();
+
+  setServerClockIst('2026-11-25', '11:00');
+  phone = await home();
+  await phone.page.addInitScript(() => {
+    navigator.geolocation.getCurrentPosition = () => undefined;
+  });
+  await phone.open();
+  await phone.button.click();
+  await expect(phone.page.getByText('Waiting for your location')).toBeVisible();
+  await fits(phone.page);
+  await expect(phone.page.getByText('No location was recorded.')).toBeVisible({ timeout: 40_000 });
+  await phone.context.close();
+
+  // Under "refuse" each refusal says why.
+  await refuseLocationFromTwentieth();
+  setServerClockIst('2026-11-25', '12:00');
+  phone = await home();
+  await phone.open();
+  await phone.button.click();
+  await expect(
+    phone.page.getByText('Your position could not be read accurately enough.'),
+  ).toBeVisible();
+  await phone.context.close();
+
+  phone = await home(AWAY);
+  await phone.open();
+  await phone.button.click();
+  await expect(
+    phone.page.getByText('You are outside your work location, so this punch was not recorded.'),
+  ).toBeVisible();
+  await phone.context.close();
+
+  // A screen left open while the punch was made elsewhere.
+  const stale = await home(office);
+  await stale.open();
+  await expect(stale.button).toBeVisible();
+  phone = await home(office);
+  await phone.open();
+  await phone.button.click();
+  await expect(phone.page.getByText('Punched out at')).toBeVisible();
+  await phone.context.close();
+  await stale.button.click();
+  await expect(stale.page.getByText('Your punch status changed on another device.')).toBeVisible();
+  await stale.context.close();
 });
