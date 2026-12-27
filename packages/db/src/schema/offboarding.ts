@@ -641,7 +641,7 @@ export const absenceDeliveries = pgTable(
       .notNull()
       .references(() => absenceDispatches.id),
     personId: personRef(),
-    outcome: text('outcome').notNull(),
+    outcome: text('outcome').$type<AbsenceDeliveryOutcome>().notNull(),
     on: date('on_date').notNull(),
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
