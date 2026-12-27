@@ -5,7 +5,7 @@ Five area branches (shared UI, home and sign-in, payroll and pay, time/expenses/
 Checked locally (laptop awake, 2 workers, `--ignore-snapshots`): `@solarhr/ui` tsc + 105 tests; web tsc; web unit tests 62 files / 769; `showcase/a11y` 62; org chain through `org-keyboard` 62 (skip link works); people 87 (directory-cards expects a link); attendance screens 62; offboarding chain through `off-aside` 52. Not run: database tests, any other browser group, all pictures.
 
 Decisions for the owner:
-- Rejecting an exit ("Do not approve") now needs a comment: the button stays disabled until one is typed. The server does not yet refuse a reject without a comment (send-back already does).
+- Rejecting an exit ("Do not approve") now needs a comment: the button stays disabled until one is typed. The rule is in the screen only: the server still accepts a reject without a comment (send-back already requires one); a server-side refusal with tests is a follow-up for the offboarding module.
 - Row links no longer prefetch (see `ux-fix-hiring.md`). Search text about people stays out of URLs; other filters are in the URL.
 - Settlement send, verify and approve, and the pay-run money steps, now ask for confirmation.
 - Sizes written in rem follow the 15 px root font: `min-h-6` is 22.5 px, so calendar entries use `min-h-[24px] min-w-[24px]`; "44 px" targets written as `min-h-11` are about 41 px.
