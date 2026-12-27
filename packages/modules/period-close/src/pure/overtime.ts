@@ -70,10 +70,11 @@ export function computeOvertime(
       day.dayType === 'working' && day.expectedMinutes > 0
         ? Math.max(0, day.workedMinutes - day.expectedMinutes)
         : 0;
-    // The record still shows all of it: only what counts stops at the approval.
+    // The minimum is a test of the time worked over; only what counts stops at the approval, and
+    // the record still shows all of it.
     const countable = Math.min(over, day.approvedMinutes ?? over);
     let count = 0;
-    if (policy.eligible && countable > 0 && countable >= policy.minMinutes) {
+    if (policy.eligible && countable > 0 && over >= policy.minMinutes) {
       count = Math.min(
         roundMinutes(countable, policy.roundingMinutes, policy.roundingMode),
         day.approvedMinutes ?? Number.MAX_SAFE_INTEGER,

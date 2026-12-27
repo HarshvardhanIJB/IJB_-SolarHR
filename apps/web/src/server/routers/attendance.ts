@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { unapprovedWork } from '@solarhr/module-period-close';
+import { myOvertimeMinimum, unapprovedWork } from '@solarhr/module-period-close';
 import { z } from 'zod';
 import { businessDate, ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
 import { grades } from '@solarhr/db';
@@ -395,6 +395,10 @@ const duty = router({
   unapproved: permissionProcedure('attendance.record.read')
     .input(z.object({ from: z.iso.date(), to: z.iso.date() }))
     .query(({ ctx, input }) => ctx.scope((s) => unapprovedWork(s, input))),
+  /** The overtime minimum of the caller's grade on a date, for the request form. */
+  minimum: punchProcedure
+    .input(z.object({ date: z.iso.date() }))
+    .query(({ ctx, input }) => ctx.scope((s) => myOvertimeMinimum(s, input))),
   mine: punchProcedure.query(({ ctx }) => ctx.scope((s) => myDutyRequests(s))),
   request: punchProcedure
     .input(dutyRequestSchema)

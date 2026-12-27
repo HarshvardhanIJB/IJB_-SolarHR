@@ -717,7 +717,20 @@ export async function unusedCompOff(
   const out: UnusedCompOff[] = [];
   for (const type of types) {
     const mine = all.filter((x) => x.row.leaveTypeId === type.id);
-    for (const left of creditRemainders(mine.map((x) => x.line))) {
+    // Days given back by cancelled or shortened leave are not new days: they go back to where the
+    // request's own debit took them from, so the release is netted against that debit first.
+    const released = new Map<string, number>();
+    for (const x of mine)
+      if (x.row.sourceType === 'request_release' && x.row.sourceId)
+        released.set(x.row.sourceId, (released.get(x.row.sourceId) ?? 0) + x.row.milliDays);
+    const netted = mine
+      .filter((x) => !(x.row.sourceType === 'request_release' && x.row.sourceId))
+      .map((x) => {
+        const back = x.row.sourceType === 'request' ? released.get(x.row.sourceId ?? '') : 0;
+        return back ? { ...x.line, milliDays: Math.min(0, x.line.milliDays + back) } : x.line;
+      });
+    for (const left of creditRemainders(netted, { neverLapsing: true })) {
+      if (left.remainingMilli === 0) continue;
       const row = mine.find((x) => x.row.id === left.id)!.row;
       const worked =
         row.sourceType === 'comp_off'

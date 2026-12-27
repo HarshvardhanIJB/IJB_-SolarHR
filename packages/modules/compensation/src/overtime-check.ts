@@ -94,6 +94,9 @@ async function codeWageOf(
       state: person.stateCode,
     });
     const wages = result.facts.wageBases?.['code_wages'];
+    // A line that could not be worked out may leave the wage reading high, and the person off the
+    // list: then they are named as not checked instead.
+    if (result.issues.some((i) => i.severity === 'blocking')) return null;
     // No wage at all on a salary means the definition was not applied, not that they earn nothing.
     return wages !== undefined && wages > 0n ? wages : null;
   } catch (error) {

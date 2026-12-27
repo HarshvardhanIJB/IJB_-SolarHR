@@ -1,16 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, desc, eq } from '@solarhr/db/orm';
+import { and, desc, eq, inArray } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
+  approvalWorkflows,
+  approvalWorkflowSteps,
   attendanceDutyRequests,
   attendanceHolidayClaims,
   attendancePunches,
+  attendanceShiftVersions,
   companyChangeRequests,
   periodCloseOvertime,
   personOvertimeClasses,
   roleAssignments,
   roles,
+  users,
 } from '@solarhr/db';
 import {
   approveRequest,
@@ -400,25 +404,31 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
   });
 
   it('counts a punch before half past five in the morning on the first day asked about', async () => {
-    await approvedRow(fx.persons.bala, '2026-09-27', 'off_day', at('2026-09-27', '08:00'));
-    expect(await counted(fx.persons.bala, '2026-09-27')).toBe(0);
+    const before = await ask('bala', '2026-09-27', 'off_day', at('2026-09-26', '12:00'));
+    expect(before.late).toBe(false);
+    await approve(lead, before.id, at('2026-09-27', '08:00'));
+    expect(await requestRow(before.id)).toMatchObject({ status: 'pending', late: true });
     const asked = await ask('asha', '2026-09-27', 'off_day', at('2026-09-27', '08:00'));
     expect(asked.late).toBe(true);
   });
 
-  it('lets someone ask again when an approval counts for nothing', async () => {
-    const first = await ask('bala', '2026-10-25', 'off_day', at('2026-10-24', '12:00'));
-    await approve(lead, first.id, at('2026-10-25', '08:00'));
-    // The punches arrive afterwards and show the work had begun before that approval.
-    await day('bala', '2026-10-25', '07:00', '15:00');
-    const mine = await as(staff.bala, (s) => myDutyRequests(s));
-    expect(mine.find((r) => r.id === first.id)).toMatchObject({
-      status: 'approved',
-      counts: false,
-    });
-    const again = await ask('bala', '2026-10-25', 'off_day', at('2026-10-26', '09:00'));
-    expect(again.late).toBe(true);
-    expect((await requestRow(first.id)).status).toBe('withdrawn');
+  it('keeps the start a decision was judged by when the roster is corrected afterwards', async () => {
+    const asked = await ask('asha', '2026-10-16', 'overtime', at('2026-10-16', '08:00'));
+    await approve(lead, asked.id, at('2026-10-16', '16:00'));
+    expect((await requestRow(asked.id)).workStartAt).not.toBeNull();
+    const shifts = await t.client.db.select().from(attendanceShiftVersions);
+    await t.client.db
+      .update(attendanceShiftVersions)
+      .set({ endTime: '15:00' })
+      .where(eq(attendanceShiftVersions.orgId, t.orgId));
+    expect(await counted(fx.persons.asha, '2026-10-16')).toBe(1);
+    const facts = await as(lead, (s) => dutyRequestFacts(s, asked.id));
+    expect(facts).toMatchObject({ lateness: null });
+    for (const shift of shifts)
+      await t.client.db
+        .update(attendanceShiftVersions)
+        .set({ endTime: shift.endTime })
+        .where(eq(attendanceShiftVersions.id, shift.id));
   });
 
   it('lets someone ask again after a request is sent back', async () => {
@@ -506,5 +516,106 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
       'errors.approvals.notAnApprover',
     );
     expect((await requestRow(asked.id)).status).toBe('pending');
+  });
+
+  it('holds the close while a request is undecided, and takes none for a closed month', async () => {
+    const checks = await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }));
+    const waiting = checks.checks.find((c) => c.key === 'duty_waiting');
+    expect(waiting?.blocking).toBe(true);
+    expect(waiting?.items.map((i) => [i.personId, i.date])).toContainEqual([
+      fx.persons.bala,
+      '2026-10-11',
+    ]);
+    registerPeriodLock((_s, query) => Promise.resolve(query.date === '2026-10-24'));
+    await expect(ask('bala', '2026-10-24', 'overtime', at('2026-10-26', '09:00'))).rejects.toThrow(
+      'errors.attendance.dutyPeriodClosed',
+    );
+    registerPeriodCloseLock();
+  });
+
+  it('refuses a yes that would leave nothing to show for the day', async () => {
+    // No attendance policy for the grade that far back: the day cannot be worked out.
+    const early = await ask('bala', '2026-03-08', 'off_day', at('2026-10-26', '09:00'));
+    await approve(lead, early.id, at('2026-10-26', '10:00'));
+    await expect(approve(hr, early.id, at('2026-10-26', '11:00'))).rejects.toThrow(
+      'errors.attendance.dutyDayNotWorkedOut',
+    );
+    expect((await requestRow(early.id)).status).toBe('pending');
+
+    // With no route for holiday-work claims, comp off could not be raised.
+    const routes = eq(approvalWorkflows.entityType, 'attendance.holiday_work');
+    await t.client.db
+      .update(approvalWorkflows)
+      .set({ effectiveTo: new Date('2024-04-02T00:00:00Z') })
+      .where(routes);
+    await day('asha', '2026-10-04', '09:00', '15:30');
+    const asked = await ask('asha', '2026-10-04', 'off_day', at('2026-10-26', '09:00'));
+    await approve(lead, asked.id, at('2026-10-26', '10:00'));
+    await expect(approve(hr, asked.id, at('2026-10-26', '11:00'))).rejects.toThrow(
+      'errors.attendance.dutyNoClaim',
+    );
+    expect((await requestRow(asked.id)).status).toBe('pending');
+    await t.client.db.update(approvalWorkflows).set({ effectiveTo: null }).where(routes);
+  });
+
+  it('never passes a late request where the only HR administrator is the manager', async () => {
+    const [role] = await t.client.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(and(eq(roles.orgId, t.orgId), eq(roles.key, 'hr_admin')));
+    const others = (
+      await t.client.db
+        .select({ id: roleAssignments.userId })
+        .from(roleAssignments)
+        .where(eq(roleAssignments.roleId, role!.id))
+    )
+      .map((x) => x.id)
+      .filter((id) => id !== lead.userId);
+    await t.client.db.update(users).set({ status: 'disabled' }).where(inArray(users.id, others));
+    const both = await loadActor(t.client.db, { orgId: t.orgId, userId: lead.userId! });
+    const asked = await ask('bala', '2026-10-03', 'overtime', at('2026-10-26', '09:00'));
+    await approve(both, asked.id, at('2026-10-26', '10:00'));
+    await expect(approve(both, asked.id, at('2026-10-26', '10:05'))).rejects.toThrow();
+    expect((await requestRow(asked.id)).status).toBe('pending');
+    const request = await approvalOf(asked.id);
+    const assigned = await t.client.db
+      .select({ approverId: approvalAssignments.approverId })
+      .from(approvalAssignments)
+      .where(
+        and(
+          eq(approvalAssignments.requestId, request.id),
+          eq(approvalAssignments.status, 'pending'),
+        ),
+      );
+    // Somebody else holds it: an organisation administrator stands in.
+    expect(assigned.length).toBeGreaterThan(0);
+    expect(assigned.map((x) => x.approverId)).not.toContain(lead.userId);
+    await t.client.db.update(users).set({ status: 'active' }).where(inArray(users.id, others));
+  });
+
+  it('counts a late request only when two different people approved it', async () => {
+    // An administrator takes HR's step out of the route.
+    const [route] = await t.client.db
+      .select({ id: approvalWorkflows.id })
+      .from(approvalWorkflows)
+      .where(eq(approvalWorkflows.entityType, 'attendance.duty_request'));
+    await t.client.db
+      .delete(approvalWorkflowSteps)
+      .where(
+        and(
+          eq(approvalWorkflowSteps.workflowId, route!.id),
+          eq(approvalWorkflowSteps.stepOrder, 2),
+        ),
+      );
+    const asked = await ask('bala', '2026-10-25', 'off_day', at('2026-10-26', '09:00'));
+    expect(asked.late).toBe(true);
+    await approve(lead, asked.id, at('2026-10-26', '10:00'));
+    expect((await requestRow(asked.id)).status).toBe('approved');
+    expect(await counted(fx.persons.bala, '2026-10-25')).toBe(0);
+    const mine = await as(staff.bala, (s) => myDutyRequests(s));
+    expect(mine.find((r) => r.id === asked.id)).toMatchObject({ counts: false });
+    const again = await ask('bala', '2026-10-25', 'off_day', at('2026-10-26', '12:00'));
+    expect((await requestRow(asked.id)).status).toBe('withdrawn');
+    expect(again.id).not.toBe(asked.id);
   });
 });

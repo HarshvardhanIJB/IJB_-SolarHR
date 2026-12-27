@@ -62,6 +62,8 @@ export interface RecomputeSummary {
   unchanged: number;
   /** Days left alone: closed period, no employment, or no policy in force. */
   skipped: number;
+  /** Worked off days whose holiday-work claim could not be raised. */
+  unraised: number;
   /** Status changes, for callers that react to them. */
   changed: { personId: string; date: string; from: string | null; to: string }[];
 }
@@ -344,7 +346,13 @@ export async function recomputeDays(
   s: ScopedSession,
   input: RecomputeInput,
 ): Promise<RecomputeSummary> {
-  const summary: RecomputeSummary = { written: 0, unchanged: 0, skipped: 0, changed: [] };
+  const summary: RecomputeSummary = {
+    written: 0,
+    unchanged: 0,
+    skipped: 0,
+    unraised: 0,
+    changed: [],
+  };
   const personIds = [...new Set(input.personIds)];
   if (personIds.length === 0) return summary;
   validateRange(input.from, input.to);
@@ -548,6 +556,9 @@ export async function recomputeDays(
             policy: basis.policy,
             dutyRequestId: basis.dutyRequestId,
             at,
+            onUnraisable: () => {
+              summary.unraised += 1;
+            },
           });
       }
     }

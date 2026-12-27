@@ -3,8 +3,8 @@ export function extraWorkState(request: {
   status: string;
   waitingFor: 'manager' | 'hr' | null;
   counts: boolean;
-}): 'approvedTooLate' | 'waitingHr' | 'status' {
-  if (request.status === 'approved' && !request.counts) return 'approvedTooLate';
+}): 'approvedNotCounting' | 'waitingHr' | 'status' {
+  if (request.status === 'approved' && !request.counts) return 'approvedNotCounting';
   if (request.waitingFor === 'hr') return 'waitingHr';
   return 'status';
 }

@@ -242,6 +242,10 @@
       "overtime_no_policy": {
         "title": "Approved overtime with no policy for the grade",
         "text": "Eligible people whose approved hours counted nothing. Add the overtime policy for the grade and work overtime out again."
+      },
+      "duty_waiting": {
+        "title": "Extra-work requests not yet decided",
+        "text": "They cannot be approved once the month is closed. Each must be approved or turned down first; one that was sent back is asked again or withdrawn by the person."
       }
     },
     "itemKind": {

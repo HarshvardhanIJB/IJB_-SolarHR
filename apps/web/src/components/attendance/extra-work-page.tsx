@@ -63,6 +63,12 @@ export function ExtraWorkPage() {
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const minutes = Math.round(Number(hours) * 60);
+  const minimum = trpc.attendance.duty.minimum.useQuery(
+    { date: workDate ?? '' },
+    { enabled: access.punch && kind === 'overtime' && workDate !== null, retry: false },
+  );
+  const least = kind === 'overtime' ? (minimum.data?.minutes ?? 0) : 0;
+  const underMinimum = minutes > 0 && minutes < least;
   const ready = workDate !== null && minutes >= 1 && minutes <= 1440 && reason.trim().length >= 3;
   return (
     <Page>
@@ -99,6 +105,11 @@ export function ExtraWorkPage() {
                 aria-label={t('hours')}
               />
             </Field>
+            {underMinimum && (
+              <p className="text-callout text-text-2" data-testid="under-minimum">
+                {t('underMinimum', { minutes: least })}
+              </p>
+            )}
             <Field label={t('reason')}>
               <Input
                 value={reason}
@@ -185,7 +196,8 @@ function RequestState({
 }) {
   const t = useTranslations('attendance.extraWork');
   const state = extraWorkState(request);
-  if (state === 'approvedTooLate') return <Badge tone="warning">{t('approvedTooLate')}</Badge>;
+  if (state === 'approvedNotCounting')
+    return <Badge tone="warning">{t('approvedNotCounting')}</Badge>;
   if (state === 'waitingHr') return <Badge tone="neutral">{t('waitingHr')}</Badge>;
   return (
     <Badge tone={request.status === 'approved' ? 'positive' : 'neutral'}>

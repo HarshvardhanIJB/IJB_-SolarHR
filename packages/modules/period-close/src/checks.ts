@@ -1,5 +1,5 @@
-import { and, eq } from '@solarhr/db/orm';
-import { periodCloseOvertime } from '@solarhr/db';
+import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { attendanceDutyRequests, periodCloseOvertime } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
@@ -31,6 +31,7 @@ export type CheckKey =
   | 'requests_pending'
   | 'overtime_pending'
   | 'overtime_no_policy'
+  | 'duty_waiting'
   | 'missing_punches'
   | 'joined_or_left';
 
@@ -72,6 +73,7 @@ export function evaluateChecks(
   issues: readonly Issue[],
   pendingOvertime: readonly { personId: string }[],
   unpriced: readonly { personId: string; date: string }[] = [],
+  waiting: readonly { personId: string; date: string; id: string }[] = [],
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -130,6 +132,18 @@ export function evaluateChecks(
       kind: 'overtime',
     })),
   );
+  // A closed month refuses its approval, so a request still waiting would be lost.
+  add(
+    'duty_waiting',
+    true,
+    waiting.map((w) => ({
+      personId: w.personId,
+      personName: name(w.personId),
+      date: w.date,
+      kind: 'extra_work',
+      refId: w.id,
+    })),
+  );
   add(
     'overtime_no_policy',
     false,
@@ -177,6 +191,29 @@ export function evaluateChecks(
   };
 }
 
+/** Extra-work requests dated in the period that nobody has decided yet (waiting or sent back). */
+async function waitingDutyOf(t: ScopedSession, state: PeriodState) {
+  const ids = state.people.map((x) => x.personId);
+  if (ids.length === 0) return [];
+  return t.tx
+    .select({
+      personId: attendanceDutyRequests.personId,
+      date: attendanceDutyRequests.workDate,
+      id: attendanceDutyRequests.id,
+    })
+    .from(attendanceDutyRequests)
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, t.actor.orgId),
+        inArray(attendanceDutyRequests.personId, ids),
+        inArray(attendanceDutyRequests.status, ['pending', 'sent_back']),
+        gte(attendanceDutyRequests.workDate, state.period.fromDate),
+        lte(attendanceDutyRequests.workDate, state.period.toDate),
+      ),
+    )
+    .orderBy(attendanceDutyRequests.workDate);
+}
+
 async function pendingOvertimeOf(t: ScopedSession, periodId: string) {
   return t.tx
     .select({ personId: periodCloseOvertime.personId })
@@ -206,6 +243,7 @@ export async function runChecks(
     issues,
     await pendingOvertimeOf(t, state.period.id),
     await approvedWithoutPolicy(t, state.period, state.records),
+    await waitingDutyOf(t, state),
   );
   return withCloseItems(t, state, own, reader);
 }

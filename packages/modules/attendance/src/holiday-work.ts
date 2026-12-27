@@ -37,6 +37,8 @@ export interface RaiseClaimInput {
   policy: HolidayWorkPolicy;
   /** The approval beforehand the duty rests on; null where none is asked for. */
   dutyRequestId?: string | null;
+  /** Told when a claim was due and could not be raised. */
+  onUnraisable?: () => void;
   at: Date;
 }
 
@@ -75,7 +77,10 @@ export async function raiseHolidayClaim(
     .select({ userId: people.userId })
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, input.personId)));
-  if (!person?.userId) return null;
+  if (!person?.userId) {
+    input.onUnraisable?.();
+    return null;
+  }
 
   const id = randomUUID();
   try {
@@ -99,7 +104,10 @@ export async function raiseHolidayClaim(
     );
   } catch (error) {
     // No workflow configured yet: the day is still recorded; the claim waits for one.
-    if (error instanceof DomainError) return null;
+    if (error instanceof DomainError) {
+      input.onUnraisable?.();
+      return null;
+    }
     throw error;
   }
   await s.tx.insert(attendanceHolidayClaims).values({

@@ -42,8 +42,8 @@ export function settlementLeave(input: {
 
 /**
  * Of a comp off balance, the days earned while exempt from overtime: each unused credit goes by the
- * day it was earned. Days with no such day of their own (a balance brought in) go by the class on
- * the last working day.
+ * day it was earned (a balance brought in or adjusted by hand: the day it took effect). Should the
+ * balance hold days no credit accounts for, they go by the class on the last working day.
  */
 export function exemptCompOff(input: {
   balanceMilli: number;

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import {
+  approvalAssignments,
   approvalRequests,
+  approvalRequestSteps,
   attendanceDutyRequests,
   attendancePunches,
   orgs,
@@ -147,9 +149,40 @@ export interface CountingDutyRequest {
   minutes: number;
 }
 
+/** Of these requests, those whose current round two different people have approved. */
+async function approvedByTwo(
+  ex: Executor,
+  orgId: string,
+  requestIds: readonly string[],
+): Promise<Set<string>> {
+  if (requestIds.length === 0) return new Set();
+  const rows = await ex
+    .select({ id: approvalRequests.entityId, by: approvalAssignments.actedBy })
+    .from(approvalRequests)
+    .innerJoin(approvalRequestSteps, eq(approvalRequestSteps.requestId, approvalRequests.id))
+    .innerJoin(approvalAssignments, eq(approvalAssignments.requestStepId, approvalRequestSteps.id))
+    .where(
+      and(
+        eq(approvalRequests.orgId, orgId),
+        eq(approvalRequests.entityType, DUTY_REQUEST_ENTITY),
+        inArray(approvalRequests.entityId, [...requestIds]),
+        eq(approvalRequestSteps.round, approvalRequests.round),
+        eq(approvalAssignments.status, 'approved'),
+      ),
+    );
+  const people = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (!row.by) continue;
+    people.set(row.id, (people.get(row.id) ?? new Set()).add(row.by));
+  }
+  return new Set([...people].filter(([, by]) => by.size >= 2).map(([id]) => id));
+}
+
 /**
  * The approvals a day's extra work can rest on, keyed `person|date|kind`: approved before the work
- * began, or raised late and so passed by two people.
+ * began, or late and passed by two different people. Whether it was late was settled when it was
+ * decided, and is not worked out again; the workflow as it is now is not relied on for the second
+ * person.
  */
 export async function countingDutyRequests(
   s: ScopedSession,
@@ -172,23 +205,20 @@ export async function countingDutyRequests(
         lte(attendanceDutyRequests.workDate, to),
       ),
     );
-  if (rows.length === 0) return out;
-  const zone = await timeZoneOf(s.tx, orgId);
-  // Decided on an earlier day, or passed by HR too: no need to know when the work started.
-  const sameDay = rows.filter((r) => !r.late && businessDate(zone, r.decidedAt!) >= r.workDate);
-  const starts = await workStarts(s, sameDay, zone);
-  for (const row of rows) {
-    const late =
-      sameDay.includes(row) && hadBegun(row.decidedAt!, row.workDate, starts.get(keyOf(row)), zone);
-    if (!late) out.set(keyOf(row), { id: row.id, minutes: row.plannedMinutes });
-  }
+  const two = await approvedByTwo(
+    s.tx,
+    orgId,
+    rows.filter((r) => r.late).map((r) => r.id),
+  );
+  for (const row of rows)
+    if (!row.late || two.has(row.id))
+      out.set(keyOf(row), { id: row.id, minutes: row.plannedMinutes });
   return out;
 }
 
 /**
  * A request that can lead nowhere must not stop a new one: one sent back (it is asked again, not
- * resubmitted), and one approved that counts for nothing because punches recorded since show the
- * work had begun before the approval.
+ * resubmitted), and one approved late that two different people did not pass, so counts for nothing.
  */
 async function setAsideForAskingAgain(
   s: ScopedSession,
@@ -260,9 +290,12 @@ export async function requestDuty(
     input.workDate,
   );
   if (!seat) throw new ConflictError('errors.attendance.noSeat');
+  // Nobody is left waiting on a request that could never be passed.
+  if (await isPeriodLocked(s, { personId, date: input.workDate }))
+    throw new ConflictError('errors.attendance.dutyPeriodClosed');
   const key = { personId, workDate: input.workDate, kind: input.kind };
-  const starts = await workStarts(s, [key], zone);
-  const began = hadBegun(at, input.workDate, starts.get(keyOf(key)), zone);
+  const start = (await workStarts(s, [key], zone)).get(keyOf(key));
+  const began = hadBegun(at, input.workDate, start, zone);
   await setAsideForAskingAgain(s, { personId, workDate: input.workDate, kind: input.kind }, at);
   const id = randomUUID();
   const [row] = await s.tx
@@ -278,6 +311,7 @@ export async function requestDuty(
       plannedMinutes: input.plannedMinutes,
       reason: input.reason,
       late: began,
+      workStartAt: start ?? null,
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
     })
@@ -396,8 +430,6 @@ export async function dutyRequestFacts(
   if (!found) return null;
   const row = found.request;
   const zone = await timeZoneOf(s.tx, orgId);
-  const starts = await workStarts(s, [row], zone);
-  const begunBy = (at: Date) => hadBegun(at, row.workDate, starts.get(keyOf(row)), zone);
   const [approval] = await s.tx
     .select({ submittedAt: approvalRequests.submittedAt })
     .from(approvalRequests)
@@ -408,13 +440,18 @@ export async function dutyRequestFacts(
         eq(approvalRequests.entityId, row.id),
       ),
     );
-  const lateness = row.late
-    ? approval?.submittedAt && begunBy(approval.submittedAt)
-      ? 'asked'
-      : 'approved'
-    : row.status === 'pending' && begunBy(options.now ?? clockNow())
-      ? 'would_be'
-      : null;
+  // Undecided, what the next approval would find; decided, what was found then.
+  let lateness: DutyRequestFacts['lateness'] = null;
+  if (row.late) {
+    const asked = approval?.submittedAt;
+    lateness =
+      asked && hadBegun(asked, row.workDate, row.workStartAt ?? undefined, zone)
+        ? 'asked'
+        : 'approved';
+  } else if (row.status === 'pending') {
+    const start = (await workStarts(s, [row], zone)).get(keyOf(row));
+    if (hadBegun(options.now ?? clockNow(), row.workDate, start, zone)) lateness = 'would_be';
+  }
   return {
     workDate: row.workDate,
     duty: row.kind as DutyKind,
@@ -447,12 +484,14 @@ async function beforeDutyApproval(
   if (row.late) return;
   const zone = await timeZoneOf(c.trusted.tx, orgId);
   const starts = await workStarts(c.trusted, [row], zone);
-  if (!hadBegun(c.at, row.workDate, starts.get(keyOf(row)), zone)) return;
+  const start = starts.get(keyOf(row));
+  const late = hadBegun(c.at, row.workDate, start, zone);
+  // What this yes was judged by is kept: a roster corrected afterwards does not judge it again.
   await c.trusted.tx
     .update(attendanceDutyRequests)
-    .set({ late: true })
+    .set({ late, workStartAt: start ?? null })
     .where(eq(attendanceDutyRequests.id, row.id));
-  return { facts: { late: true } };
+  return late ? { facts: { late: true } } : undefined;
 }
 
 async function settle(
@@ -493,12 +532,15 @@ async function onDutyApproved(c: ApprovalOutcomeContext): Promise<void> {
     );
   if (!row) return;
   const at = c.request.decidedAt ?? clockNow();
-  await recomputeDays(c.trusted, {
+  const worked = await recomputeDays(c.trusted, {
     personIds: [row.personId],
     from: row.workDate,
     to: row.workDate,
     now: at,
   });
+  // "Approved" with nothing to show for it would be lost without trace: refused instead.
+  if (worked.skipped > 0) throw new ConflictError('errors.attendance.dutyDayNotWorkedOut');
+  if (worked.unraised > 0) throw new ConflictError('errors.attendance.dutyNoClaim');
   await dutyWasApproved(c.trusted, { personId: row.personId, date: row.workDate }, { now: at });
 }
 

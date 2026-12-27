@@ -30,6 +30,7 @@ CREATE TABLE "attendance_duty_requests" (
 	"reason" text NOT NULL,
 	"status" text DEFAULT 'pending' NOT NULL,
 	"late" boolean DEFAULT false NOT NULL,
+	"work_start_at" timestamp with time zone,
 	"decided_at" timestamp with time zone,
 	"created_by" uuid,
 	"updated_by" uuid,
@@ -53,7 +54,8 @@ CREATE UNIQUE INDEX "person_overtime_classes_pending_uq" ON "person_overtime_cla
 CREATE INDEX "attendance_duty_requests_person_idx" ON "attendance_duty_requests" USING btree ("org_id","person_id","work_date");--> statement-breakpoint
 CREATE UNIQUE INDEX "attendance_duty_requests_open_uq" ON "attendance_duty_requests" USING btree ("org_id","person_id","work_date","kind") WHERE "attendance_duty_requests"."status" in ('pending', 'approved', 'sent_back');--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "person_overtime_classes" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("person_overtime_classes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("person_overtime_classes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "attendance_duty_requests" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_duty_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_duty_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "attendance_duty_requests" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_duty_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_duty_requests"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
+--> statement-breakpoint
 -- A class record is never deleted, starts pending, and once decided never changes: an approval names a
 -- second person, not the one who proposed it.
 REVOKE DELETE, TRUNCATE ON person_overtime_classes FROM solarhr_app;
@@ -113,7 +115,9 @@ BEGIN
   END IF;
   IF OLD.status IN ('rejected', 'withdrawn')
      OR (OLD.status = 'approved'
-         AND (NEW.status <> 'withdrawn' OR NEW.decided_at IS DISTINCT FROM OLD.decided_at)) THEN
+         AND (NEW.status <> 'withdrawn' OR NEW.decided_at IS DISTINCT FROM OLD.decided_at
+              OR NEW.work_start_at IS DISTINCT FROM OLD.work_start_at
+              OR NEW.late IS DISTINCT FROM OLD.late)) THEN
     RAISE EXCEPTION 'attendance_duty_requests: a decided request does not change'
       USING ERRCODE = 'insufficient_privilege';
   END IF;

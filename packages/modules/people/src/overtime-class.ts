@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lte } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, lte, lt, ne } from '@solarhr/db/orm';
 import {
   employmentDetails,
   employments,
@@ -67,7 +67,11 @@ export async function overtimeClassesOn(
   orgId: string,
   personIds: readonly string[],
   date: string,
-  options: { periodTo?: string } = {},
+  options: {
+    periodTo?: string;
+    /** Leave out one record, and whatever was decided after it: the class there was before it. */
+    before?: { id: string; decidedAt: Date | null };
+  } = {},
 ): Promise<Map<string, ClassOn>> {
   const out = new Map<string, ClassOn>();
   if (personIds.length === 0) return out;
@@ -85,6 +89,10 @@ export async function overtimeClassesOn(
         inArray(personOvertimeClasses.personId, [...personIds]),
         eq(personOvertimeClasses.status, 'approved'),
         lte(personOvertimeClasses.effectiveFrom, last),
+        options.before ? ne(personOvertimeClasses.id, options.before.id) : undefined,
+        options.before?.decidedAt
+          ? lt(personOvertimeClasses.decidedAt, options.before.decidedAt)
+          : undefined,
       ),
     )
     .orderBy(desc(personOvertimeClasses.decidedAt), desc(personOvertimeClasses.id));
@@ -314,7 +322,12 @@ export async function overtimeClassFacts(
     .where(and(eq(personOvertimeClasses.orgId, orgId), eq(personOvertimeClasses.id, id)));
   if (!row) return null;
   await personFor(s, row.personId, p['people.profile.read']);
-  const held = await overtimeClassesOn(s.tx, orgId, [row.personId], row.effectiveFrom);
+  // The class there was before this change: as of the day it starts, or for someone joining later
+  // their joining day, and never counting the change itself once it is decided.
+  const held = await overtimeClassesOn(s.tx, orgId, [row.personId], row.effectiveFrom, {
+    periodTo: '9999-12-31',
+    before: { id: row.id, decidedAt: row.decidedAt },
+  });
   return {
     from: held.get(row.personId)?.overtimeClass ?? null,
     to: row.overtimeClass as OvertimeClass,

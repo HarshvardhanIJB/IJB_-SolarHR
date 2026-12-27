@@ -36,6 +36,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'attendance.me.checkIn': (c) =>
     c.attendance.me.checkIn({ idempotencyKey: 'router-check-1', place: 'Router test' }),
   'attendance.duty.mine': (c) => c.attendance.duty.mine(),
+  'attendance.duty.minimum': (c) => c.attendance.duty.minimum({ date: DAY }),
   'attendance.duty.request': (c) =>
     c.attendance.duty.request({
       workDate: DAY,
@@ -120,6 +121,7 @@ const employeeMay = new Set([
   'attendance.me.checkIn',
   // Their own requests, and in the list of unapproved work their own days.
   'attendance.duty.mine',
+  'attendance.duty.minimum',
   'attendance.duty.request',
   'attendance.duty.unapproved',
   // Their own day and photo only: the services refuse anyone else's.

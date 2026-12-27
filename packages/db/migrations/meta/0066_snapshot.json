@@ -1,5 +1,5 @@
 {
-  "id": "8443d00f-23a6-4879-8301-3565390c60dc",
+  "id": "327a0a16-b2cb-41f1-b44c-cb9003d1fa9d",
   "prevId": "076b5669-c219-47df-b755-3c4c515c5cb0",
   "version": "7",
   "dialect": "postgresql",
@@ -23165,6 +23165,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "work_start_at": {
+          "name": "work_start_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "decided_at": {
           "name": "decided_at",

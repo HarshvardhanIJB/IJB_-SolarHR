@@ -13,6 +13,8 @@ import { registerPeopleModule } from '@solarhr/module-people';
 import { PAY_PURPOSE } from './assignments';
 import { exemptionChecks, registerCompensationModule } from './index';
 import type * as Policy from './policy';
+import type * as Validate from './validate';
+import { computeSample } from './validate';
 import { policyBook } from './policy';
 import { createCompStaff, seedCompensationForTest } from './testing';
 
@@ -22,6 +24,11 @@ import { createCompStaff, seedCompensationForTest } from './testing';
 vi.mock('./policy', async (importOriginal) => {
   const real = await importOriginal<typeof Policy>();
   return { ...real, policyBook: vi.fn(real.policyBook) };
+});
+
+vi.mock('./validate', async (importOriginal) => {
+  const real = await importOriginal<typeof Validate>();
+  return { ...real, computeSample: vi.fn(real.computeSample) };
 });
 
 registerOrgModule();
@@ -173,5 +180,14 @@ describe.skipIf(!gate.available)('overtime exemption check (database)', () => {
     await expect(as('hradmin', (s) => exemptionChecks(s))).rejects.toThrow('connection lost');
     expect(logged).toHaveBeenCalledWith(expect.stringContaining(`org=${t.orgId}`));
     logged.mockRestore();
+  });
+
+  it('names a person whose wage was worked out with a line that failed, instead of trusting it', async () => {
+    vi.mocked(computeSample).mockReturnValueOnce({
+      facts: { wageBases: { code_wages: 99_999_999n } },
+      issues: [{ code: 'RULE_ERROR', severity: 'blocking', params: {} }],
+    } as never);
+    const result = await as('hradmin', (s) => exemptionChecks(s));
+    expect(result.notChecked.map((p) => p.why)).toContain('not_worked_out');
   });
 });

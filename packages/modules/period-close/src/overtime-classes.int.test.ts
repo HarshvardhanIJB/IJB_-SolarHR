@@ -110,6 +110,7 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     workDate: string,
     kind: 'overtime' | 'off_day',
     decidedAt: Date,
+    late = false,
   ) =>
     t.client.db.insert(attendanceDutyRequests).values({
       orgId: t.orgId,
@@ -120,6 +121,7 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
       reason: 'Inverter commissioning.',
       status: 'approved',
       decidedAt,
+      late,
     });
 
   beforeAll(async () => {
@@ -161,7 +163,7 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     await day('bala', SUNDAY_ASKED, '15:30');
     // Asha's first long day was approved the evening before; the second only the next morning.
     await approved(fx.persons.asha, PRIOR, 'overtime', at('2026-10-05', '18:00'));
-    await approved(fx.persons.asha, AFTER, 'overtime', at('2026-10-09', '10:00'));
+    await approved(fx.persons.asha, AFTER, 'overtime', at('2026-10-09', '10:00'), true);
     await approved(fx.persons.bala, PRIOR, 'overtime', at('2026-10-05', '18:00'));
     await approved(fx.persons.bala, SUNDAY_ASKED, 'off_day', at('2026-10-02', '18:00'));
     const [period] = await as(hr, (s) =>
@@ -336,6 +338,11 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
       .from(personOvertimeClasses)
       .where(eq(personOvertimeClasses.id, proposed.id));
     expect(row!.status).toBe('approved');
+    // Decided, it still shows what there was before it.
+    expect(await as(admin, (s) => overtimeClassFacts(s, proposed.id))).toMatchObject({
+      from: 'exempt',
+      to: 'eligible',
+    });
   });
 
   it('gives no default class until the company chooses one, then only from that day', async () => {

@@ -4,7 +4,7 @@ import { extraWorkState } from './extra-work-state';
 describe('where a request for extra work stands', () => {
   it('never says approved of one the work cannot rest on', () => {
     expect(extraWorkState({ status: 'approved', waitingFor: null, counts: false })).toBe(
-      'approvedTooLate',
+      'approvedNotCounting',
     );
     expect(extraWorkState({ status: 'approved', waitingFor: null, counts: true })).toBe('status');
   });

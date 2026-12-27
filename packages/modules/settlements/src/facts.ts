@@ -181,7 +181,7 @@ const milliText = (milli: number): string => {
 };
 
 /** `exemptCompOff` for each comp off balance, from the person's credits and classes. */
-async function compOffEarnedExempt(
+export async function compOffEarnedExempt(
   d: ScopedSession,
   personId: string,
   lwd: string,

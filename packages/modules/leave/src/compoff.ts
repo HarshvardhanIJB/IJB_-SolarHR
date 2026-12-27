@@ -1,5 +1,11 @@
-import { and, eq, inArray, isNotNull } from '@solarhr/db/orm';
-import { auditLog, leaveCreditNotices, leaveLedgerEntries, people } from '@solarhr/db';
+import { and, asc, eq, gt, inArray, isNotNull, lte, notExists, or, sql } from '@solarhr/db/orm';
+import {
+  attendanceHolidayClaims,
+  auditLog,
+  leaveCreditNotices,
+  leaveLedgerEntries,
+  people,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   DomainError,
@@ -300,34 +306,81 @@ const BLOCK_WORDS: Record<CompOffBlock, string> = {
   not_credited: 'approved and not credited yet',
 };
 
+/** A claim for comp off with no credit in the ledger. */
+interface Uncredited {
+  id: string;
+  personId: string;
+  workDate: string;
+  status: string;
+  workedMinutes: number;
+}
+
+/**
+ * Every comp off claim waiting or approved for a day up to `due` with no credit, read in pages so that
+ * none is left out however many there are.
+ */
+async function uncreditedClaims(
+  t: ScopedSession,
+  due: string,
+  pageSize: number,
+): Promise<Uncredited[]> {
+  const out: Uncredited[] = [];
+  for (;;) {
+    const last = out.at(-1);
+    const page = await t.tx
+      .select({
+        id: attendanceHolidayClaims.id,
+        personId: attendanceHolidayClaims.personId,
+        workDate: attendanceHolidayClaims.workDate,
+        status: attendanceHolidayClaims.status,
+        workedMinutes: attendanceHolidayClaims.workedMinutes,
+      })
+      .from(attendanceHolidayClaims)
+      .where(
+        and(
+          eq(attendanceHolidayClaims.orgId, t.actor.orgId),
+          eq(attendanceHolidayClaims.outcome, 'comp_off'),
+          inArray(attendanceHolidayClaims.status, ['pending', 'approved']),
+          lte(attendanceHolidayClaims.workDate, due),
+          notExists(
+            t.tx
+              .select({ one: sql`1` })
+              .from(leaveLedgerEntries)
+              .where(
+                and(
+                  eq(leaveLedgerEntries.orgId, t.actor.orgId),
+                  eq(leaveLedgerEntries.sourceType, 'comp_off'),
+                  eq(leaveLedgerEntries.sourceId, attendanceHolidayClaims.id),
+                ),
+              ),
+          ),
+          last
+            ? or(
+                gt(attendanceHolidayClaims.workDate, last.workDate),
+                and(
+                  eq(attendanceHolidayClaims.workDate, last.workDate),
+                  gt(attendanceHolidayClaims.id, last.id),
+                ),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(asc(attendanceHolidayClaims.workDate), asc(attendanceHolidayClaims.id))
+      .limit(pageSize);
+    out.push(...page);
+    if (page.length < pageSize) return out;
+  }
+}
+
 /** Which of the overdue claims cannot be, or were not, credited, and why. */
 async function blocksOf(
   t: ScopedSession,
-  claims: Awaited<ReturnType<typeof holidayWorkClaims>>,
+  claims: readonly Uncredited[],
   today: string,
 ): Promise<Map<string, CompOffBlock>> {
   const out = new Map<string, CompOffBlock>();
   for (const claim of claims) if (claim.status === 'pending') out.set(claim.id, 'not_approved');
-  const approved = claims.filter((c) => c.status === 'approved');
-  if (approved.length === 0) return out;
-  const credited = new Set(
-    (
-      await t.tx
-        .select({ id: leaveLedgerEntries.sourceId })
-        .from(leaveLedgerEntries)
-        .where(
-          and(
-            eq(leaveLedgerEntries.orgId, t.actor.orgId),
-            eq(leaveLedgerEntries.sourceType, 'comp_off'),
-            inArray(
-              leaveLedgerEntries.sourceId,
-              approved.map((c) => c.id),
-            ),
-          ),
-        )
-    ).map((r) => r.id),
-  );
-  const owed = approved.filter((c) => !credited.has(c.id));
+  const owed = claims.filter((c) => c.status === 'approved');
   if (owed.length === 0) return out;
   const type = (await listLeaveTypes(t, { asOf: today })).find(
     (x) => x.category === 'comp_off' && x.version,
@@ -373,7 +426,7 @@ async function blocksOf(
  */
 export async function remindOverdueCompOff(
   s: ScopedSession,
-  options: { now?: Date } = {},
+  options: { now?: Date; pageSize?: number } = {},
 ): Promise<number> {
   if (!hasPermission(s.actor, p['leave.accrual.run'])) throw new AccessDeniedError();
   const t = trustedSession(s);
@@ -381,14 +434,7 @@ export async function remindOverdueCompOff(
   if (compOffCreditDays === null) return 0;
   const today = await orgToday(s, options.now ?? clockNow());
   const due = addDays(today, -compOffCreditDays - 1);
-  // As far back as a claims query may span.
-  const claims = (
-    await holidayWorkClaims(t, {
-      from: addDays(today, -365),
-      to: due,
-      status: ['pending', 'approved'],
-    })
-  ).filter((c) => c.outcome === 'comp_off');
+  const claims = await uncreditedClaims(t, due, options.pageSize ?? 500);
   if (claims.length === 0) return 0;
   const blocks = await blocksOf(t, claims, today);
   if (blocks.size === 0) return 0;

@@ -10,6 +10,7 @@ import {
   periodClosePeriods,
 } from '@solarhr/db';
 import {
+  AccessDeniedError,
   ConflictError,
   NotFoundError,
   defineApprovalEntity,
@@ -610,4 +611,26 @@ export async function overtimeWithoutPolicy(
   return found
     .map((f) => ({ ...f, name: names.get(f.personId) ?? '' }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.date.localeCompare(b.date));
+}
+
+/**
+ * The fewest minutes over that count as overtime for the caller's grade on a date, or null where no
+ * policy says. For the request form: fewer planned minutes count only on a day worked that far over.
+ */
+export async function myOvertimeMinimum(
+  s: ScopedSession,
+  input: { date: string },
+): Promise<{ minutes: number | null }> {
+  if (!s.actor.userId) throw new AccessDeniedError();
+  const t = trustedSession(s);
+  const [person] = await t.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
+  if (!person) return { minutes: null };
+  const directory = await loadDirectory(t, [person.id], input.date, input.date);
+  const seat = directory.seatOf(person.id, input.date);
+  if (!seat) return { minutes: null };
+  const policy = readOvertimePolicy(await policyBook(s), seat.gradeCode, input.date);
+  return { minutes: policy?.minMinutes ?? null };
 }

@@ -11,6 +11,7 @@ import {
   leaveLedgerEntries,
   leaveLossOfPay,
   notifications,
+  people,
   roleAssignments,
   roles,
   users,
@@ -327,6 +328,57 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
         .from(auditLog)
         .where(and(eq(auditLog.action, 'leave.comp_off.overdue'), eq(auditLog.entityId, old!.id)));
       expect(why!.after).toMatchObject({ reason: 'too_old' });
+      await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: null }));
+    });
+  });
+
+  describe('comp off overdue, however many claims there are', () => {
+    it('reads every overdue comp off claim, past a thousand others and a page at a time', async () => {
+      const everyone = await t.client.db
+        .select({ id: people.id })
+        .from(people)
+        .where(eq(people.orgId, t.orgId))
+        .limit(20);
+      const day = (n: number) =>
+        new Date(Date.UTC(2026, 4, 1) + n * 86_400_000).toISOString().slice(0, 10);
+      const claim = (personId: string, workDate: string, outcome: 'comp_off' | 'extra_pay') => ({
+        orgId: t.orgId,
+        personId,
+        workDate,
+        dayKind: 'weekly_off' as const,
+        workedMinutes: 480,
+        outcome,
+        status: 'approved' as const,
+        decidedAt: ist('2026-05-02', '10:00'),
+      });
+      // More than a thousand older claims that are not comp off at all.
+      const others = everyone.flatMap(({ id }) =>
+        Array.from({ length: Math.ceil(1100 / everyone.length) }, (_, n) =>
+          claim(id, day(n), 'extra_pay'),
+        ),
+      );
+      await t.client.db.insert(attendanceHolidayClaims).values(others).onConflictDoNothing();
+      const owed = await t.client.db
+        .insert(attendanceHolidayClaims)
+        .values([0, 1, 2].map((n) => claim(sameerId, day(150 + n), 'comp_off')))
+        .returning({ id: attendanceHolidayClaims.id });
+      await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: 7 }));
+      await h.as(kavita, (s) =>
+        remindOverdueCompOff(s, { now: ist('2026-11-13', '10:00'), pageSize: 2 }),
+      );
+      const reported = await t.client.db
+        .select({ id: auditLog.entityId })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'leave.comp_off.overdue'),
+            inArray(
+              auditLog.entityId,
+              owed.map((c) => c.id),
+            ),
+          ),
+        );
+      expect(reported).toHaveLength(3);
       await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: null }));
     });
   });

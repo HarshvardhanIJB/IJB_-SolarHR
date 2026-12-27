@@ -655,8 +655,10 @@ export const attendanceDutyRequests = pgTable(
     plannedMinutes: integer('planned_minutes').notNull(),
     reason: text('reason').notNull(),
     status: text('status').notNull().default('pending'),
-    /** Raised after the work had begun. */
+    /** Raised, or approved, after the work had begun. */
     late: boolean('late').notNull().default(false),
+    /** When the work started, as known at the last decision; lateness is never worked out again. */
+    workStartAt: timestamp('work_start_at', { withTimezone: true }),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     ...makers(),
     ...timestamps(),

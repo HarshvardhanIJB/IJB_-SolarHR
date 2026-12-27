@@ -23,6 +23,7 @@ export const sumBalance = (lines: readonly LedgerLine[]): number =>
 
 export interface CreditRemainder {
   id: string;
+  /** '9999-12-31' for a credit that never lapses, listed only when asked for. */
   expiresOn: string;
   /** What is left of the credit: not used by a debit and not yet expired by an expiry entry. */
   remainingMilli: number;
@@ -32,7 +33,10 @@ export interface CreditRemainder {
  * The unused part of every credit that lapses. Debits (and negative adjustments) are matched against
  * credits in order of expiry, credits that never lapse last; an expiry entry removes its own credit's rest.
  */
-export function creditRemainders(lines: readonly LedgerLine[]): CreditRemainder[] {
+export function creditRemainders(
+  lines: readonly LedgerLine[],
+  options: { neverLapsing?: boolean } = {},
+): CreditRemainder[] {
   const credits = lines
     .filter(
       (l) =>
@@ -61,10 +65,10 @@ export function creditRemainders(lines: readonly LedgerLine[]): CreditRemainder[
     toUse -= used;
   }
   return credits
-    .filter((c) => c.line.expiresOn !== null)
+    .filter((c) => options.neverLapsing === true || c.line.expiresOn !== null)
     .map((c) => ({
       id: c.line.id,
-      expiresOn: c.line.expiresOn!,
+      expiresOn: c.line.expiresOn ?? '9999-12-31',
       remainingMilli: Math.max(0, c.left),
     }));
 }
