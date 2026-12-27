@@ -345,7 +345,7 @@
     "cannotSend": "The offer cannot be sent yet.",
     "withdraw": "Withdraw offer",
     "withdrawHint": "The candidate is told in the app. This cannot be undone.",
-    "withdrawConfirm": "Withdraw",
+    "withdrawConfirm": "Withdraw offer",
     "requestWithdrawal": "Ask to withdraw",
     "requestWithdrawalHint": "The candidate has accepted, so withdrawing needs approval.",
     "requestWithdrawalConfirm": "Send for approval",

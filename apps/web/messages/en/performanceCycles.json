@@ -105,7 +105,7 @@
     "edit": "Edit",
     "delete": "Delete",
     "deleteTitle": "Delete this template?",
-    "deleteText": "{name} is removed from the cycle.",
+    "deleteText": "This removes {name} from the cycle.",
     "deleteConfirm": "Delete template",
     "deleted": "The template was deleted.",
     "saved": "The template was saved.",

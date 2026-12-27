@@ -186,7 +186,25 @@
     "reopened": "Reopened: compute, check and approve it again",
     "approveRecover": "Recover {days, plural, one {# day} other {# days}} and approve",
     "waiveNotice": "Waive the days",
-    "noticeWaived": "Waived: compute and check it again"
+    "noticeWaived": "Waived: compute and check it again",
+    "confirm": {
+      "sendTitle": "Send the settlement of {name} for checking?",
+      "sendText": "A second payroll person checks it next.",
+      "send": "Send settlement",
+      "verifyTitle": "Verify the settlement of {name}?",
+      "verifyText": "You are saying you have checked the settlement shown on this screen. It then goes for approval.",
+      "verify": "Verify settlement",
+      "approveTitle": "Approve the settlement of {name}?",
+      "approveText": "You are approving the settlement shown on this screen for the payroll run to pay.",
+      "approve": "Approve settlement",
+      "net": "Net amount: {amount}.",
+      "owes": "{name} owes {amount}.",
+      "moved": "The settlement changed while you were confirming. Check it, then try again.",
+      "verifyTextNoAmount": "You are saying you have checked this settlement. It then goes for approval.",
+      "approveTextNoAmount": "You are approving this settlement for the payroll run to pay.",
+      "approveTextNoRun": "You are approving this settlement. No pay run here can pay it.",
+      "recoverText": "This will recover {days, plural, one {# day} other {# days}} and approve: they were counted as notice served and turned out absent."
+    }
   },
   "dialog": {
     "close": "Close",

@@ -235,12 +235,12 @@
     "reason": "Why is it needed?",
     "reasonHint": "At least 10 characters. The approvers read this.",
     "need": {
-      "purpose": "Write what the trip is for (at least 3 letters) to continue.",
+      "purpose": "Write what the trip is for (at least 3 characters) to continue.",
       "legs": "Fill in every leg to continue.",
       "issues": "Fix the problems shown in the route to continue.",
       "returnLeg": "Add a return leg to continue.",
       "back": "Go back and complete the purpose and the route to submit.",
-      "reason": "Give a reason of at least 10 letters to submit.",
+      "reason": "Give a reason of at least 10 characters to submit.",
       "advance": "Bring the advance within its limit to submit."
     }
   },
@@ -388,7 +388,7 @@
     "accepted": "{accepted} accepted of {claimed}",
     "limit": "limit {amount}",
     "edit": "Edit",
-    "remove": "Remove",
+    "remove": "Remove bill",
     "addFirst": "Add a bill",
     "addAnother": "Add another bill",
     "handIn": "Hand in the bills",
@@ -436,7 +436,7 @@
     "approvedFare": "{class} was approved for this trip.",
     "approvedStay": "Approved for this trip in {city}: {amount} a night.",
     "removeTitle": "Remove this bill?",
-    "removeText": "The bill and its file are removed from this trip."
+    "removeText": "This removes the bill and its file from this trip."
   },
   "behalf": {
     "title": "Do it for {name}",

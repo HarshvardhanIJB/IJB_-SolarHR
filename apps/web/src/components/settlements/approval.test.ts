@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en/settlements.json';
-import { approvalOf } from './approval';
+import { approvalOf, confirmedInput } from './approval';
 
 const view = (days: number, decision: string | null = null) => ({
   id: 'invented',
@@ -24,15 +24,24 @@ describe('approving a settlement', () => {
       expect(en.actions[label]).toBeTruthy();
   });
 
-  // The page cannot be clicked here (no browser in these tests), so its source is read. A change to
-  // how it approves, a dialog in front of the button say, must keep both or the recovery is lost.
-  it('is what the page approves with, whatever stands in front of the button', () => {
+  it('is exactly what confirming the approval dialog sends; the other steps send the id', () => {
+    for (const given of [view(3), view(0), view(3, 'waive')])
+      expect(confirmedInput('approve', given)).toEqual(approvalOf(given).input);
+    expect(confirmedInput('approve', view(3))).toEqual({ id: 'invented', recoverNoticeDays: 3 });
+    for (const step of ['send', 'verify'] as const)
+      expect(confirmedInput(step, view(3))).toEqual({ id: 'invented' });
+    expect(en.actions.confirm.recoverText).toBeTruthy();
+  });
+
+  // The web tests have no browser to render and click the page in, so its source is read for the
+  // wiring; the settlements browser chain drives the dialog itself.
+  it('is what the page asks and sends through its confirmation', () => {
     const page = readFileSync(join(import.meta.dirname, 'settlement-page.tsx'), 'utf8');
-    expect(page).toMatch(/mutate\([^;]*?approval\.input/);
+    expect(page).toContain('stages[step].mutate(confirmedInput(step, view))');
     expect(page).toContain('t(approval.label, approval.values)');
-    // Nothing approves with the bare id beside it.
-    expect(page).not.toMatch(/approve\.mutate\(\{/);
-    // Where the page asks first, a change in the days must close what was asked.
-    if (page.includes('useAsk')) expect(page).toMatch(/JSON\.stringify\(\[[^\]]*view\.noticeExtra/);
+    // Nothing approves beside it.
+    expect(page).not.toMatch(/approve\.mutate\(/);
+    // A change in the days closes what was asked.
+    expect(page).toMatch(/const version = JSON\.stringify\(\[[^\]]*view\.noticeExtra/);
   });
 });

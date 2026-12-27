@@ -18,3 +18,10 @@ export function approvalOf(view: {
       }
     : { recover, input: { id: view.id }, label: 'approve' as const, values: { days: 0 } };
 }
+
+export type Step = 'send' | 'verify' | 'approve';
+
+/** What confirming a step sends. Approving carries the number of days shown, from `approvalOf`. */
+export function confirmedInput(step: Step, view: Parameters<typeof approvalOf>[0]) {
+  return step === 'approve' ? approvalOf(view).input : { id: view.id };
+}

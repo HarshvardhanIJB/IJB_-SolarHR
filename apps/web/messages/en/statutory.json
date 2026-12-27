@@ -292,7 +292,7 @@
     "commentLine": "Comment: {comment}",
     "confirm": "Confirm",
     "reject": "Turn down",
-    "withdraw": "Withdraw",
+    "withdraw": "Withdraw record",
     "rejectTitle": "Turn down this record",
     "rejectText": "Say why, so it can be recorded again correctly.",
     "rejectComment": "Reason",
@@ -309,7 +309,7 @@
     "toInbox": "Back to approvals",
     "withdrawTitle": "Withdraw this record?",
     "withdrawText": "It stays in the trail as withdrawn and can be recorded again.",
-    "keepRecord": "Keep it"
+    "keepRecord": "Keep record"
   },
   "registers": {
     "title": "Statutory registers",
@@ -379,7 +379,7 @@
       "owner": "Owner",
       "fallback": "Not set: the fallback role {role} owns it",
       "set": "Set owner",
-      "clear": "Clear",
+      "clear": "Clear owner",
       "typeRole": "A role",
       "typeUser": "A named person",
       "role": "Role",
@@ -388,7 +388,7 @@
       "cleared": "Owner cleared.",
       "clearTitle": "Clear this owner?",
       "clearText": "This removes the rule that makes {owner} the owner for {entity} ({kind}). Where no other rule names an owner, the fallback role {role} owns it.",
-      "keep": "Keep it"
+      "keep": "Keep owner"
     },
     "reminders": {
       "title": "Reminders",
