@@ -78,7 +78,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     };
   }
   // Closed or unknown pages are not for search results.
-  return { title: found.state === 'closed' ? found.title : 'Not found', robots: { index: false } };
+  const t = await getTranslations('hiring.careers');
+  return {
+    title: found.state === 'closed' ? found.title : t('notFoundTitle'),
+    robots: { index: false },
+  };
 }
 
 /** /careers/[slug]: one opening, with its apply link. Closed openings say so, kindly. */

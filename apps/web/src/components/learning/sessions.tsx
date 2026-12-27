@@ -19,6 +19,7 @@ import {
   SheetContent,
   Textarea,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -30,6 +31,7 @@ import { useOrgToday } from '../org-today';
 import { LoadError } from '../load-error';
 import { dayFirst, useErrorText, useRefresh, type SessionDetail } from './hooks';
 import { ErrorBanner, Note, Section, SessionCard } from './parts';
+import { useAsk } from '../use-ask';
 
 function shift(date: string, months: number): string {
   const [y, m] = date.split('-').map(Number) as [number, number, number];
@@ -205,7 +207,15 @@ function SessionSheet({
             </Field>
           ) : (
             <Field label={t('link')} required hint={t('linkHint')}>
-              <Input value={link} maxLength={500} onChange={(e) => setLink(e.target.value)} />
+              <Input
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={link}
+                maxLength={500}
+                onChange={(e) => setLink(e.target.value)}
+              />
             </Field>
           )}
           <Field label={t('seatsLabel')} required>
@@ -299,6 +309,8 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
   const [chosen, setChosen] = useState<string[]>([]);
   const [rating, setRating] = useState('');
   const [comment, setComment] = useState('');
+  const cancelling = useAsk<true>();
+  const unbooking = useAsk<{ personId: string; name: string }>();
   const after = (title: string) => () => {
     void refresh();
     toast({ tone: 'positive', title });
@@ -360,9 +372,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                   <>
                     <Button onClick={() => setEditing(true)}>{t('edit')}</Button>
                     {data.canCancel && (
-                      <Button onClick={() => cancel.mutate({ id: s.id })}>
-                        {t('cancelSession')}
-                      </Button>
+                      <Button onClick={() => cancelling.ask(true)}>{t('cancelSession')}</Button>
                     )}
                   </>
                 ),
@@ -484,7 +494,7 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
                       {row.canWithdraw && (
                         <Button
                           onClick={() =>
-                            withdraw.mutate({ sessionId: s.id, personId: row.personId })
+                            unbooking.ask({ personId: row.personId, name: row.personName })
                           }
                         >
                           {t('withdraw')}
@@ -552,6 +562,26 @@ export function SessionPage({ sessionId }: { sessionId: string }) {
         )}
       </div>
       <SessionSheet open={editing} onOpenChange={setEditing} detail={data} />
+      <ConfirmDialog
+        open={cancelling.asked !== null}
+        onOpenChange={cancelling.onOpenChange}
+        title={t('cancelTitle')}
+        description={t('cancelText')}
+        confirmLabel={t('cancelSession')}
+        cancelLabel={t('keepSession')}
+        destructive
+        onConfirm={() => cancel.mutate({ id: s.id })}
+      />
+      <ConfirmDialog
+        open={unbooking.asked !== null}
+        onOpenChange={unbooking.onOpenChange}
+        title={t('withdrawTitle', { name: unbooking.asked?.name ?? '' })}
+        description={t('withdrawText')}
+        confirmLabel={t('withdraw')}
+        cancelLabel={t('keepBooking')}
+        destructive
+        onConfirm={() => withdraw.mutate({ sessionId: s.id, personId: unbooking.asked!.personId })}
+      />
     </Page>
   );
 }

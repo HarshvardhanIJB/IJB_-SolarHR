@@ -92,7 +92,7 @@
     "release": "Why the notice is shorter",
     "releaseReason": "Reason for the release",
     "comment": "Comment",
-    "commentHint": "Needed to send it back.",
+    "commentHint": "Needed to send it back or reject it.",
     "approve": "Approve",
     "accept": "Accept",
     "sendBack": "Send back",

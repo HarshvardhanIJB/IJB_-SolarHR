@@ -330,6 +330,8 @@ function MappingDialog({
               value={ledger}
               onChange={(e) => setLedger(e.target.value)}
               maxLength={100}
+              spellCheck={false}
+              autoComplete="off"
               data-testid="mapping-ledger"
             />
           </Field>

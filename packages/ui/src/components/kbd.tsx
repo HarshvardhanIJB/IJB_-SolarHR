@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { cn } from '../lib/cn';
-import { formatHotkey } from '../lib/use-hotkey';
+import { formatHotkey, hotkeyParts } from '../lib/use-hotkey';
 
 const platformKeys = new Set(['mod', 'alt', 'shift', 'ctrl']);
 
@@ -19,7 +19,7 @@ export function Kbd({ combo, className }: { combo: string; className?: string | 
           className={cn(
             'num inline-flex h-5 min-w-5 items-center justify-center rounded-xs border border-border bg-surface-2 px-1 text-caption text-text-2',
             // Platform-dependent keys (⌘ vs Ctrl) get a fixed width so hydration never shifts layout.
-            platformKeys.has(combo.split('+')[i]?.toLowerCase() ?? '') && 'w-8',
+            platformKeys.has(hotkeyParts(combo)[i]?.toLowerCase() ?? '') && 'w-8',
           )}
         >
           {k}

@@ -64,8 +64,14 @@ export function SecurityPage() {
     setBusy(row.token);
     try {
       const { error } = await authClient.revokeSession({ token: row.token });
-      if (!error) toast({ title: t('revoked'), tone: 'positive' });
+      toast(
+        error
+          ? { title: t('revokeFailed'), tone: 'negative' }
+          : { title: t('revoked'), tone: 'positive' },
+      );
       await load();
+    } catch {
+      toast({ title: t('revokeFailed'), tone: 'negative' });
     } finally {
       setBusy(null);
     }
@@ -75,8 +81,14 @@ export function SecurityPage() {
     setBusy('others');
     try {
       const { error } = await authClient.revokeOtherSessions();
-      if (!error) toast({ title: t('revokedOthers'), tone: 'positive' });
+      toast(
+        error
+          ? { title: t('revokeFailed'), tone: 'negative' }
+          : { title: t('revokedOthers'), tone: 'positive' },
+      );
       await load();
+    } catch {
+      toast({ title: t('revokeFailed'), tone: 'negative' });
     } finally {
       setBusy(null);
     }
@@ -200,6 +212,7 @@ export function SecurityPage() {
                           loading={busy === row.token}
                           disabled={busy !== null}
                           onClick={() => void revoke(row)}
+                          aria-label={t('revokeDevice', { device: deviceName(row) })}
                         >
                           {t('revoke')}
                         </Button>

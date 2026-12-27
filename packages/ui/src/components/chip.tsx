@@ -26,6 +26,7 @@ export function Chip({
   count,
   className,
   children,
+  onClick,
   ...rest
 }: ChipProps) {
   const t = useUiT();
@@ -33,7 +34,10 @@ export function Chip({
     <button
       type="button"
       aria-pressed={onSelectedChange ? selected : undefined}
-      onClick={() => onSelectedChange?.(!selected)}
+      onClick={(e) => {
+        onClick?.(e);
+        if (!e.defaultPrevented) onSelectedChange?.(!selected);
+      }}
       className={cn(
         'inline-flex h-full items-center gap-1.5 rounded-full pl-3 outline-none focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-3.5',
         onRemove ? 'pr-1' : 'pr-3',

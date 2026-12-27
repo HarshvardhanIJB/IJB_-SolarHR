@@ -18,6 +18,8 @@ export function SitePasswordForm({ next, failed }: { next: string; failed: boole
             type="password"
             autoComplete="current-password"
             autoFocus
+            spellCheck={false}
+            autoCapitalize="none"
             required
           />
         </Field>

@@ -5,6 +5,7 @@ import {
   Banner,
   Button,
   Card,
+  Checkbox,
   Dialog,
   DialogContent,
   EmptyState,
@@ -168,7 +169,13 @@ function LayoutDialog({
           </Field>
           {!layout && (
             <Field label={t('key')} hint={t('keyHint')}>
-              <Input value={key} onChange={(e) => setKey(e.target.value)} maxLength={40} />
+              <Input
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+                maxLength={40}
+                spellCheck={false}
+                autoComplete="off"
+              />
             </Field>
           )}
           {!layout && all.length > 0 && (
@@ -201,10 +208,11 @@ function LayoutDialog({
             />
           </Field>
           {parseError && <Banner tone="negative" title={t('notJson')} />}
-          <label className="flex items-center gap-2 text-callout">
-            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} />
-            {t('activeLabel')}
-          </label>
+          <Checkbox
+            checked={active}
+            onCheckedChange={(v) => setActive(v === true)}
+            label={t('activeLabel')}
+          />
         </div>
       </DialogContent>
     </Dialog>

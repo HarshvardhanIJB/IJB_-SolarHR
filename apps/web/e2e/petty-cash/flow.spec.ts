@@ -3,7 +3,7 @@ import { stampPng } from '@solarhr/module-expenses';
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, hydrated, test } from '../auth/fixtures';
 import { ACCOUNTS_STATE, CUSTODIAN_STATE } from './env';
-import { closePettyDb, openFloat, readIds } from './support';
+import { closePettyDb, fillFloat, openFloat, readIds } from './support';
 
 /*
  * A site office's day told once at the project's width (1440 and 360 px): the custodian confirms the
@@ -152,4 +152,52 @@ test('a day closed short keeps the difference and goes to accounts', async ({ br
     own.getByText('Today is closed. New vouchers can be posted tomorrow.'),
   ).toBeVisible();
   await custodian.close();
+});
+
+test('discarding a voucher draft asks first: Cancel keeps it, Discard drops it', async ({
+  browser,
+}, info) => {
+  test.setTimeout(240_000);
+  // A float of its own: the one above is closed for the day.
+  const own = `EC${info.project.name.endsWith('phone') ? 'P' : 'D'}${info.retry}${Date.now()
+    .toString(36)
+    .slice(-4)
+    .toUpperCase()}`;
+  const made = await openFloat(readIds(), own);
+  await fillFloat(readIds(), made);
+  await closePettyDb();
+
+  const context = await browser.newContext({
+    storageState: CUSTODIAN_STATE,
+    viewport: info.project.use.viewport ?? null,
+  });
+  const page = await as(context, `/staff/petty-cash/${made.floatId}/new`);
+  await page.getByRole('textbox', { name: 'Amount' }).fill('100');
+  await page.getByRole('textbox', { name: 'Paid to' }).fill('Demo Draft Shop');
+  await page.getByRole('textbox', { name: 'Purpose' }).fill('A draft to be discarded');
+  await page.getByRole('combobox', { name: 'Expense category' }).click();
+  await page.getByRole('option').first().click();
+  await page.getByRole('button', { name: 'Save draft' }).click();
+
+  await expect(page.getByTestId('balance')).toHaveText('₹9,150.00');
+  await page.getByRole('tab', { name: /Waiting/ }).click();
+  const draft = page.getByTestId('waiting-draft').filter({ hasText: 'Demo Draft Shop' });
+  await draft.getByRole('link', { name: 'Continue' }).click();
+
+  const discard = page.getByRole('button', { name: 'Discard' });
+  const dialog = page.getByRole('alertdialog', { name: 'Discard this draft?' });
+  await discard.click();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Paid to' })).toHaveValue('Demo Draft Shop');
+  await expect(discard).toBeFocused();
+
+  await discard.click();
+  await dialog.getByRole('button', { name: 'Discard' }).click();
+  await expect(page).toHaveURL(new RegExp(`/staff/petty-cash/${made.floatId}$`));
+  await expect(page.getByTestId('balance')).toHaveText('₹9,150.00');
+  await page.getByRole('tab', { name: /Waiting/ }).click();
+  await expect(draft).toHaveCount(0);
+  await context.close();
 });

@@ -172,7 +172,9 @@
     "duplicateReason": "Why it goes on",
     "duplicateHint": "The approver reads this.",
     "notRupees": "This bill is in {currency}, not rupees: type the amount in rupees.",
-    "readNoKey": "No key is set on this site, so nothing is read. Type it in."
+    "readNoKey": "No key is set on this site, so nothing is read. Type it in.",
+    "discardTitle": "Discard this draft?",
+    "discardText": "The draft is dropped and cannot be posted."
   },
   "dayForm": {
     "title": "Close the day",
@@ -224,7 +226,9 @@
     "signedToast": "Signed",
     "withdraw": "Withdraw the handover",
     "withdrawn": "Handover withdrawn",
-    "receive": "Confirm cash received"
+    "receive": "Confirm cash received",
+    "withdrawTitle": "Withdraw this change?",
+    "withdrawText": "It will not be decided or applied."
   },
   "payment": {
     "title": "Petty cash payment",

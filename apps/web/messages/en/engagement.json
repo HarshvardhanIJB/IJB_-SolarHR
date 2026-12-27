@@ -240,7 +240,13 @@
     "publishTitle": "Publish this survey?",
     "publishBody": "The questions, the audience and whether it is anonymous cannot change afterwards.",
     "published": "The survey is published",
-    "scheduled": "The survey will open on its date"
+    "scheduled": "The survey will open on its date",
+    "pulseTitle": "Replace your questions?",
+    "pulseText": "The pulse questions take the place of every question here.",
+    "pulseConfirm": "Replace",
+    "removeTitle": "Remove question {number}?",
+    "removeText": "Its wording and options are removed.",
+    "removeConfirm": "Remove"
   },
   "record": {
     "close": "Close now",

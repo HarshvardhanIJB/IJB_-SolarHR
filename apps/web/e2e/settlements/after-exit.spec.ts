@@ -190,6 +190,10 @@ test('three other people verify, approve and record the payment; the maker locks
   const hr = await session(browser, baseURL!, APPROVER_STATE);
   await open(maker.page, runPath);
   await maker.page.getByTestId('send').click();
+  await maker.page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Send for checking' })
+    .click();
   await expect(maker.page.getByTestId('run-status')).toHaveText('With the verifier');
 
   await open(ver.page, runPath);
@@ -201,15 +205,21 @@ test('three other people verify, approve and record the payment; the maker locks
     const markAll = ver.page.getByTestId('mark-all');
     if ((await markAll.count()) > 0) {
       await markAll.click();
+      await ver.page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: 'Mark all as looked at' })
+        .click();
       await expect(markAll).toHaveCount(0);
     }
     await ver.page.getByRole('tab', { name: 'Overview' }).click();
   }
   await ver.page.getByTestId('verify').click();
+  await ver.page.getByRole('alertdialog').getByRole('button', { name: 'Pass to approval' }).click();
   await expect(ver.page.getByTestId('run-status')).toHaveText('With the approver');
 
   await open(hr.page, runPath);
   await hr.page.getByTestId('approve').click();
+  await hr.page.getByRole('alertdialog').getByRole('button', { name: 'Approve' }).click();
   await expect(hr.page.getByTestId('run-status')).toHaveText('Approved');
 
   await open(maker.page, runPath);

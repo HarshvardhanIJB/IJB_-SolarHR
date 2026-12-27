@@ -517,6 +517,7 @@
         "invalid_reports_to": "The chosen reporting line is not valid."
       },
       "actions": {
+        "phoneExample": "+91 98765 43210…",
         "reopen": "Reopen",
         "chooseEntity": "Choose entity",
         "leaveBlank": "Leave blank",

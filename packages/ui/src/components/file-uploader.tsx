@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { useEffect, useId, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { matchesAccept } from '../lib/accept';
 import { cn } from '../lib/cn';
 import { usePreset } from '../motion/provider';
 import { useUiT } from '../i18n/use-ui-t';
@@ -30,6 +31,11 @@ export interface FileUploaderProps {
   disabled?: boolean;
   className?: string | undefined;
   compact?: boolean;
+  /**
+   * Accessible name of the browse button where a page has several uploaders, e.g. "Choose file:
+   * employee list". Start it with the button's visible words so voice control still finds it.
+   */
+  browseLabel?: string | undefined;
 }
 
 /** Drop zone + browse + camera. Keyboard: the zone is a button; Enter opens the file picker. */
@@ -43,27 +49,39 @@ export function FileUploader({
   disabled,
   className,
   compact,
+  browseLabel,
 }: FileUploaderProps) {
   const t = useUiT();
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [rejected, setRejected] = useState<string | null>(null);
+
+  const take = (files: File[]) => {
+    setRejected(null);
+    if (files.length) onFiles(files);
+  };
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setOver(false);
     if (disabled) return;
-    const files = [...e.dataTransfer.files];
+    // The picker applies `accept` itself; a drop does not, so it is applied here.
+    const dropped = [...e.dataTransfer.files];
+    const files = dropped.filter((f) => matchesAccept(f, accept));
+    const bad = dropped.filter((f) => !files.includes(f));
     if (files.length) onFiles(multiple ? files : files.slice(0, 1));
+    setRejected(bad.length ? bad.map((f) => f.name).join(', ') : null);
   };
 
   return (
     <div className={cn('flex flex-col gap-2', className)}>
       <div
         onDragOver={(e) => {
+          // Also when disabled: a drop nobody takes makes the browser open the file.
           e.preventDefault();
-          setOver(true);
+          if (!disabled) setOver(true);
         }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
@@ -73,7 +91,7 @@ export function FileUploader({
           over
             ? 'scale-[1.01] border-accent bg-accent-soft'
             : 'border-border-strong bg-surface-2/40',
-          disabled && 'pointer-events-none opacity-50',
+          disabled && 'cursor-not-allowed opacity-50',
         )}
       >
         <span
@@ -93,6 +111,8 @@ export function FileUploader({
             size="sm"
             variant="secondary"
             leading={<ImageUp />}
+            disabled={disabled}
+            aria-label={browseLabel}
             onClick={() => input.current?.click()}
           >
             {t('upload.browse')}
@@ -102,6 +122,7 @@ export function FileUploader({
               size="sm"
               variant="secondary"
               leading={<Camera />}
+              disabled={disabled}
               onClick={() => setCameraOpen(true)}
             >
               {t('upload.camera')}
@@ -112,23 +133,28 @@ export function FileUploader({
           ref={input}
           id={inputId}
           type="file"
-          aria-label={t('upload.browse')}
+          aria-label={browseLabel ?? t('upload.browse')}
           className="sr-only"
           tabIndex={-1}
           accept={accept}
           multiple={multiple}
+          disabled={disabled}
           onChange={(e) => {
-            const files = [...(e.target.files ?? [])];
-            if (files.length) onFiles(files);
+            take([...(e.target.files ?? [])]);
             e.target.value = '';
           }}
         />
       </div>
+      {rejected && (
+        <p role="alert" className="text-callout text-negative-ink">
+          {t('upload.notAccepted', { name: rejected })}
+        </p>
+      )}
       {camera && (
         <CameraCapture
-          open={cameraOpen}
+          open={cameraOpen && !disabled}
           onOpenChange={setCameraOpen}
-          onCapture={(f) => onFiles([f])}
+          onCapture={(f) => take([f])}
         />
       )}
     </div>

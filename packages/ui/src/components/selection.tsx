@@ -25,7 +25,7 @@ export function Switch({ label, description, className, id, ...rest }: SwitchPro
       aria-describedby={field?.describedBy}
       className={cn(
         'group relative inline-flex h-[26px] w-[44px] shrink-0 cursor-pointer items-center rounded-full bg-surface-3 p-0.5 transition-colors duration-200',
-        'data-[state=checked]:bg-positive disabled:cursor-not-allowed disabled:opacity-40',
+        'data-[state=checked]:bg-accent-fill disabled:cursor-not-allowed disabled:opacity-40',
         className,
       )}
       {...rest}
@@ -83,9 +83,9 @@ export function Checkbox({ label, description, className, id, checked, ...rest }
   );
   if (!label) return box;
   return (
-    <div className="flex items-start gap-2.5">
+    <div className="flex items-start">
       <div className="pt-0.5">{box}</div>
-      <label htmlFor={cid} className="cursor-pointer select-none">
+      <label htmlFor={cid} className="cursor-pointer select-none pl-2.5">
         <span className="block text-body">{label}</span>
         {description && <span className="block text-callout text-text-2">{description}</span>}
       </label>
@@ -141,9 +141,9 @@ export function RadioGroup({ options, variant = 'list', className, ...rest }: Ra
           );
         }
         return (
-          <div key={o.value} className="flex items-start gap-2.5">
+          <div key={o.value} className="flex items-start">
             <RadioDot id={id} value={o.value} disabled={o.disabled} />
-            <label htmlFor={id} className="cursor-pointer select-none">
+            <label htmlFor={id} className="cursor-pointer select-none pl-2.5">
               <span className="block text-body">{o.label}</span>
               {o.description && (
                 <span className="block text-callout text-text-2">{o.description}</span>
@@ -179,7 +179,7 @@ function RadioDot({
 
 /* ------------------------------------------------------------------ Slider */
 export interface SliderProps extends ComponentProps<typeof S.Root> {
-  /** Accessible label for each thumb. */
+  /** Accessible label for each thumb. Without it the slider's own `aria-label` names them. */
   thumbLabels?: string[];
   formatValue?: (v: number) => string;
 }
@@ -209,7 +209,7 @@ export function Slider({
       {values.map((v, i) => (
         <S.Thumb
           key={i}
-          aria-label={thumbLabels?.[i]}
+          aria-label={thumbLabels?.[i] ?? rest['aria-label']}
           aria-valuetext={formatValue ? formatValue(v) : undefined}
           className="block size-5 cursor-grab rounded-full border border-border bg-knob shadow-knob transition-transform duration-150 hover:scale-110 active:scale-95 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         />

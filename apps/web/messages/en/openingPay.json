@@ -101,7 +101,13 @@
     "send": "Send for approval",
     "drop": "Drop this file",
     "sent": "Sent for approval",
-    "dropped": "Dropped"
+    "dropped": "Dropped",
+    "more": "{count, plural, one {and # more} other {and # more}}",
+    "moreInFile": "The downloaded file marks them.",
+    "dropTitle": "Drop this file?",
+    "dropText": "The checked figures are not sent for approval. You can upload a file again.",
+    "keep": "Keep it",
+    "moreAtLeast": "{count, plural, one {and at least # more} other {and at least # more}}"
   },
   "batch": {
     "title": "Earlier months, tax year {year}",

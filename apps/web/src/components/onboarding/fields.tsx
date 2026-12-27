@@ -15,7 +15,7 @@ import {
   toast,
 } from '@solarhr/ui';
 import { Plus, Trash2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LoadError } from '../load-error';
 import { useFlow } from './flow';
 import { errorCode, itemTone, useOnboardingError, useT, type ItemStatus } from './hooks';
@@ -190,6 +190,32 @@ export function YesNoField({
   );
 }
 
+/**
+ * A key for each row of an editable list whose rows carry no id of their own, so that removing one
+ * does not hand its focus and state to the next. `drop` and `put` go with a removal and its undo.
+ */
+export function useRowKeys(length: number) {
+  // `next` only goes up, so a removed row's key stays its own until Undo brings it back.
+  const [state, setState] = useState(() => ({
+    keys: Array.from({ length }, (_, i) => i),
+    next: length,
+  }));
+  if (state.keys.length !== length) {
+    const { keys, next } = state;
+    setState({
+      keys: Array.from({ length }, (_, i) => keys[i] ?? next + i - keys.length),
+      next: next + Math.max(0, length - keys.length),
+    });
+  }
+  return {
+    keys: state.keys,
+    drop: (index: number) =>
+      setState((now) => ({ ...now, keys: now.keys.filter((_, i) => i !== index) })),
+    put: (index: number, key: number) =>
+      setState((now) => ({ ...now, keys: now.keys.toSpliced(index, 0, key) })),
+  };
+}
+
 /** A list the person adds rows to and removes rows from, one card per row. */
 export function Repeater<T>({
   rows,
@@ -213,10 +239,34 @@ export function Repeater<T>({
   testId?: string | undefined;
 }) {
   const t = useT('common');
+  const { keys, drop, put } = useRowKeys(rows.length);
+  // The undo button outlives this render: it puts the row back into the list as it is by then.
+  const latest = useRef({ rows, setRows, put });
+  useEffect(() => {
+    latest.current = { rows, setRows, put };
+  });
+  const remove = (index: number) => {
+    const row = rows[index]!;
+    const key = keys[index]!;
+    drop(index);
+    setRows(rows.filter((_, i) => i !== index));
+    toast({
+      title: t('removed', { row: rowLabel(index + 1) }),
+      action: {
+        label: t('undo'),
+        onClick: () => {
+          const now = latest.current;
+          if (now.rows.length >= max) return;
+          now.put(index, key);
+          now.setRows(now.rows.toSpliced(index, 0, row));
+        },
+      },
+    });
+  };
   return (
     <div className="flex flex-col gap-4" data-testid={testId}>
       {rows.map((row, index) => (
-        <Card key={index} padding="md" className="flex flex-col gap-4 bg-surface-2">
+        <Card key={keys[index] ?? index} padding="md" className="flex flex-col gap-4 bg-surface-2">
           <div className="flex items-center justify-between gap-2">
             <p className="text-callout font-medium">{rowLabel(index + 1)}</p>
             {rows.length > minRows && (
@@ -224,7 +274,7 @@ export function Repeater<T>({
                 variant="ghost"
                 size="sm"
                 leading={<Trash2 aria-hidden="true" />}
-                onClick={() => setRows(rows.filter((_, i) => i !== index))}
+                onClick={() => remove(index)}
               >
                 {t('remove')}
               </Button>

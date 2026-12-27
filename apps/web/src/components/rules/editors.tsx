@@ -672,7 +672,7 @@ function FormulaEditor({
         field={field}
       />
       <details className="rounded-control border border-border px-3 py-2">
-        <summary className="cursor-pointer text-callout font-medium outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+        <summary className="cursor-pointer text-callout font-medium outline-none focus-visible:ring-3 focus-visible:ring-accent">
           {t('testPanel')}
         </summary>
         <div className="mt-3">
@@ -823,7 +823,7 @@ function ComponentsEditor({
           : t('noVariables')}
       </p>
       <details className="rounded-control border border-border px-3 py-2">
-        <summary className="cursor-pointer text-callout font-medium outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+        <summary className="cursor-pointer text-callout font-medium outline-none focus-visible:ring-3 focus-visible:ring-accent">
           {t('testPanel')}
         </summary>
         <div className="mt-3">

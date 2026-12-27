@@ -3,7 +3,7 @@
 import { Button, Field, Input } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { authClient } from '../../lib/auth-client';
 import { goTo } from '../../lib/navigation';
 import { authErrorKey, type AuthErrorKey } from '../../lib/auth-errors';
@@ -22,6 +22,11 @@ export function TwoFactorChallenge({ next }: { next: string | null }) {
   const [serverError, setServerError] = useState<AuthErrorKey | null>(null);
   const [pending, setPending] = useState(false);
   const backupRef = useRef<HTMLInputElement>(null);
+  const signInRef = useRef<HTMLAnchorElement>(null);
+  // A sign-in that timed out locks the form: move on to the way back.
+  useEffect(() => {
+    if (serverError === 'twoFactorExpired') signInRef.current?.focus();
+  }, [serverError]);
 
   async function finish(run: () => Promise<{ error: Parameters<typeof authErrorKey>[0] }>) {
     if (pending) return;
@@ -33,6 +38,7 @@ export function TwoFactorChallenge({ next }: { next: string | null }) {
         setServerError(authErrorKey(error));
         setCode('');
         setBoxes((n) => n + 1);
+        backupRef.current?.focus();
         return;
       }
       goTo(next ?? '/staff');
@@ -78,12 +84,15 @@ export function TwoFactorChallenge({ next }: { next: string | null }) {
             onClick={() => {
               setMode(mode === 'app' ? 'backup' : 'app');
               setServerError(null);
+              setBackupError(undefined);
             }}
           >
             {mode === 'app' ? t('useBackup') : t('useApp')}
           </Button>
           <Button asChild variant="link" size="sm" className="self-start">
-            <Link href="/staff/sign-in">{t('backToSignIn')}</Link>
+            <Link ref={signInRef} href="/staff/sign-in">
+              {t('backToSignIn')}
+            </Link>
           </Button>
         </>
       }
@@ -96,7 +105,8 @@ export function TwoFactorChallenge({ next }: { next: string | null }) {
             label={t('codeLabel')}
             autoFocus
             invalid={serverError === 'invalidTotp'}
-            disabled={pending || expired}
+            disabled={expired}
+            busy={pending}
             onChange={setCode}
             onComplete={(value) => void verifyApp(value)}
           />

@@ -17,6 +17,7 @@ import { trpc } from '../../trpc/client';
 import { useErrorText, useLookups, type PositionRow } from '../org/hooks';
 import { OrgSectionNav } from '../org/section-nav';
 import { LoadError } from '../load-error';
+import { RowLink } from '../org/row-link';
 
 type Show = 'approved' | 'filled' | 'open' | 'frozen';
 const shows: Show[] = ['approved', 'filled', 'open', 'frozen'];
@@ -96,7 +97,11 @@ export function HeadcountSeats() {
         enableHiding: false,
         cell: (c) => (
           <span className="block min-w-0">
-            <span className="block truncate font-medium">{c.getValue()}</span>
+            <span className="block truncate font-medium">
+              <RowLink href={`/staff/organisation/positions/${c.row.original.positionId}`}>
+                {c.getValue()}
+              </RowLink>
+            </span>
             <span className="num block truncate text-callout text-text-2">
               {c.row.original.code}
             </span>

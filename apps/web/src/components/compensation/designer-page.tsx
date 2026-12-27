@@ -7,6 +7,7 @@ import {
   Card,
   CardHeader,
   Combobox,
+  ConfirmDialog,
   DatePicker,
   EmptyState,
   Field,
@@ -26,6 +27,7 @@ import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ApprovalPanel } from '../org/approval-panel';
 import { LoadError } from '../load-error';
+import { useAsk } from '../payroll-run/use-ask';
 import { BreakdownPanel } from './breakdown-panel';
 import { NoAccess } from './no-access';
 import { ReportView } from './report-view';
@@ -127,6 +129,7 @@ export function DesignerPage({
   const done = () => {
     void utils.compensation.structures.invalidate();
   };
+  const discarding = useAsk<true>();
   const save = trpc.compensation.structures.saveDraft.useMutation({
     onSuccess: (r) => {
       setSaved(r);
@@ -402,10 +405,20 @@ export function DesignerPage({
               <Button
                 leading={<Trash2 />}
                 loading={discard.isPending}
-                onClick={() => discard.mutate({ versionId })}
+                onClick={() => discarding.ask(true)}
               >
                 {t('discard')}
               </Button>
+              <ConfirmDialog
+                open={discarding.asked !== null}
+                onOpenChange={discarding.onOpenChange}
+                title={t('discardConfirmTitle')}
+                description={t('discardBody')}
+                confirmLabel={t('discard')}
+                cancelLabel={t('keepDraft')}
+                destructive
+                onConfirm={() => discard.mutate({ versionId })}
+              />
             </Card>
           )}
         </div>

@@ -46,7 +46,7 @@ export function MatrixPage() {
           <>
             <Note>{t('legend')}</Note>
             <div
-              className="mt-3 overflow-x-auto rounded-card border border-border"
+              className="mt-3 overflow-x-auto rounded-card border border-border outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
               role="region"
               aria-label={t('title')}
               tabIndex={0}
@@ -54,7 +54,10 @@ export function MatrixPage() {
               <table className="w-full border-collapse text-callout">
                 <thead>
                   <tr className="border-b border-border">
-                    <th scope="col" className="sticky left-0 bg-surface px-3 py-2 text-left">
+                    <th
+                      scope="col"
+                      className="sticky left-0 border-r border-border bg-surface px-3 py-2 text-left"
+                    >
                       {t('person')}
                     </th>
                     {data.columns.map((column) => (
