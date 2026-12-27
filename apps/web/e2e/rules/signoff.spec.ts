@@ -4,35 +4,48 @@ import { newSession } from '../org/session';
 import { pickDate } from './helpers';
 
 /*
- * Sign-off with two people. One changes a Maharashtra LWF value (and so cannot verify it), a second
- * approves it; the reviewer then walks through the unverified fields one at a time. The version
- * becomes verified only when every field is, and the packs list follows.
+ * Sign-off with two people. One makes a draft that changes a Maharashtra LWF value, and so may
+ * verify nothing on that version; a second approves it, then walks through the fields one at a
+ * time. The version becomes verified only when every field is, and the packs list follows.
  */
 
 const progress = (page: Page) => page.getByText(/\d+ of \d+ verified/).first();
+const fieldCode = async (page: Page) =>
+  (await page.locator('header p.font-mono').first().textContent()) ?? '';
 
-/** Verifies what the actor may and skips what they entered; returns the field codes skipped. */
-async function walk(page: Page): Promise<string[]> {
-  const skipped: string[] = [];
+/** Skips round the whole queue of somebody who may verify none of it; returns the field codes. */
+async function refusedFields(page: Page): Promise<string[]> {
+  const refused: string[] = [];
   for (let guard = 0; guard < 20; guard++) {
-    const done = page.getByRole('heading', { name: 'Every value is verified' });
     const verify = page.getByRole('button', { name: 'Verify', exact: true });
-    await expect(done.or(verify)).toBeVisible();
-    if (await done.isVisible()) break;
-    const code = (await page.locator('header p.font-mono').first().textContent()) ?? '';
-    if (await page.getByText('You entered this value').isVisible()) {
-      skipped.push(code);
+    await expect(verify).toBeVisible();
+    const code = await fieldCode(page);
+    if (refused.includes(code)) break;
+    refused.push(code);
+    await expect(page.getByText('Someone else has to verify this one')).toBeVisible();
+    await expect(page.getByLabel('What you checked')).toBeDisabled();
+    await expect(verify).toBeDisabled();
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  }
+  return refused;
+}
+
+/** Verifies every field but `leave`, which stays the only one open. */
+async function verifyAllBut(page: Page, leave: string): Promise<void> {
+  for (let guard = 0; guard < 20; guard++) {
+    const verify = page.getByRole('button', { name: 'Verify', exact: true });
+    await expect(verify).toBeVisible();
+    const code = await fieldCode(page);
+    const before = (await progress(page).textContent()) ?? '';
+    if (code === leave) {
+      if (/6 of 7 verified/.test(before)) return;
       await page.getByRole('button', { name: 'Skip', exact: true }).click();
-      // Every remaining field is the actor's own: stop when skipping goes round in a circle.
-      if (skipped.filter((c) => c === code).length > 1) break;
       continue;
     }
-    const before = (await progress(page).textContent()) ?? '';
     await page.getByLabel('What you checked').fill(`Checked ${code} against the source`);
     await page.keyboard.press('ControlOrMeta+Enter');
     await expect(progress(page)).not.toHaveText(before);
   }
-  return skipped;
 }
 
 test('sign-off: the person who changed a value cannot verify it; the version is verified when every field is', async ({
@@ -69,21 +82,27 @@ test('sign-off: the person who changed a value cannot verify it; the version is 
     });
     await expect(reviewer.page.getByText('Approved by').first()).toBeVisible();
 
-    // --- the editor signs off everything except what they entered
+    // --- the editor made the version, so may verify none of it, the unchanged values included
     await page.goto(`/staff/settings/rules/versions/${versionId}/signoff`);
     await expect(page.getByRole('heading', { name: 'Sign off', level: 1 })).toBeVisible();
     await settle(page);
     await expectNoAxeViolations(page, 'signoff walk');
-    const skipped = await walk(page);
-    expect(skipped).toEqual(expect.arrayContaining(['employee_amount']));
-    await expect(page.getByText(/6 of 7 verified/)).toBeVisible();
+    const refused = await refusedFields(page);
+    expect(refused).toHaveLength(7);
+    expect(refused).toContain('employee_amount');
+    await expect(page.getByText(/0 of 7 verified/)).toBeVisible();
+
+    // --- the second person verifies all but the changed value
+    await reviewer.page.goto(`/staff/settings/rules/versions/${versionId}/signoff`);
+    await verifyAllBut(reviewer.page, 'employee_amount');
+    await expect(reviewer.page.getByText(/6 of 7 verified/)).toBeVisible();
 
     // --- the changed value is not verified yet, so the version is not verified and the pack says so
     await page.goto('/staff/settings/rules?asOf=2030-08-01&state=MH');
     const row = page.getByRole('row', { name: /Labour welfare fund/ });
     await expect(row.getByText('Unverified')).toBeVisible();
 
-    // --- the second person verifies it: now the whole version is verified
+    // --- then the changed value too: now the whole version is verified
     await reviewer.page.goto(`/staff/settings/rules/versions/${versionId}/signoff`);
     await expect(
       reviewer.page

@@ -33,6 +33,7 @@ import { reference as statutory } from '@solarhr/module-statutory/reference';
 import { reference as taxDeclarations } from '@solarhr/module-tax-declarations/reference';
 import { reference as timesheets } from '@solarhr/module-timesheets/reference';
 import { reference as travel } from '@solarhr/module-travel/reference';
+import { reference as vault } from '@solarhr/module-vault/reference';
 
 /**
  * Every module's reference data, in the order of the root `db:seed` script (a test keeps the two
@@ -74,6 +75,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-engagement', reference: engagement },
   { package: '@solarhr/module-learning', reference: learning },
   { package: '@solarhr/module-reports', reference: reports },
+  { package: '@solarhr/module-vault', reference: vault },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

@@ -205,7 +205,7 @@ export function SignoffPage({ versionId }: { versionId: string }) {
               </h2>
               <p className="font-mono text-caption text-text-2">{current.field}</p>
             </div>
-            <ConfidenceBadge confidence={current.confidence} />
+            <ConfidenceBadge confidence={current.confidence} sources={current.sources} />
           </header>
           <div className="min-w-0">
             <ValueView value={current.value} label={current.label ?? current.field} />

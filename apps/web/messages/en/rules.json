@@ -64,6 +64,7 @@
   "confidence": {
     "primary_confirmed": "Primary source confirmed",
     "secondary_only": "Secondary source only",
+    "official_summary": "Confirmed on an official summary",
     "assumed": "Assumed"
   },
   "field": {
@@ -84,10 +85,12 @@
     "opensNew": "(opens in a new tab)",
     "sourceKind": {
       "primary": "Primary document",
+      "official_summary": "Official summary",
       "secondary": "Secondary source",
       "catalogue": "Catalogue or assumption"
     },
     "accessed": "read {date}",
+    "citedForValue": "Cited for this value",
     "noSource": "No source recorded for this value.",
     "toConfirm": "To confirm:",
     "verifiedBy": "Verified by {name} on {date}",
@@ -489,8 +492,8 @@
     "allDoneBody": "This version has no unverified values left.",
     "position": "Value {index} of {count} still open",
     "confirmTitle": "What to confirm",
-    "ownTitle": "You entered this value",
-    "ownBody": "Someone else has to verify it. You can skip it.",
+    "ownTitle": "Someone else has to verify this one",
+    "ownBody": "You entered the value, or created or changed the version. You can skip it.",
     "note": "What you checked",
     "noteHint": "For example the document and clause you compared it with.",
     "optional": "optional",
@@ -644,9 +647,11 @@
       "pinNotFound": "No such run was recorded.",
       "badPeriod": "The period is not valid.",
       "cannotVerifyOwn": "You entered this value, so someone else has to verify it.",
+      "cannotVerifyOwnVersion": "You created or changed this version, so someone else has to verify it.",
       "secondVerifierNeeded": "You verified this shipped value already. A second person has to verify it too.",
       "unverifiedInUse": "Some rules these figures use are not verified yet. Verify them in the rules studio first.",
       "noteRequired": "Write what you checked.",
+      "tooManySources": "A value can list at most ten sources. Remove one first.",
       "verifyApprovedOnly": "Only approved versions are signed off.",
       "alreadyVerified": "That value is already verified.",
       "notVerified": "That value is not verified.",

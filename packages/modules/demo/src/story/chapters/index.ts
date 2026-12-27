@@ -26,6 +26,7 @@ import { statutoryChapter } from './statutory';
 import { taxChapter } from './tax';
 import { timeChapter } from './time';
 import { timesheetsChapter } from './timesheets';
+import { vaultChapter } from './vault';
 
 export type { Chapter } from './shared';
 
@@ -92,6 +93,8 @@ export const CHAPTERS: Chapter[] = [
   leaveRulesChapter,
   // After the joiners: the company's own joining forms (they signed the product's before these).
   joiningKitChapter,
+  // Needs only the people: a checklist, one legal hold and one approved export.
+  vaultChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];
