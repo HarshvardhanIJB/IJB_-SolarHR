@@ -184,6 +184,10 @@
     "offboarding_badDate": "The last working day of this exit cannot be that date: a death is recorded with a day that has come. Send it back for a correct date.",
     "offboarding_badReason": "This kind of exit is not one the final settlement knows, so it cannot be approved. Ask HR to raise it again.",
     "offboarding_movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat. Ask HR to raise it again.",
+    "offers_figuresUnread": "Tick that you have read the figures typed into the letter, then approve.",
+    "offers_figuresNoAccess": "This offer needs an approver who may read its pay figures: you cannot approve it.",
+    "offers_expired": "This offer ran out while it waited, so the new date cannot be approved.",
+    "offers_notOpen": "This offer is no longer open for a longer validity.",
     "offboarding_seatTaken": "Someone was hired into the seat after the last working day. An organisation administrator must move or end that employment before this can be approved.",
     "offboarding_positionClosed": "The position is closed. An organisation administrator must reopen it before this can be approved.",
     "offboarding_endChanged": "The employment end was changed by someone else since. An organisation administrator must correct it first.",
@@ -666,6 +670,10 @@
       "offers_offer_withdrawal": {
         "name": "Offer withdrawal",
         "needs": "{count, plural, one {# offer withdrawal} other {# offer withdrawals}} to decide"
+      },
+      "offers_offer_extension": {
+        "name": "Longer offer validity",
+        "needs": "{count, plural, one {# longer offer validity} other {# longer offer validities}} to decide"
       },
       "joining_conversion": {
         "name": "Conversion to employee",

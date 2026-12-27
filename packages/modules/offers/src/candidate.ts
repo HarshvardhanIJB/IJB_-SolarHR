@@ -1,14 +1,17 @@
 import { z } from 'zod';
-import { and, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, or } from '@solarhr/db/orm';
 import {
   applications,
+  documentVersions,
   jobOpenings,
   locations,
   offerEvents,
+  offerExtensions,
   offers,
   offerVersions,
   orgs,
   signatures,
+  signingRequests,
   type Database,
 } from '@solarhr/db';
 import {
@@ -29,7 +32,9 @@ import { cancelSigning } from './signing';
 import { runOfferAcceptedHooks } from './terms';
 import { addEvent, currentVersion, openPay, type OfferRow, type VersionRow } from './views';
 import { openBreakdown, type StoredBreakdown } from './compute';
-import { CANDIDATE_VISIBLE_STATES, nextState, type OfferState } from './state';
+import { lockSeat, otherOfferOnSeat, seatFilled } from './seat';
+import { CANDIDATE_VISIBLE_STATES, nextState, validUntilOf, type OfferState } from './state';
+import { closeExtensions } from './extensions';
 import { usersWithPermissionIn } from './recipients';
 
 /*
@@ -78,6 +83,8 @@ export interface CandidateOfferView {
   signedAt: string | null;
   /** The candidate's own replies, newest first. */
   replies: { kind: string; at: string }[];
+  /** The date was moved after the offer was sent: the date it first had. */
+  extendedFrom: string | null;
 }
 
 async function myOfferRow(s: ScopedSession, userId: string, offerId: string, lock = false) {
@@ -124,7 +131,7 @@ export async function listMyOffers(db: Database, actor: Actor): Promise<Candidat
       id: r.offer.id,
       state: r.offer.state as OfferState,
       openingTitle: r.title,
-      validUntil: r.version.validUntil,
+      validUntil: validUntilOf(r.version),
       sentAt: r.offer.sentAt?.toISOString() ?? null,
     }));
   });
@@ -193,7 +200,8 @@ export async function getMyOffer(
       department: seat.departmentName,
       location: place ? `${place.name}, ${place.city}` : null,
       joiningDate: version.joiningDate,
-      validUntil: version.validUntil,
+      validUntil: validUntilOf(version),
+      extendedFrom: version.extendedUntil ? version.validUntil : null,
       probationMonths: version.probationMonths,
       noticeDays: version.noticeDays,
       annualPayPaise: annual.toString(),
@@ -201,7 +209,7 @@ export async function getMyOffer(
       breakdown: await openBreakdown(orgId, version.breakdownEnc),
       sentAt: offer.sentAt?.toISOString() ?? null,
       respondedAt: offer.respondedAt?.toISOString() ?? null,
-      canRespond: offer.state === 'sent' && version.validUntil >= today,
+      canRespond: offer.state === 'sent' && validUntilOf(version) >= today,
       hasLetter: version.signingRequestId !== null,
       signedAt,
       replies: replies.map((r) => ({ kind: r.kind, at: r.at.toISOString() })),
@@ -221,7 +229,7 @@ export async function getMyOfferLetter(
   actor: Actor,
   offerId: string,
   deps: DocumentDeps = {},
-): Promise<{ url: string; fileName: string }> {
+): Promise<{ url: string; fileName: string; letterRef: string }> {
   const userId = requireCandidate(actor);
   return withScope(db, actor, async (s) => {
     const offer = await myOfferRow(s, userId, offerId);
@@ -229,7 +237,40 @@ export async function getMyOfferLetter(
       ? await versionById(s, offer.acceptedVersionId)
       : await currentVersion(s, offer);
     if (!version.signingRequestId) throw new NotFoundError();
-    return requestSigningDownload(s, version.signingRequestId, deps);
+    const download = await requestSigningDownload(s, version.signingRequestId, deps);
+    // Sent back on accepting, so a letter issued again since it was opened is not signed unread.
+    return { ...download, letterRef: version.signingRequestId };
+  });
+}
+
+/**
+ * The candidate's own offer that a signing request belongs to, the current one or one an extension
+ * replaced, so the link in an old notice still leads somewhere. Null for anything else.
+ */
+export async function offerForSigningRequest(
+  db: Database,
+  actor: Actor,
+  requestId: string,
+): Promise<{ offerId: string } | null> {
+  const userId = requireCandidate(actor);
+  return withScope(db, actor, async (s) => {
+    const [row] = await s.tx
+      .select({ offerId: offers.id })
+      .from(offers)
+      .innerJoin(offerVersions, eq(offerVersions.offerId, offers.id))
+      .leftJoin(offerExtensions, eq(offerExtensions.versionId, offerVersions.id))
+      .where(
+        and(
+          eq(offers.orgId, actor.orgId),
+          eq(offers.candidateUserId, userId),
+          or(
+            eq(offerVersions.signingRequestId, requestId),
+            eq(offerExtensions.previousSigningRequestId, requestId),
+          ),
+        ),
+      )
+      .limit(1);
+    return row ?? null;
   });
 }
 
@@ -242,6 +283,11 @@ export const acceptInput = z.strictObject({
   /** A drawn signature, as the base64 of a PNG. */
   drawnPng: z.string().max(400_000).nullish(),
   consentAccepted: z.literal(true),
+  /**
+   * What opening the letter returned. Required once the offer has been extended: the letter was
+   * issued again, and only the one that was opened is signed.
+   */
+  letterRef: z.uuid().nullish(),
 });
 export type AcceptInput = z.input<typeof acceptInput>;
 
@@ -264,6 +310,51 @@ async function candidateInfo(s: ScopedSession, offer: OfferRow) {
   return { candidateName: row?.name ?? '', openingTitle: row?.title ?? '' };
 }
 
+/** Why a candidate's yes could not be taken. */
+export type RefusedYes = 'seat_filled' | 'seat_taken';
+
+/**
+ * The candidate said yes and was told to contact HR, so HR hears of it: on the offer's history, in
+ * the audit trail and as a notice. Once for each sending, however often the button is pressed.
+ */
+async function recordRefusedYes(
+  s: ScopedSession,
+  offer: OfferRow,
+  version: VersionRow,
+  reason: RefusedYes,
+): Promise<void> {
+  const [last] = await s.tx
+    .select({ kind: offerEvents.kind })
+    .from(offerEvents)
+    .where(
+      and(eq(offerEvents.offerId, offer.id), inArray(offerEvents.kind, ['sent', 'accept_refused'])),
+    )
+    .orderBy(desc(offerEvents.createdAt))
+    .limit(1);
+  if (last?.kind === 'accept_refused') return;
+  await addEvent(s, {
+    offerId: offer.id,
+    versionId: version.id,
+    kind: 'accept_refused',
+    actorKind: 'candidate',
+    detail: { reason },
+  });
+  await s.audit({
+    action: 'offers.offer.accept_refused',
+    entityType: AUDIT.offer,
+    entityId: offer.id,
+    metadata: { versionNo: version.versionNo, reason },
+  });
+  const info = await candidateInfo(s, offer);
+  await notifyQuietly(
+    trustedSession(s),
+    events.responded,
+    await hrRecipients(s, offer, version),
+    { ...info, answer: 'tried to accept, and the seat is not free. Open the offer' },
+    `/staff/hiring/offers/${offer.applicationId}`,
+  );
+}
+
 /**
  * Accepts the offer with a signature. The candidate is the signer (core's e-sign takes the signer
  * from the session, never from the request); on completion the offer becomes `accepted` and the
@@ -279,13 +370,43 @@ export async function acceptOffer(
   const parsed = acceptInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.offers.invalidResponse');
   const input = parsed.data;
-  return withScope(db, actor, async (s) => {
+  const done = await withScope(db, actor, async (s) => {
     const offer = await myOfferRow(s, userId, input.offerId, true);
     if (offer.state !== 'sent') throw new ConflictError('errors.offers.notOpen');
     const version = await currentVersion(s, offer, { lock: true });
     const today = await orgToday(s.tx, actor.orgId);
-    if (version.validUntil < today) throw new ConflictError('errors.offers.expired');
+    if (validUntilOf(version) < today) throw new ConflictError('errors.offers.expired');
     if (!version.signingRequestId) throw new ConflictError('errors.offers.notOpen');
+    // A second yes for one seat (two offers out, from before sending refused it) and a yes for a seat
+    // somebody will still be in are both refused. The candidate is not told why.
+    await lockSeat(s, offer.positionId);
+    const refused: RefusedYes | null = (await otherOfferOnSeat(s, offer, [
+      'accepted',
+      'withdrawal_pending',
+    ]))
+      ? 'seat_taken'
+      : (await seatFilled(s, offer.positionId, version.joiningDate, today))
+        ? 'seat_filled'
+        : null;
+    if (refused) {
+      // Returned, not thrown: a throw here would take the record for HR back with it.
+      await recordRefusedYes(s, offer, version, refused);
+      return null;
+    }
+    if (version.extensionNo > 0 && !input.letterRef)
+      throw new ConflictError('errors.offers.letterUnread');
+    if (input.letterRef && input.letterRef !== version.signingRequestId)
+      throw new ConflictError('errors.offers.letterReplaced');
+    // What is about to be signed is what was printed from what was approved.
+    if (version.letterSha256) {
+      const [base] = await s.tx
+        .select({ sha256: documentVersions.sha256 })
+        .from(signingRequests)
+        .innerJoin(documentVersions, eq(documentVersions.id, signingRequests.baseVersionId))
+        .where(eq(signingRequests.id, version.signingRequestId));
+      if (base?.sha256 !== version.letterSha256)
+        throw new ConflictError('errors.offers.letterChanged');
+    }
     const signed = await signDocument(
       s,
       {
@@ -306,6 +427,7 @@ export async function acceptOffer(
       .update(offers)
       .set({ state: to, respondedAt: now, acceptedVersionId: version.id })
       .where(eq(offers.id, offer.id));
+    await closeExtensions(s, offer.id);
     await addEvent(s, {
       offerId: offer.id,
       versionId: version.id,
@@ -337,6 +459,8 @@ export async function acceptOffer(
     await runOfferAcceptedHooks(trustedSession(s), accepted, version);
     return { offerId: offer.id, signedAt: now.toISOString() };
   });
+  if (!done) throw new ConflictError('errors.offers.notAvailable');
+  return done;
 }
 
 async function reply(
@@ -367,6 +491,7 @@ async function reply(
       metadata: { versionNo: version.versionNo },
     });
     await cancelSigning(s, offer.id, `The candidate chose: ${kind.replace('_', ' ')}.`);
+    await closeExtensions(s, offer.id);
     const info = await candidateInfo(s, offer);
     await notifyQuietly(
       trustedSession(s),

@@ -6,6 +6,7 @@ import {
   jobOpenings,
   locations,
   offerEvents,
+  offerExtensions,
   offers,
   offerVersions,
   salaryStructures,
@@ -14,6 +15,7 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  ConflictError,
   getFieldCipher,
   hasPermission,
   NotFoundError,
@@ -25,19 +27,23 @@ import {
   AUDIT,
   CURRENT_PAY_PURPOSE,
   OFFER_APPROVAL,
+  OFFER_EXTENSION_APPROVAL,
   OFFER_WITHDRAWAL_APPROVAL,
   PAY_PURPOSE,
   offersPermissions as p,
 } from './permissions';
-import { offersResource, requirePermission, userNames } from './context';
+import { offersResource, requirePermission, sessionToday, userNames } from './context';
 import { changeBasisPoints, openBreakdown, type StoredBreakdown } from './compute';
+import { REVISION_ROUND } from './seat';
 import {
   canTransition,
   EDITABLE_STATES,
   type OfferState,
   type OfferVersionStatus,
   type RangeState,
+  validUntilOf,
 } from './state';
+import { requireFiguresRead } from './figure-reads';
 import { PAY_MASK } from './format';
 
 /*
@@ -56,6 +62,10 @@ export interface VersionView {
   status: OfferVersionStatus;
   joiningDate: string;
   validUntil: string;
+  /** The approved date, when an extension has moved `validUntil` past it. */
+  extendedFrom: string | null;
+  /** HR reworded this version's letter. */
+  reworded: boolean;
   location: { id: string; name: string } | null;
   workState: string | null;
   probationMonths: number | null;
@@ -106,10 +116,25 @@ export interface OfferView {
   sentAt: string | null;
   respondedAt: string | null;
   withdrawReason: string | null;
+  didNotJoin: { on: string; reason: string | null; byName: string | null } | null;
+  /** A revision that no longer holds its seat: what the candidate had was open until this date. */
+  seatReleased: { openUntil: string } | null;
+  /** The candidate tried to accept the copy that is out and could not: HR has something to put right. */
+  acceptRefused: { at: string; reason: 'seat_filled' | 'seat_taken' } | null;
+  /** The latest longer validity asked for, if any. */
+  extension: { toDate: string; status: string; reason: string } | null;
   versions: VersionView[];
   events: EventView[];
-  /** The approval of the current version (or of the withdrawal while it is pending). */
-  approval: { requestId: string; status: string; kind: 'offer' | 'withdrawal' } | null;
+  /** The approval of the current version (or of the withdrawal or extension while pending). */
+  approval: {
+    requestId: string;
+    status: string;
+    kind: 'offer' | 'withdrawal' | 'extension';
+  } | null;
+  /** A pending approval of a letter with typed figures this viewer has not ticked as read. */
+  figuresToRead: boolean;
+  /** The same, for a viewer who may not read them and so cannot approve it. */
+  figuresNoAccess: boolean;
   can: {
     edit: boolean;
     submit: boolean;
@@ -120,6 +145,10 @@ export interface OfferView {
     requestWithdrawal: boolean;
     issueAppointment: boolean;
     reveal: boolean;
+    reword: boolean;
+    extend: boolean;
+    /** Read the letter and its wording before deciding on it. */
+    readWording: boolean;
   };
 }
 
@@ -238,9 +267,9 @@ async function structureLabels(s: ScopedSession, ids: readonly string[]) {
   return new Map(rows.map((r) => [r.id, { code: r.code, name: r.name, versionNo: r.versionNo }]));
 }
 
-/** The approval requests of the offer's versions and of a pending withdrawal, newest per record. */
-async function approvalsFor(s: ScopedSession, offerId: string, versionIds: readonly string[]) {
-  const ids = [offerId, ...versionIds];
+/** The approval requests of the offer, its versions and its extensions, newest per record. */
+async function approvalsFor(s: ScopedSession, offerId: string, recordIds: readonly string[]) {
+  const ids = [offerId, ...recordIds];
   const rows = await s.tx
     .select({
       id: approvalRequests.id,
@@ -253,7 +282,11 @@ async function approvalsFor(s: ScopedSession, offerId: string, versionIds: reado
     .where(
       and(
         eq(approvalRequests.orgId, s.actor.orgId),
-        inArray(approvalRequests.entityType, [OFFER_APPROVAL, OFFER_WITHDRAWAL_APPROVAL]),
+        inArray(approvalRequests.entityType, [
+          OFFER_APPROVAL,
+          OFFER_WITHDRAWAL_APPROVAL,
+          OFFER_EXTENSION_APPROVAL,
+        ]),
         inArray(approvalRequests.entityId, ids),
       ),
     )
@@ -262,6 +295,34 @@ async function approvalsFor(s: ScopedSession, offerId: string, versionIds: reado
   for (const row of rows) byEntity.set(`${row.entityType}:${row.entityId}`, row);
   return byEntity;
 }
+
+/**
+ * What of an event's detail a screen may see, kind by kind. Everything else stays on the record:
+ * the sealed list of figures, the seal and file keys of a printing, approval step ids.
+ */
+const SHOWN_DETAIL: Record<string, readonly string[]> = {
+  version_created: ['versionNo', 'from'],
+  submitted: ['versionNo', 'bandException', 'budgetException'],
+  approved: ['versionNo'],
+  sent: ['versionNo', 'signingReference'],
+  message_refused: ['channel', 'reason'],
+  accepted: ['method'],
+  reminder_sent: ['leadDays'],
+  withdrawn: ['approved'],
+  withdrawal_declined: ['outcome'],
+  extension_requested: ['from', 'to'],
+  extension_approved: ['from', 'to'],
+  extended: ['from', 'to'],
+  extension_failed: ['to'],
+  did_not_join: ['on', 'appointmentsCancelled'],
+  did_not_join_undone: ['reopened', 'markedBy'],
+  figures_read: ['count', 'differing'],
+};
+
+const shownDetail = (kind: string, detail: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(
+    (SHOWN_DETAIL[kind] ?? []).filter((key) => key in detail).map((key) => [key, detail[key]]),
+  );
 
 export async function canActOn(
   s: ScopedSession,
@@ -312,12 +373,22 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
   const names = await userNames(s.tx, orgId, [
     ...versions.map((v) => v.createdBy),
     ...events.map((e) => e.actorId),
+    offer.didNotJoinBy,
   ]);
-  const approvals = await approvalsFor(
-    s,
-    offer.id,
-    versions.map((v) => v.id),
-  );
+  // Only the current version's: one that failed on an earlier letter says nothing about this one.
+  const currentId = versions.find((v) => v.versionNo === offer.currentVersionNo)?.id;
+  const [extension] = currentId
+    ? await s.tx
+        .select()
+        .from(offerExtensions)
+        .where(and(eq(offerExtensions.orgId, orgId), eq(offerExtensions.versionId, currentId)))
+        .orderBy(desc(offerExtensions.createdAt))
+        .limit(1)
+    : [];
+  const approvals = await approvalsFor(s, offer.id, [
+    ...versions.map((v) => v.id),
+    ...(extension ? [extension.id] : []),
+  ]);
   const versionNo = new Map(versions.map((v) => [v.id, v.versionNo]));
 
   const versionViews: VersionView[] = versions.map((v) => {
@@ -327,7 +398,9 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       versionNo: v.versionNo,
       status: v.status as OfferVersionStatus,
       joiningDate: v.joiningDate,
-      validUntil: v.validUntil,
+      validUntil: validUntilOf(v),
+      extendedFrom: v.extendedUntil ? v.validUntil : null,
+      reworded: v.wordingEnc !== null,
       location: v.locationId ? { id: v.locationId, name: placeName.get(v.locationId) ?? '' } : null,
       workState: v.workState,
       probationMonths: v.probationMonths,
@@ -359,12 +432,34 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
   const withdrawal = approvals.get(`${OFFER_WITHDRAWAL_APPROVAL}:${offer.id}`);
   const currentApproval = current ? approvals.get(`${OFFER_APPROVAL}:${current.id}`) : undefined;
   const manage = await canActOn(s, p['offers.offer.manage'], offer);
+  const extending =
+    extension?.status === 'pending'
+      ? approvals.get(`${OFFER_EXTENSION_APPROVAL}:${extension.id}`)
+      : undefined;
+  const reveal = await canActOn(s, revealPermission('salary'), offer);
   const approval =
     state === 'withdrawal_pending' && withdrawal
       ? { requestId: withdrawal.id, status: withdrawal.status, kind: 'withdrawal' as const }
-      : currentApproval
-        ? { requestId: currentApproval.id, status: currentApproval.status, kind: 'offer' as const }
-        : null;
+      : extending
+        ? { requestId: extending.id, status: extending.status, kind: 'extension' as const }
+        : currentApproval
+          ? {
+              requestId: currentApproval.id,
+              status: currentApproval.status,
+              kind: 'offer' as const,
+            }
+          : null;
+
+  // The newest of what gives or takes a revision's hold on its seat (the events are newest first).
+  const hold = events.find((e) =>
+    ['sent', 'revision_requested', 'expired', 'hold_lapsed'].includes(e.kind),
+  );
+  const had =
+    hold?.kind === 'hold_lapsed' && REVISION_ROUND.includes(state)
+      ? versions.find((x) => x.id === hold.versionId)
+      : undefined;
+  const attempt =
+    state === 'sent' ? events.find((e) => ['sent', 'accept_refused'].includes(e.kind)) : undefined;
 
   return {
     id: offer.id,
@@ -383,6 +478,24 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
     sentAt: offer.sentAt?.toISOString() ?? null,
     respondedAt: offer.respondedAt?.toISOString() ?? null,
     withdrawReason: offer.withdrawReason,
+    didNotJoin: offer.didNotJoinOn
+      ? {
+          on: offer.didNotJoinOn,
+          reason: offer.didNotJoinReason,
+          byName: offer.didNotJoinBy ? (names.get(offer.didNotJoinBy) ?? null) : null,
+        }
+      : null,
+    seatReleased: had ? { openUntil: validUntilOf(had) } : null,
+    acceptRefused:
+      attempt?.kind === 'accept_refused'
+        ? {
+            at: attempt.createdAt.toISOString(),
+            reason: attempt.detail['reason'] === 'seat_taken' ? 'seat_taken' : 'seat_filled',
+          }
+        : null,
+    extension: extension
+      ? { toDate: extension.toDate, status: extension.status, reason: extension.reason }
+      : null,
     versions: versionViews.reverse(),
     events: events.map((e) => ({
       id: e.id,
@@ -391,10 +504,11 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       actorName: e.actorId ? (names.get(e.actorId) ?? null) : null,
       actorKind: e.actorKind,
       note: e.note,
-      detail: e.detail,
+      detail: shownDetail(e.kind, e.detail),
       at: e.createdAt.toISOString(),
     })),
     approval,
+    ...(await figureGate(s, approval, current, extension)),
     can: {
       edit: manage && EDITABLE_STATES.includes(state),
       submit: manage && state === 'draft' && current?.status === 'draft',
@@ -405,9 +519,40 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       requestWithdrawal: manage && canTransition(state, 'request_withdrawal'),
       issueAppointment:
         state === 'accepted' && (await canActOn(s, p['offers.appointment.issue'], offer)),
-      reveal: await canActOn(s, revealPermission('salary'), offer),
+      reveal,
+      reword: manage && state === 'draft' && current?.status === 'draft',
+      extend:
+        manage &&
+        state === 'sent' &&
+        current !== undefined &&
+        validUntilOf(current) >= (await sessionToday(s)) &&
+        !['pending', 'approved', 'rendering'].includes(extension?.status ?? ''),
+      readWording: manage || reveal,
     },
   };
+}
+
+/** Only a yes or no: what the figures are is read through `getOfferWording`, which is logged. */
+async function figureGate(
+  s: ScopedSession,
+  approval: OfferView['approval'],
+  current: VersionRow | undefined,
+  extension: { id: string; toDate: string } | undefined,
+): Promise<{ figuresToRead: boolean; figuresNoAccess: boolean }> {
+  const clear = { figuresToRead: false, figuresNoAccess: false };
+  if (approval?.status !== 'pending' || approval.kind === 'withdrawal' || !current) return clear;
+  if (!current.wordingEnc) return clear;
+  const waiting = approval.kind === 'extension' ? (extension ?? null) : null;
+  try {
+    await requireFiguresRead(s, current, s, waiting);
+    return clear;
+  } catch (error) {
+    if (error instanceof ConflictError && error.code === 'errors.offers.figuresUnread')
+      return { ...clear, figuresToRead: true };
+    if (error instanceof AccessDeniedError && error.code === 'errors.offers.figuresNoAccess')
+      return { ...clear, figuresNoAccess: true };
+    throw error;
+  }
 }
 
 export async function getOfferById(s: ScopedSession, offerId: string): Promise<OfferView> {
@@ -549,7 +694,7 @@ export async function listOffers(
     gradeCode: r.gradeCode,
     state: r.offer.state as OfferState,
     versionNo: r.version.versionNo,
-    validUntil: r.version.validUntil,
+    validUntil: validUntilOf(r.version),
     joiningDate: r.version.joiningDate,
     bandState: r.version.bandState as RangeState,
     budgetState: r.version.budgetState as RangeState,

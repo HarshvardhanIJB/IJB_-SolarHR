@@ -1,8 +1,9 @@
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNotNull, or, sql } from '@solarhr/db/orm';
 import {
   applications,
   jobOpenings,
   offerEvents,
+  offerExtensions,
   offerReminders,
   offers,
   offerSettings,
@@ -15,7 +16,9 @@ import { AUDIT, OFFER_MESSAGE_KEYS } from './permissions';
 import { orgToday } from './context';
 import { messageCandidate, notifyQuietly, offerEvents as events, offerLink } from './notify';
 import { cancelSigning } from './signing';
-import { isExpired, nextState, remindersDue, type OfferState } from './state';
+import { isExpired, nextState, remindersDue, validUntilOf, type OfferState } from './state';
+import { closeExtensions } from './extensions';
+import { beingRevised, REVISION_ROUND } from './seat';
 import { addEvent } from './views';
 import { usersWithPermissionIn } from './recipients';
 
@@ -50,7 +53,15 @@ export async function runOfferSweep(
     const open = await db
       .select({ id: offers.id, state: offers.state })
       .from(offers)
-      .where(and(eq(offers.orgId, orgId), inArray(offers.state, ['sent', 'revision_requested'])));
+      .where(
+        and(
+          eq(offers.orgId, orgId),
+          or(
+            inArray(offers.state, ['sent', 'revision_requested']),
+            and(inArray(offers.state, REVISION_ROUND), beingRevised),
+          ),
+        ),
+      );
     const leads = await leadsOf(db, orgId);
     for (const row of open) {
       try {
@@ -61,8 +72,12 @@ export async function runOfferSweep(
             .from(offers)
             .where(eq(offers.id, row.id))
             .for('update');
-          if (!offer || !['sent', 'revision_requested'].includes(offer.state))
+          if (!offer) return 'none' as const;
+          if (REVISION_ROUND.includes(offer.state as OfferState)) {
+            await releaseLapsedHold(s, offer.id, today);
             return 'none' as const;
+          }
+          if (!['sent', 'revision_requested'].includes(offer.state)) return 'none' as const;
           const [version] = await s.tx
             .select()
             .from(offerVersions)
@@ -73,7 +88,20 @@ export async function runOfferSweep(
               ),
             );
           if (!version) return 'none' as const;
-          if (isExpired(version.validUntil, today)) {
+          const validUntil = validUntilOf(version);
+          if (isExpired(validUntil, today)) {
+            // A longer validity already approved is being printed: it decides, not the old date.
+            const [coming] = await s.tx
+              .select({ to: offerExtensions.toDate })
+              .from(offerExtensions)
+              .where(
+                and(
+                  eq(offerExtensions.offerId, offer.id),
+                  inArray(offerExtensions.status, ['approved', 'rendering']),
+                ),
+              );
+            if (offer.state === 'sent' && coming && !isExpired(coming.to, today))
+              return 'none' as const;
             const to = nextState(offer.state as OfferState, 'expire')!;
             await s.tx
               .update(offers)
@@ -91,9 +119,10 @@ export async function runOfferSweep(
               entityId: offer.id,
               before: { state: offer.state },
               after: { state: to },
-              metadata: { versionNo: version.versionNo, validUntil: version.validUntil },
+              metadata: { versionNo: version.versionNo, validUntil },
             });
             await cancelSigning(s, offer.id, 'The offer passed its validity date.');
+            await closeExtensions(s, offer.id);
             const info = await nameAndTitle(s, offer.applicationId);
             await notifyQuietly(
               s,
@@ -113,9 +142,14 @@ export async function runOfferSweep(
             await s.tx
               .select({ lead: offerReminders.leadDays })
               .from(offerReminders)
-              .where(eq(offerReminders.versionId, version.id))
+              .where(
+                and(
+                  eq(offerReminders.versionId, version.id),
+                  eq(offerReminders.extensionNo, version.extensionNo),
+                ),
+              )
           ).map((r) => r.lead);
-          const plan = remindersDue({ validUntil: version.validUntil, today, leads, handled });
+          const plan = remindersDue({ validUntil, today, leads, handled });
           if (plan.handle.length === 0) return 'none' as const;
           for (const lead of plan.handle) {
             await s.tx
@@ -125,6 +159,7 @@ export async function runOfferSweep(
                 offerId: offer.id,
                 versionId: version.id,
                 leadDays: lead,
+                extensionNo: version.extensionNo,
                 sent: lead === plan.send,
                 handledOn: today,
               })
@@ -158,11 +193,41 @@ export async function runOfferSweep(
         if (outcome === 'reminded') result.reminded += 1;
       } catch (error) {
         result.errors += 1;
-        console.warn(`[offers] sweep failed for an offer: ${(error as Error).name}`);
+        console.warn(
+          `[offers] sweep failed for offer ${row.id}: ${(error as Error).name} ${(error as { code?: string }).code ?? ''}`,
+        );
       }
     }
   }
   return result;
+}
+
+/**
+ * A revision of an offer that has been out keeps its seat only as long as what the candidate had was
+ * open: after that the seat is free, and HR's revision carries on as it was.
+ */
+async function releaseLapsedHold(s: ScopedSession, offerId: string, today: string): Promise<void> {
+  const [held] = await s.tx
+    .select({ id: offers.id })
+    .from(offers)
+    .where(and(eq(offers.id, offerId), beingRevised));
+  if (!held) return;
+  const [had] = await s.tx
+    .select()
+    .from(offerVersions)
+    .where(and(eq(offerVersions.offerId, offerId), isNotNull(offerVersions.sentAt)))
+    .orderBy(desc(offerVersions.versionNo))
+    .limit(1);
+  if (!had) return;
+  const validUntil = validUntilOf(had);
+  if (!isExpired(validUntil, today)) return;
+  await addEvent(s, { offerId, versionId: had.id, kind: 'hold_lapsed', actorKind: 'system' });
+  await s.audit({
+    action: 'offers.offer.hold_lapsed',
+    entityType: AUDIT.offer,
+    entityId: offerId,
+    metadata: { versionNo: had.versionNo, validUntil },
+  });
 }
 
 async function nameAndTitle(s: ScopedSession, applicationId: string) {

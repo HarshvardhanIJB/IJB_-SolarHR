@@ -22,6 +22,7 @@ import {
   listMyAcknowledgements,
   listMyTasks,
   markDidNotJoin,
+  undoMarkDidNotJoin,
   markTaskNotNeeded,
   openAcknowledgement,
   planTemplateInput,
@@ -327,6 +328,11 @@ export const joining = router({
     .input(z.object({ joiningId: id, reason }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => markDidNotJoin(s, input.joiningId, { reason: input.reason })),
+    ),
+  undoDidNotJoin: authedProcedure
+    .input(z.object({ joiningId: id, reason }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => undoMarkDidNotJoin(s, input.joiningId, { reason: input.reason })),
     ),
   arrangements: authedProcedure
     .input(z.object({ joiningId: id }).extend(arrangementsInput.shape))

@@ -15,6 +15,7 @@ import {
   taskDueDate,
   taskProgress,
   welcomeIsOpen,
+  withinUndoWindow,
   type ConversionInput,
 } from './logic';
 
@@ -228,5 +229,17 @@ describe('the instant of a wall-clock time in the organisation zone', () => {
     expect(instantInZone('2030-07-15', '09:00', 'America/New_York').toISOString()).toBe(
       '2030-07-15T13:00:00.000Z',
     );
+  });
+});
+
+describe('the window for undoing "did not join"', () => {
+  // 2027-01-01 is a Friday; Saturday and Sunday off here.
+  const weekend = (date: string) => ['2027-01-02', '2027-01-03'].includes(date);
+
+  it('runs to the next working day, over the days off between', () => {
+    for (const today of ['2027-01-01', '2027-01-03', '2027-01-04'])
+      expect(withinUndoWindow('2027-01-01', today, weekend), today).toBe(true);
+    expect(withinUndoWindow('2027-01-01', '2027-01-05', weekend)).toBe(false);
+    expect(withinUndoWindow('2027-01-04', '2027-01-06', weekend)).toBe(false);
   });
 });

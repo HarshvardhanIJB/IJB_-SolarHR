@@ -19,6 +19,7 @@ import {
   formatMoney,
   toast,
 } from '@solarhr/ui';
+import { addDays } from '@solarhr/module-offers/client';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -35,6 +36,7 @@ import {
   type Proposal,
   type Workspace,
 } from './hooks';
+import { WordingEditor, type UnsavedWording } from './wording-editor';
 
 /** Waits for the value to stop changing before it is used (the live checks run once typing pauses). */
 function useDebounced<T>(value: T, ms: number): T {
@@ -100,6 +102,10 @@ export function ProposalBuilder({
   const [tab, setTab] = useState('breakdown');
   const [returned, setReturned] = useState<string | null>(null);
   const [newVersion, setNewVersion] = useState(false);
+  // Counts saved rewordings, so the checks and the preview are asked again.
+  const [wordingRevision, setWordingRevision] = useState(0);
+  const [wordingDirty, setWordingDirty] = useState(false);
+  const unsavedWording = useRef<UnsavedWording | null>(null);
 
   const load = trpc.offers.draft.load.useMutation();
   const loaded = useRef(false);
@@ -151,7 +157,7 @@ export function ProposalBuilder({
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the mutation object is stable enough; run on settled input
-  }, [ready, settled, applicationId]);
+  }, [ready, settled, applicationId, wordingRevision]);
   useEffect(() => {
     if (!ready || !settled || tab !== 'letter') return;
     preview.mutate(
@@ -159,7 +165,7 @@ export function ProposalBuilder({
       { onSuccess: (result) => setHtml(result.html), onError: () => setHtml(null) },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready, settled, tab, applicationId]);
+  }, [ready, settled, tab, applicationId, wordingRevision]);
 
   const save = trpc.offers.draft.save.useMutation();
   const submit = trpc.offers.draft.submit.useMutation();
@@ -241,7 +247,14 @@ export function ProposalBuilder({
                 <DatePicker value={joining} onValueChange={setJoining} min={today} />
               </Field>
               <Field label={t('validUntil')} required hint={t('validUntilHint')}>
-                <DatePicker value={validUntil} onValueChange={setValidUntil} min={today} />
+                <DatePicker
+                  value={validUntil}
+                  onValueChange={setValidUntil}
+                  min={today}
+                  {...(workspace.maxValidityDays
+                    ? { max: addDays(today, workspace.maxValidityDays) }
+                    : {})}
+                />
               </Field>
               <Field label={t('location')} className="sm:col-span-2">
                 <Select
@@ -388,6 +401,7 @@ export function ProposalBuilder({
             items={[
               { value: 'breakdown', label: t('tabs.breakdown') },
               { value: 'letter', label: t('tabs.letter') },
+              { value: 'wording', label: t('tabs.wording') },
               { value: 'compare', label: t('tabs.compare') },
             ]}
             value={tab}
@@ -418,6 +432,20 @@ export function ProposalBuilder({
                 )}
               </Card>
             </TabPanel>
+            <TabPanel value="wording">
+              <Card>
+                {offer?.can.reword ? (
+                  <WordingEditor
+                    applicationId={applicationId}
+                    onSaved={() => setWordingRevision((n) => n + 1)}
+                    unsaved={unsavedWording}
+                    onDirty={setWordingDirty}
+                  />
+                ) : (
+                  <p className="text-callout text-text-2">{t('wordingNeedsDraft')}</p>
+                )}
+              </Card>
+            </TabPanel>
             <TabPanel value="compare">
               <Card data-testid="offer-compare">
                 <ComparisonView ev={ev} canCompare={workspace.canCompare} />
@@ -432,10 +460,16 @@ export function ProposalBuilder({
           className="min-w-0 flex-1 truncate text-callout text-text-2 max-sm:sr-only"
           role="status"
         >
-          {stale ? t('checking') : problems.length > 0 ? t('cannotSubmit') : t('readyToSubmit')}
+          {wordingDirty
+            ? t('wordingUnsaved')
+            : stale
+              ? t('checking')
+              : problems.length > 0
+                ? t('cannotSubmit')
+                : t('readyToSubmit')}
         </span>
         <Button
-          disabled={!canSave}
+          disabled={!canSave || wordingDirty}
           loading={save.isPending && !submit.isPending}
           onClick={() => void finish(false)}
         >
@@ -443,7 +477,7 @@ export function ProposalBuilder({
         </Button>
         <Button
           variant="primary"
-          disabled={!canSave || stale || problems.length > 0}
+          disabled={!canSave || stale || problems.length > 0 || wordingDirty}
           loading={submit.isPending}
           onClick={() => void finish(true)}
           data-testid="submit-offer"
