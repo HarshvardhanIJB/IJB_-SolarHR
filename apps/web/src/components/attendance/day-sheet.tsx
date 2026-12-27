@@ -12,11 +12,13 @@ import {
   toast,
   type TimelineItem,
 } from '@solarhr/ui';
-import { Eye } from 'lucide-react';
+import { Eye, MapPin } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { ClosedBadge, useClosedDays } from '../period-close/closed-mark';
+import { CheckInPhotoButton } from './check-in-photo';
+import { PlacesView } from './places-view';
 import { RegularisationForm } from './regularisation-form';
 import {
   FLAG_TONE,
@@ -28,6 +30,7 @@ import {
   useErrorText,
   useFocusReturn,
   type DayDetail,
+  type SiteDay,
 } from './hooks';
 import { LoadError } from '../load-error';
 
@@ -46,11 +49,14 @@ export function DaySheet({
   onClose: () => void;
 }) {
   const t = useTranslations('attendance.day');
+  const tp = useTranslations('attendance.places');
   const locale = useLocale();
   const clock = useClock();
   const errorText = useErrorText();
   const detail = trpc.attendance.day.get.useQuery({ personId, date }, { retry: false });
   const selfie = trpc.attendance.selfie.view.useMutation();
+  const places = trpc.attendance.places.day.useMutation();
+  const [where, setWhere] = useState<SiteDay['people'][number]['events'] | null>(null);
   const [asking, setAsking] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   // A day in a closed period is frozen (period close): nothing here can change it.
@@ -64,7 +70,7 @@ export function DaySheet({
   const tz = clock.timeZone;
   const d = detail.data;
 
-  const items: TimelineItem[] = (d?.punches ?? []).map((p) => ({
+  const punchItems: TimelineItem[] = (d?.punches ?? []).map((p) => ({
     id: p.id,
     title: t(p.direction === 'in' ? 'in' : 'out'),
     time: formatClock(p.at, tz),
@@ -98,6 +104,24 @@ export function DaySheet({
       </span>
     ),
   }));
+
+  // The person's own check-ins sit beside the punches, in the order they happened.
+  const items: TimelineItem[] = [
+    ...punchItems,
+    ...(d?.checkIns ?? []).map((c): TimelineItem => ({
+      id: c.id,
+      title: c.place ?? t('checkIn'),
+      time: formatClock(c.at, tz),
+      dateTime: c.at,
+      tone: 'neutral',
+      body: (
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="break-words">{[t('checkIn'), c.note].filter(Boolean).join(' · ')}</span>
+          {c.hasPhoto && <CheckInPhotoButton checkInId={c.id} />}
+        </span>
+      ),
+    })),
+  ].sort((a, b) => (a.dateTime ?? '').localeCompare(b.dateTime ?? ''));
 
   const record = d?.record;
   return (
@@ -191,6 +215,34 @@ export function DaySheet({
                 <Timeline items={items} />
               ) : (
                 <p className="text-callout text-text-2">{t('noPunches')}</p>
+              )}
+              {d.canViewLocations && where === null && (
+                <Button
+                  size="sm"
+                  className="mt-3"
+                  leading={<MapPin />}
+                  loading={places.isPending}
+                  data-testid="show-where"
+                  onClick={async () => {
+                    setFailure(null);
+                    try {
+                      setWhere((await places.mutateAsync({ personId, date })).events);
+                    } catch (error) {
+                      setFailure(errorText(error));
+                    }
+                  }}
+                >
+                  {tp('showDay')}
+                </Button>
+              )}
+              {where !== null && (
+                <div className="mt-4">
+                  {where.length === 0 ? (
+                    <p className="text-callout text-text-2">{tp('noEvents')}</p>
+                  ) : (
+                    <PlacesView rows={where.map((event) => ({ event }))} timeZone={tz} />
+                  )}
+                </div>
               )}
             </section>
 

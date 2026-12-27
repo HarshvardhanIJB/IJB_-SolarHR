@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { stampPng } from '@solarhr/module-expenses';
 import type { BrowserContext, Page } from '@playwright/test';
 import { expect, hydrated, test } from '../auth/fixtures';
 import { ACCOUNTS_STATE, CUSTODIAN_STATE } from './env';
@@ -67,7 +68,7 @@ test('the custodian receives the cash and posts a voucher with a bill', async ({
   await page.getByTestId('attach-bill').setInputFiles({
     name: 'bill.png',
     mimeType: 'image/png',
-    buffer: Buffer.concat([PNG, randomBytes(16)]),
+    buffer: stampPng(PNG, randomBytes(16).toString('hex')),
   });
   await expect(page.getByTestId('bill-attached')).toBeVisible();
   // Posting by keyboard.

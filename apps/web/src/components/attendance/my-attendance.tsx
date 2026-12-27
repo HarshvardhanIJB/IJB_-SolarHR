@@ -19,6 +19,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { CheckInCard } from './check-in-card';
 import { DaySheet } from './day-sheet';
 import { STATUS_TINT, monthOf, useAccess, useClock, useErrorText } from './hooks';
 import { PunchCard } from './punch-card';
@@ -96,7 +97,12 @@ export function MyAttendance() {
         />
       ) : (
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
-          {access.punch && <PunchCard />}
+          {access.punch && (
+            <div className="flex min-w-0 flex-col gap-6">
+              <PunchCard />
+              <CheckInCard />
+            </div>
+          )}
           <div className="flex min-w-0 flex-col gap-5">
             {data.isError && <LoadError query={data} title={errorText(data.error)} />}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

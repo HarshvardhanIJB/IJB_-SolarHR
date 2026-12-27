@@ -215,6 +215,8 @@ export const expenseBills = pgTable(
     sgstPaise: paise('sgst_paise'),
     igstPaise: paise('igst_paise'),
     cessPaise: paise('cess_paise'),
+    /** Why this bill goes on although it looks claimed before (required to submit then). */
+    duplicateReason: text('duplicate_reason'),
     /** Where each field's value came from: `{ field: { source: 'typed' | 'extracted', by?, at?, confidence? } }`. */
     fieldSources: jsonb('field_sources')
       .$type<Record<string, { source: string; by?: string; at?: string; confidence?: number }>>()
@@ -247,6 +249,11 @@ export const expenseBills = pgTable(
     unique('expense_bills_line_uq').on(t.claimId, t.lineNo),
     index('expense_bills_person_day_idx').on(t.orgId, t.personId, t.billDate),
     index('expense_bills_claim_idx').on(t.orgId, t.claimId),
+    // A bill number with its punctuation and case taken out, as duplicates are looked for.
+    index('expense_bills_number_key_idx').on(
+      t.orgId,
+      sql`lower(regexp_replace(${t.billNumber}, '[^[:alnum:]]+', '', 'g'))`,
+    ),
     check('expense_bills_amount_ck', sql`${t.amountPaise} > 0`),
     check('expense_bills_line_ck', sql`${t.lineStatus} in (${list(EXPENSE_LINE_STATUS_VALUES)})`),
     check(

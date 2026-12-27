@@ -6,6 +6,7 @@ export * from './constants';
 export * from './pure/day-codes';
 export * from './pure/late';
 export { WINDOW_UNITS, type WindowUnit } from './pure/correction';
+export * from './pure/plot';
 export type {
   DayStatus,
   ExplanationStep,

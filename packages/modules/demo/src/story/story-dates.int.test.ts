@@ -167,6 +167,31 @@ describe.skipIf(!gate.available)('one site released in December, February and Ma
     ).toEqual([]);
   });
 
+  it('shows one field day with three check-ins, and a punch outside its site’s boundary', async () => {
+    const checkIns = await rows<{ name: string; n: number; placed: number }>(
+      `select p.full_name as name, count(*)::int as n, count(x.id)::int as placed
+         from attendance_check_ins c
+         join people p on p.id = c.person_id
+         left join attendance_positions x on x.check_in_id = c.id
+        group by p.full_name`,
+    );
+    // Three releases later there is still the one field day.
+    expect(checkIns).toEqual([{ name: 'Jignesh Demo-Parmar', n: 3, placed: 3 }]);
+    const [timed] = await rows<{ ok: boolean }>(
+      `select bool_and(x.captured_at = a.punched_at) as ok
+         from attendance_positions x join attendance_punches a on a.id = x.punch_id`,
+    );
+    expect(timed!.ok).toBe(true);
+    const outside = await rows<{ name: string; fenced: boolean }>(
+      `select p.full_name as name, x.fence is not null as fenced
+         from attendance_punches a
+         join people p on p.id = a.person_id
+         join attendance_positions x on x.punch_id = a.id
+        where a.location_status = 'outside'`,
+    );
+    expect(outside).toEqual([{ name: 'Ramesh Demo-Meena', fenced: true }]);
+  });
+
   it('released on a Wednesday, the manager still has the new joiner’s goals to set', () => {
     expect(openTasks).toEqual([{ key: 'first_week_plan', joiner: 'Neeraj Demo-Kulkarni' }]);
   });

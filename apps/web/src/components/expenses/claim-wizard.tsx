@@ -18,16 +18,26 @@ import {
 } from '@solarhr/ui';
 import { ArrowLeft, ArrowRight, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { countLines } from '@solarhr/module-expenses/client';
+import { countLines, offered } from '@solarhr/module-expenses/client';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
 import { LoadError } from '../load-error';
-import { BillForm, blankDraft, draftFromBill, type BillDraft } from './bill-form';
+import { BillForm, blankDraft, draftFromBill, draftFromPhoto, type BillDraft } from './bill-form';
+import { DuplicateNote, ReadingNote } from './bill-photo';
 import { BillFlags } from './flags';
 import { useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
 import type { BillView } from './hooks';
+import {
+  PendingPhotoCard,
+  PhotoAdder,
+  PhotoPreview,
+  usePendingPhotos,
+  type PendingPhoto,
+} from './photo-bills';
+import type { BillPosition } from './position';
+import { saveBillAndFile } from './save-bill';
 import { useAsk } from '../use-ask';
 
 const STEPS = ['details', 'bills', 'review'] as const;
@@ -42,6 +52,7 @@ const paiseText = (value: bigint | null): string | null =>
  */
 export function ClaimWizard({ claimId: existing }: { claimId?: string | undefined }) {
   const t = useTranslations('expenses.wizard');
+  const tp = useTranslations('expenses.photo');
   const router = useRouter();
   const params = useSearchParams();
   const errorText = useErrorText();
@@ -59,8 +70,12 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const [note, setNote] = useState('');
   const [personId, setPersonId] = useState(params.get('person') ?? '');
   const [editing, setEditing] = useState<BillView | 'new' | null>(null);
+  /** The photo whose line is being written. */
+  const [checking, setChecking] = useState<PendingPhoto | null>(null);
   const removing = useAsk<string>();
   const [uploading, setUploading] = useState(false);
+  /** A line that was saved while its file did not go up: the form is on it and says so. */
+  const [unattached, setUnattached] = useState<{ billId: string; why: string } | null>(null);
 
   const claim = trpc.expenses.claims.get.useQuery(
     { id: claimId! },
@@ -89,8 +104,13 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
     { enabled: Boolean(claimId) && step === 2, retry: false, gcTime: 0 },
   );
 
+  const reading = trpc.expenses.photos.reading.useQuery(undefined, { retry: false });
+  const pending = usePendingPhotos(claimId, step >= 1);
+
   const refresh = () => {
     void utils.expenses.claims.get.invalidate({ id: claimId! });
+    void utils.expenses.claims.check.invalidate({ id: claimId! });
+    void utils.expenses.photos.pending.invalidate({ claimId: claimId! });
     void utils.expenses.claims.mine.invalidate();
   };
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
@@ -130,7 +150,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
     setStep(to);
   };
 
-  const uploadFile = async (billId: string, file: File) => {
+  const uploadFile = async (billId: string, file: File, position: Promise<BillPosition> | null) => {
     const ticket = await requestUpload.mutateAsync({
       billId,
       fileName: file.name,
@@ -138,10 +158,18 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
       sizeBytes: file.size,
     });
     await putToSignedUrl(ticket.url, ticket.headers, file, () => undefined);
-    await completeUpload.mutateAsync({ billId, intentId: ticket.intentId });
+    await completeUpload.mutateAsync({
+      billId,
+      intentId: ticket.intentId,
+      ...(position ? { position: await position } : {}),
+    });
   };
 
-  const saveBill = async (draft: BillDraft, file: File | null) => {
+  const saveBill = async (
+    draft: BillDraft,
+    file: File | null,
+    position: Promise<BillPosition> | null,
+  ) => {
     if (!claimId || draft.amount === null) return;
     const bill = {
       billDate: draft.billDate,
@@ -161,21 +189,29 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
     };
     try {
       setUploading(true);
-      const saved =
-        editing && editing !== 'new'
-          ? await updateBill.mutateAsync({ billId: editing.id, bill })
-          : await addBill.mutateAsync({ claimId, bill });
-      if (file) await uploadFile(saved.id, file);
-      setEditing(null);
+      const { saved, attachError } = await saveBillAndFile({
+        editingId: editing && editing !== 'new' ? editing.id : null,
+        add: () =>
+          addBill.mutateAsync({
+            claimId,
+            bill: { ...bill, ...(checking ? { captureId: checking.captureId } : {}) },
+          }),
+        update: (billId) => updateBill.mutateAsync({ billId, bill }),
+        attach: file ? (billId) => uploadFile(billId, file, position) : null,
+      });
+      setChecking(null);
+      setEditing(attachError ? saved : null);
+      setUnattached(attachError ? { billId: saved.id, why: errorText(attachError.error) } : null);
       refresh();
-    } catch (error) {
-      fail(error);
+    } catch {
+      // The mutation's own handler said what went wrong; the form stays as it is.
       refresh();
     } finally {
       setUploading(false);
     }
   };
 
+  const waiting = pending.data ?? [];
   const data = claim.data;
   const bills = useMemo(() => data?.bills ?? [], [data]);
   const total = useMemo(() => bills.reduce((acc, b) => acc + BigInt(b.amountPaise), 0n), [bills]);
@@ -202,7 +238,6 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const detailsReady = purpose.trim().length >= 3 && (!emergency || note.trim().length >= 5);
   const purposeValue = data && !purpose ? data.claim.purpose : purpose;
   const noteValue = data && !note ? (data.claim.emergencyNote ?? '') : note;
-  const blocked = (check.data?.blocked ?? 0) > 0;
   // What keeps the step's main button off, said in words under the step.
   const why =
     step === 0
@@ -214,12 +249,14 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
       : bills.length === 0
         ? t('need.bill')
         : step === 1
-          ? editing !== null
+          ? editing !== null || checking !== null
             ? t('need.openBill')
             : null
-          : blocked
+          : (check.data?.blocked ?? 0) > 0
             ? t('need.blocked')
-            : null;
+            : (check.data?.needingReason ?? 0) > 0
+              ? t('need.duplicate')
+              : null;
   const describedBy = why ? 'why-blocked' : undefined;
 
   return (
@@ -315,7 +352,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
             <Button
               variant="primary"
               trailing={<ArrowRight />}
-              disabled={bills.length === 0 || editing !== null}
+              disabled={bills.length === 0 || editing !== null || checking !== null}
               aria-describedby={describedBy}
               onClick={() => go(2)}
             >
@@ -326,7 +363,12 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
             <Button
               variant="primary"
               leading={<Check />}
-              disabled={!claimId || bills.length === 0 || blocked}
+              disabled={
+                !claimId ||
+                bills.length === 0 ||
+                (check.data?.blocked ?? 0) > 0 ||
+                (check.data?.needingReason ?? 0) > 0
+              }
               aria-describedby={describedBy}
               loading={submit.isPending}
               onClick={() => submit.mutate({ id: claimId! })}
@@ -426,8 +468,17 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                     </Badge>
                     <BillFlags flags={bill.flags} inline />
                   </div>
+                  <ReadingNote photo={bill.photo} />
+                  <DuplicateNote bill={bill} editable onSaved={refresh} />
                   <div className="mt-3 flex gap-2">
-                    <Button size="sm" leading={<Pencil />} onClick={() => setEditing(bill)}>
+                    <Button
+                      size="sm"
+                      leading={<Pencil />}
+                      onClick={() => {
+                        setChecking(null);
+                        setEditing(bill);
+                      }}
+                    >
                       {t('edit')}
                     </Button>
                     <Button
@@ -444,15 +495,69 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               </li>
             ))}
           </ul>
+          {pending.isError && <LoadError query={pending} title={errorText(pending.error)} />}
+          {waiting
+            .filter((w) => w.captureId !== checking?.captureId)
+            .map((w) => (
+              <PendingPhotoCard
+                key={w.captureId}
+                photo={w}
+                onCheck={(now) => {
+                  setEditing(null);
+                  setChecking(now);
+                }}
+                onDiscarded={refresh}
+              />
+            ))}
+          {checking && (
+            <Card padding="md" data-testid="check-bill">
+              <h2 className="mb-3 text-headline">{tp('newBill')}</h2>
+              <BillForm
+                key={checking.captureId}
+                claimId={claimId!}
+                today={orgToday}
+                categories={categories.data ?? []}
+                projects={projects.data ?? []}
+                costCentres={centres.data ?? []}
+                initial={draftFromPhoto(offered(checking.reading?.proposed ?? {}))}
+                photo={{
+                  preview: <PhotoPreview photo={checking} />,
+                  read:
+                    checking.reading?.state === 'done' ? offered(checking.reading.proposed) : null,
+                  currency: checking.reading?.proposed.currency?.value,
+                }}
+                busy={uploading}
+                submitLabel={t('saveBill')}
+                onCancel={() => setChecking(null)}
+                onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
+              />
+            </Card>
+          )}
+          {editing === null && !checking && reading.data?.available === 'ready' && claimId && (
+            <PhotoAdder claimId={claimId} onAdded={refresh} />
+          )}
           {editing === null ? (
-            <Button leading={<Plus />} onClick={() => setEditing('new')} data-testid="add-bill">
-              {bills.length === 0 ? t('addFirstBill') : t('addAnotherBill')}
-            </Button>
+            !checking && (
+              <Button leading={<Plus />} onClick={() => setEditing('new')} data-testid="add-bill">
+                {reading.data?.available === 'ready'
+                  ? t('typeBill')
+                  : bills.length === 0
+                    ? t('addFirstBill')
+                    : t('addAnotherBill')}
+              </Button>
+            )
           ) : (
             <Card padding="md">
               <h2 className="mb-3 text-headline">
                 {editing === 'new' ? t('newBill') : t('editBill', { n: editing.lineNo })}
               </h2>
+              {editing !== 'new' && unattached?.billId === editing.id && (
+                <div className="mb-3" data-testid="file-not-attached">
+                  <Banner tone="warning" title={t('fileNotAttached')}>
+                    {unattached.why}
+                  </Banner>
+                </div>
+              )}
               <BillForm
                 key={editing === 'new' ? 'new' : editing.id}
                 claimId={claimId!}
@@ -464,8 +569,11 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                 hasFile={editing !== 'new' && editing.hasFile}
                 busy={uploading}
                 submitLabel={editing === 'new' ? t('saveBill') : t('saveChanges')}
-                onCancel={() => setEditing(null)}
-                onSubmit={(draft, file) => void saveBill(draft, file)}
+                onCancel={() => {
+                  setEditing(null);
+                  setUnattached(null);
+                }}
+                onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
               />
             </Card>
           )}
@@ -475,6 +583,12 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
       {step === 2 && data && (
         <div className="flex flex-col gap-4" data-testid="wizard-review">
           {check.isError && <LoadError query={check} title={errorText(check.error)} />}
+          {pending.isError && <LoadError query={pending} title={errorText(pending.error)} />}
+          {waiting.length > 0 && (
+            <div data-testid="unused-photos">
+              <Banner tone="warning" title={tp('unused', { count: waiting.length })} />
+            </div>
+          )}
           {check.data && check.data.blocked > 0 && (
             <Banner tone="negative" title={t('blockedTitle', { count: check.data.blocked })}>
               {t('blockedText')}
@@ -502,6 +616,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                 <div className="mt-1">
                   <BillFlags flags={bill.flags} />
                 </div>
+                <DuplicateNote bill={bill} editable onSaved={refresh} />
               </li>
             ))}
           </ul>

@@ -764,6 +764,21 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    {
+      // Where attendance happened, on phone-sized screens. It restores the demo data and changes the
+      // policy, so it runs last and restores both.
+      name: 'attendance-places',
+      testMatch: /attendance\/places\.spec\.ts/,
+      dependencies: ['attendance-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 375, height: 812 },
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Interviews and scorecards (WP-15). Need the database: DATABASE_URL points at an e2e database.
     // `interviews-setup` restores the demo candidates and makes the interviews, scorecards, decision,
     // references and checks through the services, and signs in the HR administrator, a panel member
@@ -847,7 +862,7 @@ export default defineConfig({
       testMatch: /leave\/setup\.spec\.ts/,
       // Puts the leave and attendance clock files back also when a project of the group failed half-way.
       teardown: 'leave-cleanup',
-      dependencies: process.env.E2E_LEAVE_ONLY ? [] : ['attendance-keyboard'],
+      dependencies: process.env.E2E_LEAVE_ONLY ? [] : ['attendance-places'],
     },
     { name: 'leave-cleanup', testMatch: /leave\/cleanup\.spec\.ts/ },
     {

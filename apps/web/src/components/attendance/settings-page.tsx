@@ -21,6 +21,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { DecisionButtons, useDecidable } from './decision';
 import { formatDay, useAccess, useErrorText, type BoundaryRow } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -183,6 +184,8 @@ export function SettingsPage() {
         </section>
       )}
 
+      {access.locationView && <RetentionSection canEdit={access.locationManage} />}
+
       <section aria-labelledby="capture-h">
         <h2 id="capture-h" className="mb-3 text-title-2">
           {t('captureTitle')}
@@ -199,6 +202,96 @@ export function SettingsPage() {
 
       {editing && <BoundarySheet value={editing} onClose={() => setEditing(null)} />}
     </Page>
+  );
+}
+
+/** How long positions are kept. */
+function RetentionSection({ canEdit }: { canEdit: boolean }) {
+  const t = useTranslations('attendance.settings');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const current = trpc.attendance.places.retention.useQuery(undefined, { retry: false });
+  const save = trpc.attendance.places.saveRetention.useMutation();
+  const [typed, setTyped] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  const days = typed ?? current.data?.retentionDays?.toString() ?? '';
+  const waiting = current.data?.pendingDays ?? null;
+  // The request for a shorter period, when it is this person's to decide (never their own).
+  const [toDecide] = useDecidable('attendance.location_retention');
+  return (
+    <section aria-labelledby="retention-h" className="mb-10">
+      <h2 id="retention-h" className="mb-1 text-title-2">
+        {t('locationTitle')}
+      </h2>
+      <p className="mb-3 text-callout text-text-2">{t('locationText')}</p>
+      {current.isLoading && <Skeleton className="h-24 w-full" />}
+      {current.isError && <LoadError query={current} title={errorText(current.error)} />}
+      {current.data && (
+        <Card>
+          <form
+            className="flex flex-col gap-3 sm:flex-row sm:items-end"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              setFailure(null);
+              try {
+                const saved = await save.mutateAsync({
+                  retentionDays: Math.round(Number(days)),
+                });
+                await Promise.all([
+                  utils.attendance.places.invalidate(),
+                  utils.attendance.me.invalidate(),
+                ]);
+                setTyped(null);
+                toast({
+                  tone: 'positive',
+                  title: t(saved.awaitingApproval ? 'retentionSent' : 'saved'),
+                });
+              } catch (error) {
+                setFailure(errorText(error));
+              }
+            }}
+          >
+            <Field label={t('retentionDays')} className="sm:w-56">
+              <Input
+                inputMode="numeric"
+                value={days}
+                disabled={!canEdit || waiting !== null}
+                onChange={(e) => setTyped(e.target.value)}
+              />
+            </Field>
+            {canEdit && (
+              <Button
+                type="submit"
+                loading={save.isPending}
+                disabled={!days.trim() || waiting !== null}
+              >
+                {t('save')}
+              </Button>
+            )}
+          </form>
+          {failure && <Banner tone="negative" title={failure} />}
+          {waiting !== null && (
+            <div
+              className="mt-3 flex flex-wrap items-center gap-3 text-callout text-text-2"
+              data-testid="retention-pending"
+            >
+              <p>{t('retentionWaiting', { days: waiting })}</p>
+              {toDecide && (
+                <DecisionButtons
+                  requestId={toDecide}
+                  subject={t('retentionWaiting', { days: waiting })}
+                  onDone={() => void utils.attendance.places.invalidate()}
+                />
+              )}
+            </div>
+          )}
+          {current.data.retentionDays === null && (
+            <p className="mt-3 text-callout text-text-2">{t('retentionUnset')}</p>
+          )}
+          <p className="mt-3 text-callout text-text-2">{t('noticeWording')}</p>
+        </Card>
+      )}
+    </section>
   );
 }
 

@@ -5,12 +5,13 @@ import { documents, documentUploadIntents, roleAssignments, type Database } from
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
 import { createTestObjectStore, type TestObjectStore } from '../storage/testing';
 import { withScope } from '../access/scope';
-import { AccessDeniedError, NotFoundError, ValidationError } from '../errors';
+import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../errors';
 import { createSigningRequest } from '../esign/service';
 import { queueRender } from '../templates/render-queue';
 import {
   completeUpload,
   registerDocumentOwner,
+  registerModuleCompletedOwner,
   requestOwnedUpload,
   requestUpload,
   storeDocument,
@@ -413,5 +414,51 @@ describe.skipIf(!gate.available)('document owners: scope comes from the server',
         ),
       ),
     ).toBeInstanceOf(ValidationError);
+  });
+
+  it('lets only its own module finish an upload of a type it registered, and no other type changes', async () => {
+    registerDocumentOwner('test.module_case', async (_s, id) => owners.get(id) ?? null);
+    registerModuleCompletedOwner('test.module_case');
+    const upload = async (ownerEntityType: string) => {
+      const ticket = await as('hradmin', async (s) =>
+        requestOwnedUpload(
+          s,
+          {
+            ...base,
+            ownerEntityType,
+            ownerEntityId: newOwner(scopeIn(engineering)),
+            sizeBytes: (await samplePdf('m')).length,
+            expiresOn: null,
+          },
+          deps,
+        ),
+      );
+      const [intent] = await db
+        .select()
+        .from(documentUploadIntents)
+        .where(eq(documentUploadIntents.id, ticket.intentId));
+      await storage.store.put(intent!.storageKey, await samplePdf('m'), {
+        contentType: 'application/pdf',
+      });
+      return ticket.intentId;
+    };
+    const finish = (intentId: string, completing?: string) =>
+      as('hradmin', (s) =>
+        completeUpload(s, intentId, completing ? { ...deps, completing } : deps),
+      );
+
+    const guarded = await upload('test.module_case');
+    for (const completing of [undefined, 'test.case']) {
+      const error = await errorOf(finish(guarded, completing));
+      expect(error).toBeInstanceOf(ConflictError);
+      expect((error as ConflictError).code).toBe('errors.documents.moduleOnly');
+    }
+    // Refused, not rejected: the upload is still the module's to finish.
+    expect(await finish(guarded, 'test.module_case')).toMatchObject({ status: 'completed' });
+    // A type nobody registered is finished as before, with or without a name.
+    expect(await finish(await upload('test.case'))).toMatchObject({ status: 'completed' });
+    expect(await finish(await upload('test.case'), 'test.module_case')).toMatchObject({
+      status: 'completed',
+    });
   });
 });
