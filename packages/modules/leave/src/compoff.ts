@@ -1,5 +1,5 @@
-import { and, eq, isNotNull } from '@solarhr/db/orm';
-import { leaveCreditNotices, leaveLedgerEntries, people } from '@solarhr/db';
+import { and, eq, inArray, isNotNull } from '@solarhr/db/orm';
+import { auditLog, leaveCreditNotices, leaveLedgerEntries, people } from '@solarhr/db';
 import {
   AccessDeniedError,
   DomainError,
@@ -19,8 +19,10 @@ import { leaveEvents } from './events';
 import { listLeaveTypes } from './leave-types';
 import { ledgerLines, postLedgerEntry } from './ledger';
 import { leavePermissions as p } from './permissions';
+import { notifyHr } from './notify-hr';
 import { orgToday, trustedSession } from './person';
 import { policyBook, readLeavePolicy } from './policy';
+import { readLeaveSettings } from './settings';
 import {
   addDays,
   compOffExpiry,
@@ -280,4 +282,57 @@ export async function runCompOffExpiry(
     }
   }
   return summary;
+}
+
+/**
+ * Tells HR of comp off not credited by its due date (the company's setting): claims for comp off still
+ * waiting that many days after the work. Each claim is reported once. Returns how many were new.
+ */
+export async function remindOverdueCompOff(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<number> {
+  if (!hasPermission(s.actor, p['leave.accrual.run'])) throw new AccessDeniedError();
+  const t = trustedSession(s);
+  const { compOffCreditDays } = await readLeaveSettings(t);
+  if (compOffCreditDays === null) return 0;
+  const today = await orgToday(s, options.now ?? clockNow());
+  const due = addDays(today, -compOffCreditDays - 1);
+  const waiting = (
+    await holidayWorkClaims(t, { from: addDays(due, -120), to: due, status: ['pending'] })
+  ).filter((c) => c.outcome === 'comp_off');
+  if (waiting.length === 0) return 0;
+  const told = new Set(
+    (
+      await t.tx
+        .select({ id: auditLog.entityId })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.orgId, s.actor.orgId),
+            eq(auditLog.action, 'leave.comp_off.overdue'),
+            inArray(
+              auditLog.entityId,
+              waiting.map((c) => c.id),
+            ),
+          ),
+        )
+    ).map((r) => r.id),
+  );
+  const fresh = waiting.filter((c) => !told.has(c.id));
+  if (fresh.length === 0) return 0;
+  for (const claim of fresh)
+    await t.audit({
+      action: 'leave.comp_off.overdue',
+      entityType: 'attendance.holiday_work',
+      entityId: claim.id,
+      after: { workDate: claim.workDate },
+    });
+  await notifyHr(t, {
+    event: leaveEvents.compOffOverdue,
+    vars: { count: String(fresh.length) },
+    path: '/staff/attendance/holiday-work',
+    today,
+  });
+  return fresh.length;
 }

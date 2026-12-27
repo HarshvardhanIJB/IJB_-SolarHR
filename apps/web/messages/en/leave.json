@@ -122,7 +122,8 @@
     "postingOverlaps": "This person already has a posting in those dates.",
     "leaving": "Your leave balance is paid with your final dues.",
     "insufficientShort": "Not enough balance: this is {shortMilli} days more than you have.",
-    "noFitnessAsked": "No fitness certificate is asked for this leave."
+    "noFitnessAsked": "No fitness certificate is asked for this leave.",
+    "badCompOffCreditDays": "Give a number of days from 1 to 90, or leave it empty."
   },
   "me": {
     "title": "My leave",

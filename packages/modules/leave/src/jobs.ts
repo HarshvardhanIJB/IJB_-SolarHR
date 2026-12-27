@@ -3,7 +3,7 @@ import { orgs, type Database } from '@solarhr/db';
 import { businessDate, systemActor, withScope, type ScopedSession } from '@solarhr/core';
 import { orgTimeZone } from '@solarhr/module-attendance';
 import { runAccrual } from './accrual';
-import { runCompOffExpiry, syncCompOffCredits } from './compoff';
+import { remindOverdueCompOff, runCompOffExpiry, syncCompOffCredits } from './compoff';
 import { addDays } from './pure';
 
 /*
@@ -84,6 +84,7 @@ export async function runCompOffJob(
           { now: options.now },
         );
         const expiry = await runCompOffExpiry(s, { now: options.now });
+        result.noticesSent += await remindOverdueCompOff(s, { now: options.now });
         result.credited += synced.credited;
         result.expired += expiry.expired;
         result.noticesSent += expiry.noticesSent;

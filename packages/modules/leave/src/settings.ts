@@ -27,6 +27,8 @@ export interface LeaveSettings {
   absenceAlertDays: number | null;
   /** Days a posting may be recorded after it began without a reason; null = none. */
   postingBackdateDays: number | null;
+  /** Comp off is due to be credited within this many days of the day worked; null = no due date. */
+  compOffCreditDays: number | null;
   /** Approved changes of the leave year's first month, oldest first; none = the calendar year. */
   yearStarts: YearStart[];
 }
@@ -45,6 +47,7 @@ export async function readLeaveSettings(s: ScopedSession): Promise<LeaveSettings
   return {
     absenceAlertDays: row?.absenceAlertDays ?? null,
     postingBackdateDays: row?.postingBackdateDays ?? null,
+    compOffCreditDays: row?.compOffCreditDays ?? null,
     yearStarts: starts,
   };
 }
@@ -55,6 +58,7 @@ export async function saveLeaveSettings(
   input: {
     absenceAlertDays?: number | null | undefined;
     postingBackdateDays?: number | null | undefined;
+    compOffCreditDays?: number | null | undefined;
   },
 ): Promise<void> {
   if (!hasPermission(s.actor, p['leave.settings.manage'])) throw new AccessDeniedError();
@@ -67,6 +71,8 @@ export async function saveLeaveSettings(
       input.postingBackdateDays === undefined
         ? before.postingBackdateDays
         : input.postingBackdateDays,
+    compOffCreditDays:
+      input.compOffCreditDays === undefined ? before.compOffCreditDays : input.compOffCreditDays,
   };
   const days = after.absenceAlertDays;
   if (days !== null && (!Number.isInteger(days) || days < 1 || days > 90)) {
@@ -75,6 +81,10 @@ export async function saveLeaveSettings(
   const back = after.postingBackdateDays;
   if (back !== null && (!Number.isInteger(back) || back < 0 || back > 365)) {
     throw new ValidationError('errors.leave.badBackdateDays');
+  }
+  const credit = after.compOffCreditDays;
+  if (credit !== null && (!Number.isInteger(credit) || credit < 1 || credit > 90)) {
+    throw new ValidationError('errors.leave.badCompOffCreditDays');
   }
   const [row] = await t.tx
     .insert(leaveSettings)
@@ -91,6 +101,7 @@ export async function saveLeaveSettings(
     before: {
       absenceAlertDays: before.absenceAlertDays,
       postingBackdateDays: before.postingBackdateDays,
+      compOffCreditDays: before.compOffCreditDays,
     },
     after,
   });
