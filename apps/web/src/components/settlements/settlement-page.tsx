@@ -203,6 +203,7 @@ function Notices({ view }: { view: SettlementView }) {
           </Banner>
         </div>
       )}
+      {view.staleUnchecked && <Banner tone="warning" title={t('staleUnchecked')} />}
       {view.stale.length > 0 && (
         <div data-testid="stale">
           <Banner
@@ -1041,13 +1042,17 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
   const groups: Group[] = ['final', 'settlement', 'inputs', 'statutory', 'recoveries', 'employer'];
   const net = BigInt(r.totals.net);
   const unbalanced = r.issues.find((i) => i.code === 'PAID_MONTH_UNBALANCED');
+  // What is due less what these figures and the pay already made come to: either way round.
+  const gap = BigInt(unbalanced?.params['amount'] ?? '0');
   return (
     <div className="flex flex-col gap-6" data-testid="figures">
       {failed}
       {unbalanced && (
         <Banner
           tone="negative"
-          title={t('unbalanced', { amount: money(unbalanced.params['amount'] ?? '0') })}
+          title={t(gap < 0n ? 'unbalancedOver' : 'unbalancedShort', {
+            amount: money(String(gap < 0n ? -gap : gap)),
+          })}
         />
       )}
       <Card padding="md" data-testid="totals">

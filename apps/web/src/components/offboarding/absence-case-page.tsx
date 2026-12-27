@@ -26,7 +26,7 @@ import { putToSignedUrl } from '../documents/upload';
 import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
 import { openLink, Row, useNs } from '../records/shared';
-import { absenceTone } from './absence-list-page';
+import { absenceTone, OwedMonths } from './absence-list-page';
 import { day, ExitDate, useExitError, useExitFail } from './shared';
 
 /**
@@ -878,6 +878,7 @@ function PayMonths({ view }: { view: AbsenceView }) {
   return (
     <Card data-testid="pay-months">
       <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      <OwedMonths owed={view.owed} />
       <ul>
         {view.payMonths.map((m) => {
           const waiting = m.waiting;

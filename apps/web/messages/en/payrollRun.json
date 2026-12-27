@@ -267,6 +267,10 @@
         "title": "Absent without notice: a pay choice waits for approval",
         "text": "Someone else approves or refuses the choice on the absence case before this run goes on."
       },
+      "month_already_paid": {
+        "title": "Already paid for this month",
+        "text": "Another locked run of this month has paid these people. Leave them out of this run, or the month is paid twice."
+      },
       "absence_owed": {
         "title": "After an absence: months still unpaid",
         "text": "These people were left out of a month's run while away. Pay each month by a supplementary run of it. That run takes in everyone not paid for the month, so leave the others out by hand."
@@ -772,6 +776,7 @@
     "computing": "The run is being calculated. Wait for it to finish.",
     "notComputed": "Calculate the run first.",
     "blockingChecks": "Something still stops this run. Fix the checks first.",
+    "monthAlreadyPaid": "Another locked run of this month has already paid some of these people. Send this run back and leave them out:",
     "stale": "Something changed since the run was calculated. Calculate again.",
     "blockedPeople": "Someone in the run cannot be calculated. Fix them, or hold or leave them out.",
     "absenceBlocking": "An absence case still needs a decision for someone in this run. Send the run back, settle it on their case and compute again.",

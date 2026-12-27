@@ -21,7 +21,8 @@ import {
   rejectRequest,
   resubmitRequest,
   submitForApproval,
-  type ScopedSession,
+  getFieldCipher,
+  ScopedSession,
 } from '@solarhr/core';
 import { employmentFactsList, gradePolicyFor } from '@solarhr/module-compensation';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
@@ -593,15 +594,24 @@ export async function recomputeSettlement(
 /**
  * Why figures that can still be approved no longer match the facts (empty when current, and once
  * approved: from then on they are what was agreed).
+ *
+ * The recount reads as the system does, for the page as for sending, verifying and approving, so
+ * that they cannot disagree over what one of them may not read; only reason codes come out of it.
+ * A recount that fails is not "stale": it is logged and refused as not checked.
  */
 export async function staleOf(s: ScopedSession, row: SettlementRow): Promise<StaleReason[]> {
   if (!['draft', 'verifying', 'verified'].includes(row.status) || !row.fingerprint) return [];
-  const book = await rulesBook(s);
   try {
-    const current = await gatherFacts(s, row, book);
-    return staleReasons(row.fingerprint as unknown as SettlementFingerprint, current.fingerprint);
-  } catch {
-    return ['pay_changed'];
+    // A savepoint: a database error rolls back to here and leaves the page's transaction usable.
+    return await s.tx.transaction(async (inner) => {
+      const t = trustedSession(new ScopedSession(inner, s.actor, getFieldCipher()));
+      const current = await gatherFacts(t, row, await rulesBook(t));
+      return staleReasons(row.fingerprint as unknown as SettlementFingerprint, current.fingerprint);
+    });
+  } catch (error) {
+    const { name, code } = error as { name?: string; code?: string };
+    console.error('[settlements] figures could not be checked', row.id, name, code ?? '');
+    throw new ConflictError('errors.settlements.notChecked');
   }
 }
 
@@ -1343,6 +1353,8 @@ export interface SettlementView extends SettlementListRow {
   holdReason: string | null;
   stage: number;
   stale: StaleReason[];
+  /** Whether the figures are current could not be worked out. */
+  staleUnchecked: boolean;
   problems: string[];
   /** What keeps it from going on to verification and approval (another module's gate). */
   blocks: SettlementBlock[];
@@ -1443,14 +1455,20 @@ export async function getSettlement(
       ? await unsealJson<SettlementResult>(s, SEAL.result, row.resultEnc)
       : null;
   // Shown to whoever can act on it: the preparer of a draft, the checker and the approver after.
-  const stale = (
+  let stale: StaleReason[] = [];
+  let staleUnchecked = false;
+  if (
     status === 'draft'
       ? can(s, p['settlements.settlement.prepare'])
       : can(s, p['settlements.settlement.verify']) || can(s, p['settlements.settlement.approve'])
   )
-    ? // Past draft, only what would stop it is a warning.
-      (await staleOf(s, row)).filter((r) => status === 'draft' || STALE_STOPS_APPROVAL[r])
-    : [];
+    try {
+      // Past draft, only what would stop it is a warning.
+      stale = (await staleOf(s, row)).filter((r) => status === 'draft' || STALE_STOPS_APPROVAL[r]);
+    } catch (error) {
+      if (!(error instanceof ConflictError)) throw error;
+      staleUnchecked = true;
+    }
   const owed = ['draft', 'verifying', 'verified'].includes(status)
     ? await owedAfterAbsence(t, {
         employmentId: row.employmentId,
@@ -1536,6 +1554,7 @@ export async function getSettlement(
     holdReason: row.holdReason,
     stage: stageIndex(status),
     stale,
+    staleUnchecked,
     problems: stored?.problems ?? [],
     issues: [
       ...new Set((computed?.issues ?? []).filter((i) => i.severity !== 'info').map((i) => i.code)),

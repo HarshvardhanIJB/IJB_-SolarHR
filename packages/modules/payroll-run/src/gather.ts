@@ -136,6 +136,34 @@ function inGroup(
   );
 }
 
+/** The pay group of the entity that would pay the person for the period, or null. */
+export async function payGroupOfPerson(
+  s: ScopedSession,
+  input: { personId: string; legalEntityId: string; periodFrom: string; periodTo: string },
+): Promise<string | null> {
+  const groups = await s.tx
+    .select({ id: payrollPayGroups.id })
+    .from(payrollPayGroups)
+    .where(
+      and(
+        eq(payrollPayGroups.orgId, s.actor.orgId),
+        eq(payrollPayGroups.legalEntityId, input.legalEntityId),
+      ),
+    )
+    .orderBy(asc(payrollPayGroups.id));
+  const facts = await employmentFactsList(
+    delegated(s, READ_GRANTS.comp),
+    input.periodTo,
+    'compensation.payroll_input.read',
+    sql`e.person_id = ${input.personId}::uuid`,
+  );
+  for (const group of groups) {
+    const narrowing = (await settingsOn(s, group.id, input.periodTo))?.narrowing ?? {};
+    if (facts.some((f) => inGroup(f, input, narrowing))) return group.id;
+  }
+  return null;
+}
+
 /** The people a pay group pays for a period: employed any day of it, in the group's entity, within its narrowing. */
 export async function loadMembers(
   s: ScopedSession,

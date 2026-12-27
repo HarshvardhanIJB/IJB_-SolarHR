@@ -90,7 +90,7 @@ describe('the run of absences a person is in now', () => {
   const days = (marks: string): SpellDay[] =>
     [...marks].map((m, i) => ({
       date: `2027-03-${String(i + 1).padStart(2, '0')}`,
-      mark: m === 'a' ? 'absent' : m === 'o' ? 'off' : 'other',
+      mark: m === 'a' ? 'absent' : m === 'o' ? 'off' : m === 'u' ? 'unknown' : 'other',
       attended: m === 'p',
     }));
 
@@ -99,7 +99,21 @@ describe('the run of absences a person is in now', () => {
       absentFrom: '2027-03-03',
       lastAttendedOn: '2027-03-02',
       workingDays: 4,
+      asOf: '2027-03-07',
+      unknownOn: null,
     });
+  });
+
+  it('is read as of the last record, and stops at a day nothing is known of', () => {
+    // Nothing on record yet for the latest days: still absent, as of the last one there is.
+    expect(currentSpell(days('paaau'))).toMatchObject({ workingDays: 3, asOf: '2027-03-04' });
+    expect(currentSpell(days('paaauo'))).toMatchObject({ workingDays: 3, asOf: '2027-03-04' });
+    expect(currentSpell(days('pauaa'))).toMatchObject({
+      absentFrom: '2027-03-04',
+      workingDays: 2,
+      unknownOn: '2027-03-03',
+    });
+    expect(currentSpell(days('aapuu'))).toBeNull();
   });
 
   it('is over once the person is back or asks for leave, and dates back past leave', () => {

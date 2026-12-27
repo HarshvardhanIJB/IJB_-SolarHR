@@ -111,7 +111,7 @@ export {
 } from '@solarhr/module-payroll-run';
 export { FORMER_PAYMENT_CHECK } from './payroll';
 // The attendance period a month's run reads for a person (offboarding decides absence pay by it).
-export { monthWindow } from '@solarhr/module-payroll-run';
+export { monthWindow, owedOfCases, type OwedMonth } from '@solarhr/module-payroll-run';
 export { previewStatement } from './preview';
 
 export { absenceExitOf, attendedNotice, noticeAmount, type AbsenceExit } from './facts';

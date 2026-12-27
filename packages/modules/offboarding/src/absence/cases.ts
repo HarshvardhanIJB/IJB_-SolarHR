@@ -15,7 +15,7 @@ import { offboardingPermissions as p } from '../permissions';
 import { currentSpell } from '../pure/absence';
 import { addDays } from '../pure/dates';
 import { absencePolicyOn } from './policy';
-import { absenceEvent, absenceResource, personLogin, spellDays } from './shared';
+import { absenceEvent, absenceResource, personLogin, spellDays, UnknownDaysError } from './shared';
 
 /*
  * Opening a case: from the absence alert or by hand, for a person who has been absent without leave
@@ -53,8 +53,12 @@ export async function openAbsenceCase(
 
   const policy = await absencePolicyOn(s, today);
   const spell = currentSpell(await spellDays(s, input.personId, today));
-  if (!spell || spell.workingDays < policy.openAfterDays)
+  if (!spell || spell.workingDays < policy.openAfterDays) {
+    // Cut short by a day nothing is on record for: say that, not that they have not been away.
+    if (spell?.unknownOn)
+      throw new UnknownDaysError('errors.offboarding.daysUnknown', [spell.unknownOn]);
     throw new ValidationError('errors.offboarding.notAbsentLongEnough');
+  }
   if (!spell.lastAttendedOn) throw new ValidationError('errors.offboarding.noAttendedDay');
 
   let row;
@@ -105,6 +109,8 @@ export interface AbsenceCandidate {
   personName: string;
   absentFrom: string;
   workingDays: number;
+  /** The latest day with a record. */
+  asOf: string;
 }
 
 /**
@@ -172,6 +178,7 @@ export async function absenceCandidates(
       personName: alert.name,
       absentFrom: spell.absentFrom,
       workingDays: spell.workingDays,
+      asOf: spell.asOf,
     });
   }
   return { noPolicy: false, rows: out };

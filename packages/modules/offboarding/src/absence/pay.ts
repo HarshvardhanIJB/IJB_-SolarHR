@@ -49,7 +49,8 @@ import {
  * leave is granted) or to leave them out of the run (everything is paid later: by a supplementary run
  * on return or resignation, by the settlement on abandonment). It is a change of money, so a second
  * person approves it and only then does it take effect. The pay run is blocked until one is
- * approved, and it cannot be changed once a run of that month is locked. Neither forfeits anything.
+ * approved, and it cannot be changed once a run of that month has paid them. A month a locked run
+ * left them out of is paid by a later pay run for that month. Neither forfeits anything.
  */
 
 export const payChoiceInput = z.object({
@@ -60,17 +61,17 @@ export const payChoiceInput = z.object({
 });
 
 /**
- * True when a locked or paid run of the month actually pays the person for it. An off-cycle run
- * dated in the month, and a run they were left out of, decide nothing about the month's salary.
- * With `lock`, the month's runs are held until the caller commits: a run being locked at the same
- * moment is seen as locked, or sees the choice.
+ * What the locked and paid runs of a month did with the person: `paid` when one holds a full row for
+ * them, else `left_out` when one was locked without them. An off-cycle run dated in the month
+ * decides nothing about the month's salary. With `lock`, the month's runs are held until the caller
+ * commits: a run being locked at the same moment is seen as locked, or sees the choice.
  */
-async function monthLocked(
+async function lockedRunsSay(
   s: ScopedSession,
   personId: string,
   month: string,
   options: { lock?: boolean } = {},
-): Promise<boolean> {
+): Promise<'paid' | 'left_out' | null> {
   const q = trustedSession(s)
     .tx.select({
       status: payrollRuns.status,
@@ -88,13 +89,18 @@ async function monthLocked(
       ),
     );
   const rows = options.lock ? await q.for('update', { of: payrollRuns }) : await q;
-  return rows.some(
-    (r) =>
-      (r.status === 'locked' || r.status === 'paid') &&
-      r.kind !== 'off_cycle' &&
-      r.mode === 'full' &&
-      r.state !== 'excluded',
+  const closed = rows.filter(
+    (r) => (r.status === 'locked' || r.status === 'paid') && r.kind !== 'off_cycle',
   );
+  if (closed.some((r) => r.mode === 'full' && r.state !== 'excluded')) return 'paid';
+  return closed.some((r) => r.state === 'excluded') ? 'left_out' : null;
+}
+
+/** A month already paid takes no choice; one a run left them out of cannot be asked to be paid. */
+function refuseSettledMonth(said: 'paid' | 'left_out' | null, choice: string): void {
+  if (said === 'paid') throw new ConflictError('errors.offboarding.payMonthLocked');
+  if (said === 'left_out' && choice === 'pay_worked')
+    throw new ConflictError('errors.offboarding.monthLeftOut');
 }
 
 /**
@@ -135,8 +141,7 @@ export async function chooseAbsencePay(
     // It records loss of pay, which needs the right to record it, here as anywhere.
     if (!can(s, 'leave.lop.manage')) throw new AccessDeniedError();
   }
-  if (await monthLocked(s, row.personId, month))
-    throw new ConflictError('errors.offboarding.payMonthLocked');
+  refuseSettledMonth(await lockedRunsSay(s, row.personId, month), input.choice);
   const asked = await decidedDays(s, row, month, today);
   await requireKnownDays(s, row.personId, asked.from, asked.to);
   const [waiting] = await trustedSession(s)
@@ -286,8 +291,10 @@ async function approved(context: ApprovalOutcomeContext): Promise<void> {
   const row = await absenceRow(trusted, choice.caseId, { lock: true });
   if (row.stage !== 'open' && row.stage !== 'deciding')
     throw new ConflictError('errors.offboarding.absenceNotOpen');
-  if (await monthLocked(trusted, row.personId, choice.month, { lock: true }))
-    throw new ConflictError('errors.offboarding.payMonthLocked');
+  refuseSettledMonth(
+    await lockedRunsSay(trusted, row.personId, choice.month, { lock: true }),
+    choice.choice,
+  );
   const today = await orgToday(session.tx, session.actor.orgId);
   const window = await decidedDays(trusted, row, choice.month, today);
   await requireKnownDays(trusted, row.personId, window.from, window.to);

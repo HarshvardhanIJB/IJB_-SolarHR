@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { sql } from '@solarhr/db/orm';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -23,7 +24,8 @@ import type { Story } from './testing';
 /*
  * A verifier and an approver may not read a tax declaration (the database refuses them), so the
  * check that the figures are still current must not count what they cannot see as a change. The
- * source here stands in for that rule: only the preparer is shown the declaration. Invented people.
+ * source here stands in for that rule as the database applies it, by the session's user: only the
+ * preparer's session is shown the declaration. Invented people.
  */
 
 const gate = await databaseTestGate();
@@ -40,18 +42,21 @@ describe.skipIf(!gate.available)('a settlement of a person with a declaration (d
     st = await startStory(t, { prefix: 'FDT' });
     await lockAugust(st);
     registerTaxDeclarationSource({
-      declarationFor: async (s) =>
-        s.actor.userId !== st.preparer.userId
-          ? 'withheld'
-          : {
-              regime,
-              regimeReopened: false,
-              claims: {},
-              rent: [],
-              selfOccupiedInterest: null,
-              previousEmployers: [],
-              parentsSenior: false,
-            },
+      declarationFor: async (s) => {
+        const { rows } = await s.tx.execute<{ user_id: string }>(
+          sql`select current_setting('app.user_id', true) as user_id`,
+        );
+        if (rows[0]?.user_id !== st.preparer.userId) return 'withheld';
+        return {
+          regime,
+          regimeReopened: false,
+          claims: {},
+          rent: [],
+          selfOccupiedInterest: null,
+          previousEmployers: [],
+          parentsSenior: false,
+        };
+      },
       coveredPeople: async () => new Set<string>(),
       signatures: async () => new Map<string, string>(),
     });

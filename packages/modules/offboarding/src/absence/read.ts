@@ -17,6 +17,7 @@ import {
 } from '@solarhr/db';
 import { AccessDeniedError, NotFoundError, type ScopedSession } from '@solarhr/core';
 import { requestDownload, type DocumentDeps } from '@solarhr/core/documents';
+import { owedOfCases, type OwedMonth } from '@solarhr/module-settlements';
 import { ABSENCE_ADDRESS_SEAL, ABSENCE_REPLY_SEAL } from '../constants';
 import { can, myPersonId, orgToday, requireUser, trustedSession, unsealJson } from '../context';
 import { caseRow, liveCaseOf } from '../load';
@@ -47,7 +48,23 @@ export interface AbsenceListRow {
   absentFrom: string;
   noticesSent: number;
   noticesPlanned: number;
+  /** Months of the absence no pay run has paid. */
+  owed: OwedMonthView[];
 }
+
+export interface OwedMonthView {
+  /** `YYYY-MM`. */
+  month: string;
+  days: number;
+  /** Working days with no attendance record: what is owed is not known. */
+  unknown: number;
+}
+
+const owedView = (o: OwedMonth): OwedMonthView => ({
+  month: o.month.slice(0, 7),
+  days: o.days,
+  unknown: o.unknown,
+});
 
 export async function listAbsenceCases(
   s: ScopedSession,
@@ -90,7 +107,9 @@ export async function listAbsenceCases(
         ),
       ),
     );
+  const owed = await owedOfCases(t, others);
   return others.map((r) => ({
+    owed: owed.filter((o) => o.caseId === r.id).map(owedView),
     id: r.id,
     personName: names.find((n) => n.id === r.personId)?.name ?? '',
     stage: r.stage,
@@ -203,6 +222,8 @@ export interface AbsenceView {
   replies: ReplyView[];
   days: { date: string; state: string }[];
   payMonths: PayMonthView[];
+  /** Months of the absence no pay run has paid. */
+  owed: OwedMonthView[];
   trail: TrailEntry[];
   progress: {
     nextStep: number | null;
@@ -507,6 +528,7 @@ export async function getAbsenceCase(s: ScopedSession, caseId: string): Promise<
       addDays(row.closedOn ?? today, -1),
     ),
     payMonths: await payMonths(s, row, today),
+    owed: (await owedOfCases(t, [row])).map(owedView),
     trail: await trailOf(s, row, notices),
     progress: {
       nextStep: progress.next?.step ?? null,

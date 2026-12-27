@@ -14,6 +14,7 @@ import {
   notificationDeliveries,
   people,
   settlements,
+  payrollRunPeople,
 } from '@solarhr/db';
 import {
   approveRequest,
@@ -953,7 +954,21 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
 
   it('keeps the notice count the approver saw, and says when attendance later differs', async () => {
     today('2026-12-14');
-    await attendance('chetan', '2026-11-26', '2026-12-13', '2026-11-27');
+    // November's run, so that what is owed later is only what an absence left unpaid. Dev's last
+    // month is the settlement's to pay.
+    const november = await as(st.preparer, (s) =>
+      createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-11' }),
+    );
+    await as(st.preparer, (s) =>
+      excludePerson(s, {
+        runId: november.id,
+        personId: person('dev'),
+        reason: 'Paid by the final settlement.',
+      }),
+    );
+    await lock(november.id);
+    // Not seen since the 25th: nothing of December's attendance period is there to be paid.
+    await attendance('chetan', '2026-11-26', '2026-12-13', '2026-11-25');
     const login = await addEmployeeLogin(t, {
       name: st.team.fx.names.chetan,
       personId: person('chetan'),
@@ -1021,7 +1036,8 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
   /** What January's run still names as owed after an absence. */
   async function owedNamed(): Promise<(string | null)[]> {
     const { checks } = await as(st.preparer, (s) => runChecks(s, { runId: januaryRun }));
-    return checks.find((c) => c.key === 'absence_owed')?.items.map((i) => i.detail) ?? [];
+    const items = checks.find((c) => c.key === 'absence_owed')?.items ?? [];
+    return items.filter((i) => i.personId === person('head')).map((i) => i.detail);
   }
   it('runs the reply time from delivery where the case says so, and keeps the version filed', async () => {
     today('2026-12-22');
@@ -1131,6 +1147,31 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     );
     await lock(run.id);
 
+    // Left out of December's locked run, it cannot now be asked to be paid as days worked: that is
+    // a pay run's to do. (The case's dates are moved for the question only: no day of December was
+    // attended.)
+    const [dates] = await db().select().from(absenceCases).where(eq(absenceCases.id, headCase));
+    const attendedUntil = (last: string, from: string) =>
+      force(`update absence_cases set last_attended_on = $1, absent_from = $2 where id = $3`, [
+        last,
+        from,
+        headCase,
+      ]);
+    await attendedUntil('2026-12-01', '2026-12-02');
+    expect(
+      await refusal(
+        as(hrAdmin, (s) =>
+          chooseAbsencePay(s, {
+            caseId: headCase,
+            month: '2026-12',
+            choice: 'pay_worked',
+            reason: 'Pay what was worked.',
+          }),
+        ),
+      ),
+    ).toBe('errors.offboarding.monthLeftOut');
+    await attendedUntil(dates!.lastAttendedOn, dates!.absentFrom);
+
     // Back at work from the 28th: four days of December worked and not paid.
     today('2027-01-04');
     await attendance('head', '2026-12-28', '2027-01-03', '2026-12-31');
@@ -1150,17 +1191,29 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2027-01' }),
     );
     januaryRun = next.id;
-    // The days are those December's run would pay: its attendance period, 26 November on.
-    expect(await owedNamed()).toEqual(['December 2026: 2 days worked, not paid']);
+    // Both the month and the attendance period its run reads: 26 and 27 November from the period,
+    // and 28 to 31 December from the month, which the period stops short of.
+    const owed = 'December 2026: 6 days worked or on leave, not paid';
+    expect(await owedNamed()).toEqual([owed]);
+    // A leaver is in no later run's rows: the run of their pay group names the month all the same.
+    const [mine] = await db()
+      .delete(payrollRunPeople)
+      .where(
+        and(eq(payrollRunPeople.runId, januaryRun), eq(payrollRunPeople.personId, person('head'))),
+      )
+      .returning();
+    expect(await owedNamed()).toEqual([owed]);
+    await db().insert(payrollRunPeople).values(mine!);
     // Owed whatever the case ended as, not only after a return.
     await force(`update absence_cases set stage = 'superseded' where id = $1`, [headCase]);
     expect(await owedNamed()).toHaveLength(1);
     await force(`update absence_cases set stage = 'returned' where id = $1`, [headCase]);
-    // Only what the case's own approved choice left out is owed, never any left-out month.
+    // Owed is what the records and the runs say, not what was chosen: with the choice refused, as
+    // when HR only leaves the person out on the run itself, the month is owed all the same.
     const choice = (status: string) =>
       force(`update absence_pay_choices set status = $1 where id = $2`, [status, asked.id]);
     await choice('rejected');
-    expect(await owedNamed()).toEqual([]);
+    expect(await owedNamed()).toEqual([owed]);
     await choice('approved');
     // A day nothing is known of is said as unknown, never counted as nothing.
     const [gone] = await db()
@@ -1181,7 +1234,14 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
 
   it('holds the settlement until a pay run has paid the months left out', async () => {
     today('2027-01-04');
-    const theirs = await as(st.team.managers.head, (s) => resign(s, { note: 'Moving on.' }));
+    // Leaving in January, so that December is the one month before it.
+    const theirs = await as(st.team.managers.head, (s) =>
+      resign(s, {
+        note: 'Moving on.',
+        lastDay: '2027-01-29',
+        releaseReason: 'Asked for this day.',
+      }),
+    );
     const [request] = await db()
       .select()
       .from(approvalRequests)
@@ -1201,7 +1261,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     };
     const held = await compute();
     expect(held.problems).toContain('LEFT_OUT_OWED');
-    expect(held.owedMonths).toEqual([{ month: '2026-12-01', days: 2, unknown: 0 }]);
+    expect(held.owedMonths).toEqual([{ month: '2026-12-01', days: 6, unknown: 0 }]);
     expect(held.resultStatus).toBe('blocked');
 
     // A supplementary run of that month pays it, and only then do both let go.

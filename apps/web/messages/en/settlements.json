@@ -103,6 +103,7 @@
     "onHold": "On hold",
     "noFigures": "You can follow this settlement but not see its figures.",
     "staleTitle": "Something changed since it was computed",
+    "staleUnchecked": "Whether these figures are still current could not be checked. Open the page again in a little while.",
     "recompute": "Compute again",
     "recomputed": "Computed again",
     "problemsTitle": "It cannot be computed yet",
@@ -309,7 +310,8 @@
     },
     "leftOut": "Not taken for the leaving month",
     "leftOutText": "The month was brought in from before this product paid, so these were left out. Payroll adds as a recovery whatever the earlier payroll tool did not take.",
-    "unbalanced": "These figures are short of what was already paid by {amount}. The settlement cannot go on until it is put right."
+    "unbalancedShort": "With what was already paid for the leaving month, these figures come to {amount} less than is due. The settlement cannot go on until this is put right.",
+    "unbalancedOver": "With what was already paid for the leaving month, these figures come to {amount} more than is due. The settlement cannot go on until this is put right."
   },
   "parts": {
     "title": "Parts of the settlement",
@@ -604,6 +606,7 @@
     "reasonRequired": "Write a reason of 3 to 200 characters.",
     "runDiffers": "This run's figures for a leaver differ from the approved settlement: reopen the settlement, compute it again and have it approved.",
     "stale": "Something changed since it was computed: compute it again first.",
+    "notChecked": "Whether the figures are still current could not be checked. Try again.",
     "nothingInFull": "The layout in use prints no number in full.",
     "statementNotReady": "The statement is not ready yet.",
     "verifierIsPreparer": "You prepared this settlement: a second person checks it.",

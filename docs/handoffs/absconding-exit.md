@@ -3,7 +3,7 @@
 **What:** a case for a person who stops coming without resigning: `/staff/people/exits/absence[/id]`; notices to them on `/staff/me/exit`. Outcomes returned, resigned, abandoned, each approved by a second user.
 **Data:** `absence_*` tables (guards hand-written), `exit_cases` and `settlements` notice columns, settlement reason `abandonment`. Pack `absence_policy` (days, notices, reply days, the lawyer's answers below), copied onto each case when it opens; a real site enters its own.
 **Notices:** only registered post (number + receipt scan) and by hand (witness) count. E-mail is queued, not delivered (no provider) and starts no reply clock.
-**Pay:** the run is blocked until "pay days worked" or "leave out" is approved per month; a case or choice changed after computing makes the run stale, and the lock asks again. Months an approved "leave out" named stay owed however the case ends: only a supplementary run of that month pays them, and the settlement waits for it. That run takes in every member not paid for the month, so HR leaves the others out by hand (`packages/modules/payroll-run/src/compute.ts:125-163`).
+**Pay:** the run is blocked until "pay days worked" or "leave out" is approved per month; a case or choice changed after computing makes the run stale, and the lock asks again. **Owed** is a fact, not a choice (`owedOfCases`, `packages/modules/payroll-run/src/absence-checks.ts`): a month of the case that no locked run holds a full row for, unless calendar month and attendance period are all known absent; a day with no record makes it unknown. A month not yet run is owed too, so a settlement waits for it. Only a run of the month pays it; a supplementary run takes in everyone unpaid, so HR leaves the others out by hand. The second lock of two drafts holding one person is refused.
 **Unknown days:** a passed working day with no attendance record is neither absent nor attended; decisions wait for it. A half day attended counts as a whole day of notice. TDS taken in a paid month is netted, not re-filed; HR cannot file within-rules leave for someone else.
 
 ## What each outcome does to pay (invented; before PF, ESI, PT and tax)
@@ -14,7 +14,7 @@ Ravi earns ₹30,000, works 1–10 November 2026, then stops; 30 days' notice; o
 - **Abandoned:** as resigned by default. If the pack waives notice: days worked: he owes back ₹3,000; left out: he is paid ₹10,000. Both come to ₹10,000.
 
 ## Known limits
-- A verifier or approver may not read a tax declaration, so their stale check (every settlement) leaves the declared tax set-up out: a declaration or earlier-employer figure changed between send and approval is caught only at send. Older figures of a person with a declaration are refused once: send back, recompute.
+- The stale check leaves the declared tax set-up (regime, claims, earlier employers) out for whoever cannot read the declaration: verifier, approver, and a sender without that reach. A change to it is caught at send only if the sender can read it. Older figures of such a person are refused once: send back, recompute.
 
 ## Open
 - **Owner's lawyer** (default): (1) notices enough, or a domestic enquiry? (2) gratuity on abandonment (paid); (3) settlement deadline (employer-ended, from approval); (4) may worked days be held or left out, how long? (5) reply time (from posting); (6) notice on abandonment (as resignation).

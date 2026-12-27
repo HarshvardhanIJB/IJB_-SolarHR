@@ -104,21 +104,30 @@ export interface CurrentSpell {
   /** The latest day before the run on which the person attended; null when none is on record. */
   lastAttendedOn: string | null;
   workingDays: number;
+  /** The latest working day with a record: what the run of absences is said as of. */
+  asOf: string;
+  /** A day with no record that the run could not be carried back across. */
+  unknownOn: string | null;
 }
 
 /** The run of absences the person is in now (`days` in date order, one per date), or null. */
 export function currentSpell(days: readonly SpellDay[]): CurrentSpell | null {
   let absentFrom: string | null = null;
   let workingDays = 0;
+  let unknownOn: string | null = null;
   let index = days.length - 1;
+  // Days nothing is on record for yet do not end the run: it is read as of the last record.
+  while (index >= 0 && (days[index]!.mark === 'unknown' || days[index]!.mark === 'off')) index -= 1;
+  const asOf = days[index]?.date;
   for (; index >= 0; index -= 1) {
     const day = days[index]!;
     if (day.mark === 'off') continue;
+    if (day.mark === 'unknown') unknownOn = day.date;
     if (day.mark === 'other' || day.mark === 'unknown') break;
     absentFrom = day.date;
     workingDays += 1;
   }
-  if (!absentFrom) return null;
+  if (!absentFrom || !asOf) return null;
   let lastAttendedOn: string | null = null;
   for (; index >= 0; index -= 1) {
     if (days[index]!.attended) {
@@ -126,7 +135,7 @@ export function currentSpell(days: readonly SpellDay[]): CurrentSpell | null {
       break;
     }
   }
-  return { absentFrom, lastAttendedOn, workingDays };
+  return { absentFrom, lastAttendedOn, workingDays, asOf, unknownOn };
 }
 
 /** First day of the month a date falls in: a pay month. */

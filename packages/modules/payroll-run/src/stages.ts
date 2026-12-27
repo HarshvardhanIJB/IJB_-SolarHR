@@ -33,8 +33,13 @@ import {
 import { APPROVE_ENTITY, AUDIT, SEAL, VERIFY_ENTITY } from './constants';
 import { assertNoAbsenceBlock } from './absence-checks';
 import { assertNoBlocking } from './checks';
-import { writeRunEvent as event, currentFingerprint, holdAfterExitPeople } from './compute';
-import { can, delegated, require_, seal, today, trustedSession, unseal } from './context';
+import {
+  writeRunEvent as event,
+  currentFingerprint,
+  holdAfterExitPeople,
+  paidElsewhere,
+} from './compute';
+import { can, delegated, namesOf, require_, seal, today, trustedSession, unseal } from './context';
 import {
   loadEarlierByIds,
   loadEnv,
@@ -566,6 +571,13 @@ export async function digestOfRun(s: ScopedSession, runId: string): Promise<stri
  * used (so the period cannot be reopened); its rule versions are pinned; released holds are marked
  * released. After this the database refuses any change to its rows. Needs `payroll.run.lock`.
  */
+/** The lock's refusal of a second payment of a month, naming the people. */
+export class MonthAlreadyPaidError extends ConflictError {
+  constructor(readonly paidNames: readonly string[]) {
+    super('errors.payrollRun.monthAlreadyPaid');
+  }
+}
+
 export async function lockRun(s: ScopedSession, input: { runId: string }): Promise<RunRow> {
   require_(s, p['payroll.run.lock']);
   // The run's lock before anything is read (payroll release races, item 3): every writer of its
@@ -579,16 +591,20 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
   // run is held after the run's lock and before the staleness test, so the second waits for the
   // first, then sees it locked in its year to date and is refused as stale.
   await holdAfterExitPeople(s, run.id);
+  const rows = await s.tx
+    .select()
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  // Ahead of the staleness test, which would only say the run has changed: nobody is paid a month
+  // twice.
+  const twice = await paidElsewhere(s, run, rows);
+  if (twice.length > 0) throw new MonthAlreadyPaidError([...(await namesOf(s, twice)).values()]);
   const now = new Date();
   const findings = staleFindings(
     run.fingerprint as unknown as Fingerprint,
     await currentFingerprint(s, run),
   );
   if (findings.length > 0) throw new ConflictError('errors.payrollRun.stale');
-  const rows = await s.tx
-    .select()
-    .from(payrollRunPeople)
-    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
   if (rows.some((r) => r.state === 'included' && r.mode !== 'release' && r.resultStatus !== 'ok'))
     throw new ConflictError('errors.payrollRun.blockedPeople');
   await assertNoAbsenceBlock(s, run, rows);

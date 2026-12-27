@@ -16,7 +16,7 @@ import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
 import { COUNTRY, SEAL } from './constants';
-import { afterExitBasis, currentFingerprint } from './compute';
+import { afterExitBasis, currentFingerprint, paidElsewhere } from './compute';
 import { delegated, namesOf, require_, today } from './context';
 import {
   attendancePeriodOf,
@@ -70,7 +70,9 @@ export type CheckKey =
   | 'tax_nil_months'
   // Absent without notice: how this month is paid, as approved.
   | AbsenceCheckKey
-  // After an absence: months their case left out of a run that no run has paid since.
+  // Another locked run of the month has already paid them.
+  | 'month_already_paid'
+  // After an absence: months of it that no locked run has paid.
   | 'absence_owed';
 
 export type CheckLink =
@@ -172,6 +174,17 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   const live = rows.filter((r) => r.state === 'included' && r.mode !== 'release');
   const counted = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
 
+  if (run.status !== 'locked' && run.status !== 'paid') {
+    const twice = await paidElsewhere(s, run, rows);
+    out({
+      key: 'month_already_paid',
+      severity: 'blocking',
+      items: twice.map((id) => item(id, names)),
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
+  }
+
   if (run.kind !== 'off_cycle') {
     const absent = await absenceFindings(s, run, rows);
     for (const key of [
@@ -196,6 +209,12 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       });
     }
     const owed = await owedDays(s, run, rows);
+    // A leaver warned of here is in none of the run's rows.
+    for (const [id, name] of await namesOf(
+      s,
+      owed.map((o) => o.personId).filter((id) => !names.has(id)),
+    ))
+      names.set(id, name);
     const monthWords = new Intl.DateTimeFormat('en-IN', {
       month: 'long',
       year: 'numeric',
@@ -211,7 +230,7 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
           `${monthWords.format(new Date(`${o.month}T00:00:00Z`))}: ${
             o.unknown > 0
               ? `not known (${o.unknown} days with no attendance record)`
-              : `${o.days} days worked, not paid`
+              : `${o.days} days worked or on leave, not paid`
           }`,
         ),
       ),

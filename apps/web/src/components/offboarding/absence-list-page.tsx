@@ -86,6 +86,7 @@ export function AbsenceListPage() {
                 <p className="text-callout">
                   {t('notices', { sent: row.noticesSent, planned: row.noticesPlanned })}
                 </p>
+                <OwedMonths owed={row.owed} />
               </Row>
             ))}
           </ul>
@@ -94,6 +95,33 @@ export function AbsenceListPage() {
     </Page>
   );
 }
+
+/** The months of an absence no pay run has paid, or nothing where there are none. */
+export function OwedMonths({
+  owed,
+}: {
+  owed: readonly { month: string; days: number; unknown: number }[];
+}) {
+  const t = useNs('offboarding.absenceList');
+  if (owed.length === 0) return null;
+  const months = owed.map((o) => {
+    const month = monthName.format(new Date(`${o.month}-01T00:00:00Z`));
+    return o.unknown > 0
+      ? t('owedUnknown', { month, days: o.unknown })
+      : t('owedDays', { month, days: o.days });
+  });
+  return (
+    <p className="text-callout text-warning-ink" data-testid="owed-months">
+      {t('owed', { months: months.join('; ') })}
+    </p>
+  );
+}
+
+const monthName = new Intl.DateTimeFormat('en-IN', {
+  month: 'long',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
 
 function Open() {
   const t = useNs('offboarding.absenceList');
@@ -138,7 +166,11 @@ function Open() {
             >
               <p className="text-body">{c.personName}</p>
               <p className="text-callout text-text-2">
-                {t('alert', { days: c.workingDays, date: day(c.absentFrom) })}
+                {t('alert', {
+                  days: c.workingDays,
+                  date: day(c.absentFrom),
+                  asOf: day(c.asOf),
+                })}
               </p>
             </Row>
           ))}

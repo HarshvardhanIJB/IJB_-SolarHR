@@ -425,6 +425,7 @@
     "lastDayReason": "Say why the last working day is not the last day on record.",
     "proposedAbsence": "You proposed how this absence ends, so someone else approves the resignation.",
     "payMonthLocked": "A pay run for that month is already locked, so how it was paid cannot change.",
+    "monthLeftOut": "A locked pay run has already left them out of this month. Pay it with a supplementary run for that month, once the case is closed.",
     "payChoiceWaiting": "A choice for that month is already waiting for approval.",
     "notPosted": "Only a registered post is marked delivered or returned.",
     "badDeliveryDate": "The date must be from the day it was posted up to today.",
@@ -554,10 +555,13 @@
     "emptyBody": "A case is opened here from the absence alert, or by finding the person.",
     "absentFrom": "Absent since {date}",
     "notices": "{sent} of {planned} notices served",
+    "owed": "No pay run has paid: {months}",
+    "owedDays": "{month}: {days} days to pay",
+    "owedUnknown": "{month}: not known, {days} days with no attendance record",
     "openTitle": "Open a case",
     "openSubtitle": "For a person absent without leave for at least the days the absence policy sets.",
     "openCase": "Open case",
-    "alert": "{days} working days absent since {date}",
+    "alert": "{days} working days absent since {date}, as of {asOf}",
     "findPerson": "Find a person",
     "nobody": "Nobody by that name",
     "opened": "Case opened",
@@ -750,7 +754,7 @@
     },
     "askText": {
       "pay_worked": "Every absent day so far is recorded as loss of pay. If the person returns and leave is granted, it is reversed and the difference paid.",
-      "leave_out": "Nothing is paid now. It is paid in a later run if the person returns or resigns, or in the settlement."
+      "leave_out": "Nothing is paid now. Only a later pay run for this month pays it, and the final settlement waits for that."
     },
     "why": "Reason",
     "confirm": "Send for approval",
