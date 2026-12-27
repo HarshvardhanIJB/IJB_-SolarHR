@@ -25,7 +25,7 @@ import {
 } from '@solarhr/core';
 import { employmentFactsList, gradePolicyFor } from '@solarhr/module-compensation';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
-import { monthCanBeRun } from '@solarhr/module-payroll-run';
+import { monthCanBeRun, ISSUE_WORDS, owedAfterAbsence } from '@solarhr/module-payroll-run';
 import {
   SEPARATION_REASONS,
   computeSettlement,
@@ -554,9 +554,17 @@ async function computeRow(
     computedAt: options.now ?? clockNow(),
     computedBy: s.actor.userId,
     noticeExtraDays: gathered.noticeExtraDays,
-    // Figures worked again: whoever approves decides again. A waiver stands.
-    ...(row.noticeExtraDecision === 'recover'
-      ? { noticeExtraDecision: null, noticeExtraBy: null, noticeExtraAt: null }
+    // Figures worked again: whoever approves decides again. A waiver stands while it still covers
+    // what is found absent.
+    ...(row.noticeExtraDecision === 'recover' ||
+    (row.noticeExtraDecision === 'waive' && gathered.noticeExtraDays > 0)
+      ? {
+          noticeExtraDecision: null,
+          noticeExtraReason: null,
+          noticeExtraBy: null,
+          noticeExtraAt: null,
+          noticeWaivedDays: 0,
+        }
       : {}),
   });
   await event(s, row, 'computed');
@@ -581,9 +589,12 @@ export async function recomputeSettlement(
   return computeRow(s, row, options);
 }
 
-/** Why a draft no longer matches the facts (empty when current, or when not a draft). */
+/**
+ * Why figures that can still be approved no longer match the facts (empty when current, and once
+ * approved: from then on they are what was agreed).
+ */
 export async function staleOf(s: ScopedSession, row: SettlementRow): Promise<StaleReason[]> {
-  if (row.status !== 'draft' || !row.fingerprint) return [];
+  if (!['draft', 'verifying', 'verified'].includes(row.status) || !row.fingerprint) return [];
   const book = await rulesBook(s);
   try {
     const current = await gatherFacts(s, row, book);
@@ -1047,6 +1058,9 @@ export async function sendForVerification(
   if (row.resultStatus !== 'ok' || !row.resultEnc)
     throw new ConflictError('errors.settlements.notComputed');
   await refuseBlocked(s, row);
+  // Not while a notice period counted by attendance still runs: days to come would be taken as
+  // served and never looked at again.
+  await refuseNoticeRunning(s, row);
   if ((await staleOf(s, row)).length > 0) throw new ConflictError('errors.settlements.stale');
   // A real site: gratuity, bonus and the final month are worked out from rule versions, which must
   // be verified before the settlement leaves draft (where the organisation requires it).
@@ -1135,6 +1149,7 @@ export async function waiveNoticeDays(
   await refuseNoticeRunning(s, row);
   await update(s, row, {
     noticeExtraDecision: 'waive',
+    noticeWaivedDays: row.noticeExtraDays,
     noticeExtraReason: reason,
     noticeExtraBy: s.actor.userId,
     noticeExtraAt: clockNow(),
@@ -1372,6 +1387,10 @@ export interface SettlementView extends SettlementListRow {
   attendanceClosed: boolean | null;
   /** What the calculation itself flagged (codes only; any amount comes with the figures). */
   issues: string[];
+  /** The calculation's own reasons, in words, where it is blocked. */
+  engineReasons: string[];
+  /** Months left out of a pay run while they were away and not yet paid by one. */
+  owedMonths: { month: string; days: number; unknown: number }[];
   trail: { action: string; at: string; actor: string | null; comment: string | null }[];
   /** Notice days counted served at approval and found absent since, and what was decided. */
   noticeExtra: {
@@ -1416,8 +1435,20 @@ export async function getSettlement(
     row.resultEnc && seeFigures
       ? await unsealJson<SettlementResult>(s, SEAL.result, row.resultEnc)
       : null;
-  const stale =
-    status === 'draft' && can(s, p['settlements.settlement.prepare']) ? await staleOf(s, row) : [];
+  // Shown to whoever can act on it: the preparer of a draft, the checker and the approver after.
+  const stale = (
+    status === 'draft'
+      ? can(s, p['settlements.settlement.prepare'])
+      : can(s, p['settlements.settlement.verify']) || can(s, p['settlements.settlement.approve'])
+  )
+    ? await staleOf(s, row)
+    : [];
+  const owed = ['draft', 'verifying', 'verified'].includes(status)
+    ? await owedAfterAbsence(t, {
+        employmentId: row.employmentId,
+        before: `${row.lastWorkingDay.slice(0, 7)}-01`,
+      })
+    : [];
   // Amounts stay sealed here: they arrive with the figures, after a reason is given.
   const recoveries = seeFigures
     ? (
@@ -1501,6 +1532,15 @@ export async function getSettlement(
     issues: [
       ...new Set((computed?.issues ?? []).filter((i) => i.severity !== 'info').map((i) => i.code)),
     ],
+    engineReasons: [
+      ...new Set(
+        (computed?.issues ?? [])
+          .filter((i) => i.code === 'ENGINE_BLOCKED')
+          .flatMap((i) => (i.params['codes'] ?? '').split(',').filter(Boolean))
+          .map((code) => ISSUE_WORDS[code] ?? code),
+      ),
+    ],
+    owedMonths: owed.map((o) => ({ month: o.month, days: o.days, unknown: o.unknown })),
     blocks,
     actors: {
       openedBy: users.get(row.openedBy) ?? null,

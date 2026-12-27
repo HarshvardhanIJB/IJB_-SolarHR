@@ -26,6 +26,7 @@ import {
   type ApprovalOutcomeContext,
 } from '@solarhr/core';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
+import { monthWindow } from '@solarhr/module-settlements';
 import { refuseOwnDecision } from '@solarhr/module-people';
 import { ABSENCE_AUDIT, ABSENCE_PAY_ENTITY } from '../constants';
 import { can, delegated, orgToday, require_, requireUser, trustedSession } from '../context';
@@ -96,11 +97,24 @@ async function monthLocked(
   );
 }
 
-/** The last day of a pay month that has passed: what a choice for it is decided on. */
-const passedBy = (month: string, today: string): string => {
+/**
+ * The days a choice for a month is decided on: those of the attendance period its run reads, from
+ * the start of the absence, as far as they have passed. A day of another month's period never
+ * holds this one up.
+ */
+async function decidedDays(
+  s: ScopedSession,
+  row: AbsenceCaseRow,
+  month: string,
+  today: string,
+): Promise<{ from: string; to: string }> {
+  const window = await monthWindow(trustedSession(s), row, month);
   const yesterday = addDays(today, -1);
-  return monthEnd(month) < yesterday ? monthEnd(month) : yesterday;
-};
+  return {
+    from: row.absentFrom > window.from ? row.absentFrom : window.from,
+    to: window.to < yesterday ? window.to : yesterday,
+  };
+}
 
 export async function chooseAbsencePay(
   s: ScopedSession,
@@ -123,7 +137,8 @@ export async function chooseAbsencePay(
   }
   if (await monthLocked(s, row.personId, month))
     throw new ConflictError('errors.offboarding.payMonthLocked');
-  await requireKnownDays(s, row.personId, row.absentFrom, passedBy(month, today));
+  const asked = await decidedDays(s, row, month, today);
+  await requireKnownDays(s, row.personId, asked.from, asked.to);
   const [waiting] = await trustedSession(s)
     .tx.select({ id: absencePayChoices.id })
     .from(absencePayChoices)
@@ -274,7 +289,8 @@ async function approved(context: ApprovalOutcomeContext): Promise<void> {
   if (await monthLocked(trusted, row.personId, choice.month, { lock: true }))
     throw new ConflictError('errors.offboarding.payMonthLocked');
   const today = await orgToday(session.tx, session.actor.orgId);
-  await requireKnownDays(trusted, row.personId, row.absentFrom, passedBy(choice.month, today));
+  const window = await decidedDays(trusted, row, choice.month, today);
+  await requireKnownDays(trusted, row.personId, window.from, window.to);
   await trusted.tx
     .update(absencePayChoices)
     .set({ status: 'superseded' })
@@ -292,10 +308,9 @@ async function approved(context: ApprovalOutcomeContext): Promise<void> {
 
   let recorded = 0;
   if (choice.choice === 'pay_worked') {
-    const to = passedBy(choice.month, today);
     // Asked by someone who may record loss of pay and agreed by a second person.
     const recorder = delegated(session, ['leave.lop.manage']);
-    for (const day of await absentDays(session, row.personId, row.absentFrom, to)) {
+    for (const day of await absentDays(session, row.personId, window.from, window.to)) {
       if (day.state !== 'undecided') continue;
       await convertAbsenceToLossOfPay(recorder, {
         personId: row.personId,

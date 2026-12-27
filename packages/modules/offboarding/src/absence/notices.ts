@@ -354,7 +354,7 @@ export async function recordDispatch(
   s: ScopedSession,
   raw: z.input<typeof dispatchInput>,
   deps: DocumentDeps = {},
-): Promise<{ replyDueOn: string | null; emailQueued?: number }> {
+): Promise<{ replyDueOn: string | null; emailQueued?: number; emailFailed?: boolean }> {
   const input = dispatchInput.parse(raw);
   const userId = requireUser(s);
   const [found] = await trustedSession(s)
@@ -400,18 +400,18 @@ export async function recordDispatch(
       ? (notice.replyDueOn ?? replyDueOn(input.sentOn, step.replyDays))
       : null;
   // The e-mail is queued first, so that what is recorded is what happened.
-  const queued = counts
-    ? null
-    : ((
-        await notifyQuietly(
-          s,
-          absenceNotify.byEmail,
-          [login],
-          {},
-          '/staff/me/exit',
-          login ? new Map([[login, input.address]]) : undefined,
-        )
-      )?.queued ?? 0);
+  const sending = counts
+    ? undefined
+    : await notifyQuietly(
+        s,
+        absenceNotify.byEmail,
+        [login],
+        {},
+        '/staff/me/exit',
+        login ? new Map([[login, input.address]]) : undefined,
+      );
+  // Null is a fault (logged where it happened); none queued is the person's sign-in or a setting.
+  const queued = sending === undefined ? null : (sending?.queued ?? 0);
   await trustedSession(s)
     .tx.insert(absenceDispatches)
     .values({
@@ -450,7 +450,11 @@ export async function recordDispatch(
     after: { step: notice.step, channel: input.channel, sentOn: input.sentOn, replyDueOn: due },
   });
   if (counts) await notifyQuietly(s, absenceNotify.sent, [login], {}, '/staff/me/exit');
-  return { replyDueOn: due, ...(queued === null ? {} : { emailQueued: queued }) };
+  return {
+    replyDueOn: due,
+    ...(queued === null ? {} : { emailQueued: queued }),
+    ...(sending === null ? { emailFailed: true } : {}),
+  };
 }
 
 const replyText = z.string().trim().min(3).max(4000);

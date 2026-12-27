@@ -91,8 +91,11 @@ export function noticeProgress(
 
 export interface SpellDay {
   date: string;
-  /** `off`: a weekly off or holiday, which neither counts nor breaks a run. */
-  mark: 'absent' | 'off' | 'other';
+  /**
+   * `off`: a weekly off or holiday, which neither counts nor breaks a run. `unknown`: a working day
+   * with no record, which a run of absences is never carried across.
+   */
+  mark: 'absent' | 'off' | 'other' | 'unknown';
   attended: boolean;
 }
 
@@ -111,7 +114,7 @@ export function currentSpell(days: readonly SpellDay[]): CurrentSpell | null {
   for (; index >= 0; index -= 1) {
     const day = days[index]!;
     if (day.mark === 'off') continue;
-    if (day.mark === 'other') break;
+    if (day.mark === 'other' || day.mark === 'unknown') break;
     absentFrom = day.date;
     workingDays += 1;
   }

@@ -182,6 +182,7 @@ function Notices({ view }: { view: SettlementView }) {
   const tp = useTranslations('settlements.problem');
   const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
+  const month = useMonthLabel();
   const ti = useTranslations('settlements.issue');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -250,12 +251,30 @@ function Notices({ view }: { view: SettlementView }) {
           })}
         />
       )}
+      {view.owedMonths.length > 0 && (
+        <div data-testid="owed-months">
+          <Banner tone="negative" title={t('owedTitle')}>
+            <ul className="list-disc pl-5">
+              {view.owedMonths.map((o) => (
+                <li key={o.month}>
+                  {o.unknown > 0
+                    ? t('owedUnknown', { month: month(o.month), count: o.unknown })
+                    : t('owedMonth', { month: month(o.month), days: o.days })}
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
       {view.issues.length > 0 && (
         <div data-testid="issues">
           <Banner tone="warning" title={t('issuesTitle')}>
             <ul className="list-disc pl-5">
               {view.issues.map((code) => (
                 <li key={code}>{ti.has(code as never) ? ti(code as never) : ti('other')}</li>
+              ))}
+              {view.engineReasons.map((words) => (
+                <li key={words}>{words}</li>
               ))}
             </ul>
           </Banner>

@@ -19,12 +19,13 @@ import {
   withdrawRequest,
   type ApprovalOutcomeContext,
   withdrawRequestAsSystem,
+  getRequestDetail,
 } from '@solarhr/core';
 import { refuseOwnDecision } from '@solarhr/module-people';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { changeAccess } from './account';
 import { absenceExitApproved, absenceExitRefused, liveAbsenceOf } from './absence/outcomes';
-import { countedServed, requireStillAway } from './absence/shared';
+import { countedServed, requireKnownDays, requireStillAway } from './absence/shared';
 import { createChecklist, endFor, payrollClosed, settleFor } from './apply';
 import { now } from './clock';
 import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY, TERMINATION_ENTITY } from './constants';
@@ -47,7 +48,7 @@ import {
 import { refuseUnpaidInLieu } from './notice-choices';
 import { exitEvents, notifyQuietly } from './notify';
 import { offboardingPermissions as p } from './permissions';
-import { isIsoDate } from './pure/dates';
+import { addDays, isIsoDate } from './pure/dates';
 import { NO_NOTICE_REASONS, noticeEnds, releaseProblem, type Release } from './pure/notice';
 import { HR_REASONS, isOwnResignation, SENSITIVE_REASONS, shownToPerson } from './pure/stages';
 
@@ -884,6 +885,12 @@ export async function decideExit(
   if (row.noticeUnserved && input.lastDay && input.lastDay !== row.proposedLastDay)
     throw new ValidationError('errors.offboarding.absenceLastDay');
   // The count of notice served that was on the approver's screen is the one they approve.
+  // Only for whoever the engine would let decide: what follows can name days, or confirm a count.
+  if (
+    input.noticeServedSeen != null &&
+    !(await getRequestDetail(s, row.approvalRequestId)).can.decide
+  )
+    throw new AccessDeniedError('errors.offboarding.notApprover');
   const shownFor = row.approvedLastDay ?? row.proposedLastDay;
   if (
     input.noticeServedSeen != null &&
@@ -976,6 +983,14 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
       await orgToday(session.tx, session.actor.orgId),
     );
   }
+  // A resignation HR recorded for them, looked at again: no day of the absence left unknown.
+  if (row.reason === 'resignation' && row.noticeUnserved && inAbsence?.exitCaseId === row.id)
+    await requireKnownDays(
+      session,
+      row.personId,
+      inAbsence.absentFrom,
+      addDays(await orgToday(session.tx, session.actor.orgId), -1),
+    );
   // Whoever proposed how the absence ends is not its second person, even by another route.
   if (inAbsence?.exitCaseId === row.id && inAbsence.proposedBy === session.actor.userId)
     throw new ConflictError('errors.offboarding.proposedAbsence');

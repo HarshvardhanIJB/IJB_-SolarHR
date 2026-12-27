@@ -636,7 +636,7 @@ function SendDialog({
       else if (sent.emailQueued > 0) done(t('emailQueued'));
       else {
         done(t('recorded'));
-        toast({ title: t('emailNotSent'), tone: 'warning' });
+        toast({ title: t(sent.emailFailed ? 'emailFailed' : 'emailNotSent'), tone: 'warning' });
       }
       onClose();
     } catch (error) {

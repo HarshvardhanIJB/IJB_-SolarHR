@@ -6,7 +6,6 @@ import {
   employments,
   exitCases,
   leaveRequests,
-  periodClosePeriods,
   settlementRecoveries,
   type AbsenceTerms,
   type SettlementRow,
@@ -14,10 +13,10 @@ import {
 import { DomainError, type ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { dailyRecords, holidaysFor } from '@solarhr/module-attendance';
-import { balancesFor, lossOfPay, personCalendar, unrecordedDays } from '@solarhr/module-leave';
+import { balancesFor, lossOfPay, personCalendar } from '@solarhr/module-leave';
 import {
   heldPayOf,
-  leftOutMonths,
+  owedAfterAbsence,
   paidMonthsFrom,
   payGroupsOfPeople,
   previewPersonPay,
@@ -166,108 +165,6 @@ export async function attendedNotice(
     leave,
     off: calendar ? missing.filter((date) => calendar.isOff(date)) : [],
   });
-}
-
-const WORKED: readonly string[] = ['present', 'half_day', 'on_duty', 'on_leave'];
-
-interface LeftOutPay {
-  month: string;
-  input: PaidMonth['input'];
-  minimumWageMonthly: bigint;
-  signature: string;
-}
-
-/**
- * The months before the leaving one that a run left the person out of while they were away, with
- * days they worked in them and nothing paid: each as the run would have taken it, the days not
- * worked as loss of pay. A month that cannot be worked out, or with a day nothing says anything
- * about, is a problem of the settlement and never a month quietly left unpaid.
- */
-async function leftOutPay(
-  s: ScopedSession,
-  book: RuleBook,
-  row: { personId: string; employmentId: string; payGroupId: string | null },
-  lwd: string,
-  problems: string[],
-  warnings: string[],
-): Promise<LeftOutPay[]> {
-  if (!row.payGroupId) return [];
-  const t = trustedSession(s);
-  const cases = await t.tx
-    .select({ from: absenceCases.lastAttendedOn })
-    .from(absenceCases)
-    .where(
-      and(eq(absenceCases.orgId, s.actor.orgId), eq(absenceCases.employmentId, row.employmentId)),
-    );
-  if (cases.length === 0) return [];
-  const months = await leftOutMonths(t, {
-    personId: row.personId,
-    from: monthStart(cases.map((c) => c.from).sort()[0]!),
-    before: monthStart(lwd),
-  });
-  const attendance = delegated(s, ['attendance.record.read']);
-  const out: LeftOutPay[] = [];
-  for (const month of months) {
-    const preview = await previewPersonPay(s, {
-      payGroupId: row.payGroupId,
-      month: month.slice(0, 7),
-      personId: row.personId,
-      skipSources: [SETTLEMENT_SOURCE, BONUS_SOURCE],
-    });
-    const [period] = preview.attendance.periodId
-      ? await t.tx
-          .select({ from: periodClosePeriods.fromDate, to: periodClosePeriods.toDate })
-          .from(periodClosePeriods)
-          .where(eq(periodClosePeriods.id, preview.attendance.periodId))
-      : [];
-    if (!preview.input || !period) {
-      problems.push('LEFT_OUT_MONTH_UNKNOWN');
-      continue;
-    }
-    const range = { personIds: [row.personId], from: period.from, to: period.to };
-    const records = await dailyRecords(attendance, range);
-    if (!records.some((r) => WORKED.includes(r.status))) continue;
-    const unknown = await unrecordedDays(attendance, row.personId, period.from, period.to);
-    if (unknown.length > 0) problems.push('LEFT_OUT_DAYS_UNKNOWN');
-    // Absent days nobody has turned into loss of pay or leave yet are not days worked.
-    const register = await lossOfPay(delegated(s, ['leave.export.read']), range);
-    const lost = new Map<string, number>();
-    for (const d of register.days) lost.set(d.workDate, (lost.get(d.workDate) ?? 0) + d.milliDays);
-    for (const r of register.reversalsOfDays)
-      lost.set(r.originalWorkDate, (lost.get(r.originalWorkDate) ?? 0) - r.milliDays);
-    const leave = await t.tx
-      .select({ from: leaveRequests.fromDate, to: leaveRequests.toDate })
-      .from(leaveRequests)
-      .where(
-        and(
-          eq(leaveRequests.orgId, s.actor.orgId),
-          eq(leaveRequests.personId, row.personId),
-          eq(leaveRequests.status, 'approved'),
-          gte(leaveRequests.toDate, period.from),
-          lte(leaveRequests.fromDate, period.to),
-        ),
-      );
-    let more = 0;
-    for (const r of records)
-      if (r.status === 'absent' && !leave.some((l) => l.from <= r.workDate && l.to >= r.workDate))
-        more += Math.max(0, 1000 - (lost.get(r.workDate) ?? 0));
-    const { time, statutory, scope } = preview.input;
-    out.push({
-      month,
-      input: {
-        ...preview.input,
-        history: [],
-        time: { ...time, lopDays: milliText(Math.round(Number(time.lopDays) * 1000) + more) },
-      },
-      minimumWageMonthly: minimumWageOf(
-        book,
-        { periodFrom: month, state: scope.state ?? null, minimumWage: statutory.minimumWage },
-        warnings,
-      ),
-      signature: preview.signature,
-    });
-  }
-  return out;
 }
 
 /**
@@ -507,12 +404,15 @@ export async function gatherFacts(
       from: absence.noticeStart,
       to: lwd,
     });
-    if (counted.unknown.length > 0) problems.push('NOTICE_DAYS_UNKNOWN');
+    // Waived at the exit's approval, nothing turns on the days.
+    if (counted.unknown.length > 0 && !absence.waived) problems.push('NOTICE_DAYS_UNKNOWN');
     servedToday = counted.served;
     const approved = absence.servedAtApproval ?? servedToday;
-    const waivedHere = row.noticeExtraDecision === 'waive';
-    const served = waivedHere ? Math.max(approved, servedToday) : servedToday;
-    if (!absence.waived && !waivedHere) noticeExtraDays = Math.max(0, approved - servedToday);
+    const extra = Math.max(0, approved - servedToday);
+    // A waiver is for the days it was given for: once more are absent, it is decided again.
+    const covered = row.noticeExtraDecision === 'waive' && extra <= row.noticeWaivedDays;
+    const served = covered ? Math.max(approved, servedToday) : servedToday;
+    if (!absence.waived && !covered) noticeExtraDays = extra;
     if (approved !== servedToday) warnings.push('NOTICE_ATTENDANCE_CHANGED');
     notice = {
       requiredDays: absence.waived
@@ -613,8 +513,14 @@ export async function gatherFacts(
     .filter((h) => !h.releasedInRunId && h.periodFrom < monthStart(lwd))
     .map((h) => ({ periodFrom: h.periodFrom, net: h.net, rowId: h.rowId, runId: h.runId }));
 
-  // Months a run left them out of while they were away: owed however the case ended.
-  const leftOut = await leftOutPay(d, book, row, lwd, problems, warnings);
+  // Months their absence case left out of a run are paid by a run of that month, never here: until
+  // one has, the settlement waits.
+  const owed = await owedAfterAbsence(trustedSession(s), {
+    employmentId: row.employmentId,
+    before: monthStart(lwd),
+  });
+  if (owed.some((o) => o.unknown > 0)) problems.push('LEFT_OUT_UNKNOWN');
+  if (owed.some((o) => o.days > 0)) problems.push('LEFT_OUT_OWED');
 
   // Bonus wages of the accounting year so far (the final month is added by the calculation).
   let bonusMonths: BonusMonth[] | null = null;
@@ -768,9 +674,7 @@ export async function gatherFacts(
       serviceFrom,
       gratuityPaid,
       ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
-      ...(leftOut.length > 0
-        ? { leftOut: leftOut.map((m) => [m.month, m.signature, m.input.time.lopDays]) }
-        : {}),
+      ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.days, o.unknown]) } : {}),
     }),
     leave: keyedHash(orgId, leave),
     policy: keyedHash(orgId, {
@@ -818,14 +722,6 @@ export async function gatherFacts(
         bonusMonths,
         ...(finalMonthPaid ? { finalMonthPaid } : {}),
         heldSalary: held.map((h) => ({ periodFrom: h.periodFrom, net: h.net })),
-        ...(leftOut.length > 0
-          ? {
-              leftOutMonths: leftOut.map(({ input, minimumWageMonthly }) => ({
-                input,
-                minimumWageMonthly,
-              })),
-            }
-          : {}),
         recoveries: recoveryList,
         policy: settled,
         gratuityPaid,

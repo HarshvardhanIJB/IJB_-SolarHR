@@ -17,6 +17,7 @@ import {
   submitStage,
   type SettlementRow,
   refuseNoticeRunning,
+  refuseStale,
 } from './settlements';
 import { registerBonusApproval } from './bonus';
 import { refuseBlocked } from './gates';
@@ -83,6 +84,7 @@ export function registerSettlementApprovals(): void {
       if (row.status !== 'verifying') throw new ConflictError('errors.settlements.notVerifying');
       refuse('verify', session, row);
       await refuseBlocked(trusted, row);
+      await refuseStale(trusted, row);
       const moved = await moveSettlement(
         session,
         row,
@@ -124,6 +126,8 @@ export function registerSettlementApprovals(): void {
       )
         throw new ConflictError('errors.settlements.noticeDaysDecision');
       await refuseNoticeRunning(trusted, row);
+      // Last: what attendance, pay and the rest say now is what the figures were worked from.
+      await refuseStale(trusted, row);
       await moveSettlement(
         session,
         row,

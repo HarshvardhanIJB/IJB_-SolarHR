@@ -165,4 +165,4 @@ export {
   RELEASE_INCLUDED_CONSTRAINT,
   RELEASE_ONCE_INDEX,
 } from './release-check';
-export { leftOutMonths } from './absence-checks';
+export { monthWindow, owedAfterAbsence, type OwedMonth } from './absence-checks';

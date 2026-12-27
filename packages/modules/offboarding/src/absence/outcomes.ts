@@ -44,6 +44,7 @@ import {
   leaveAsked,
   noticesOf,
   repliesOf,
+  requireKnownDays,
   requireStillAway,
   updateAbsence,
   UnknownDaysError,
@@ -377,7 +378,9 @@ export async function proposeAbsenceExit(
     const progress = noticeProgress(row.noticePlan, await noticesOf(s, row.id), today);
     if (!progress.complete) throw new ConflictError('errors.offboarding.noticesIncomplete');
     await requireStillAway(s, row.personId, row.absentFrom, today);
-  }
+  } else if (input.outcome === 'resigned' && !theirs)
+    // Recorded by HR for someone away: nothing is decided while a day of the absence is unknown.
+    await requireKnownDays(s, row.personId, row.absentFrom, addDays(today, -1));
   // Their own resignation has its own dates; any other exit needs the day confirmed here.
   const lastDay = theirs ? null : (input.lastDay ?? null);
   const why = input.lastDayReason?.trim() || null;

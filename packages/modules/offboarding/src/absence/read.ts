@@ -499,7 +499,13 @@ export async function getAbsenceCase(s: ScopedSession, caseId: string): Promise<
     plan: row.noticePlan,
     notices,
     replies: await replyViews(s, row.id),
-    days: await absentDays(s, row.personId, row.absentFrom, addDays(row.closedOn ?? today, -1)),
+    // From the last attended day, so that a day nothing is known of before the spell is shown too.
+    days: await absentDays(
+      s,
+      row.personId,
+      addDays(row.lastAttendedOn, 1),
+      addDays(row.closedOn ?? today, -1),
+    ),
     payMonths: await payMonths(s, row, today),
     trail: await trailOf(s, row, notices),
     progress: {

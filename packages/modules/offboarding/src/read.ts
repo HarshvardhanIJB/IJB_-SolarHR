@@ -273,6 +273,8 @@ export interface ExitView {
     approved: boolean;
     servedDays: number;
     shortfallDays: number;
+    /** Days of an attendance-counted notice with no record. */
+    unknownDays: number;
   };
   release: { kind: Release; reason: string | null } | null;
   approvalRequestId: string | null;
@@ -534,13 +536,15 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       ends: notice.noticeEnds,
       lastDay,
       approved: row.approvedLastDay !== null && approvedish,
-      servedDays: counted ?? notice.servedDays,
+      servedDays: counted?.served ?? notice.servedDays,
+      // Days nothing is known of are neither served nor short: said as they are.
       shortfallDays:
         counted === null
           ? notice.shortfallDays
           : row.release === 'waiver'
             ? 0
-            : Math.max(0, row.noticeRequiredDays - counted),
+            : Math.max(0, row.noticeRequiredDays - counted.served - counted.unknown),
+      unknownDays: counted?.unknown ?? 0,
     },
     release:
       row.release === 'none'

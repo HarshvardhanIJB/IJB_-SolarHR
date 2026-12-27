@@ -118,7 +118,8 @@
     "lastDayAsked": "Last working day asked for",
     "shortfall": "Notice short by",
     "release": "Release",
-    "withdraw": "Withdraw"
+    "withdraw": "Withdraw",
+    "unknown": "No attendance record"
   },
   "proposal": {
     "title": "Proposed by the system",
@@ -687,7 +688,8 @@
     "failureOther": "The letter could not be made ({code}). Try again, or tell whoever looks after the system.",
     "notQueued": "E-mail of {date} was not sent: nothing could be queued",
     "emailQueued": "E-mail queued, not delivered",
-    "emailNotSent": "No e-mail was queued: the person’s sign-in is not active, or e-mail is switched off."
+    "emailNotSent": "No e-mail was queued: the person’s sign-in is not active, or e-mail is switched off.",
+    "emailFailed": "The e-mail could not be sent. What went wrong has been logged."
   },
   "absenceReplies": {
     "title": "Replies",

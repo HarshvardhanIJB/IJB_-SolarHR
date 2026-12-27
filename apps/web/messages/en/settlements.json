@@ -115,7 +115,10 @@
     "noPayRunText": "The last working month has no pay run for this person’s pay group, and none can be made: the group’s settings do not reach that month. It stays listed as unpaid. A payment made outside a pay run cannot be recorded here.",
     "noticeExtra": "{days, plural, one {# day of notice} other {# days of notice}} counted as served at approval turned out absent. Whoever approves recovers or waives them.",
     "noticeWaivedBy": "Notice days waived by {name}: {reason}",
-    "issuesTitle": "The calculation flagged"
+    "issuesTitle": "The calculation flagged",
+    "owedTitle": "Still unpaid from the absence",
+    "owedMonth": "{month}: {days, plural, one {# day} other {# days}} worked, left out of the pay run. Pay it by a supplementary run of that month.",
+    "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record. Record them, then pay the month by a supplementary run."
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
@@ -140,8 +143,6 @@
     "DECLARATION_WITHHELD": "You may not read this person's tax declaration, so the tax cannot be worked out. Ask payroll to work out this settlement.",
     "OPENING_PAY_MISSING": "Pay and tax of earlier months of this tax year have not been brought in, so the tax cannot be worked out. Ask payroll to add them under Opening pay.",
     "OPENING_PAY_WITHHELD": "You may not read the pay brought in for earlier months, so the tax cannot be worked out. Ask payroll to work out this settlement.",
-    "LEFT_OUT_MONTH_UNKNOWN": "A month they worked days in was run without them and cannot be worked out now. Run it for them, or check its attendance period.",
-    "LEFT_OUT_DAYS_UNKNOWN": "A month still owed has a working day with no attendance record. Record attendance for it, then compute again.",
     "NOTICE_DAYS_UNKNOWN": "A working day of the notice period has no attendance record. Record attendance for it, then compute again.",
     "ABSENCE_TERMS_MISSING": "The absence case behind this exit is not on record, so how notice and gratuity are treated cannot be known.",
     "FINAL_MONTH_LOCKED": "The leaving month was already paid in full by a locked payroll run: this settlement cannot be paid through payroll.",
@@ -149,7 +150,9 @@
     "ACCESS_DENIED": "You may not read everything this settlement needs.",
     "FACTS_FAILED": "The facts could not be gathered.",
     "other": "A fact the settlement needs is missing.",
-    "ASSET_RECOVERY_TWICE": "The person has an asset clearance and an asset recovery is also typed here. Remove the typed one, or settle the item through the asset clearance: the settlement cannot go on with both."
+    "ASSET_RECOVERY_TWICE": "The person has an asset clearance and an asset recovery is also typed here. Remove the typed one, or settle the item through the asset clearance: the settlement cannot go on with both.",
+    "LEFT_OUT_OWED": "Months left out of the pay run while they were away are still unpaid. Pay each by a supplementary run of that month, then compute again.",
+    "LEFT_OUT_UNKNOWN": "A month left out of the pay run has working days with no attendance record. Record them, pay the month by a supplementary run, then compute again."
   },
   "actions": {
     "recompute": "Compute again",
@@ -346,7 +349,6 @@
     "recovery": "Recovery: {what}",
     "paidAfterLeaving": "Already paid for days after leaving",
     "shortPaidBefore": "Owed from the month already paid",
-    "leftOut": "Days worked, pay month {month}, not paid before: {wage, select, basic {basic pay} da {dearness allowance} hra {house rent allowance} other {allowances}}",
     "earlierBonus": "Statutory bonus {year} at {rate}%",
     "earlierExGratia": "Ex-gratia {year} (company policy)"
   },
@@ -366,7 +368,6 @@
     "notice": "Notice",
     "recovery": "Recovery",
     "paidAlready": "Paid by an earlier pay run",
-    "leftOut": "Days worked and not paid before",
     "heirs": "Paid to the legal heirs",
     "exGratiaWages": "Wages counted for ex-gratia",
     "policy": "Company policy",
@@ -633,7 +634,7 @@
     "NOTICE_ATTENDANCE_CHANGED": "Attendance in the notice period differs from what was counted when the exit was approved. The settlement counts it as it stands now; days found absent are recovered unless the approver waives them."
   },
   "issue": {
-    "ENGINE_BLOCKED": "The calculation is blocked. Open the figures to see what stands in the way.",
+    "ENGINE_BLOCKED": "The calculation could not finish:",
     "GRATUITY_FORFEITED": "Gratuity is not paid: the company’s absence policy forfeits it on abandonment.",
     "INVALID_INPUT": "Something in the facts used is not valid. Check the person’s record and compute again.",
     "NEGATIVE_NET": "The person owes the company more than is payable.",

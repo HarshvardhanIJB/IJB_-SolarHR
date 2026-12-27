@@ -263,17 +263,25 @@ export async function spellDays(
   const to = addDays(today, -1);
   const records = await dailyRecords(trustedSession(s), { personIds: [personId], from, to });
   const asked = await leaveAsked(s, personId, from, to);
-  return records.map((r) => ({
-    date: r.workDate,
-    mark: asked.some((l) => l.from <= r.workDate && l.to >= r.workDate)
-      ? ('other' as const)
-      : r.status === 'absent'
-        ? ('absent' as const)
-        : r.status === 'weekly_off' || r.status === 'holiday'
-          ? ('off' as const)
-          : ('other' as const),
-    attended: ATTENDED.includes(r.status),
-  }));
+  const unknown = new Set(await unrecordedDays(trustedSession(s), personId, from, to));
+  const byDate = new Map(records.map((r) => [r.workDate, r.status]));
+  const days: SpellDay[] = [];
+  // Every date, so that a gap in the records is seen and never closed up.
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const status = byDate.get(date);
+    const leave = asked.some((l) => l.from <= date && l.to >= date);
+    const mark = unknown.has(date)
+      ? ('unknown' as const)
+      : leave
+        ? ('other' as const)
+        : status === 'absent'
+          ? ('absent' as const)
+          : status === undefined || status === 'weekly_off' || status === 'holiday'
+            ? ('off' as const)
+            : ('other' as const);
+    days.push({ date, mark, attended: !!status && ATTENDED.includes(status) });
+  }
+  return days;
 }
 
 /** A refusal that carries the days nothing is on record for, so the screen refusing can say them. */

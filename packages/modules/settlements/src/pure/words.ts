@@ -8,11 +8,6 @@ interface ItemLike {
 }
 
 const PART: Record<string, string> = { exempt: ' (exempt)', taxable: ' (taxable part)', all: '' };
-export const WAGE: Record<string, string> = {
-  basic: 'basic pay',
-  da: 'dearness allowance',
-  hra: 'house rent allowance',
-};
 
 export function itemWords(item: ItemLike): string {
   const q = item.labelParams ?? {};
@@ -34,8 +29,6 @@ export function itemWords(item: ItemLike): string {
       return 'Already paid for days after leaving';
     case 'settlement.item.shortPaidBefore':
       return 'Owed from the month already paid';
-    case 'settlement.item.leftOut':
-      return `Days worked, pay month ${q['month'] ?? ''}, not paid before: ${WAGE[q['wage'] ?? ''] ?? 'allowances'}`;
     case 'settlement.item.recovery':
       return `Recovery: ${q['what'] ?? ''}`;
     default:

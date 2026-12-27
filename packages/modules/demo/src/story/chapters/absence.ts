@@ -2,6 +2,7 @@ import { and, desc, eq } from '@solarhr/db/orm';
 import { absenceCases, absencePayChoices, people } from '@solarhr/db';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { simplePdf } from '@solarhr/module-joining';
+import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import {
   ABSENCE_PAY_ENTITY,
   chooseAbsencePay,
@@ -64,7 +65,8 @@ export async function awayOn(ctx: StoryContext): Promise<(date: string) => boole
  * What a pay run cannot go on with while an absence case is open. For the story's own case HR does
  * what the case screen offers: a month with days worked is asked to be paid (the approval records
  * the absent days as loss of pay), a month without any is asked to be left out and `leaveOut` takes
- * her out of the run; a second HR administrator agrees each time. Anything else (a visitor's case,
+ * her out of the run, a second HR administrator agreeing each time; days still undecided under an
+ * approved choice are recorded as loss of pay, as the case's day list offers. Anything else (a visitor's case,
  * or a choice a visitor made) is HR's to decide: the answer is true and the run waits.
  */
 export async function answerAbsence(
@@ -77,6 +79,10 @@ export async function answerAbsence(
   for (const finding of findings) {
     const found = finding.personName === STOPPED_COMING ? await storyCase(ctx) : undefined;
     const out = finding.key === 'absence_leave_out';
+    if (found && finding.personId && finding.key === 'absence_days_undecided') {
+      await recordLossOfPay(ctx, found.id, finding.personId, month, at);
+      continue;
+    }
     if (!found || !finding.personId || !(out || finding.key === 'absence_pay_choice')) return true;
     const [agreed] = await ctx.db
       .select({ choice: absencePayChoices.choice })
@@ -107,6 +113,28 @@ export async function answerAbsence(
     if (out) await leaveOut(finding.personId);
   }
   return false;
+}
+
+/** HR records loss of pay on the undecided days of the case up to the run's month. */
+async function recordLossOfPay(
+  ctx: StoryContext,
+  caseId: string,
+  personId: string,
+  month: string,
+  at: Date,
+): Promise<void> {
+  await atStoryTime(at, async () => {
+    const view = await ctx.as(HR, (s) => getAbsenceCase(s, caseId));
+    for (const day of view.days)
+      if (day.state === 'undecided' && day.date.slice(0, 7) <= month)
+        await ctx.as(HR, (s) =>
+          convertAbsenceToLossOfPay(
+            s,
+            { personId, date: day.date, reason: 'Absent without notice; no leave applied for.' },
+            { now: at },
+          ),
+        );
+  });
 }
 
 const workingDayFrom = (date: string) => {

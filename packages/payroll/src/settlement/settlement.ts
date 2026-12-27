@@ -24,9 +24,8 @@ import {
 } from '@solarhr/rules';
 import { RuleContext, uniq } from '../context';
 import { computeEmployee } from '../employee';
-import type { DeductionInput, EmployeeInput, OneOffEarning, PeriodInput } from '../input';
-import { computePeriod } from '../period';
-import type { EmployeeResult, ExplainBlock, Issue, PayLine } from '../output';
+import type { DeductionInput, EmployeeInput, OneOffEarning } from '../input';
+import type { EmployeeResult, ExplainBlock, PayLine } from '../output';
 import { salaryTaxCalculator } from '../tax/index';
 import { dec } from '../time';
 import { computeBonus, type BonusMonth, type BonusOutcome, type ExGratiaPolicy } from './bonus';
@@ -162,13 +161,6 @@ export interface SettlementInput {
    */
   readonly earlierBonus?: readonly EarlierBonus[];
   readonly heldSalary: readonly HeldSalary[];
-  /**
-   * Months before the leaving one that a locked run left the person out of although they worked days
-   * in them, and that nothing has paid: each month's input, the days not worked already loss of pay.
-   * Their salary is paid here, a line for each month and wage category.
-   */
-  readonly leftOutMonths?:
-    readonly { readonly input: PeriodInput; readonly minimumWageMonthly: bigint }[] | undefined;
   readonly recoveries: readonly SettlementRecovery[];
   readonly policy: SettlementPolicy;
   /**
@@ -191,15 +183,7 @@ export interface SettlementInput {
 }
 
 export type SettlementGroup =
-  | 'encashment'
-  | 'notice'
-  | 'gratuity'
-  | 'bonus'
-  | 'ex_gratia'
-  | 'recovery'
-  | 'balance'
-  /** Days worked in an earlier month a run left the person out of. */
-  | 'left_out';
+  'encashment' | 'notice' | 'gratuity' | 'bonus' | 'ex_gratia' | 'recovery' | 'balance';
 
 /** One payment or recovery the settlement adds to the final period (a payroll input item). */
 export interface SettlementItem {
@@ -605,67 +589,6 @@ function settle(
     }
   }
 
-  // ---- months a run left them out of, with days worked that nothing has paid
-  const leftOutBonus: BonusMonth[] = [];
-  for (const m of raw.leftOutMonths ?? []) {
-    const periodFrom = m.input.period.from;
-    const month = periodFrom.slice(0, 7);
-    const engineIssues: Issue[] = [];
-    let calc;
-    try {
-      calc = computePeriod(book, m.input, engineIssues);
-    } catch (error) {
-      issues.push(
-        settlementIssue('ENGINE_BLOCKED', 'blocking', { codes: `${month}: ${errorText(error)}` }),
-      );
-      continue;
-    }
-    const blocking = engineIssues.filter((i) => i.severity === 'blocking').map((i) => i.code);
-    if (blocking.length > 0)
-      issues.push(
-        settlementIssue('ENGINE_BLOCKED', 'blocking', { codes: [...new Set(blocking)].join(',') }),
-      );
-    leftOutBonus.push({
-      periodFrom,
-      bonusWage: calc.facts.wageBases?.['bonus_wage'] ?? 0n,
-      daysWorked: calc.facts.time?.payableDays ?? '0',
-      minimumWageMonthly: m.minimumWageMonthly,
-    });
-    // Salary only: what another part of payroll had for that month reaches the final one by itself.
-    const sums = new Map<string, { category: string; taxable: boolean; amount: bigint }>();
-    const read = new Set<string>();
-    for (const line of calc.earnings.lines) {
-      if (!line.code.startsWith('earning.') || !line.category || line.amount <= 0n) continue;
-      const key = `${line.category}${line.taxable ? '' : '_x'}`;
-      const sum = sums.get(key) ?? {
-        category: line.category,
-        taxable: line.taxable ?? true,
-        amount: 0n,
-      };
-      sums.set(key, { ...sum, amount: sum.amount + line.amount });
-      for (const id of line.versionIds) read.add(id);
-    }
-    for (const [key, sum] of sums)
-      items.push({
-        code: `left_${month.replace('-', '_')}_${codeOf(key)}`,
-        group: 'left_out',
-        label: 'settlement.item.leftOut',
-        labelParams: { month: monthWords(periodFrom), wage: sum.category },
-        kind: 'earning',
-        amount: sum.amount,
-        category: sum.category,
-        taxable: sum.taxable,
-        explain: [
-          factsBlock('settlement.explain.leftOut', [
-            ['month', month],
-            ['days', calc.facts.time?.payableDays ?? '0'],
-          ]),
-        ],
-        versionIds: [...read],
-      });
-    versionIds.push(...read);
-  }
-
   // ---- notice
   const shortfall = Math.max(raw.notice.requiredDays - raw.notice.servedDays, 0);
   let notice: NoticeOutcome = {
@@ -839,12 +762,8 @@ function settle(
       minimumWageMonthly:
         raw.bonusMonths.find((m) => m.periodFrom === base.period.from)?.minimumWageMonthly ?? 0n,
     };
-    const leftOut = new Set(leftOutBonus.map((m) => m.periodFrom));
     const months = [
-      ...raw.bonusMonths.filter(
-        (m) => m.periodFrom !== base.period.from && !leftOut.has(m.periodFrom),
-      ),
-      ...leftOutBonus,
+      ...raw.bonusMonths.filter((m) => m.periodFrom !== base.period.from),
       finalMonth,
     ];
     try {
@@ -1050,26 +969,6 @@ export function settlementLineCode(i: Pick<SettlementItem, 'code' | 'kind'>): st
   const code = `src.${SETTLEMENT_SOURCE_KEY}.${i.code}`;
   return i.kind === 'earning' ? `oneoff.${code}` : `${i.kind}.${code}`;
 }
-
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-/** "March 2026": the item's words go unchanged to the screen, the statement and the run. */
-const monthWords = (date: string): string => {
-  const { year, month } = parseDate(date);
-  return `${MONTHS[month - 1]} ${year}`;
-};
 
 function toEarning(i: SettlementItem): OneOffEarning {
   return {

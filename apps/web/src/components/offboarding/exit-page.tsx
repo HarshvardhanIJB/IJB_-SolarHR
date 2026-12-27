@@ -718,6 +718,9 @@ function Notice({ view }: { view: View }) {
         {n.requiredDays > 0 && (
           <Fact label={t('shortfall')} value={t('days', { count: n.shortfallDays })} />
         )}
+        {n.unknownDays > 0 && (
+          <Fact label={t('unknown')} value={t('days', { count: n.unknownDays })} />
+        )}
         {view.release && (
           <Fact
             label={t('release')}

@@ -86,6 +86,8 @@ export const settlements = pgTable(
     noticeServedDays: integer('notice_served_days').notNull().default(0),
     /** Days counted served at the exit's approval and found absent since: the approver decides them. */
     noticeExtraDays: integer('notice_extra_days').notNull().default(0),
+    /** How many of them a waiver was given for: more than that asks again. */
+    noticeWaivedDays: integer('notice_waived_days').notNull().default(0),
     noticeExtraDecision: text('notice_extra_decision').$type<'recover' | 'waive'>(),
     noticeExtraReason: text('notice_extra_reason'),
     noticeExtraBy: uuid('notice_extra_by'),

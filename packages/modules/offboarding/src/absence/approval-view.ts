@@ -72,17 +72,22 @@ async function caseBehind(s: ScopedSession, row: ExitCaseRow) {
  * The days of notice counted served for a resignation that is counted by attendance, for every
  * screen that states notice; null where the calendar is what counts.
  */
-export async function countedForExit(s: ScopedSession, row: ExitCaseRow): Promise<number | null> {
+export async function countedForExit(
+  s: ScopedSession,
+  row: ExitCaseRow,
+): Promise<{ served: number; unknown: number } | null> {
   if (row.noticeUnserved || row.reason !== 'resignation') return null;
   if (row.stage !== 'pending' && row.stage !== 'sent_back')
-    return row.noticeByAttendance ? row.noticeServedAtApproval : null;
+    return row.noticeByAttendance && row.noticeServedAtApproval !== null
+      ? { served: row.noticeServedAtApproval, unknown: 0 }
+      : null;
   if (!row.noticeByAttendance && !(await caseBehind(s, row))) return null;
   const counted = await attendedNotice(s, {
     personId: row.personId,
     from: row.noticeStart,
     to: row.approvedLastDay ?? row.proposedLastDay,
   });
-  return counted.served;
+  return { served: counted.served, unknown: counted.unknown.length };
 }
 
 export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<ExitAbsence | null> {

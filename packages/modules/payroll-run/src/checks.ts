@@ -70,7 +70,7 @@ export type CheckKey =
   | 'tax_nil_months'
   // Absent without notice: how this month is paid, as approved.
   | AbsenceCheckKey
-  // After an absence: days worked in a month that was run without them, still unpaid.
+  // After an absence: months their case left out of a run that no run has paid since.
   | 'absence_owed';
 
 export type CheckLink =
@@ -208,7 +208,11 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
         item(
           o.personId,
           names,
-          `${monthWords.format(new Date(`${o.month}T00:00:00Z`))}: ${o.days} days not paid`,
+          `${monthWords.format(new Date(`${o.month}T00:00:00Z`))}: ${
+            o.unknown > 0
+              ? `not known (${o.unknown} days with no attendance record)`
+              : `${o.days} days worked, not paid`
+          }`,
         ),
       ),
       count: 0,

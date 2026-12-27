@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, lt, lte, ne } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
 import {
   absenceCases,
   absencePayChoices,
@@ -6,7 +6,6 @@ import {
   payrollRunPeople,
   payrollRuns,
   periodClosePeriods,
-  settlements,
   ABSENCE_CLOSED_STAGES,
   ABSENCE_LIVE_STAGES,
 } from '@solarhr/db';
@@ -16,7 +15,7 @@ import { lossOfPay, unrecordedDays } from '@solarhr/module-leave';
 import { delegated, today } from './context';
 import type { RunPersonRow, RunRow } from './gather';
 import { addDays } from '@solarhr/rules';
-import { addMonths, monthOf, payPeriodOf } from './pure';
+import { monthOf, payPeriodOf } from './pure';
 
 /*
  * A person with an open case of absence without notice is not paid by default either way: the run is
@@ -25,8 +24,8 @@ import { addMonths, monthOf, payPeriodOf } from './pure';
  * with no day worked can only be left out, and pay held for them is released from the hold first: a
  * held month would block their settlement.
  *
- * Days they worked in a month that was run without them stay owed however the case ends: every later
- * run names them until a run or their settlement has paid that month.
+ * A month their approved "leave out" named stays owed however the case ends: every later run names it
+ * until a run of that month has paid it.
  */
 
 export type AbsenceCheckKey =
@@ -166,61 +165,142 @@ async function liveCases(
     );
 }
 
-export interface OwedDays {
+export interface OwedMonth {
   personId: string;
   caseId: string;
-  /** First day of the month left unpaid. */
+  /** First day of the pay month. */
   month: string;
+  /** Days attended or on leave in the attendance period the month's run reads. */
   days: number;
+  /** Passed working days of that period with no record: what is owed is not known. */
+  unknown: number;
 }
 
 const WORKED: readonly string[] = ['present', 'half_day', 'on_duty', 'on_leave'];
 
 /**
- * Months from `from` up to and before `before` (first days of months) that a locked run left the
- * person out of and that no run has paid since. Reads what is stored; the caller checks its own
- * right to ask. The reminder below and the settlement share it.
+ * What is owed after an absence: the months the case's own approved "leave out" named, that no
+ * locked run has paid the person for since. Only a pay run of the month settles one (a
+ * supplementary run, once the case is closed). A month with days nothing is known of is owed as
+ * unknown, never dropped. The pay run's reminder and the final settlement's block share this; the
+ * caller checks its own right to ask.
  */
-export async function leftOutMonths(
+async function owedOfCases(
   s: ScopedSession,
-  input: { personId: string; from: string; before: string },
-): Promise<string[]> {
-  const rows = await s.tx
-    .select({
-      month: payrollRuns.periodFrom,
-      state: payrollRunPeople.state,
-      mode: payrollRunPeople.mode,
-    })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+  cases: readonly { id: string; personId: string; legalEntityId: string | null }[],
+): Promise<OwedMonth[]> {
+  if (cases.length === 0) return [];
+  const leftOut = await s.tx
+    .select({ caseId: absencePayChoices.caseId, month: absencePayChoices.month })
+    .from(absencePayChoices)
     .where(
       and(
-        eq(payrollRunPeople.orgId, s.actor.orgId),
-        eq(payrollRunPeople.personId, input.personId),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        ne(payrollRuns.kind, 'off_cycle'),
-        gte(payrollRuns.periodFrom, input.from),
-        lt(payrollRuns.periodFrom, input.before),
+        eq(absencePayChoices.orgId, s.actor.orgId),
+        inArray(
+          absencePayChoices.caseId,
+          cases.map((c) => c.id),
+        ),
+        eq(absencePayChoices.status, 'approved'),
+        eq(absencePayChoices.choice, 'leave_out'),
       ),
-    );
-  const paid = new Set(
-    rows.filter((r) => r.mode === 'full' && r.state !== 'excluded').map((r) => r.month),
-  );
-  return [...new Set(rows.filter((r) => r.state === 'excluded').map((r) => r.month))]
-    .filter((month) => !paid.has(month))
-    .sort();
+    )
+    .orderBy(asc(absencePayChoices.month));
+  const yesterday = addDays(await today(s), -1);
+  const attendance = delegated(s, ['attendance.record.read']);
+  const out: OwedMonth[] = [];
+  for (const choice of leftOut) {
+    const c = cases.find((x) => x.id === choice.caseId)!;
+    if (out.some((o) => o.personId === c.personId && o.month === choice.month)) continue;
+    const [paid] = await s.tx
+      .select({ id: payrollRunPeople.id })
+      .from(payrollRunPeople)
+      .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+      .where(
+        and(
+          eq(payrollRunPeople.orgId, s.actor.orgId),
+          eq(payrollRunPeople.personId, c.personId),
+          eq(payrollRuns.periodFrom, choice.month),
+          inArray(payrollRuns.status, ['locked', 'paid']),
+          eq(payrollRunPeople.mode, 'full'),
+          ne(payrollRunPeople.state, 'excluded'),
+        ),
+      )
+      .limit(1);
+    if (paid) continue;
+    const window = await monthWindow(s, c, choice.month);
+    const to = window.to < yesterday ? window.to : yesterday;
+    if (to < window.from) continue;
+    const records = await dailyRecords(attendance, {
+      personIds: [c.personId],
+      from: window.from,
+      to,
+    });
+    const days = records.filter((r) => WORKED.includes(r.status)).length;
+    const unknown = (await unrecordedDays(attendance, c.personId, window.from, to)).length;
+    if (days > 0 || unknown > 0)
+      out.push({ personId: c.personId, caseId: c.id, month: choice.month, days, unknown });
+  }
+  return out;
 }
 
 /**
- * Days worked that are still owed, however the case ended: a month a run left the person out of,
- * named on every later run until a run has paid it, or a settlement approved for a later month has
- * taken it in. The month of the run itself is being paid here.
+ * The attendance period the run of a month reads for the person: that of the run they are in, else
+ * of any run of their company for the month, else (no run made yet) the calendar month.
+ */
+export async function monthWindow(
+  s: ScopedSession,
+  of: { personId: string; legalEntityId: string | null },
+  month: string,
+): Promise<{ from: string; to: string }> {
+  const runs = await s.tx
+    .select({
+      personId: payrollRunPeople.personId,
+      from: periodClosePeriods.fromDate,
+      to: periodClosePeriods.toDate,
+    })
+    .from(payrollRuns)
+    .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, payrollRuns.attendancePeriodId))
+    .leftJoin(
+      payrollRunPeople,
+      and(eq(payrollRunPeople.runId, payrollRuns.id), eq(payrollRunPeople.personId, of.personId)),
+    )
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        eq(payrollRuns.periodFrom, month),
+        ne(payrollRuns.status, 'cancelled'),
+        ne(payrollRuns.kind, 'off_cycle'),
+        ...(of.legalEntityId ? [eq(payrollRuns.legalEntityId, of.legalEntityId)] : []),
+      ),
+    );
+  const found = runs.find((r) => r.personId === of.personId) ?? runs[0];
+  if (found) return { from: found.from, to: found.to };
+  return { from: month, to: payPeriodOf(monthOf(month)).to };
+}
+
+/** Owed months of an employment before a month: what a final settlement waits for. */
+export async function owedAfterAbsence(
+  s: ScopedSession,
+  input: { employmentId: string; before: string },
+): Promise<OwedMonth[]> {
+  const cases = await s.tx
+    .select()
+    .from(absenceCases)
+    .where(
+      and(eq(absenceCases.orgId, s.actor.orgId), eq(absenceCases.employmentId, input.employmentId)),
+    );
+  return (await owedOfCases(s, cases)).filter((o) => o.month < input.before);
+}
+
+/**
+ * Owed months of the people of a run whose case is closed, however it ended: named until a run has
+ * paid them. The month of this run, for someone it pays in full, is being paid here.
  */
 export async function owedDays(
   s: ScopedSession,
   run: Pick<RunRow, 'periodFrom'>,
   rows: readonly RunPersonRow[],
-): Promise<OwedDays[]> {
+): Promise<OwedMonth[]> {
   if (rows.length === 0) return [];
   const cases = await s.tx
     .select()
@@ -235,44 +315,13 @@ export async function owedDays(
         inArray(absenceCases.stage, [...ABSENCE_CLOSED_STAGES]),
       ),
     );
-  const out: OwedDays[] = [];
-  for (const c of cases) {
-    const ended = c.closedOn ?? c.outcomeOn ?? c.absentFrom;
-    const months = await leftOutMonths(s, {
-      personId: c.personId,
-      from: monthStartOf(c.lastAttendedOn),
-      before: `${addMonths(monthOf(ended), 1)}-01`,
-    });
-    if (months.length === 0) continue;
-    const [settled] = await s.tx
-      .select({ lastDay: settlements.lastWorkingDay })
-      .from(settlements)
-      .where(
-        and(
-          eq(settlements.orgId, s.actor.orgId),
-          eq(settlements.employmentId, c.employmentId),
-          inArray(settlements.status, ['approved', 'paid']),
-        ),
-      )
-      .orderBy(desc(settlements.lastWorkingDay))
-      .limit(1);
-    for (const month of months) {
-      if (month === run.periodFrom) continue;
-      if (settled && monthStartOf(settled.lastDay) >= month) continue;
-      if (out.some((o) => o.personId === c.personId && o.month === month)) continue;
-      const records = await dailyRecords(delegated(s, ['attendance.record.read']), {
-        personIds: [c.personId],
-        from: month,
-        to: payPeriodOf(monthOf(month)).to,
-      });
-      const days = records.filter((r) => WORKED.includes(r.status)).length;
-      if (days > 0) out.push({ personId: c.personId, caseId: c.id, month, days });
-    }
-  }
-  return out;
+  const paying = new Set(
+    rows.filter((r) => r.state !== 'excluded' && r.mode === 'full').map((r) => r.personId),
+  );
+  return (await owedOfCases(s, cases)).filter(
+    (o) => !(o.month === run.periodFrom && paying.has(o.personId)),
+  );
 }
-
-const monthStartOf = (date: string): string => `${date.slice(0, 7)}-01`;
 
 /**
  * The days whose loss of pay a run takes: its attendance period, which may begin in the month before

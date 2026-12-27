@@ -165,6 +165,7 @@
     "settlements_notVerifying": "This final settlement is no longer waiting to be checked.",
     "settlements_noticeDaysDecision": "Days counted as notice served have turned out absent. Open the settlement and recover or waive them.",
     "settlements_noticeStillRunning": "The notice period is still running: approve once its last day has passed.",
+    "settlements_stale": "Something changed after these figures were computed. Send the settlement back to be computed again.",
     "settlements_notVerified": "This final settlement has not been checked yet, so it cannot be approved.",
     "settlements_notComputed": "This final settlement has no figures without problems yet: ask the person preparing it to compute it again.",
     "settlements_notFound": "This final settlement no longer exists, or you may not see it.",

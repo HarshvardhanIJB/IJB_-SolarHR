@@ -59,6 +59,7 @@ import {
   getSettlement,
   getSettlementFigures,
   recomputeSettlement,
+  sendBackSettlement,
   sendForVerification,
   verifySettlement,
   waiveNoticeDays,
@@ -1006,9 +1007,22 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect((await as(st.preparer, (s) => getSettlement(s, { id }))).noticeExtra.days).toBe(
       served - result!.notice.servedDays,
     );
+    // While the notice period still runs nothing is sent on: the days to come would pass as served.
+    await as(hrAdmin, (s) =>
+      overrideClearance(s, { caseId: exit!.id, reason: 'Nothing was issued to them.' }),
+    );
+    expect(await refusal(as(st.preparer, (s) => sendForVerification(s, { id })))).toBe(
+      'errors.settlements.noticeStillRunning',
+    );
   });
 
   let headCase = '';
+  let januaryRun = '';
+  /** What January's run still names as owed after an absence. */
+  async function owedNamed(): Promise<(string | null)[]> {
+    const { checks } = await as(st.preparer, (s) => runChecks(s, { runId: januaryRun }));
+    return checks.find((c) => c.key === 'absence_owed')?.items.map((i) => i.detail) ?? [];
+  }
   it('runs the reply time from delivery where the case says so, and keeps the version filed', async () => {
     today('2026-12-22');
     await attendance('head', '2026-11-26', '2026-12-21', '2026-11-27');
@@ -1135,20 +1149,35 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     const next = await as(st.preparer, (s) =>
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2027-01' }),
     );
-    const { checks } = await as(st.preparer, (s) => runChecks(s, { runId: next.id }));
-    const owed = checks.find((c) => c.key === 'absence_owed');
-    expect(owed?.severity).toBe('warning');
-    expect(owed?.items).toMatchObject([
-      { personId: person('head'), detail: 'December 2026: 4 days not paid' },
-    ]);
+    januaryRun = next.id;
+    // The days are those December's run would pay: its attendance period, 26 November on.
+    expect(await owedNamed()).toEqual(['December 2026: 2 days worked, not paid']);
     // Owed whatever the case ended as, not only after a return.
     await force(`update absence_cases set stage = 'superseded' where id = $1`, [headCase]);
-    const after = await as(st.preparer, (s) => runChecks(s, { runId: next.id }));
-    expect(after.checks.find((c) => c.key === 'absence_owed')?.items).toHaveLength(1);
+    expect(await owedNamed()).toHaveLength(1);
     await force(`update absence_cases set stage = 'returned' where id = $1`, [headCase]);
+    // Only what the case's own approved choice left out is owed, never any left-out month.
+    const choice = (status: string) =>
+      force(`update absence_pay_choices set status = $1 where id = $2`, [status, asked.id]);
+    await choice('rejected');
+    expect(await owedNamed()).toEqual([]);
+    await choice('approved');
+    // A day nothing is known of is said as unknown, never counted as nothing.
+    await db()
+      .delete(attendanceDailyRecords)
+      .where(
+        and(
+          eq(attendanceDailyRecords.personId, person('head')),
+          eq(attendanceDailyRecords.workDate, '2026-12-02'),
+        ),
+      );
+    expect(await owedNamed()).toEqual([
+      'December 2026: not known (1 days with no attendance record)',
+    ]);
+    await recorded('head', '2026-12-02', '2026-12-02');
   });
 
-  it('pays in the settlement the days worked in a month a run left them out of', async () => {
+  it('holds the settlement until a pay run has paid the months left out', async () => {
     today('2027-01-04');
     const theirs = await as(st.team.managers.head, (s) => resign(s, { note: 'Moving on.' }));
     const [request] = await db()
@@ -1164,17 +1193,30 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     await as(st.approver, (s) => decideExit(s, { caseId: theirs.id, action: 'approve' }));
     const [exit] = await db().select().from(exitCases).where(eq(exitCases.id, theirs.id));
     const id = exit!.settlementId!;
-    await as(st.preparer, (s) => recomputeSettlement(s, { id }));
-    const { result, problems } = await as(st.preparer, (s) =>
-      getSettlementFigures(s, { id, reason: 'Checking the figures.' }),
+    const compute = async () => {
+      await as(st.preparer, (s) => recomputeSettlement(s, { id }));
+      return as(st.preparer, (s) => getSettlement(s, { id }));
+    };
+    const held = await compute();
+    expect(held.problems).toContain('LEFT_OUT_OWED');
+    expect(held.owedMonths).toEqual([{ month: '2026-12-01', days: 2, unknown: 0 }]);
+    expect(held.resultStatus).toBe('blocked');
+
+    // A supplementary run of that month pays it, and only then do both let go.
+    const supplementary = await as(st.preparer, (s) =>
+      createRun(s, {
+        payGroupId: st.team.payGroupId,
+        kind: 'supplementary',
+        month: '2026-12',
+        label: 'Left out while away',
+        payDate: '2027-01-04',
+      }),
     );
-    expect(problems).toEqual([]);
-    const lines = result!.items.filter((i) => i.group === 'left_out');
-    expect(lines.length).toBeGreaterThan(0);
-    for (const line of lines) {
-      expect(line).toMatchObject({ kind: 'earning', labelParams: { month: 'December 2026' } });
-      expect(line.amount).toBeGreaterThan(0n);
-    }
+    await lock(supplementary.id);
+    const free = await compute();
+    expect(free.problems).not.toContain('LEFT_OUT_OWED');
+    expect(free.owedMonths).toEqual([]);
+    expect(await owedNamed()).toEqual([]);
   });
 
   it('will not approve a settlement until the days found absent are recovered or waived', async () => {
@@ -1185,28 +1227,44 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       .where(and(eq(exitCases.personId, person('chetan')), eq(exitCases.reason, 'resignation')));
     const id = exit!.settlementId!;
     await recorded('chetan', '2026-12-21', exit!.approvedLastDay!);
-    await as(hrAdmin, (s) =>
-      overrideClearance(s, { caseId: exit!.id, reason: 'Nothing was issued to them.' }),
-    );
     const toVerified = async () => {
       await as(st.preparer, (s) => recomputeSettlement(s, { id }));
       await as(st.preparer, (s) => sendForVerification(s, { id }));
       await as(st.verifier, (s) => verifySettlement(s, { id }));
     };
+    const attended = (date: string, status: 'present' | 'absent') =>
+      db()
+        .update(attendanceDailyRecords)
+        .set({ status })
+        .where(
+          and(
+            eq(attendanceDailyRecords.personId, person('chetan')),
+            eq(attendanceDailyRecords.workDate, date),
+          ),
+        );
+    const shown = () => as(st.preparer, (s) => getSettlement(s, { id }));
+    const approve = (recoverNoticeDays?: boolean) =>
+      as(st.approver, (s) => approveSettlement(s, { id, recoverNoticeDays }));
+    await attended('2026-12-15', 'present');
     await toVerified();
-    expect(await refusal(as(st.approver, (s) => approveSettlement(s, { id })))).toBe(
-      'errors.settlements.noticeDaysDecision',
-    );
+    const found = (await shown()).noticeExtra.days;
+    expect(found).toBeGreaterThan(0);
+    // Attendance changed after checking: figures that no longer hold are not approved.
+    await attended('2026-12-16', 'present');
+    expect(await refusal(approve(true))).toBe('errors.settlements.stale');
+    await attended('2026-12-16', 'absent');
+    expect(await refusal(approve())).toBe('errors.settlements.noticeDaysDecision');
     await as(st.approver, (s) => waiveNoticeDays(s, { id, reason: 'Agreed with the site head.' }));
-    expect((await as(st.preparer, (s) => getSettlement(s, { id }))).status).toBe('draft');
+    expect((await shown()).status).toBe('draft');
     await toVerified();
-    const view = await as(st.preparer, (s) => getSettlement(s, { id }));
-    expect(view.noticeExtra).toMatchObject({ days: 0, decision: 'waive' });
-    const { result } = await as(st.preparer, (s) =>
-      getSettlementFigures(s, { id, reason: 'Checking the figures.' }),
-    );
-    expect(result!.notice.servedDays).toBe(exit!.noticeServedAtApproval);
-    await as(st.approver, (s) => approveSettlement(s, { id }));
-    expect((await as(st.preparer, (s) => getSettlement(s, { id }))).status).toBe('approved');
+    expect((await shown()).noticeExtra).toMatchObject({ days: 0, decision: 'waive' });
+    // One more day turns out absent than the waiver was given for: it is asked again.
+    await as(st.approver, (s) => sendBackSettlement(s, { id, comment: 'Attendance corrected.' }));
+    await attended('2026-12-15', 'absent');
+    await toVerified();
+    expect((await shown()).noticeExtra).toMatchObject({ days: found + 1, decision: null });
+    expect(await refusal(approve())).toBe('errors.settlements.noticeDaysDecision');
+    await approve(true);
+    expect((await shown()).status).toBe('approved');
   });
 });
