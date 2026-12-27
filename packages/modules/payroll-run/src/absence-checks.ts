@@ -16,6 +16,7 @@ import { dailyRecords } from '@solarhr/module-attendance';
 import { lossOfPay, unrecordedDays } from '@solarhr/module-leave';
 import { payableDays } from '@solarhr/module-period-close';
 import { delegated, today } from './context';
+import { monthsPaidBefore } from './opening-facts';
 import { attendancePeriodOf, payGroupOfPerson, type RunPersonRow, type RunRow } from './gather';
 import { addDays } from '@solarhr/rules';
 import { monthOf, payPeriodOf } from './pure';
@@ -184,6 +185,8 @@ export interface OwedMonth {
   days: number;
   /** Passed days of that period with no attendance record. */
   unknown: number;
+  /** Which pay run covers them cannot be told: no pay group of the case's company takes them. */
+  noRun: boolean;
 }
 
 /**
@@ -203,13 +206,19 @@ export async function owedOfCases(
   if (cases.length === 0) return [];
   const jobs = await serviceOf(s, [...new Set(cases.map((c) => c.employmentId))]);
   const personIds = [...new Set(cases.map((c) => c.personId))];
-  // Only a locked run with a full row pays a month.
+  // Only a locked run with a full row pays a month, and only a row of this same service: another
+  // job beside it, or one before a rehire, pays its own.
   const paid = new Set(
     (
       await s.tx
-        .select({ personId: payrollRunPeople.personId, month: payrollRuns.periodFrom })
+        .select({
+          employmentId: payrollRunPeople.employmentId,
+          continuedBy: employments.continuedByEmploymentId,
+          month: payrollRuns.periodFrom,
+        })
         .from(payrollRunPeople)
         .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+        .innerJoin(employments, eq(employments.id, payrollRunPeople.employmentId))
         .where(
           and(
             eq(payrollRunPeople.orgId, s.actor.orgId),
@@ -219,7 +228,7 @@ export async function owedOfCases(
             ne(payrollRunPeople.state, 'excluded'),
           ),
         )
-    ).map((r) => `${r.personId}|${r.month}`),
+    ).map((r) => `${r.continuedBy ?? r.employmentId}|${r.month}`),
   );
   const settled = new Set(
     (
@@ -239,6 +248,12 @@ export async function owedOfCases(
     ).map((r) => r.employmentId),
   );
   const now = await today(s);
+  // Months the old system paid, by the approved opening figures: no run here is owed for them.
+  const before = await monthsPaidBefore(s, {
+    personIds,
+    from: cases.map((c) => `${monthOf(c.lastAttendedOn)}-01`).sort()[0]!,
+    to: now,
+  });
   const attendance = delegated(s, ['attendance.record.read']);
   const out: OwedMonth[] = [];
   const seen = new Set<string>();
@@ -250,11 +265,12 @@ export async function owedOfCases(
     // Pay months are named by their first day.
     for (let month = `${monthOf(c.lastAttendedOn)}-01`; month <= until;) {
       const next = addDays(payPeriodOf(monthOf(month)).to, 1);
-      const key = `${c.personId}|${month}`;
+      const key = `${job.liveId}|${month}`;
       if (last && (month > last || (month === last && settled.has(job.liveId)))) break;
-      if (!paid.has(key) && !seen.has(key)) {
+      const broughtIn = before.has(`${c.personId}|${c.legalEntityId}|${month}`);
+      if (!paid.has(key) && !seen.has(key) && !broughtIn) {
         seen.add(key);
-        const record = await monthRecord(s, c, month);
+        const record = await monthRecord(s, c, job, month);
         const from = job.from > record.from ? job.from : record.from;
         let to = record.to < now ? record.to : addDays(now, -1);
         if (job.to && job.to < to) to = job.to;
@@ -266,11 +282,15 @@ export async function owedOfCases(
         // the unknown day wins: the month is not released, and only a pay run of it settles it.
         const nothing = record.paidDaysMilli === 0 && unknown === 0;
         if (!nothing) {
-          const state: OwedState = !record.runLocked
-            ? 'not_run'
-            : record.paidDaysMilli === null || unknown > 0
+          // What cannot be told is said before "still to be locked", while it can still be put right.
+          const state: OwedState =
+            record.runLocked === null || unknown > 0
               ? 'unknown'
-              : 'owed';
+              : !record.runLocked
+                ? 'not_run'
+                : record.paidDaysMilli === null
+                  ? 'unknown'
+                  : 'owed';
           out.push({
             personId: c.personId,
             caseId: c.id,
@@ -278,6 +298,7 @@ export async function owedOfCases(
             state,
             days: (record.paidDaysMilli ?? 0) / 1000,
             unknown,
+            noRun: record.runLocked === null,
           });
         }
       }
@@ -288,15 +309,17 @@ export async function owedOfCases(
 }
 
 interface Service {
-  /** The employment row that carries it now (a seat move closes a row and continues in another). */
+  /** The employment row that carries it now (earlier seats are closed rows pointing at it). */
   liveId: string;
+  /** The live row and those earlier ones. */
+  ids: string[];
   from: string;
   to: string | null;
 }
 
 /**
- * The continuous service behind employment rows: a seat move closes the old row, with an end date,
- * and points it at the live one, so the end that counts is the live row's.
+ * The continuous service behind employment rows: a seat move keeps the live row and writes the old
+ * seat as a closed row pointing at it, so the end that counts is the live row's.
  */
 async function serviceOf(
   s: ScopedSession,
@@ -331,6 +354,7 @@ async function serviceOf(
         e.id,
         {
           liveId,
+          ids: rows.map((r) => r.id),
           from: rows.map((r) => r.from).sort()[0] ?? e.from,
           to: rows.find((r) => r.id === liveId)?.to ?? null,
         },
@@ -346,8 +370,15 @@ async function serviceOf(
 async function monthRecord(
   s: ScopedSession,
   of: { personId: string; legalEntityId: string | null },
+  job: Pick<Service, 'liveId' | 'ids'>,
   month: string,
-): Promise<{ from: string; to: string; paidDaysMilli: number | null; runLocked: boolean }> {
+): Promise<{
+  from: string;
+  to: string;
+  paidDaysMilli: number | null;
+  /** Null: there is no telling which pay run covers them. */
+  runLocked: boolean | null;
+}> {
   const calendar = { from: month, to: payPeriodOf(monthOf(month)).to };
   const columns = { status: payrollRuns.status, periodId: payrollRuns.attendancePeriodId };
   const regular = and(
@@ -356,13 +387,16 @@ async function monthRecord(
     eq(payrollRuns.kind, 'regular'),
     ne(payrollRuns.status, 'cancelled'),
   );
-  // The regular run that has them in it, else that of their own pay group.
+  // The regular run that has this employment in it, else that of its pay group.
   let runs = await s.tx
     .select(columns)
     .from(payrollRuns)
     .innerJoin(
       payrollRunPeople,
-      and(eq(payrollRunPeople.runId, payrollRuns.id), eq(payrollRunPeople.personId, of.personId)),
+      and(
+        eq(payrollRunPeople.runId, payrollRuns.id),
+        inArray(payrollRunPeople.employmentId, job.ids),
+      ),
     )
     .where(regular);
   const input = of.legalEntityId
@@ -370,8 +404,9 @@ async function monthRecord(
     : null;
   const payGroupId =
     runs.length === 0 && input
-      ? await payGroupOfPerson(s, { ...input, personId: of.personId })
+      ? await payGroupOfPerson(s, { ...input, personId: of.personId, employmentId: job.liveId })
       : null;
+  const told = runs.length > 0 || !!payGroupId;
   if (payGroupId)
     runs = await s.tx
       .select(columns)
@@ -406,7 +441,7 @@ async function monthRecord(
     from: period?.from ?? calendar.from,
     to: period?.to ?? calendar.to,
     paidDaysMilli,
-    runLocked: !!locked,
+    runLocked: told ? !!locked : null,
   };
 }
 
@@ -446,10 +481,11 @@ async function lostDays(
  */
 export async function monthWindow(
   s: ScopedSession,
-  of: { personId: string; legalEntityId: string | null },
+  of: { personId: string; employmentId: string; legalEntityId: string | null },
   month: string,
 ): Promise<{ from: string; to: string }> {
-  const { from, to } = await monthRecord(s, of, month);
+  const job = (await serviceOf(s, [of.employmentId])).get(of.employmentId)!;
+  const { from, to } = await monthRecord(s, of, job, month);
   return { from, to };
 }
 

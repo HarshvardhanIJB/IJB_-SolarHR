@@ -184,7 +184,11 @@ const settlement = router({
     }),
   approve: approve
     .input(
-      z.object({ id, comment: text(500).optional(), recoverNoticeDays: z.boolean().optional() }),
+      z.object({
+        id,
+        comment: text(500).optional(),
+        recoverNoticeDays: z.number().int().positive().optional(),
+      }),
     )
     .mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => approveSettlement(s, input));

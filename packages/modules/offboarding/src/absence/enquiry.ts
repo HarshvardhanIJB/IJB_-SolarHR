@@ -1,14 +1,21 @@
 import { z } from 'zod';
-import { and, desc, eq } from '@solarhr/db/orm';
-import { absenceEnquiries, users, type AbsenceCaseRow } from '@solarhr/db';
+import { and, asc, desc, eq } from '@solarhr/db/orm';
+import {
+  absenceDeliveries,
+  absenceDispatches,
+  absenceEnquiries,
+  users,
+  type AbsenceCaseRow,
+} from '@solarhr/db';
 import { ConflictError, type ScopedSession, ValidationError } from '@solarhr/core';
 import type { DocumentDeps } from '@solarhr/core/documents';
 import { ABSENCE_AUDIT, ABSENCE_ENQUIRY_SEAL } from '../constants';
-import { orgToday, requireUser, sealJson, trustedSession, unsealJson } from '../context';
+import { orgToday, requireUser, sealJson, trustedSession } from '../context';
 import { offboardingPermissions as p } from '../permissions';
+import { countsAsNotice } from '../pure/absence';
 import { isIsoDate } from '../pure/dates';
 import { completed } from './notices';
-import { absenceEvent, actOn } from './shared';
+import { absenceEvent, actOn, opened } from './shared';
 
 /*
  * The domestic enquiry of a case, where the policy the case opened under asks for one before
@@ -43,7 +50,9 @@ export async function recordEnquiry(
   if (row.stage !== 'open') throw new ConflictError('errors.offboarding.absenceNotOpen');
   if (row.terms.enquiry !== 'required') throw new ConflictError('errors.offboarding.noEnquiryStep');
   const today = await orgToday(s.tx, s.actor.orgId);
-  if (input.heldOn > today || input.heldOn < row.absentFrom)
+  // Nor before the first notice was served: the enquiry is into what the notices asked.
+  const served = await firstServedOn(s, row.id);
+  if (input.heldOn > today || !served || input.heldOn < served)
     throw new ValidationError('errors.offboarding.badEnquiryDate');
   const charge = input.chargeSheet ?? null;
   if (charge && (charge.datedOn > input.heldOn || charge.datedOn < row.absentFrom))
@@ -84,13 +93,65 @@ export async function recordEnquiry(
   });
 }
 
+/** The day of the first sending that counts and did not come back undelivered. */
+async function firstServedOn(s: ScopedSession, caseId: string): Promise<string | null> {
+  const t = trustedSession(s);
+  const sent = await t.tx
+    .select({
+      id: absenceDispatches.id,
+      channel: absenceDispatches.channel,
+      sentOn: absenceDispatches.sentOn,
+    })
+    .from(absenceDispatches)
+    .where(and(eq(absenceDispatches.orgId, s.actor.orgId), eq(absenceDispatches.caseId, caseId)))
+    .orderBy(asc(absenceDispatches.sentOn));
+  const back = new Set(
+    (
+      await t.tx
+        .select({ dispatchId: absenceDeliveries.dispatchId })
+        .from(absenceDeliveries)
+        .where(
+          and(
+            eq(absenceDeliveries.orgId, s.actor.orgId),
+            eq(absenceDeliveries.caseId, caseId),
+            eq(absenceDeliveries.outcome, 'returned'),
+          ),
+        )
+    ).map((r) => r.dispatchId),
+  );
+  return sent.find((d) => countsAsNotice(d.channel) && !back.has(d.id))?.sentOn ?? null;
+}
+
+/** Whether this user recorded an enquiry on the case: they are not the one to decide on it. */
+export async function recordedEnquiry(
+  s: ScopedSession,
+  caseId: string,
+  userId: string | null,
+): Promise<boolean> {
+  if (!userId) return false;
+  const [found] = await trustedSession(s)
+    .tx.select({ id: absenceEnquiries.id })
+    .from(absenceEnquiries)
+    .where(
+      and(
+        eq(absenceEnquiries.orgId, s.actor.orgId),
+        eq(absenceEnquiries.caseId, caseId),
+        eq(absenceEnquiries.recordedBy, userId),
+      ),
+    )
+    .limit(1);
+  return !!found;
+}
+
 export interface EnquiryView {
   heldOn: string;
   heldBy: string;
   attended: boolean;
-  /** Null: they gave no response. */
+  /** Null: they gave no response, unless it is the recorded one that cannot be read. */
   response: string | null;
-  finding: string;
+  responseUnreadable: boolean;
+  /** Null: what was recorded cannot be read. */
+  finding: string | null;
   documentId: string;
   versionId: string;
   chargeSheet: { documentId: string; versionId: string; datedOn: string } | null;
@@ -112,15 +173,16 @@ export async function enquiryOf(
     .limit(1);
   if (!found) return null;
   const { e } = found;
+  // One that cannot be opened is said as such, and never blanks the rest of the page.
+  const response =
+    e.responseEnc === null ? null : await opened(s, ABSENCE_ENQUIRY_SEAL, e.responseEnc, e.id);
   return {
     heldOn: e.heldOn,
     heldBy: e.heldBy,
     attended: e.attended,
-    response:
-      e.responseEnc === null
-        ? null
-        : await unsealJson<string>(s, ABSENCE_ENQUIRY_SEAL, e.responseEnc),
-    finding: await unsealJson<string>(s, ABSENCE_ENQUIRY_SEAL, e.findingEnc),
+    response,
+    responseUnreadable: e.responseEnc !== null && response === null,
+    finding: await opened(s, ABSENCE_ENQUIRY_SEAL, e.findingEnc, e.id),
     documentId: e.documentId,
     versionId: e.versionId,
     chargeSheet:

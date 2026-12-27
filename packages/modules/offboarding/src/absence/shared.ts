@@ -24,7 +24,7 @@ import { dailyRecords, isAttended } from '@solarhr/module-attendance';
 import { lossOfPay, unrecordedDays } from '@solarhr/module-leave';
 import { attendedNotice } from '@solarhr/module-settlements';
 import { ABSENCE_AUDIT, ABSENCE_DOCUMENT_TYPE } from '../constants';
-import { can, delegated, trustedSession } from '../context';
+import { can, delegated, trustedSession, unsealJson } from '../context';
 import { offboardingPermissions as p } from '../permissions';
 import { addDays } from '../pure/dates';
 import type { SpellDay } from '../pure/absence';
@@ -383,4 +383,22 @@ export async function isSentBack(s: ScopedSession, requestId: string): Promise<b
     .from(approvalRequests)
     .where(and(eq(approvalRequests.orgId, s.actor.orgId), eq(approvalRequests.id, requestId)));
   return request?.status === 'sent_back';
+}
+
+/**
+ * One sealed value opened on its own: one that cannot be is said as such (and logged), and never
+ * blanks the rest of the case.
+ */
+export async function opened(
+  s: ScopedSession,
+  seal: string,
+  value: string,
+  id: string,
+): Promise<string | null> {
+  try {
+    return await unsealJson<string>(s, seal, value);
+  } catch (error) {
+    console.warn(`[offboarding] sealed value of ${id} not opened: ${(error as Error).name}`);
+    return null;
+  }
 }

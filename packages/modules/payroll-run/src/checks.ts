@@ -232,9 +232,11 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
               ? 'its pay run has still to be locked'
               : o.state === 'owed'
                 ? `${o.days} paid days, not paid: left out of the locked run`
-                : o.unknown > 0
-                  ? `not known (${o.unknown} days with no attendance record)`
-                  : 'not known (no close record for the person)'
+                : o.noRun
+                  ? 'not known (no pay run can be named for them)'
+                  : o.unknown > 0
+                    ? `not known (${o.unknown} days with no attendance record)`
+                    : 'not known (no close record for the person)'
           }`,
         ),
       ),

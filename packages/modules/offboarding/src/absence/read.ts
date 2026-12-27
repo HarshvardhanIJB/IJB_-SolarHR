@@ -19,7 +19,7 @@ import { AccessDeniedError, NotFoundError, type ScopedSession } from '@solarhr/c
 import { requestDownload, type DocumentDeps } from '@solarhr/core/documents';
 import { owedOfCases, type OwedMonth, type OwedState } from '@solarhr/module-settlements';
 import { ABSENCE_ADDRESS_SEAL, ABSENCE_REPLY_SEAL } from '../constants';
-import { can, myPersonId, orgToday, requireUser, trustedSession, unsealJson } from '../context';
+import { can, myPersonId, orgToday, requireUser, trustedSession } from '../context';
 import { caseRow, liveCaseOf } from '../load';
 import { offboardingPermissions as p } from '../permissions';
 import { monthOf, noticeProgress } from '../pure/absence';
@@ -34,6 +34,7 @@ import {
   noticesOf,
   repliesOf,
   isSentBack,
+  opened,
 } from './shared';
 
 /*
@@ -62,6 +63,8 @@ export interface OwedMonthView {
   days: number;
   /** Days with no attendance record. */
   unknown: number;
+  /** Which pay run covers them cannot be told. */
+  noRun: boolean;
 }
 
 const owedView = (o: OwedMonth): OwedMonthView => ({
@@ -69,6 +72,7 @@ const owedView = (o: OwedMonth): OwedMonthView => ({
   state: o.state,
   days: o.days,
   unknown: o.unknown,
+  noRun: o.noRun,
 });
 
 export async function listAbsenceCases(
@@ -249,24 +253,6 @@ export interface AbsenceView {
     approvePay: boolean;
     lossOfPay: boolean;
   };
-}
-
-/**
- * One sealed value opened on its own: one that cannot be is said as such (and logged), and never
- * blanks the rest of the case.
- */
-async function opened(
-  s: ScopedSession,
-  seal: string,
-  value: string,
-  id: string,
-): Promise<string | null> {
-  try {
-    return await unsealJson<string>(s, seal, value);
-  } catch (error) {
-    console.warn(`[offboarding] sealed value of ${id} not opened: ${(error as Error).name}`);
-    return null;
-  }
 }
 
 /** Which of these documents now has a later version than the one pinned. */

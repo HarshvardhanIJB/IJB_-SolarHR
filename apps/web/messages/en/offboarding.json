@@ -421,7 +421,8 @@
     "cameBack": "The person has attended since the absence began, so their services cannot be ended for abandonment. Close the case as returned instead.",
     "enquiryNeeded": "Record the domestic enquiry first: the policy this case opened under holds one before services end for abandonment.",
     "noEnquiryStep": "This case's policy holds no domestic enquiry.",
-    "badEnquiryDate": "The enquiry is dated from the first day of absence up to today.",
+    "badEnquiryDate": "The enquiry is dated from the day the first notice was served up to today.",
+    "enquiryRecorder": "You recorded the domestic enquiry on this case, so another person approves it.",
     "badChargeSheetDate": "The charge sheet is dated from the first day of absence up to the day of the enquiry.",
     "leaveSince": "Approved leave covers days since the absence began, so services cannot be ended for abandonment.",
     "absenceRelease": "Notice after an absence follows the company’s absence policy. It cannot be waived here.",
@@ -562,6 +563,7 @@
     "owed": "Not yet paid: {months}",
     "owedDays": "{month}: {days} paid days, left out of the locked run",
     "owedNotRun": "{month}: its pay run has still to be locked",
+    "owedNoRun": "{month}: not known, no pay run can be named for them",
     "owedNoRecord": "{month}: not known, the closed attendance has no figure",
     "owedUnknown": "{month}: not known, {days} days with no attendance record",
     "openTitle": "Open a case",
@@ -801,6 +803,8 @@
     "chargedOn": "Charge sheet dated {date}",
     "saidNothing": "They gave no response.",
     "said": "Their response: {response}",
+    "responseUnreadable": "Their recorded response cannot be read.",
+    "findingUnreadable": "The recorded finding cannot be read.",
     "found": "Finding: {finding}"
   },
   "absenceTrail": {

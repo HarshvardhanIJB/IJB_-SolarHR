@@ -12,7 +12,8 @@ export function EnquiryFacts({
     heldBy: string;
     attended: boolean;
     response: string | null;
-    finding: string;
+    responseUnreadable: boolean;
+    finding: string | null;
     chargeSheet: { datedOn: string } | null;
   };
 }) {
@@ -29,9 +30,15 @@ export function EnquiryFacts({
           .join(' · ')}
       </p>
       <p className="text-body whitespace-pre-wrap">
-        {record.response === null ? t('saidNothing') : t('said', { response: record.response })}
+        {record.responseUnreadable
+          ? t('responseUnreadable')
+          : record.response === null
+            ? t('saidNothing')
+            : t('said', { response: record.response })}
       </p>
-      <p className="text-body whitespace-pre-wrap">{t('found', { finding: record.finding })}</p>
+      <p className="text-body whitespace-pre-wrap">
+        {record.finding === null ? t('findingUnreadable') : t('found', { finding: record.finding })}
+      </p>
     </div>
   );
 }

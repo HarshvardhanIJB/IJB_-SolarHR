@@ -12,7 +12,8 @@ const view = (days: number, decision: string | null = null) => ({
 describe('approving a settlement', () => {
   it('recovers the days found absent, and says so, unless they were waived or there are none', () => {
     expect(approvalOf(view(3))).toMatchObject({
-      input: { id: 'invented', recoverNoticeDays: true },
+      // The number shown goes with it: the server refuses if it is no longer the number.
+      input: { id: 'invented', recoverNoticeDays: 3 },
       label: 'approveRecover',
       values: { days: 3 },
     });

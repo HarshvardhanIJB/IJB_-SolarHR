@@ -12,7 +12,7 @@ export function approvalOf(view: {
   return recover
     ? {
         recover,
-        input: { id: view.id, recoverNoticeDays: true },
+        input: { id: view.id, recoverNoticeDays: view.noticeExtra.days },
         label: 'approveRecover' as const,
         values: { days: view.noticeExtra.days },
       }

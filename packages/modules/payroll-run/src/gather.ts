@@ -139,7 +139,14 @@ function inGroup(
 /** The pay group of the entity that would pay the person for the period, or null. */
 export async function payGroupOfPerson(
   s: ScopedSession,
-  input: { personId: string; legalEntityId: string; periodFrom: string; periodTo: string },
+  input: {
+    personId: string;
+    /** The live employment row, where only that job's pay group is wanted. */
+    employmentId?: string | undefined;
+    legalEntityId: string;
+    periodFrom: string;
+    periodTo: string;
+  },
 ): Promise<string | null> {
   const groups = await s.tx
     .select({ id: payrollPayGroups.id })
@@ -155,7 +162,9 @@ export async function payGroupOfPerson(
     delegated(s, READ_GRANTS.comp),
     input.periodTo,
     'compensation.payroll_input.read',
-    sql`e.person_id = ${input.personId}::uuid`,
+    input.employmentId
+      ? sql`e.person_id = ${input.personId}::uuid and e.id = ${input.employmentId}::uuid`
+      : sql`e.person_id = ${input.personId}::uuid`,
   );
   for (const group of groups) {
     const narrowing = (await settingsOn(s, group.id, input.periodTo))?.narrowing ?? {};

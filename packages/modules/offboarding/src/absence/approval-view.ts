@@ -8,10 +8,10 @@ import {
   rulesBook,
 } from '@solarhr/module-settlements';
 import { ABSENCE_REPLY_SEAL } from '../constants';
-import { can, casesResource, trustedSession, unsealJson } from '../context';
+import { can, casesResource, trustedSession } from '../context';
 import { offboardingPermissions as p } from '../permissions';
 import { enquiryOf, type EnquiryView } from './enquiry';
-import { repliesOf } from './shared';
+import { opened, repliesOf } from './shared';
 
 /*
  * What the approver of an exit that came from an absence is shown before deciding: the last working
@@ -117,7 +117,7 @@ export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<E
     replies.push({
       receivedOn: r.receivedOn,
       way: r.way,
-      text: await unsealJson<string>(s, ABSENCE_REPLY_SEAL, r.textEnc),
+      text: (await opened(s, ABSENCE_REPLY_SEAL, r.textEnc, r.id)) ?? '',
       cited: r.id === found.resignationReplyId,
     });
 

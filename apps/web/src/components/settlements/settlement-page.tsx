@@ -263,9 +263,11 @@ function Notices({ view }: { view: SettlementView }) {
                     ? t('owedNotRun', { month: month(o.month) })
                     : o.state === 'owed'
                       ? t('owedMonth', { month: month(o.month), days: o.days })
-                      : o.unknown > 0
-                        ? t('owedUnknown', { month: month(o.month), count: o.unknown })
-                        : t('owedNoRecord', { month: month(o.month) })}
+                      : o.noRun
+                        ? t('owedNoRun', { month: month(o.month) })
+                        : o.unknown > 0
+                          ? t('owedUnknown', { month: month(o.month), count: o.unknown })
+                          : t('owedNoRecord', { month: month(o.month) })}
                 </li>
               ))}
             </ul>

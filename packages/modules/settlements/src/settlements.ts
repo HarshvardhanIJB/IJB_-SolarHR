@@ -1131,12 +1131,16 @@ export async function verifySettlement(
 /** Approves a verified settlement: its figures are fixed. Needs `settlements.settlement.approve`. */
 export async function approveSettlement(
   s: ScopedSession,
-  input: { id: string; comment?: string | undefined; recoverNoticeDays?: boolean | undefined },
+  /** `recoverNoticeDays`: the number of days the approver was shown and says to recover. */
+  input: { id: string; comment?: string | undefined; recoverNoticeDays?: number | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.approve']);
   const row = await lockBehindRequests(s, input.id, p['settlements.settlement.approve']);
   if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
   refuse('approve', s, row);
+  // A page opened before the figures were computed again may name another number.
+  if (input.recoverNoticeDays !== undefined && input.recoverNoticeDays !== row.noticeExtraDays)
+    throw new ConflictError('errors.settlements.noticeDaysChanged');
   if (row.noticeExtraDays > 0 && input.recoverNoticeDays) {
     await update(s, row, {
       noticeExtraDecision: 'recover',
@@ -1424,7 +1428,13 @@ export interface SettlementView extends SettlementListRow {
   /** The calculation's own reasons, in words, where it is blocked. */
   engineReasons: string[];
   /** Months left out of a pay run while they were away and not yet paid by one. */
-  owedMonths: { month: string; state: OwedState; days: number; unknown: number }[];
+  owedMonths: {
+    month: string;
+    state: OwedState;
+    days: number;
+    unknown: number;
+    noRun: boolean;
+  }[];
   trail: { action: string; at: string; actor: string | null; comment: string | null }[];
   /** Notice days counted served at approval and found absent since, and what was decided. */
   noticeExtra: {
@@ -1587,6 +1597,7 @@ export async function getSettlement(
       state: o.state,
       days: o.days,
       unknown: o.unknown,
+      noRun: o.noRun,
     })),
     blocks,
     actors: {

@@ -120,6 +120,7 @@
     "owedTitle": "Still unpaid from the absence",
     "owedMonth": "{month}: its pay run was locked without them, and {days, plural, one {# day is} other {# days are}} to be paid. Pay it by a supplementary run of that month.",
     "owedNotRun": "{month}: the month's pay run has still to be locked.",
+    "owedNoRun": "{month}: which pay run covers them cannot be told. Check their pay group for that month.",
     "owedNoRecord": "{month}: the closed attendance has no figure for them, so what is due cannot be told.",
     "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record, so what is due cannot be told. Record them; where the month's attendance is closed, pay the month by a supplementary run."
   },
@@ -625,6 +626,7 @@
     "tryAgain": "Someone else is changing the same records right now: try again in a moment.",
     "assetInClearance": "The person has an asset clearance, so asset recoveries come from it. Add the item to the asset register and the clearance instead.",
     "noticeDaysDecision": "Days counted as notice served have since turned out absent. Open the settlement and recover them or waive them.",
+    "noticeDaysChanged": "The number of days to recover has changed since this page was opened. Open the settlement again and check it.",
     "noticeStillRunning": "The notice period is still running. Approve once its last day has passed, so that every day is counted.",
     "noNoticeDays": "There are no notice days to waive on this settlement."
   },

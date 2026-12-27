@@ -25,6 +25,7 @@ import { refuseOwnDecision } from '@solarhr/module-people';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { changeAccess } from './account';
 import { absenceExitApproved, absenceExitRefused, liveAbsenceOf } from './absence/outcomes';
+import { recordedEnquiry } from './absence/enquiry';
 import { countedServed, requireKnownDays, requireStillAway } from './absence/shared';
 import { createChecklist, endFor, payrollClosed, settleFor } from './apply';
 import { now } from './clock';
@@ -994,6 +995,13 @@ async function onApproved(context: ApprovalOutcomeContext): Promise<void> {
   // Whoever proposed how the absence ends is not its second person, even by another route.
   if (inAbsence?.exitCaseId === row.id && inAbsence.proposedBy === session.actor.userId)
     throw new ConflictError('errors.offboarding.proposedAbsence');
+  // Nor is whoever recorded the domestic enquiry the person who decides on it.
+  if (
+    row.reason === 'abandonment' &&
+    inAbsence &&
+    (await recordedEnquiry(session, inAbsence.id, session.actor.userId))
+  )
+    throw new ConflictError('errors.offboarding.enquiryRecorder');
   await endFor(session, row, lastDay);
   // A resignation during an absence: only days attended or on leave were notice served, counted as
   // they stand now and kept.
