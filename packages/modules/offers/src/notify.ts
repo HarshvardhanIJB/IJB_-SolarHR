@@ -71,6 +71,24 @@ export const offerEvents = {
       body: '{{candidateName}} ({{openingTitle}}): {{answer}}.',
     },
   }),
+  extended: defineNotificationEvent({
+    key: 'offers.offer.extended',
+    variables: ['companyName', 'openingTitle', 'validUntil'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'New date for your offer',
+      body: 'Your offer from {{companyName}} for {{openingTitle}} is now open until {{validUntil}}. The letter was issued again with that date and the earlier signing link is replaced.',
+    },
+  }),
+  extensionDecided: defineNotificationEvent({
+    key: 'offers.offer.extension_decided',
+    variables: ['candidateName', 'openingTitle', 'outcome'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'Longer validity decided',
+      body: 'The longer validity asked for {{candidateName}} ({{openingTitle}}) was {{outcome}}.',
+    },
+  }),
   expired: defineNotificationEvent({
     key: 'offers.offer.expired',
     variables: ['candidateName', 'openingTitle'],
@@ -123,6 +141,8 @@ export async function notifyQuietly(
     );
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
+    const key = typeof event === 'string' ? event : event.key;
+    console.warn(`[offers] notice ${key} not sent: ${error.code}`);
   }
 }
 

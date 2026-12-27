@@ -3,6 +3,7 @@ import '@solarhr/module-people';
 import { registerOfferAcceptedHook } from '@solarhr/module-offers';
 import { openCase } from './cases';
 import { registerCaseOwner } from './files';
+import { registerKitRevealApproval } from './kit/reveals';
 
 /*
  * What the module plugs in, once at import: the owner of a case's documents (so the scope and the
@@ -12,6 +13,7 @@ import { registerCaseOwner } from './files';
  */
 
 registerCaseOwner();
+registerKitRevealApproval();
 
 registerOfferAcceptedHook(async (s, event) => {
   try {

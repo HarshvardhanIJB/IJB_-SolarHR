@@ -17,6 +17,7 @@ import { reference as movements } from '@solarhr/module-movements/reference';
 import { reference as offboarding } from '@solarhr/module-offboarding/reference';
 import { reference as offers } from '@solarhr/module-offers/reference';
 import { reference as onboarding } from '@solarhr/module-onboarding/reference';
+import { reference as openingPay } from '@solarhr/module-opening-pay/reference';
 import { reference as payrollOutputs } from '@solarhr/module-payroll-outputs/reference';
 import { reference as payrollRun } from '@solarhr/module-payroll-run/reference';
 import { reference as people } from '@solarhr/module-people/reference';
@@ -32,6 +33,7 @@ import { reference as statutory } from '@solarhr/module-statutory/reference';
 import { reference as taxDeclarations } from '@solarhr/module-tax-declarations/reference';
 import { reference as timesheets } from '@solarhr/module-timesheets/reference';
 import { reference as travel } from '@solarhr/module-travel/reference';
+import { reference as vault } from '@solarhr/module-vault/reference';
 
 /**
  * Every module's reference data, in the order of the root `db:seed` script (a test keeps the two
@@ -54,6 +56,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-loans', reference: loans },
   { package: '@solarhr/module-incentives', reference: incentives },
   { package: '@solarhr/module-tax-declarations', reference: taxDeclarations },
+  { package: '@solarhr/module-opening-pay', reference: openingPay },
   { package: '@solarhr/module-travel', reference: travel },
   { package: '@solarhr/module-settlements', reference: settlements },
   { package: '@solarhr/module-onboarding', reference: onboarding },
@@ -72,6 +75,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-engagement', reference: engagement },
   { package: '@solarhr/module-learning', reference: learning },
   { package: '@solarhr/module-reports', reference: reports },
+  { package: '@solarhr/module-vault', reference: vault },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

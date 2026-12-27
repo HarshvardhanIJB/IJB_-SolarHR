@@ -93,6 +93,7 @@
       "my-loans": "My loans",
       "my-tax": "My tax",
       "tax-proofs": "Tax proofs",
+      "opening-pay": "Opening pay",
       "tax-settings": "Tax declaration dates",
       "my-incentives": "My incentives",
       "team-incentives": "Team incentives",
@@ -120,7 +121,8 @@
       "team-timesheets": "Team timesheets",
       "timesheet-reports": "Where hours went",
       "timesheet-projects": "Projects",
-      "timesheet-settings": "Timesheets"
+      "timesheet-settings": "Timesheets",
+      "vault": "Records vault"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -182,6 +184,10 @@
     "offboarding_badDate": "The last working day of this exit cannot be that date: a death is recorded with a day that has come. Send it back for a correct date.",
     "offboarding_badReason": "This kind of exit is not one the final settlement knows, so it cannot be approved. Ask HR to raise it again.",
     "offboarding_movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat. Ask HR to raise it again.",
+    "offers_figuresUnread": "Tick that you have read the figures typed into the letter, then approve.",
+    "offers_figuresNoAccess": "This offer needs an approver who may read its pay figures: you cannot approve it.",
+    "offers_expired": "This offer ran out while it waited, so the new date cannot be approved.",
+    "offers_notOpen": "This offer is no longer open for a longer validity.",
     "offboarding_seatTaken": "Someone was hired into the seat after the last working day. An organisation administrator must move or end that employment before this can be approved.",
     "offboarding_positionClosed": "The position is closed. An organisation administrator must reopen it before this can be approved.",
     "offboarding_endChanged": "The employment end was changed by someone else since. An organisation administrator must correct it first.",
@@ -266,7 +272,8 @@
     "doneIn": "Punched in at {time}",
     "doneOut": "Punched out at {time}",
     "hint": "Your time is taken from the server clock.",
-    "captureHint": "This workplace asks for a selfie, which the attendance screen takes."
+    "captureHint": "This workplace asks for a selfie, which the attendance screen takes.",
+    "noticeHint": "Read the location notice on the attendance screen first."
   },
   "needs": {
     "title": "What needs you today",
@@ -575,7 +582,8 @@
       "company": "Company set-up",
       "timesheets": "Timesheets",
       "benefits": "Benefits",
-      "engagement": "Recognition"
+      "engagement": "Recognition",
+      "vault": "Records vault"
     },
     "kinds": {
       "leave_request": {
@@ -601,6 +609,10 @@
       "attendance_holiday_work": {
         "name": "Holiday work claim",
         "needs": "{count, plural, one {# holiday work claim} other {# holiday work claims}} to decide"
+      },
+      "attendance_location_retention": {
+        "name": "Location retention change",
+        "needs": "{count, plural, one {# shorter location retention} other {# shorter location retention changes}} to decide"
       },
       "period_close_close": {
         "name": "Attendance period close",
@@ -657,6 +669,10 @@
       "offers_offer_withdrawal": {
         "name": "Offer withdrawal",
         "needs": "{count, plural, one {# offer withdrawal} other {# offer withdrawals}} to decide"
+      },
+      "offers_offer_extension": {
+        "name": "Longer offer validity",
+        "needs": "{count, plural, one {# longer offer validity} other {# longer offer validities}} to decide"
       },
       "joining_conversion": {
         "name": "Conversion to employee",
@@ -726,9 +742,17 @@
         "name": "Template change",
         "needs": "{count, plural, one {# template change} other {# template changes}} to decide"
       },
+      "onboarding_kit_reveal": {
+        "name": "Joining form change",
+        "needs": "{count, plural, one {# joining form change} other {# joining form changes}} to decide"
+      },
       "unknown": {
         "name": "Request",
         "needs": "{count, plural, one {# request} other {# requests}} to decide"
+      },
+      "payroll_document_layout": {
+        "name": "Payslip, register or statement layout",
+        "needs": "{count, plural, one {# layout change} other {# layout changes}} to decide"
       },
       "payroll_bank_file_release": {
         "name": "Bank file release",
@@ -749,6 +773,10 @@
       "tax_declaration_window": {
         "name": "Tax declaration dates",
         "needs": "{count, plural, one {# change of tax dates} other {# changes of tax dates}} to decide"
+      },
+      "opening_pay_batch": {
+        "name": "Opening pay",
+        "needs": "{count, plural, one {# import of earlier pay} other {# imports of earlier pay}} to check"
       },
       "tax_regime_reopen": {
         "name": "Tax regime reopening",
@@ -789,6 +817,10 @@
       "expenses_emergency_claim": {
         "name": "Emergency expense claim",
         "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
+      },
+      "expenses_bill_reader_switch": {
+        "name": "Reading bill photos",
+        "needs": "{count, plural, one {# request to switch bill reading on} other {# requests to switch bill reading on}} to decide"
       },
       "travel_trip": {
         "name": "Trip",
@@ -893,6 +925,18 @@
       "timesheets_week": {
         "name": "Timesheet",
         "needs": "{count, plural, one {# timesheet} other {# timesheets}} to decide"
+      },
+      "vault_signature_policy": {
+        "name": "Signature methods",
+        "needs": "{count, plural, one {# signature method change} other {# signature method changes}} to decide"
+      },
+      "vault_hold_release": {
+        "name": "Legal hold release",
+        "needs": "{count, plural, one {# legal hold release} other {# legal hold releases}} to decide"
+      },
+      "vault_export": {
+        "name": "Records export",
+        "needs": "{count, plural, one {# records export} other {# records exports}} to decide"
       }
     },
     "delegations": {

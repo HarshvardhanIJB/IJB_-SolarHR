@@ -53,6 +53,7 @@ import {
   type TimeFacts,
 } from './pure';
 import { settingsOn } from './groups';
+import type { EntityOpeningMonth } from './opening-facts';
 import {
   listPayrollInputSources,
   type PayrollInputItem,
@@ -99,6 +100,8 @@ export interface RowExtras {
     reversals: { payPeriodFrom: string; milli: number }[];
   };
   notes: string[];
+  /** The input counted months paid outside this product (a payslip says so). */
+  broughtIn?: boolean;
 }
 
 export interface Member {
@@ -264,6 +267,37 @@ export interface RunEnv {
   attendance: AttendanceEnv;
 }
 
+/** `esi.contribution_period` for a pay date ("1" or "2"), when it can be read. */
+export function esiPeriodOf(book: RuleBook, date: string): string | null {
+  try {
+    const resolution = book.resolve('esi', { date, scope: { country: COUNTRY } });
+    const spec = book.pack('esi').fields.find((f) => f.name === 'contribution_period');
+    if (spec?.kind !== 'formula') return null;
+    const compiled = compileFormula(
+      resolution.formula('contribution_period').source,
+      book.formulaEnv(spec.variables),
+      { result: spec.result },
+    );
+    const out = evaluateFormula(compiled, {
+      date,
+      variables: { pay_date: date },
+      rules: book.session().rules({ date, scope: { country: COUNTRY } }),
+    });
+    return out.value.t === 'number' ? toDecimal(out.value.v, 4).text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Opening months as the input assembly takes them: each with its contribution period. */
+export function openingArgs(env: RunEnv, months: readonly EntityOpeningMonth[]) {
+  return months.map((m) => ({
+    ...m,
+    // The period of the month itself (its last day), as a run of that month would have read it.
+    esiPeriod: esiPeriodOf(env.book, payPeriodOf(m.month).to),
+  }));
+}
+
 /** Reads the facts every person of the run shares: rules, policy, tax year, the attendance period and its snapshot. */
 export async function loadEnv(
   s: ScopedSession,
@@ -288,28 +322,7 @@ export async function loadEnv(
     if (!(error instanceof RulesError && (error.code === 'NO_RULE' || error.code === 'NO_REGIME')))
       throw error;
   }
-  let esiPeriodNumber: string | null = null;
-  try {
-    const resolution = book.resolve('esi', { date: run.payDate, scope: { country: COUNTRY } });
-    const spec = book.pack('esi').fields.find((f) => f.name === 'contribution_period');
-    if (spec?.kind === 'formula') {
-      const compiled = compileFormula(
-        resolution.formula('contribution_period').source,
-        book.formulaEnv(spec.variables),
-        {
-          result: spec.result,
-        },
-      );
-      const out = evaluateFormula(compiled, {
-        date: run.payDate,
-        variables: { pay_date: run.payDate },
-        rules: book.session().rules({ date: run.payDate, scope: { country: COUNTRY } }),
-      });
-      if (out.value.t === 'number') esiPeriodNumber = toDecimal(out.value.v, 4).text;
-    }
-  } catch {
-    esiPeriodNumber = null;
-  }
+  const esiPeriodNumber = esiPeriodOf(book, run.payDate);
 
   const version = await settingsOn(s, run.payGroupId, run.periodTo);
   const rule = (version?.attendanceRule ?? 'period_ending_in_month') as AttendanceRule;
@@ -450,6 +463,11 @@ export async function taxFactsOf(
     /** Replaces the registered source (a preview of a draft declaration). */
     declaredBy?: DeclarationReader | undefined;
     ifWithheld?: 'fail' | 'default';
+    /**
+     * The regime applied in the months paid before this product (opening figures): what applies
+     * where the person has chosen nothing.
+     */
+    openingRegime?: 'new' | 'old' | undefined;
   } = {},
 ): Promise<TaxFacts & { withheld?: true }> {
   const person = {
@@ -473,7 +491,7 @@ export async function taxFactsOf(
       throw new ConflictError('errors.payrollRun.declarationWithheld');
     return {
       ...person,
-      regime: env.defaultRegime,
+      regime: options.openingRegime ?? env.defaultRegime,
       claims: {},
       previousEmployers: [],
       withheld: true,
@@ -482,7 +500,7 @@ export async function taxFactsOf(
   if (yearly)
     return {
       ...person,
-      regime: yearly.regime ?? env.defaultRegime,
+      regime: yearly.regime ?? options.openingRegime ?? env.defaultRegime,
       claims: Object.fromEntries(Object.entries(yearly.claims).map(([k, v]) => [k, v.declared])),
       previousEmployers: yearly.previousEmployers,
       declared: yearly,
@@ -496,7 +514,7 @@ export async function taxFactsOf(
     regime:
       declaration?.regime === 'old' || declaration?.regime === 'new'
         ? declaration.regime
-        : env.defaultRegime,
+        : (options.openingRegime ?? env.defaultRegime),
     claims: declaration ? { ...declaration.heads } : {},
     previousEmployers: declaration?.previousEmployer
       ? [
@@ -824,6 +842,7 @@ export async function loadEarlier(
     list.push({
       rowId: row.id,
       runId: r.id,
+      legalEntityId: r.legalEntityId,
       kind: r.kind as EarlierRow['kind'],
       mode: row.mode as EarlierRow['mode'],
       lockedAt: r.lockedAt?.toISOString() ?? '',
@@ -886,6 +905,7 @@ export async function loadEarlierByIds(
     out.set(row.id, {
       rowId: row.id,
       runId: run.id,
+      legalEntityId: run.legalEntityId,
       kind: run.kind as EarlierRow['kind'],
       mode: row.mode as EarlierRow['mode'],
       lockedAt: run.lockedAt?.toISOString() ?? '',

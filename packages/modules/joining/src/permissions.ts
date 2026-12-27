@@ -73,6 +73,9 @@ export type RoleGrant = string | [string, 'team' | 'self'];
 /** Permission keys the seed grants to each starter role (a pair narrows it to one scope). */
 export const ROLE_GRANTS: Record<string, RoleGrant[]> = {
   admin: ['joining.*'],
+  // Onboarding's rights for a joiner's forms, granted here, where these two roles are made.
+  it_support: ['onboarding.kit.sign_it', 'onboarding.kit.sign_named'],
+  office_admin: ['onboarding.kit.sign_named'],
   hr_admin: [
     'joining.record.read',
     'joining.record.manage',

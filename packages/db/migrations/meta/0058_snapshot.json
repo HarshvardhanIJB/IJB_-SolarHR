@@ -1,5 +1,5 @@
 {
-  "id": "891be274-cd11-4b6d-96e3-9bb4fb6810ea",
+  "id": "4539a451-26fb-4155-984e-259c5139a0f2",
   "prevId": "e7dffa93-dc76-4761-bc68-6e305e0ae741",
   "version": "7",
   "dialect": "postgresql",
@@ -913,13 +913,6 @@
         },
         "require_verified_rules": {
           "name": "require_verified_rules",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "overtime_not_used": {
-          "name": "overtime_not_used",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -39660,6 +39653,188 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.payroll_document_layouts": {
+      "name": "payroll_document_layouts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "document": {
+          "name": "document",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "effective_from": {
+          "name": "effective_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "layout": {
+          "name": "layout",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pending'"
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "payroll_document_layouts_idx": {
+          "name": "payroll_document_layouts_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "document",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "effective_from",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "payroll_document_layouts_org_id_orgs_id_fk": {
+          "name": "payroll_document_layouts_org_id_orgs_id_fk",
+          "tableFrom": "payroll_document_layouts",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "payroll_document_layouts_legal_entity_id_legal_entities_id_fk": {
+          "name": "payroll_document_layouts_legal_entity_id_legal_entities_id_fk",
+          "tableFrom": "payroll_document_layouts",
+          "tableTo": "legal_entities",
+          "columnsFrom": [
+            "legal_entity_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"payroll_document_layouts\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"payroll_document_layouts\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "payroll_document_layouts_document_ck": {
+          "name": "payroll_document_layouts_document_ck",
+          "value": "\"payroll_document_layouts\".\"document\" in ('payslip', 'register', 'settlement')"
+        },
+        "payroll_document_layouts_status_ck": {
+          "name": "payroll_document_layouts_status_ck",
+          "value": "\"payroll_document_layouts\".\"status\" in ('pending', 'approved', 'rejected', 'withdrawn')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.payroll_ledger_mappings": {
       "name": "payroll_ledger_mappings",
       "schema": "",
@@ -40670,6 +40845,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "document_layout_id": {
+          "name": "document_layout_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "data_enc": {
           "name": "data_enc",
@@ -50265,6 +50446,18 @@
         "statement_document_id": {
           "name": "statement_document_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statement_layout_id": {
+          "name": "statement_layout_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statement_digest": {
+          "name": "statement_digest",
+          "type": "text",
           "primaryKey": false,
           "notNull": false
         },
@@ -76537,8 +76730,7 @@
         "entity",
         "location",
         "workflow_limit",
-        "document_type",
-        "setting"
+        "document_type"
       ]
     },
     "public.benefit_claim_status": {

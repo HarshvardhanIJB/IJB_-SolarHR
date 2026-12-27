@@ -41,7 +41,11 @@ export async function resetAttendanceData(): Promise<void> {
       `delete from approval_request_steps where request_id in (select id from approval_requests where ${mine})`,
     );
     await c.query(`delete from approval_requests where ${mine}`);
+    // Where punches were made (and what hangs off them) goes first; the location notices with them.
     for (const table of [
+      'attendance_positions',
+      'attendance_check_ins',
+      'attendance_location_notices',
       'attendance_punches',
       'attendance_day_markers',
       'attendance_daily_records',
@@ -60,6 +64,16 @@ export async function resetAttendanceData(): Promise<void> {
     );
     await c.query(`delete from attendance_week_patterns where code like 'E2E%'`);
     await c.query(`delete from attendance_locations`);
+    // The policy version a location test added, and the demo version it had ended.
+    const added = await c.query(`delete from rule_versions where version_key = $1`, [
+      LOCATION_TEST_VERSION,
+    ]);
+    if (added.rowCount) {
+      await c.query(
+        `update rule_versions set effective_to = null where version_key = 'attendance_policy:demo:1'`,
+      );
+      await c.query(MOVE_RULE_REVISION);
+    }
     await c.query(`delete from notifications where created_at > now() - interval '30 days'`);
     await c.query('commit');
   } catch (error) {
@@ -74,6 +88,52 @@ export async function resetAttendanceData(): Promise<void> {
     env: { ...process.env },
     stdio: 'pipe',
   });
+}
+
+const LOCATION_TEST_VERSION = 'attendance_policy:e2e:location';
+
+/** The web server keeps its rule book until this counter moves: a change made in SQL must move it. */
+const MOVE_RULE_REVISION = `insert into rule_revisions (org_id, revision)
+  select org_id, 1 from rule_versions where version_key = 'attendance_policy:demo:1'
+  on conflict (org_id) do update set revision = rule_revisions.revision + 1, updated_at = now()`;
+
+/**
+ * From 20 November every grade's punches are location checked and flagged when outside (the demo
+ * version, which checks only site grades, ends the day before). The next reset takes it away.
+ */
+export async function flagLocationFromTwentieth(): Promise<void> {
+  const { pool } = database();
+  const table = {
+    kind: 'lookup',
+    dimensions: ['grade'],
+    result: 'text',
+    rows: [{ keys: ['L4'], value: 'flag' }],
+    default: 'flag',
+  };
+  const c = await pool.connect();
+  try {
+    await c.query('begin');
+    await c.query('set local session_replication_role = replica');
+    const added = await c.query(
+      `insert into rule_versions (org_id, version_key, pack_key, effective_from, scope_country,
+         status, source, change_note, values, origin)
+       select org_id, $1, pack_key, '2026-11-20', scope_country, status, 'e2e',
+         'Browser test fixture.', jsonb_set(values, '{location_check}', $2::jsonb), 'seed'
+         from rule_versions where version_key = 'attendance_policy:demo:1'`,
+      [LOCATION_TEST_VERSION, JSON.stringify(table)],
+    );
+    await c.query(
+      `update rule_versions set effective_to = '2026-11-19' where version_key = 'attendance_policy:demo:1'`,
+    );
+    if (added.rowCount !== 1) throw new Error('the demo attendance policy to copy was not found');
+    await c.query(MOVE_RULE_REVISION);
+    await c.query('commit');
+  } catch (error) {
+    await c.query('rollback');
+    throw error;
+  } finally {
+    c.release();
+  }
 }
 
 /** Links a login to the invented person who holds a seat (so "self" and "team" resolve for them). */

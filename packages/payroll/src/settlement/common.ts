@@ -123,6 +123,7 @@ export type SettlementIssueCode =
   | 'RECOVERABLE'
   | 'BONUS_DAYS_SHORT'
   | 'BONUS_ABOVE_WAGE'
+  | 'INVALID_INPUT'
   | 'GRATUITY_NOT_ELIGIBLE'
   | 'HELD_SALARY';
 

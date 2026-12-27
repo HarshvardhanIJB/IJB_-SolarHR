@@ -50,6 +50,7 @@ import {
   type StructureUse,
   type WageProblem,
 } from './compute';
+import { buildLetterSource, hashSource, openWording, sealSource } from './source';
 import {
   addDays,
   diffVersions,
@@ -119,14 +120,22 @@ export function parseInput(raw: ProposalInput) {
   return { input, annual, current };
 }
 
-export async function getSettings(
-  s: ScopedSession,
-): Promise<{ validityDays: number; reminderDays: number[] } | null> {
+export async function getSettings(s: ScopedSession): Promise<{
+  validityDays: number;
+  maxValidityDays: number | null;
+  reminderDays: number[];
+} | null> {
   const [row] = await s.tx
     .select()
     .from(offerSettings)
     .where(eq(offerSettings.orgId, s.actor.orgId));
-  return row ? { validityDays: row.validityDays, reminderDays: [...row.reminderDays] } : null;
+  return row
+    ? {
+        validityDays: row.validityDays,
+        maxValidityDays: row.maxValidityDays,
+        reminderDays: [...row.reminderDays],
+      }
+    : null;
 }
 
 // ----------------------------------------------------------------------------------- workspace
@@ -162,6 +171,8 @@ export interface Workspace {
   defaults: { joiningDate: string; validUntil: string | null; locationId: string | null };
   structure: { code: string; name: string; versionNo: number } | null;
   canCompare: boolean;
+  /** The longest an offer may be given, in days from today; null when the company set none. */
+  maxValidityDays: number | null;
 }
 
 async function eligibilityOf(s: ScopedSession, app: ApplicationFacts): Promise<Eligibility> {
@@ -214,6 +225,7 @@ export async function getWorkspace(s: ScopedSession, applicationId: string): Pro
       ? { code: structure.code, name: structure.name, versionNo: structure.versionNo }
       : null,
     canCompare: hasPermission(s.actor, 'compensation.pay.read'),
+    maxValidityDays: settings?.maxValidityDays ?? null,
   };
 }
 
@@ -319,6 +331,7 @@ async function evaluateFor(
     joiningDate: input.joiningDate,
     validUntil,
     today,
+    maxValidityDays: settings?.maxValidityDays,
   });
   return { input, annual, current, seat, evaluation, validUntil, problems };
 }
@@ -368,6 +381,7 @@ async function contentOf(orgId: string, v: VersionRow): Promise<VersionContent> 
     locationId: v.locationId,
     bandException: v.bandException,
     budgetException: v.budgetException,
+    wording: await openWording(orgId, v.wordingEnc),
   };
 }
 
@@ -523,7 +537,10 @@ export async function saveProposal(
         .update(offerVersions)
         .set({
           ...values,
-          changeSummary: await changesBetween(s, previous, nextContent),
+          changeSummary: await changesBetween(s, previous, {
+            ...nextContent,
+            wording: await openWording(orgId, last.wordingEnc),
+          }),
           updatedBy: userId,
         })
         .where(eq(offerVersions.id, last.id))
@@ -547,7 +564,15 @@ export async function saveProposal(
           versionNo,
           status: 'draft',
           ...values,
-          changeSummary: await changesBetween(s, last, nextContent),
+          // A new round starts from the words of the last one, not from the standard letter.
+          wordingEnc: last.wordingEnc,
+          wordingTemplateVersionId: last.wordingEnc ? last.wordingTemplateVersionId : null,
+          wordingBy: last.wordingBy,
+          wordingAt: last.wordingAt,
+          changeSummary: await changesBetween(s, last, {
+            ...nextContent,
+            wording: await openWording(orgId, last.wordingEnc),
+          }),
           createdBy: userId,
           updatedBy: userId,
         })
@@ -696,6 +721,16 @@ export async function submitProposal(
     bandState: evaluation.bandState,
     budgetState: evaluation.budgetState,
   });
+  const breakdown = evaluation.breakdown ? toStored(evaluation.breakdown) : null;
+  // The version as it will be frozen: today's checks on the saved pay.
+  const frozenVersion = {
+    ...version,
+    structureVersionId: evaluation.structure?.versionId ?? version.structureVersionId,
+    breakdownEnc: breakdown ? await sealBreakdown(orgId, breakdown) : version.breakdownEnc,
+    workState: evaluation.workState,
+    probationMonths: evaluation.terms.probationMonths,
+    noticeDays: evaluation.terms.noticeDays,
+  };
   const problems = submitProblems({
     wageOk: evaluation.wage.ok,
     hasStructure: evaluation.structure !== null && evaluation.breakdown !== null,
@@ -705,6 +740,7 @@ export async function submitProposal(
     joiningDate: version.joiningDate,
     validUntil: version.validUntil,
     today,
+    maxValidityDays: (await getSettings(s))?.maxValidityDays,
   });
   if (problems.length > 0) throw new OfferSubmitError(problems, evaluation.wage.problems);
 
@@ -713,19 +749,26 @@ export async function submitProposal(
   const nextContent: VersionContent = {
     annualPayPaise: annual,
     currentPayPaise: current,
-    structureVersionId: evaluation.structure!.versionId,
+    structureVersionId: frozenVersion.structureVersionId,
     joiningDate: version.joiningDate,
     validUntil: version.validUntil,
     locationId: version.locationId,
     bandException: flags.bandException,
     budgetException: flags.budgetException,
+    wording: await openWording(orgId, version.wordingEnc),
   };
+  // What the approver decides on is what will be printed: frozen now, checked at every later step.
+  const { source } = await buildLetterSource(s, offer, frozenVersion);
+  const letterHash = hashSource(source);
   await s.tx
     .update(offerVersions)
     .set({
       status: 'pending',
-      structureVersionId: evaluation.structure!.versionId,
-      breakdownEnc: await sealBreakdown(orgId, toStored(evaluation.breakdown!)),
+      structureVersionId: frozenVersion.structureVersionId,
+      breakdownEnc: frozenVersion.breakdownEnc,
+      wordingTemplateVersionId: source.templateVersionId,
+      letterSourceEnc: await sealSource(orgId, source),
+      letterHash,
       workState: evaluation.workState,
       probationMonths: evaluation.terms.probationMonths,
       noticeDays: evaluation.terms.noticeDays,
@@ -769,6 +812,8 @@ export async function submitProposal(
       budgetState: evaluation.budgetState,
       bandException: flags.bandException,
       budgetException: flags.budgetException,
+      reworded: version.wordingEnc !== null,
+      letterHash,
     },
   });
   const facts = {

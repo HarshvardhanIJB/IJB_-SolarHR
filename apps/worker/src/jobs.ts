@@ -29,12 +29,16 @@ import { registerOffersJobs } from './offers-jobs';
 import { registerOnboardingJobs } from './onboarding-jobs';
 import { registerJoiningJobs } from './joining-jobs';
 import { registerLeaveJobs } from './leave-jobs';
-import { registerExpensesJobs } from './expenses-jobs';
+import { registerExpensesJobs, stopBillReadTimer } from './expenses-jobs';
+import type { BillReader } from '@solarhr/module-expenses';
 import { registerSettlementsJobs } from './settlements-jobs';
 // Loans plug into payroll (an input source and a lock hook) when imported; the worker computes runs.
 import '@solarhr/module-loans';
 import '@solarhr/module-incentives';
 import '@solarhr/module-tax-declarations';
+// Gives a pay run the pay and tax of months paid outside the product; without it a run would work
+// out tax on part of a year.
+import '@solarhr/module-opening-pay';
 import { registerIncentivesJobs } from './incentives-jobs';
 // Petty cash declares its approval entities when imported; the SLA sweep reads them.
 import '@solarhr/module-petty-cash';
@@ -51,6 +55,7 @@ import { registerStatutoryJobs } from './statutory-jobs';
 import { registerReportsJobs } from './reports-jobs';
 import { registerPeriodCloseJobs } from './period-close-jobs';
 import { registerTimesheetJobs } from './timesheets-jobs';
+import { registerVaultJobs } from './vault-jobs';
 
 export const HEALTH_QUEUE = 'health';
 /** Reminds and escalates approval steps past their SLA (CORE-05). */
@@ -107,6 +112,9 @@ export interface JobDeps {
     statutoryRegisters?: string;
     reportExports?: string;
     expenseVouchers?: string;
+    billRead?: string;
+    billPlaces?: string;
+    billUploads?: string;
     assetReminders?: string;
     movementsApply?: string;
     movementsLetters?: string;
@@ -124,6 +132,7 @@ export interface JobDeps {
     learningCertificates?: string;
     helpdeskSweep?: string;
     timesheetReminders?: string;
+    vaultExports?: string;
   } | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
@@ -139,6 +148,13 @@ export interface JobDeps {
   resumeExtractor?: ResumeExtractor | null;
   /** Also poll for queued resume extractions this often (ms). */
   extractionPollMs?: number;
+  /**
+   * Reads bill photos into proposals. Null or missing: queued reads are marked skipped. It never
+   * writes a claim; the claimant confirms each value.
+   */
+  billReader?: BillReader | null;
+  /** Also poll for queued bill photos this often (ms). */
+  billReadPollMs?: number;
   /** Also poll for approved offer letters this often (ms). */
   offersLetterPollMs?: number;
   onboardingFormPollMs?: number;
@@ -173,6 +189,7 @@ export function stopJobTimers(): void {
   payrollTimer.current = undefined;
   if (movementTimer.current) clearInterval(movementTimer.current);
   movementTimer.current = undefined;
+  stopBillReadTimer();
 }
 
 export class DeliveryRetry extends Error {
@@ -344,7 +361,14 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   );
   await registerPayrollOutputsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerStatutoryJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
-  await registerExpensesJobs(boss, { db: deps.db, renderer: deps.renderer, schedules });
+  await registerExpensesJobs(boss, {
+    db: deps.db,
+    now,
+    renderer: deps.renderer,
+    billReader: deps.billReader,
+    billReadPollMs: deps.billReadPollMs,
+    schedules,
+  });
   await registerAssetAndMovementJobs(
     boss,
     { db: deps.db, now, renderer: deps.renderer, pollMs: deps.movementLetterPollMs, schedules },
@@ -361,6 +385,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerLearningJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
   await registerReportsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
+  await registerVaultJobs(boss, { db: deps.db, now, schedules });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
-import { orgs, ruleFieldProvenance, ruleVersions } from '@solarhr/db';
+import { orgs, roleAssignments, roles, ruleFieldProvenance, ruleVersions } from '@solarhr/db';
 import { createTestDatabase } from '@solarhr/db/testing';
 import {
   AccessDeniedError,
@@ -34,6 +34,7 @@ import {
   payrollBlockers,
   recordPin,
   reopenField,
+  type RuleRefusedError,
   ruleRepository,
   saveDraft,
   seedStatutoryRules,
@@ -45,6 +46,7 @@ import {
   uploadTableDraft,
   verifyField,
   whatChangedSince,
+  withdrawDraft,
   type VersionSummary,
 } from './index';
 
@@ -56,6 +58,7 @@ const errorOf = (promise: Promise<unknown>) =>
   );
 const MH: Scope = { country: 'IN', state: 'MH' };
 const KA: Scope = { country: 'IN', state: 'KA' };
+const GJ: Scope = { country: 'IN', state: 'GJ' };
 
 async function workbook(headers: string[], rows: (string | number | undefined)[][]) {
   const wb = new ExcelJS.Workbook();
@@ -179,9 +182,15 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
 
     const queue = await as('hradmin', (s) => signoffQueue(s, draft.id));
     expect(queue.queue.length).toBe(version.fields.length - 1);
+    // The maker created the version, so verifies none of it, unchanged fields included.
+    expect(queue.queue.some((f) => f.canVerify)).toBe(false);
+    const unchanged = await as('hradmin', (s) =>
+      errorOf(verifyField(s, { versionId: draft.id, field: 'applies', note: 'checked' })),
+    );
+    expect((unchanged as AccessDeniedError).code).toBe('errors.rules.cannotVerifyOwnVersion');
     let last;
     for (const [i, item] of queue.queue.entries()) {
-      last = await as('hradmin', (s) =>
+      last = await as('admin', (s) =>
         verifyField(s, { versionId: draft.id, field: item.field, note: `checked ${item.field}` }),
       );
       expect(last.versionVerified).toBe(i === queue.queue.length - 1);
@@ -218,6 +227,109 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
       payrollBlockers(s, { state: 'MH', asOf: '2027-02-01' }),
     );
     expect(lwfNow.find((b) => b.packKey === 'lwf')!.status).toBe('unverified');
+  });
+
+  it('nobody who ever saved a version approves or verifies it, whoever saved after them', async () => {
+    const lwf = await inForce('lwf', GJ, '2026-06-15');
+    // A enters a value, B moves the version, A saves last.
+    const draft = await as('hradmin', (s) =>
+      createDraft(s, {
+        mode: 'new_effective',
+        baseVersionId: lwf.id,
+        effectiveFrom: '2029-04-01',
+        changeNote: 'Test',
+      }),
+    );
+    await as('hradmin', (s) =>
+      saveDraft(s, draft.id, { values: { employee_amount: { kind: 'money', paise: '4200' } } }),
+    );
+    const moved = await as('admin', (s) => saveDraft(s, draft.id, { effectiveFrom: '2029-05-01' }));
+    expect(moved.ok).toBe(true);
+    await as('hradmin', (s) => saveDraft(s, draft.id, { changeNote: 'Test, moved' }));
+    await as('hradmin', (s) => submitDraft(s, draft.id));
+
+    // B saved it once, so cannot decide it, though the version's columns no longer name them.
+    const pending = await as('admin', (s) => getVersionDetail(s, draft.id));
+    // Caught outside the transaction, as a screen would see it: the decision rolls back with it.
+    const refused = await errorOf(as('admin', (s) => approveRequest(s, pending.request!.id)));
+    expect((refused as RuleRefusedError).code).toBe('errors.rules.approverIsMaker');
+
+    // A third person: the director, an HR administrator for the length of this test.
+    await as('hradmin', (s) => withdrawDraft(s, draft.id));
+    const [role] = await t.client.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(and(eq(roles.orgId, t.orgId), eq(roles.key, 'hr_admin')));
+    const [granted] = await t.client.db
+      .insert(roleAssignments)
+      .values({
+        orgId: t.orgId,
+        userId: t.userId('director'),
+        roleId: role!.id,
+        scopeType: 'all',
+        effectiveFrom: '2020-01-01',
+      })
+      .returning({ id: roleAssignments.id });
+    try {
+      await as('hradmin', (s) => submitDraft(s, draft.id));
+      await decide(draft.id, 'director');
+
+      const version = await as('admin', (s) => getVersionDetail(s, draft.id));
+      expect(version.status).toBe('approved');
+      // The move kept the value's author.
+      expect(version.fields.find((f) => f.field === 'employee_amount')!.enteredByName).toBe(
+        'Kavita Demo-Rao',
+      );
+      const verify = (field: string) => (s: ScopedSession) =>
+        verifyField(s, { versionId: draft.id, field, note: 'checked' });
+      const code = async (who: string, field: string) =>
+        ((await as(who, (s) => errorOf(verify(field)(s)))) as AccessDeniedError | undefined)?.code;
+      expect(await code('hradmin', 'employee_amount')).toBe('errors.rules.cannotVerifyOwn');
+      expect(await code('admin', 'employee_amount')).toBe('errors.rules.cannotVerifyOwnVersion');
+      expect(await code('hradmin', 'applies')).toBe('errors.rules.cannotVerifyOwnVersion');
+      expect(await code('admin', 'applies')).toBe('errors.rules.cannotVerifyOwnVersion');
+      // The system is nobody's second person.
+      const system = await withScope(t.client.db, systemActor(t.orgId), (s) =>
+        errorOf(verify('applies')(s)),
+      );
+      expect((system as AccessDeniedError).code).toBe('errors.rules.verifyNeedsPerson');
+
+      // The director approved it and saved nothing, so may verify it.
+      const queue = await as('director', (s) => signoffQueue(s, draft.id));
+      expect(queue.queue.every((f) => f.canVerify)).toBe(true);
+      const done = await as('director', verify('employee_amount'));
+      expect(done.field.verification).toBe('verified');
+    } finally {
+      await t.client.db.delete(roleAssignments).where(eq(roleAssignments.id, granted!.id));
+    }
+  });
+
+  it('takes back the confirmation a verification gave when it is withdrawn', async () => {
+    const pf = await inForce('pf', { country: 'IN' }, '2026-10-01');
+    const { fields } = await as('admin', (s) => getVersionDetail(s, pf.id));
+    const open = fields.find((f) => f.confidence !== 'primary_confirmed')!.field;
+    const shipped = fields.find((f) => f.confidence === 'primary_confirmed')!.field;
+    const verifyAndReopen = async (field: string, source?: { title: string }) => {
+      const signed = await as('admin', (s) =>
+        verifyField(s, {
+          versionId: pf.id,
+          field,
+          note: 'checked',
+          ...(source ? { source: { ...source, kind: 'primary' as const } } : {}),
+        }),
+      );
+      const reopened = await as('admin', (s) =>
+        reopenField(s, { versionId: pf.id, field, reason: 'Read it wrong.' }),
+      );
+      return [signed.field.confidence, reopened.fields.find((f) => f.field === field)!.confidence];
+    };
+    // Confirmed only by the verification: goes back to what the typed source alone supports.
+    expect(await verifyAndReopen(open, { title: 'What I read' })).toEqual([
+      'primary_confirmed',
+      'assumed',
+    ]);
+    // Confirmed by its own citation before anybody verified it: stays.
+    expect(await verifyAndReopen(shipped)).toEqual(['primary_confirmed', 'primary_confirmed']);
   });
 
   it('change log lists who changed what and when; whatChangedSince works against a recorded pin', async () => {
@@ -329,10 +441,12 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
     for (const field of Object.values(
       edited.provenance['lwf.IN-MH.2025-04-01'] as Record<
         string,
-        { verification: { state: string } }
+        { confidence: string; verification: { state: string } }
       >,
-    ))
+    )) {
       field.verification.state = 'verified';
+      field.confidence = 'primary_confirmed';
+    }
     const dry = await as('hradmin', (s) =>
       importPackFile(s, { json: JSON.stringify(edited), commit: false }),
     );
@@ -352,6 +466,8 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
     // The change shows against what it corrects.
     const field = draft.fields.find((f) => f.field === 'employer_amount')!;
     expect(field.value).toEqual({ kind: 'money', paise: '7700' });
+    // A file cannot confirm a value it changes.
+    expect(field.confidence).toBe('assumed');
     // It is live only after approval: nothing changed in force.
     expect((await inForce('lwf', MH, '2026-06-15')).id).not.toBe(draft.id);
     // A user without the manage permission cannot import.

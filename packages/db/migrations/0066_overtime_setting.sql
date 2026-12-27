@@ -1,6 +1,5 @@
 ALTER TYPE "public"."company_change_subject" ADD VALUE 'setting';--> statement-breakpoint
-ALTER TABLE "orgs" ADD COLUMN "overtime_not_used" boolean DEFAULT false NOT NULL;
---> statement-breakpoint
+ALTER TABLE "orgs" ADD COLUMN "overtime_not_used" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 -- The company's "overtime is not used" changes only under a change of a setting that the transaction
 -- names (`solarhr.company_change`), approved by a second user. Code on the owner connection (seed,
 -- reference data) is not checked. The subject is compared as text: a new enum value cannot be used

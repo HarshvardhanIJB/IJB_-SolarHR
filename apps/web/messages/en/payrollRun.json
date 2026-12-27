@@ -298,6 +298,22 @@
         "title": "A released payslip will reach no one",
         "text": "These people can no longer sign in, and there is no sign-in or no personal email on record to tell them by. Add the email to their record before the run is paid, or hand them the payslip yourself."
       },
+      "opening_pay_missing": {
+        "title": "Earlier pay of this tax year is missing",
+        "text": "These people worked here in earlier months of the tax year and their pay for those months is not on record, so their tax is not worked out. If an earlier month's run is not locked yet, lock it and compute this run again. Where they were paid elsewhere, or not paid, bring the months in under Opening pay or record that there was no earlier pay (also for the new company after a move); a second person approves either."
+      },
+      "opening_pay_gap": {
+        "title": "Tax so far this year left out some months",
+        "text": "This product has already deducted tax for these people without the months shown beside each name. Bring those months in and the later runs put the tax right."
+      },
+      "opening_pay_confirm": {
+        "title": "Months to confirm: paid elsewhere or not paid",
+        "text": "A locked run left these people out of the months shown beside each name, before this product had paid them. The run counts them as nothing paid. Bring in what was paid elsewhere, or record that there was none."
+      },
+      "opening_pay_month_paid": {
+        "title": "Salary of this month was brought in",
+        "text": "Figures from before this product were approved for this month for these people. Where they show pay, this run pays no salary for the month again; other items are still paid."
+      },
       "tax_nil_months": {
         "title": "Months with no pay counted for tax",
         "text": "These people had no pay in their pay group's locked run for the month shown beside each name. Their tax counts that month as a month with no pay, so its rent earns no house rent exemption."
@@ -312,6 +328,8 @@
       "NO_PAY_ASSIGNMENT": "No approved pay",
       "NO_CONTRIBUTION_SETTINGS": "No contribution settings",
       "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)",
+      "OPENING_PAY_MISSING": "Earlier pay of this tax year is missing",
+      "OPENING_PAY_WITHHELD": "Earlier pay not readable by whoever calculated: someone who may prepare runs for this legal entity has to",
       "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
       "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
       "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR",
@@ -696,6 +714,7 @@
     }
   },
   "errors": {
+    "openingWithheld": "The pay brought in for earlier months could not be read by whoever calculates this run. Someone who may prepare payroll runs has to calculate it.",
     "declarationWithheld": "You may not read this person's tax declaration, so their tax cannot be worked out.",
     "generic": "Something went wrong. Try again.",
     "accessDenied": "You cannot do this.",

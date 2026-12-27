@@ -50,7 +50,10 @@ const t = initTRPC
   .context<Context>()
   .meta<ProcedureMeta>()
   .create({
-    errorFormatter({ shape, error }) {
+    errorFormatter({ shape: plain, error }) {
+      // A refused purge names the documents it keeps (ids only).
+      const kept = (error.cause as { documentIds?: readonly string[] } | undefined)?.documentIds;
+      const shape = kept ? { ...plain, data: { ...plain.data, documentIds: kept } } : plain;
       // Never send database or library error text to clients in production.
       if (error.code === 'INTERNAL_SERVER_ERROR' && production()) {
         return { ...shape, message: 'errors.internal', data: { ...shape.data, stack: undefined } };

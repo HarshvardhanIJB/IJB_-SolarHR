@@ -34,6 +34,7 @@ import { backupRouter } from './backup';
 import { incentivesRouter } from './incentives';
 import { loansRouter } from './loans';
 import { taxDeclarationsRouter } from './tax-declarations';
+import { openingPayRouter } from './opening-pay';
 import { goLiveRouter } from './go-live';
 import { me } from './me';
 import { movementsRouter } from './movements';
@@ -42,8 +43,10 @@ import { notifications } from './notifications';
 import { offers } from './offers';
 import { onboarding } from './onboarding';
 import { joining } from './joining';
+import { joiningKit } from './joining-kit';
 import { org } from './org';
 import { peopleRouter } from './people';
+import { payDocuments } from './pay-documents';
 import { payrollOutputs } from './payroll-outputs';
 import { payrollRun } from './payroll-run';
 import { helpdeskRouter } from './helpdesk';
@@ -58,6 +61,7 @@ import { settlements } from './settlements';
 import { signing } from './signing';
 import { statutory } from './statutory';
 import { dayCodesRouter, lateArrivalsRouter, musterRouter } from './muster';
+import { vaultRouter } from './vault';
 import { templates } from './templates';
 
 // Start-up: every gate the settlement screens rely on is in front of them (the routers above
@@ -95,10 +99,12 @@ export const appRouter = router({
   offers,
   onboarding,
   joining,
+  joiningKit,
   leave,
   periodClose,
   payrollRun,
   payrollOutputs,
+  payDocuments,
   statutory,
   expenses,
   pettyCash,
@@ -109,6 +115,7 @@ export const appRouter = router({
   benefits,
   loans: loansRouter,
   taxDeclarations: taxDeclarationsRouter,
+  openingPay: openingPayRouter,
   goLive: goLiveRouter,
   settlements,
   demo,
@@ -125,6 +132,7 @@ export const appRouter = router({
   dayCodes: dayCodesRouter,
   lateArrivals: lateArrivalsRouter,
   muster: musterRouter,
+  vault: vaultRouter,
 });
 
 export type AppRouter = typeof appRouter;

@@ -12,7 +12,9 @@ import {
   APPOINTMENT_LETTER_DOCUMENT_TYPE,
   APPOINTMENT_LETTER_TEMPLATE,
   DEMO_DIRECTOR_GRADE_RANK,
+  EXTENSION_WORKFLOW_NAME,
   OFFER_APPROVAL,
+  OFFER_EXTENSION_APPROVAL,
   OFFER_LETTER_DOCUMENT_TYPE,
   OFFER_LETTER_TEMPLATE,
   OFFER_MESSAGE_KEYS,
@@ -65,6 +67,20 @@ const messageTemplatesData = [
     channel: 'sms',
     subject: null,
     body: 'Hi {{firstName}}, your offer for {{openingTitle}} closes soon. Please reply: {{portalLink}} - {{companyName}}',
+  },
+  {
+    key: OFFER_MESSAGE_KEYS.extendedEmail,
+    name: 'Offer date changed',
+    channel: 'email',
+    subject: 'A new date to accept your offer for {{openingTitle}}',
+    body: 'Dear {{firstName}},\n\nThe date to accept your offer for {{openingTitle}} has changed. The letter has been issued again with the new date, and the earlier signing link is replaced. Please open your offer to read the new letter and sign it: {{portalLink}}\n\nRegards,\n{{senderName}}\n{{companyName}}',
+  },
+  {
+    key: OFFER_MESSAGE_KEYS.extendedSms,
+    name: 'Offer date changed (SMS)',
+    channel: 'sms',
+    subject: null,
+    body: 'Hi {{firstName}}, the date to accept your offer for {{openingTitle}} has changed; the earlier signing link is replaced. Open your offer: {{portalLink}} - {{companyName}}',
   },
 ] as const;
 
@@ -180,6 +196,22 @@ export async function applyOffersReference(ctx: ReferenceContext): Promise<numbe
         {
           name: 'Director approval',
           approver: { kind: 'role' as const, ref: 'director' },
+          slaHours: 72,
+        },
+      ],
+      allowRepeatApprover: false,
+    },
+    {
+      // A longer validity goes to the people the offer went to: HR, and a director when the
+      // offer itself needed one (a yes/no fact of the request, so it holds on a real site too).
+      entityType: OFFER_EXTENSION_APPROVAL,
+      name: EXTENSION_WORKFLOW_NAME,
+      steps: [
+        { name: 'HR review', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 48 },
+        {
+          name: 'Director approval (the offer had one)',
+          approver: { kind: 'role' as const, ref: 'director' },
+          conditions: [{ fact: 'directorApprovedOffer', op: 'eq' as const, value: true }],
           slaHours: 72,
         },
       ],

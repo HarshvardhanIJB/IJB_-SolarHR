@@ -1,3 +1,4 @@
+import type { SQL } from '@solarhr/db/orm';
 import { approvalRequests } from '@solarhr/db';
 import { definePermissions } from '../access/permissions';
 import { defineResource, type ScopedSession } from '../access/scope';
@@ -87,13 +88,27 @@ export interface ApprovalEntityDef {
    * they made or submitted it. Off by default. Once approved, the reads apply as for any request;
    * a rejected or withdrawn one stays hidden.
    * For requests whose very existence must not reach their subject early (a termination).
+   * `'always'` hides an approved one too (a legal hold, an export of a person's file: the person
+   * must not learn of it afterwards either).
    */
-  hiddenFromSubject?: boolean;
+  hiddenFromSubject?: boolean | 'always';
+  /**
+   * For a hidden type whose requests are about more than the one stored subject: SQL that holds
+   * when the user is one of them, for the list and search queries (`currentSubjects` cannot run
+   * inside a query).
+   */
+  hiddenFromSql?: (user: SQL) => SQL;
   /**
    * Module code may close an open request of this type that its maker did not take back, as the
    * system (`withdrawRequestAsSystem`). Off by default: every other type refuses it.
    */
   systemWithdrawable?: boolean;
+  /**
+   * Runs before an approval at any step is recorded, after the engine's own checks; `session` is
+   * the person deciding. Throwing refuses that approval. For a condition of the module's own on
+   * what an approver must have done first.
+   */
+  beforeApprove?: ApprovalOutcomeHandler;
   onApproved?: ApprovalOutcomeHandler;
   onRejected?: ApprovalOutcomeHandler;
   onSentBack?: ApprovalOutcomeHandler;
@@ -150,6 +165,22 @@ export function listApprovalEntities(): string[] {
 /** Entity types whose open requests are hidden from their subject (`hiddenFromSubject`). */
 export function entityTypesHiddenFromSubject(): string[] {
   return [...entities.values()].filter((def) => def.hiddenFromSubject).map((def) => def.entityType);
+}
+
+/** The hidden types that name further subjects in SQL. */
+export function entityTypesWithHiddenSql(): { entityType: string; sql: (user: SQL) => SQL }[] {
+  return [...entities.values()].flatMap((def) =>
+    def.hiddenFromSubject && def.hiddenFromSql
+      ? [{ entityType: def.entityType, sql: def.hiddenFromSql }]
+      : [],
+  );
+}
+
+/** Those of them that stay hidden once approved. */
+export function entityTypesAlwaysHiddenFromSubject(): string[] {
+  return [...entities.values()]
+    .filter((def) => def.hiddenFromSubject === 'always')
+    .map((def) => def.entityType);
 }
 
 /** Entity types whose subject can change after submission (they declare `currentSubjects`). */

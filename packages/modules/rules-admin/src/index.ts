@@ -42,8 +42,8 @@ export {
   type FieldChange,
   type SaveDraftResult,
   type VersionApprovalCheck,
-  type SourceInput,
 } from './drafts';
+export { type SourceInput } from './sources';
 export * from './signoff';
 export * from './changelog';
 export * from './bundle';

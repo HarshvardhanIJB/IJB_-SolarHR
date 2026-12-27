@@ -6,9 +6,11 @@ export * from './applicability';
 export * from './nominations';
 export * from './steps';
 export * from './insurance';
+export * from './kit';
 export * from './settings';
 export {
   cancelCase,
+  reopenCase,
   caseFacts,
   caseIdForApplication,
   listCases,

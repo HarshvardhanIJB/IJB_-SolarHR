@@ -7,9 +7,13 @@
  * version's `source` string is built from these records; the full records travel beside the
  * versions (`STATUTORY_PROVENANCE`) and feed `docs/compliance/SIGNOFF.md`.
  *
- * NOTHING HERE IS VERIFIED. Research was done in the WP-31 session (accessed dates below); the
- * company's CA / labour consultant must confirm every value before payroll for a state is locked.
+ * NOTHING HERE IS VERIFIED. First research was done in the WP-31 session (accessed dates below);
+ * primary.ts adds what was later read in government sources. The company's CA / labour consultant
+ * must still confirm every value before payroll for a state is locked.
  */
+
+import type { FieldValue } from '../model';
+import { stableStringify } from '../serialize';
 
 /** How well a value is supported, lowest first. */
 export type Confidence = 'assumed' | 'secondary_only' | 'primary_confirmed';
@@ -25,10 +29,72 @@ export interface SourceRef {
   readonly title: string;
   /** Omitted when there is no reachable document (catalogue, policy assumption). */
   readonly url?: string;
-  /** YYYY-MM-DD the page was read in the WP-31 session. */
+  /** YYYY-MM-DD the document or page was read. */
   readonly accessed?: string;
   /** Kind of document: primary = gazette / Act / government site; secondary = commentary. */
-  readonly kind: 'primary' | 'secondary' | 'catalogue';
+  /** `official_summary`: a department's own page or release, not the Act, Rules or notification. */
+  readonly kind: 'primary' | 'official_summary' | 'secondary' | 'catalogue';
+  /*
+   * The citation of a primary document (see primary.ts). These sit beside the version, never in
+   * it: a stored pack version cannot gain a field.
+   */
+  /** Issuing body. */
+  readonly issuer?: string;
+  /** Act, notification, rule-set or circular number. */
+  readonly number?: string;
+  /** YYYY-MM-DD of the document itself; for a web page, the date it says it was last reviewed. */
+  readonly date?: string;
+  /** Section, rule, paragraph or entry that states the value. */
+  readonly section?: string;
+  /**
+   * The value the cited text states, in canonical form (`stableStringify`). It may differ from the
+   * seeded one; when a draft's value changes, only a citation stating the new value stays.
+   */
+  readonly states?: string;
+  /** What the cited text said of the shipped value, where it differs from it. */
+  readonly says?: string;
+  /** The place (`IN`, `IN-KA`) and the days of the versions the citation was read for. */
+  readonly applies?: CitedFor;
+}
+
+export interface CitedFor {
+  readonly place: string;
+  readonly from: string;
+  readonly to?: string;
+}
+
+/** The place a scope is in: the state where it names one, else the country. */
+export const placeName = (scope: { country: string; state?: string | undefined }): string =>
+  scope.state ? `${scope.country}-${scope.state}` : scope.country;
+
+/** Whether a citation was read for this place and for every day of these dates. */
+export function citationFits(
+  applies: CitedFor | undefined,
+  version: {
+    scope: { country: string; state?: string | undefined };
+    effectiveFrom: string;
+    effectiveTo?: string | undefined;
+  },
+): boolean {
+  if (!applies || applies.place !== placeName(version.scope)) return false;
+  if (version.effectiveFrom < applies.from) return false;
+  return (
+    applies.to === undefined ||
+    (version.effectiveTo !== undefined && version.effectiveTo <= applies.to)
+  );
+}
+
+/** `states` for a text that gives the months of deduction but not the whole calendar. */
+export const deductionMonths = (months: readonly number[]): string =>
+  `deduction_months:${[...months].sort((a, b) => a - b).join(',')}`;
+
+/** Whether a citation that records `states` states this value. */
+export function statesValue(states: string | undefined, value: FieldValue): boolean {
+  if (states === undefined) return false;
+  if (states === stableStringify(value)) return true;
+  if (value.kind !== 'calendar') return false;
+  const deduction = value.entries.find((e) => e.id === 'deduction');
+  return !!deduction?.months && states === deductionMonths(deduction.months);
 }
 
 export interface FieldProvenance {
@@ -105,7 +171,7 @@ export const SOURCES = {
   pfGazette25000: ref(
     'pf_so_5109',
     'Gazette of India S.O. 5109(E), 17 Sep 2026: wage ceiling ₹25,000 for Chapter III of the SS Code (copy of the Gazette page hosted by Fox Mandal)',
-    'primary',
+    'secondary',
     'https://foxmandal.in/wp-content/uploads/2026/09/epfo-gazette.pdf',
   ),
   pfCeiling15000Code: ref(
@@ -170,7 +236,7 @@ export const SOURCES = {
   itBill2025Passed: ref(
     'it_bill_2025_passed',
     'The Income-tax Bill, 2025 (Bill No. 104-C of 2025) as passed by Lok Sabha, 11 Aug 2025 (PRS copy; the Bill text, not the enacted Act as amended by the Finance Act 2026) — ss.17, 19, 22, 109, 123, 124, 126, 153, 156, 157, 202, 392, Schedule III',
-    'primary',
+    'secondary',
     'https://prsindia.org/files/bills_acts/bills_parliament/2025/Bill_as_passed_by_LS_Income_Tax_(No.2)_Bill.pdf',
   ),
   itSectionMap: ref(

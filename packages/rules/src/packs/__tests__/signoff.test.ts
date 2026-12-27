@@ -13,7 +13,7 @@ import {
 } from '../index';
 
 /** Research date of the seeded data; also the "as of" date of the blocker table. */
-const AS_OF = '2026-11-19';
+const AS_OF = '2026-12-25';
 
 describe('sign-off list', () => {
   const book = statutoryBook();

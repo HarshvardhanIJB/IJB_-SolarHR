@@ -1,8 +1,10 @@
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import {
+  attendanceLateDecisions,
   departments,
   employments,
   exitCases,
+  leaveLedgerEntries,
   locations,
   statutoryMusterNotes,
   type Database,
@@ -17,7 +19,7 @@ import {
   loadDirectory,
   type LeaveDayDetail,
 } from '@solarhr/module-attendance';
-import { leaveTaken, listLeaveTypes } from '@solarhr/module-leave';
+import { leaveTaken, listLeaveTypes, periodBalances } from '@solarhr/module-leave';
 import {
   getPeriod,
   loadPeriodState,
@@ -27,7 +29,6 @@ import {
   previewPayableDays,
   trustedSession,
 } from '@solarhr/module-period-close';
-import { periodBalances } from './leave-balances';
 import type { MusterData, MusterLayout, MusterPerson, MusterStatus } from './pure';
 
 export type { Database };
@@ -35,7 +36,7 @@ export type { Database };
 /*
  * The rows of a company muster, read from what the other modules store: everyone the caller may see
  * who was employed in the attendance cycle (whether or not a pay run exists), their daily records shown in the company's
- * codes, their leave balances from the ledger, and the payable days and loss of pay exactly as
+ * codes, their leave as the leave module states it, and the payable days and loss of pay exactly as
  * period close has them (worked out now while the period is open, its stored snapshot once closed).
  * The caller says whom they may see; only those people are read into the muster, so nothing in it
  * (no row, no count) comes from anyone else. The reads themselves are the system's.
@@ -58,6 +59,32 @@ export interface MusterPeriod {
   status: string;
 }
 
+const BALANCE_SOURCES = new Set<string>([
+  'leave_opening',
+  'leave_credited',
+  'leave_taken',
+  'leave_encashment',
+  'leave_other',
+  'leave_closing',
+]);
+
+/**
+ * One person's balances over the cycle, by leave type: only types that keep a balance. Each column
+ * is the ledger's own lines of its kind.
+ */
+type Balances = Record<
+  'opening' | 'credited' | 'taken' | 'encashed' | 'other' | 'closing',
+  Record<string, number>
+>;
+const emptyBalances = (): Balances => ({
+  opening: {},
+  credited: {},
+  taken: {},
+  encashed: {},
+  other: {},
+  closing: {},
+});
+
 export async function musterData(
   s: ScopedSession,
   input: {
@@ -66,6 +93,8 @@ export async function musterData(
     periodId: string;
     layout: MusterLayout;
     visible: ReadonlySet<string>;
+    /** Whose encashed days the reader may see; nobody's when left out. */
+    encashmentFor?: ReadonlySet<string>;
   },
   options: { now?: Date } = {},
 ): Promise<{ data: MusterData; period: MusterPeriod; codes: string[] }> {
@@ -108,16 +137,6 @@ export async function musterData(
       },
     ]);
   }
-
-  // Balances are read only for the columns that show them: each is a person's ledger.
-  const balanceColumns = input.layout.columns.filter(
-    (c) => c.source === 'leave_opening' || c.source === 'leave_closing',
-  );
-  const everyType = balanceColumns.some((c) => !c.leaveTypes?.length);
-  const wantedCodes = new Set(balanceColumns.flatMap((c) => c.leaveTypes ?? []));
-  const balanceTypes = balanceColumns.length
-    ? types.filter((x) => x.category !== 'unpaid' && (everyType || wantedCodes.has(x.code)))
-    : [];
 
   const directory = await loadDirectory(t, ids, from, to);
   const places = new Map(
@@ -222,12 +241,60 @@ export async function musterData(
     return group?.managerPersonId ? (state.names.get(group.managerPersonId) ?? '') : '';
   };
 
-  const balances = await periodBalances(t, {
-    personIds: balanceTypes.length ? ids : [],
-    types: balanceTypes,
-    from,
-    to,
-  });
+  // The leave columns are leave's own statement of the cycle, so no two screens differ. It is read
+  // only when a column shows it. Unpaid leave holds no balance: it has its own column.
+  const unpaidTypes = new Set(types.filter((x) => x.category === 'unpaid').map((x) => x.code));
+  const statements =
+    ids.length && input.layout.columns.some((c) => BALANCE_SOURCES.has(c.source))
+      ? await periodBalances(t, { personIds: ids, from, to })
+      : [];
+  const balances = new Map<string, Balances>(ids.map((id) => [id, emptyBalances()]));
+  for (const row of statements) {
+    const mine = balances.get(row.personId);
+    if (!mine || unpaidTypes.has(row.typeCode)) continue;
+    mine.opening[row.typeCode] = row.openingMilli;
+    mine.credited[row.typeCode] = row.creditedMilli;
+    mine.taken[row.typeCode] = row.takenMilli;
+    mine.encashed[row.typeCode] = row.encashedMilli;
+    // Lapses, manual changes and give-backs, signed.
+    mine.other[row.typeCode] = row.adjustedMilli - row.lapsedMilli;
+    mine.closing[row.typeCode] = row.closingMilli;
+  }
+  // A late arrival's debit reaches the ledger as a change to the balance: it is leave used, not an
+  // other change. A give-back stays a change, in the cycle the ledger dates it in, so "used" is
+  // never less than nothing.
+  const penalties = statements.length
+    ? await t.tx
+        .select({
+          personId: attendanceLateDecisions.personId,
+          typeCode: attendanceLateDecisions.leaveTypeCode,
+          milli: leaveLedgerEntries.milliDays,
+        })
+        .from(attendanceLateDecisions)
+        .innerJoin(
+          leaveLedgerEntries,
+          and(
+            eq(leaveLedgerEntries.orgId, attendanceLateDecisions.orgId),
+            eq(leaveLedgerEntries.sourceType, 'adjustment'),
+            eq(leaveLedgerEntries.sourceId, attendanceLateDecisions.leaveAdjustmentId),
+          ),
+        )
+        .where(
+          and(
+            eq(attendanceLateDecisions.orgId, s.actor.orgId),
+            inArray(attendanceLateDecisions.personId, ids),
+            gte(leaveLedgerEntries.effectiveOn, from),
+            lte(leaveLedgerEntries.effectiveOn, to),
+          ),
+        )
+    : [];
+  for (const x of penalties) {
+    const mine = balances.get(x.personId);
+    if (!mine || !x.typeCode || !(x.typeCode in mine.opening)) continue;
+    // The debit is a negative change.
+    mine.taken[x.typeCode] = mine.taken[x.typeCode]! - x.milli;
+    mine.other[x.typeCode] = mine.other[x.typeCode]! - x.milli;
+  }
   const people: MusterPerson[] = [];
   for (const person of seen) {
     const id = person.personId;
@@ -241,17 +308,31 @@ export async function musterData(
     const days = dates.map((date) => {
       if (!employedOn(date)) return null;
       const record = records.get(date);
+      const dayLeave = leaveOn.get(`${id}|${date}`) ?? [];
+      // Approved leave shows where the record does not say it: a day off the leave counted (a
+      // sandwiched weekly off) and a day not yet recorded. So the grid and "leave used" agree.
+      const asLeave = () => {
+        const full = dayLeave.reduce((n, l) => n + l.milliDays, 0) >= 1000;
+        const day = full
+          ? { status: 'on_leave', flags: [] }
+          : { status: 'present', flags: ['half_day_leave'] };
+        return codeForDay(codes, day, dayLeave)?.code ?? null;
+      };
       // A day still running or to come says nothing yet.
       if (!record || date > today || record.flags.includes('not_in_yet')) {
+        if (dayLeave.length) return asLeave();
         if (!record && date < today) absentBlank += 1;
         return null;
       }
+      const off = record.status === 'weekly_off' || record.status === 'holiday';
+      if (off && dayLeave.length && !record.flags.some((f) => f.startsWith('worked_on_')))
+        return asLeave();
       present += presentOf(record.status, record.flags);
       if (record.status === 'absent') absentBlank += 1;
       // A half day is half worked at most: the other half, unless it is leave, was not; with half a
       // day of leave and nothing worked, the second half was not either.
       else if (record.status === 'half_day') absentBlank += 0.5;
-      return codeForDay(codes, record, leaveOn.get(`${id}|${date}`) ?? [])?.code ?? null;
+      return codeForDay(codes, record, dayLeave)?.code ?? null;
     });
 
     const exit = exitOf.get(id);
@@ -272,13 +353,10 @@ export async function musterData(
       directory.seatOf(id, seatDate) ?? directory.seatOf(id, joined > from ? joined : from);
     const place = seat?.locationId ? places.get(seat.locationId) : undefined;
 
-    const takenBy: Record<string, number> = {};
     let unpaid = 0;
-    for (const d of taken?.days ?? []) {
-      if (d.personId !== id) continue;
-      takenBy[d.typeCode] = (takenBy[d.typeCode] ?? 0) + d.milliDays;
-      if (!d.paid) unpaid += d.milliDays / 1000;
-    }
+    for (const d of taken?.days ?? [])
+      if (d.personId === id && !d.paid) unpaid += d.milliDays / 1000;
+    const balance = balances.get(id) ?? emptyBalances();
 
     const notes: Record<string, string> = {};
     for (const n of noteRows) {
@@ -306,9 +384,8 @@ export async function musterData(
       payrollDays: figure ? figure.milli.daysEmployed / 1000 : 0,
       lopDays: figure ? figure.milli.lop / 1000 : 0,
       payableDays: figure ? figure.milli.paidDays / 1000 : 0,
-      opening: balances.get(id)?.opening ?? {},
-      taken: takenBy,
-      closing: balances.get(id)?.closing ?? {},
+      ...balance,
+      encashed: input.encashmentFor?.has(id) ? balance.encashed : null,
       notes,
     });
   }

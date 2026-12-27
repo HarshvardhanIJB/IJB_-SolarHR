@@ -423,7 +423,7 @@
     },
     "templates": {
       "title": "Register formats",
-      "text": "A register's columns and where each value comes from. Adding a state's own format is a new version here, with no change to the program.",
+      "text": "A register's columns and where each value comes from. Adding a state's own format is a new version here, with no change to the program. A register prints neither logo nor letterhead unless its format says \"letterhead\": true.",
       "kinds": {
         "wage": "Register of wages",
         "attendance": "Attendance register",
@@ -519,6 +519,7 @@
     "cancel": "Cancel",
     "files": "Musters made",
     "noFiles": "No muster has been made yet.",
+    "withheld": "{count, plural, one {# file is not shown: it holds} other {# files are not shown: they hold}} days paid out for people whose leave encashment you may not see.",
     "fileLine": "{from} to {to}, {format}",
     "fileMeta": "{name}, {date}, {rows, plural, one {# person} other {# people}}",
     "fileStatus": {
@@ -611,7 +612,10 @@
       "state_location": "State and location",
       "reporting_manager": "Reporting manager",
       "leave_opening": "Opening leave balance",
+      "leave_credited": "Leave credited",
       "leave_taken": "Leave taken",
+      "leave_encashment": "Leave encashed",
+      "leave_other": "Other leave changes",
       "leave_closing": "Closing leave balance",
       "present": "Present",
       "absent_blank": "Absent or blank",

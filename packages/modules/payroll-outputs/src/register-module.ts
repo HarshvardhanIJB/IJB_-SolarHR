@@ -1,5 +1,6 @@
 import './events';
 import { registerBankApprovals } from './bank';
+import { registerLayoutApprovals } from './document-layouts';
 import { registerOutputHooks } from './outputs';
 
 let done = false;
@@ -13,5 +14,6 @@ export function registerPayrollOutputsModule(): void {
   if (done) return;
   done = true;
   registerBankApprovals();
+  registerLayoutApprovals();
   registerOutputHooks();
 }
