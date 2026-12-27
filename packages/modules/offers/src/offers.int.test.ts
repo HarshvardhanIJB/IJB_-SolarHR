@@ -141,7 +141,10 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     (await t.client.pool.query(sql, params)).rows as R[];
   const asCandidate = (key: string) => apps[key]!.candidate.actor();
 
+  let applicants = 0;
   const apply = async (key: string, name: string, slug = SLUG) => {
+    // An address each: the careers page limits how many may apply from one.
+    const ipAddress = `10.20.${(applicants += 1)}.1`;
     const candidate = await createCandidate(t, name);
     const resume = await withScope(t.client.db, await candidate.actor(), async (s) => {
       const { document } = await storeDocument(
@@ -160,7 +163,8 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       );
       return document.id;
     });
-    const result = await submitApplication(t.client.db, await candidate.actor(), {
+    const from = { ...(await candidate.actor()), request: { ipAddress } };
+    const result = await submitApplication(t.client.db, from, {
       slug,
       fullName: name,
       email: `${key}@example.test`,
