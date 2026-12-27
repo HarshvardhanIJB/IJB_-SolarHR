@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNotNull, or, sql } from '@solarhr/db/orm';
 import {
   applications,
   jobOpenings,
@@ -18,6 +18,7 @@ import { messageCandidate, notifyQuietly, offerEvents as events, offerLink } fro
 import { cancelSigning } from './signing';
 import { isExpired, nextState, remindersDue, validUntilOf, type OfferState } from './state';
 import { closeExtensions } from './extensions';
+import { beingRevised, REVISION_ROUND } from './seat';
 import { addEvent } from './views';
 import { usersWithPermissionIn } from './recipients';
 
@@ -52,7 +53,15 @@ export async function runOfferSweep(
     const open = await db
       .select({ id: offers.id, state: offers.state })
       .from(offers)
-      .where(and(eq(offers.orgId, orgId), inArray(offers.state, ['sent', 'revision_requested'])));
+      .where(
+        and(
+          eq(offers.orgId, orgId),
+          or(
+            inArray(offers.state, ['sent', 'revision_requested']),
+            and(inArray(offers.state, REVISION_ROUND), beingRevised),
+          ),
+        ),
+      );
     const leads = await leadsOf(db, orgId);
     for (const row of open) {
       try {
@@ -63,8 +72,12 @@ export async function runOfferSweep(
             .from(offers)
             .where(eq(offers.id, row.id))
             .for('update');
-          if (!offer || !['sent', 'revision_requested'].includes(offer.state))
+          if (!offer) return 'none' as const;
+          if (REVISION_ROUND.includes(offer.state as OfferState)) {
+            await releaseLapsedHold(s, offer.id, today);
             return 'none' as const;
+          }
+          if (!['sent', 'revision_requested'].includes(offer.state)) return 'none' as const;
           const [version] = await s.tx
             .select()
             .from(offerVersions)
@@ -187,6 +200,34 @@ export async function runOfferSweep(
     }
   }
   return result;
+}
+
+/**
+ * A revision of an offer that has been out keeps its seat only as long as what the candidate had was
+ * open: after that the seat is free, and HR's revision carries on as it was.
+ */
+async function releaseLapsedHold(s: ScopedSession, offerId: string, today: string): Promise<void> {
+  const [held] = await s.tx
+    .select({ id: offers.id })
+    .from(offers)
+    .where(and(eq(offers.id, offerId), beingRevised));
+  if (!held) return;
+  const [had] = await s.tx
+    .select()
+    .from(offerVersions)
+    .where(and(eq(offerVersions.offerId, offerId), isNotNull(offerVersions.sentAt)))
+    .orderBy(desc(offerVersions.versionNo))
+    .limit(1);
+  if (!had) return;
+  const validUntil = validUntilOf(had);
+  if (!isExpired(validUntil, today)) return;
+  await addEvent(s, { offerId, versionId: had.id, kind: 'hold_lapsed', actorKind: 'system' });
+  await s.audit({
+    action: 'offers.offer.hold_lapsed',
+    entityType: AUDIT.offer,
+    entityId: offerId,
+    metadata: { versionNo: had.versionNo, validUntil },
+  });
 }
 
 async function nameAndTitle(s: ScopedSession, applicationId: string) {

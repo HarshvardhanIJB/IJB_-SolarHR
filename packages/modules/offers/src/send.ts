@@ -19,7 +19,7 @@ import {
   type CandidateNotice,
 } from './notify';
 import { refusalEvents } from './refusals';
-import { lockSeat, requireSeatFree } from './seat';
+import { lockSeat, requireSeatFree, seatFilled } from './seat';
 import { nextState, validUntilOf, type OfferState } from './state';
 import { addEvent, canActOn, currentVersion, loadOfferRow, versionsOf } from './views';
 
@@ -99,6 +99,8 @@ export async function sendOffer(
   if (validUntilOf(version) < today) throw new ConflictError('errors.offers.validityPast');
   await lockSeat(s, offer.positionId);
   await requireSeatFree(s, offer);
+  if (await seatFilled(s, offer.positionId, version.joiningDate, today))
+    throw new ConflictError('errors.offers.seatFilled');
   // Only the very bytes printed from what was approved are sent for signature.
   let documentVersionId: string | undefined;
   if (version.letterSha256) {

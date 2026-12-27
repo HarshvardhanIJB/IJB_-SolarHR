@@ -1749,4 +1749,136 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       await q(`select status, document_id from appointment_letters where id = $1`, [letterId]),
     ).toEqual([{ status: 'cancelled', document_id: null }]);
   });
+
+  // Last in the file: these put offers into states by hand and run the sweep past their dates.
+  describe('one offer out per seat', () => {
+    const send = (id: string) => as(maker, (s) => sendOffer(s, id, deps()));
+    const held = 'errors.offers.seatTaken.revision_requested';
+
+    /** Two approved offers, not yet sent, for one seat of their own. */
+    const pair = async (key: string) => {
+      const seat = await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, key);
+      await readyApp(`${key}-a`, 'Lata Demo-First', seat);
+      await readyApp(`${key}-b`, 'Mohan Demo-Waiting', seat);
+      return { a: await approvedOffer(`${key}-a`), b: await approvedOffer(`${key}-b`) };
+    };
+    const askForRevision = async (key: string, offerId: string) =>
+      requestOfferRevision(t.client.db, await asCandidate(key), {
+        offerId,
+        note: 'A later joining date would help, please.',
+      });
+    const revise = (key: string, extra: Record<string, unknown> = {}) =>
+      as(maker, (s) => saveProposal(s, apps[key]!.id, input(rupees(720_000), extra)));
+
+    describe('while the first is with its candidate or accepted', () => {
+      let both: { a: string; b: string };
+      beforeAll(async () => {
+        both = await pair('states');
+        await send(both.a);
+      });
+
+      it.each(['sent', 'revision_requested', 'accepted', 'withdrawal_pending'])(
+        'refuses to send the second while the first is %s',
+        async (state) => {
+          await q(`update offers set state = $2 where id = $1`, [both.a, state]);
+          expect(await codeOf(send(both.b))).toBe(`errors.offers.seatTaken.${state}`);
+          await q(`update offers set state = 'sent' where id = $1`, [both.a]);
+        },
+      );
+    });
+
+    it('lets exactly one of two sends at the same moment through', async () => {
+      const { a, b } = await pair('race');
+      const results = await Promise.allSettled([send(a), send(b)]);
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const refused = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      expect((refused.reason as { code?: string }).code).toBe('errors.offers.seatTaken.sent');
+      expect(
+        await q(`select 1 from offers where id in ($1, $2) and state = 'sent'`, [a, b]),
+      ).toHaveLength(1);
+    });
+
+    it('keeps the seat for an offer being revised, from the reply until it is sent again', async () => {
+      const { a, b } = await pair('revised');
+      await send(a);
+      await askForRevision('revised-a', a);
+      expect(await codeOf(send(b))).toBe(held);
+      await revise('revised-a');
+      expect(await codeOf(send(b))).toBe(held);
+      const { approvalRequestId } = await as(maker, (s) =>
+        submitProposal(s, apps['revised-a']!.id),
+      );
+      expect(await codeOf(send(b))).toBe(held);
+      await approveFully(approvalRequestId);
+      expect(await codeOf(send(b))).toBe(held);
+      expect((await runLetterSweep(t.client.db, { renderer, ...deps() })).failed).toBe(0);
+      await send(a);
+      expect(await codeOf(send(b))).toBe('errors.offers.seatTaken.sent');
+    });
+
+    it('frees the seat when HR withdraws the revision', async () => {
+      const { a, b } = await pair('dropped');
+      await send(a);
+      await askForRevision('dropped-a', a);
+      await revise('dropped-a');
+      await as(maker, (s) => withdrawOffer(s, a, { reason: 'The seat goes to someone else.' }));
+      await send(b);
+    });
+
+    it('frees the seat when what the candidate had lapses, and leaves the revision as it was', async () => {
+      const { a, b } = await pair('lapsed');
+      await send(a);
+      await askForRevision('lapsed-a', a);
+      // The revision is open for longer than what the candidate had: the old date is the one that counts.
+      await revise('lapsed-a', { validUntil: addDays(VALID, 5) });
+      await runOfferSweep(t.client.db, { now: at(VALID) });
+      expect(await codeOf(send(b))).toBe(held);
+      await runOfferSweep(t.client.db, { now: at(addDays(VALID, 2)) });
+      const [first] = await q<{ state: string }>(`select state from offers where id = $1`, [a]);
+      expect(first!.state).toBe('draft');
+      await send(b);
+    });
+
+    it('sends and accepts nothing for a seat still filled on the joining date', async () => {
+      const seat = await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, 'occupied');
+      await readyApp('occupied-a', 'Nisha Demo-Ahead', seat);
+      const offer = await approvedOffer('occupied-a');
+      const [employment] = await q<{ id: string }>(
+        `with person as (
+           insert into people (org_id, full_name) values ($1, 'Omar Demo-Leaver') returning id
+         )
+         insert into employments (org_id, person_id, position_id, start_date, source)
+         select $1, person.id, o.position_id, '2024-04-01', 'manual'
+           from person, offers o where o.id = $2
+         returning id`,
+        [t.orgId, offer],
+      );
+      const lastDay = (date: string | null) =>
+        q(`update employments set end_date = $2 where id = $1`, [employment!.id, date]);
+
+      expect(await codeOf(send(offer))).toBe('errors.offers.seatFilled');
+      await lastDay(JOIN);
+      expect(await codeOf(send(offer))).toBe('errors.offers.seatFilled');
+      // Gone the day before the new person starts: hiring ahead of a leaver works.
+      await lastDay(addDays(JOIN, -1));
+      await send(offer);
+
+      const accept = async () =>
+        acceptOffer(
+          t.client.db,
+          await asCandidate('occupied-a'),
+          {
+            offerId: offer,
+            method: 'typed',
+            typedName: 'Nisha Demo-Ahead',
+            consentAccepted: true,
+          },
+          deps(),
+        );
+      await lastDay(null);
+      expect(await codeOf(accept())).toBe('errors.offers.notAvailable');
+      await lastDay(addDays(JOIN, -1));
+      await accept();
+    });
+  });
 });
