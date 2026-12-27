@@ -20,6 +20,7 @@ import {
 import { z } from 'zod';
 import { AUDIT, DUTY_REQUEST_ENTITY } from './constants';
 import { attendancePermissions as p } from './permissions';
+import { now as clockNow } from './clock';
 import { loadDirectory } from './compute';
 import { ownPerson } from './person';
 
@@ -116,7 +117,11 @@ export async function countingDutyRequests(
 }
 
 /** The caller asks for approval of their own extra work. */
-export async function requestDuty(s: ScopedSession, raw: DutyRequestInput) {
+export async function requestDuty(
+  s: ScopedSession,
+  raw: DutyRequestInput,
+  options: { now?: Date } = {},
+) {
   if (!s.actor.userId) throw new AccessDeniedError();
   const parsed = dutyRequestSchema.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.attendance.badDutyRequest');
@@ -124,7 +129,8 @@ export async function requestDuty(s: ScopedSession, raw: DutyRequestInput) {
   const orgId = s.actor.orgId;
   const { personId } = await ownPerson(s);
   const zone = await timeZoneOf(s.tx, orgId);
-  const today = businessDate(zone);
+  const at = options.now ?? clockNow();
+  const today = businessDate(zone, at);
   const seat = (await loadDirectory(s, [personId], input.workDate, input.workDate)).seatOf(
     personId,
     input.workDate,
@@ -154,21 +160,25 @@ export async function requestDuty(s: ScopedSession, raw: DutyRequestInput) {
     .onConflictDoNothing()
     .returning();
   if (!row) throw new ConflictError('errors.attendance.dutyAlreadyAsked');
-  await submitForApproval(s, {
-    entityType: DUTY_REQUEST_ENTITY,
-    entityId: id,
-    makerId: s.actor.userId,
-    title:
-      input.kind === 'overtime'
-        ? `Overtime, ${input.workDate}`
-        : `Work on a weekly off or holiday, ${input.workDate}`,
-    facts: {
-      subjectId: personId,
-      ...(seat.legalEntityId ? { legalEntityId: seat.legalEntityId } : {}),
-      ...(seat.departmentId ? { departmentId: seat.departmentId } : {}),
-      late: began,
+  await submitForApproval(
+    s,
+    {
+      entityType: DUTY_REQUEST_ENTITY,
+      entityId: id,
+      makerId: s.actor.userId,
+      title:
+        input.kind === 'overtime'
+          ? `Overtime, ${input.workDate}`
+          : `Work on a weekly off or holiday, ${input.workDate}`,
+      facts: {
+        subjectId: personId,
+        ...(seat.legalEntityId ? { legalEntityId: seat.legalEntityId } : {}),
+        ...(seat.departmentId ? { departmentId: seat.departmentId } : {}),
+        late: began,
+      },
     },
-  });
+    { now: at },
+  );
   await s.audit({
     action: 'attendance.duty.request',
     entityType: AUDIT.duty,
@@ -200,7 +210,8 @@ async function settle(
     .update(attendanceDutyRequests)
     .set({
       status,
-      ...(status === 'sent_back' ? {} : { decidedAt: new Date() }),
+      // When the approver decided, which is what "approved before the work" is judged by.
+      ...(status === 'sent_back' ? {} : { decidedAt: c.request.decidedAt ?? clockNow() }),
       updatedBy: c.session.actor.userId,
     })
     .where(

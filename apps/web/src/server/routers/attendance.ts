@@ -393,7 +393,7 @@ const duty = router({
   mine: authedProcedure.query(({ ctx }) => ctx.scope((s) => myDutyRequests(s))),
   request: punchProcedure
     .input(dutyRequestSchema)
-    .mutation(({ ctx, input }) => ctx.scope((s) => requestDuty(s, input))),
+    .mutation(({ ctx, input }) => ctx.scope((s) => requestDuty(s, input, { now: serverNow() }))),
 });
 
 export const attendance = router({
