@@ -40,7 +40,8 @@ import {
   yearStartOn,
   floatOptions,
 } from '@solarhr/module-petty-cash';
-import { listDimensions } from '@solarhr/module-expenses';
+import { listDimensions, storedUpload } from '@solarhr/module-expenses';
+import { positionInput } from '../position-input';
 import { permissionProcedure, router } from '../trpc';
 
 /*
@@ -145,6 +146,7 @@ const handovers = router({
 });
 
 const draftInput = z.object({
+  fromReading: z.boolean().optional(),
   floatId: id,
   draftId: id.nullish(),
   type: z.enum(VOUCHER_TYPES),
@@ -199,22 +201,26 @@ const vouchers = router({
   discard: record
     .input(z.object({ draftId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => discardDraft(s, input.draftId))),
-  post: record.input(z.object({ draftId: id })).mutation(({ ctx, input }) =>
-    ctx.scope(async (s) => {
-      const result = await postDraft(s, input.draftId);
-      return result.status === 'posted'
-        ? {
-            ...result,
-            cashLimit: result.cashLimit
-              ? {
-                  limitPaise: result.cashLimit.limitPaise.toString(),
-                  verified: result.cashLimit.verified,
-                }
-              : null,
-          }
-        : result;
-    }),
-  ),
+  post: record
+    .input(z.object({ draftId: id, duplicateReason: z.string().max(300).nullish() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope(async (s) => {
+        const result = await postDraft(s, input.draftId, {
+          duplicateReason: input.duplicateReason,
+        });
+        return result.status === 'posted'
+          ? {
+              ...result,
+              cashLimit: result.cashLimit
+                ? {
+                    limitPaise: result.cashLimit.limitPaise.toString(),
+                    verified: result.cashLimit.verified,
+                  }
+                : null,
+            }
+          : result;
+      }),
+    ),
   /** The income-tax warning before posting. */
   cashCheck: record
     .input(z.object({ floatId: id, party: z.string().max(120), date, amountPaise: paise }))
@@ -230,9 +236,13 @@ const vouchers = router({
       ctx.scope((s) => requestBillUpload(s, draftId, file)),
     ),
   completeUpload: record
-    .input(z.object({ draftId: id, intentId: id }))
-    .mutation(({ ctx, input }) =>
-      ctx.scope((s) => completeBillUpload(s, input.draftId, input.intentId)),
+    .input(z.object({ draftId: id, intentId: id, position: positionInput.optional() }))
+    .mutation(async ({ ctx, input }) =>
+      storedUpload(
+        await ctx.scope((s) =>
+          completeBillUpload(s, input.draftId, input.intentId, {}, input.position),
+        ),
+      ),
     ),
   download: read
     .input(z.object({ voucherId: id.nullish(), draftId: id.nullish() }))

@@ -21,6 +21,7 @@ import {
 } from './constants';
 import { EXPENSE_PACKS } from './packs';
 import { ROLE_GRANTS } from './permissions';
+import { READER_SWITCH_ENTITY } from './reader/switch';
 import { registerExpensesModule } from './register';
 
 /*
@@ -82,6 +83,18 @@ const WORKFLOWS: WorkflowInput[] = [
   },
 ];
 
+/**
+ * Switching bill reading on (row 41): an administrator decides; when the administrator asked, the
+ * HR administrator is the fallback. Added to the list above by `applyExpensesReference`.
+ */
+const READER_SWITCH_WORKFLOW: WorkflowInput = {
+  entityType: READER_SWITCH_ENTITY,
+  name: 'Switching on the reading of bill photos',
+  effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+  fallbackRoleKey: 'hr_admin',
+  steps: [{ name: 'Administrator', approver: { kind: 'role', ref: 'admin' }, slaHours: 72 }],
+};
+
 const DOCUMENT_TYPES = [
   [BILL_DOCUMENT_TYPE, 'Expense bill'],
   [VOUCHER_DOCUMENT_TYPE, 'Expense claim voucher'],
@@ -90,7 +103,7 @@ const DOCUMENT_TYPES = [
 /** Returns how many role permissions were added. */
 export async function applyExpensesReference(ctx: ReferenceContext): Promise<number> {
   const permissions = await grantOnce(ctx, 'expenses', ROLE_GRANTS);
-  for (const workflow of WORKFLOWS) {
+  for (const workflow of [...WORKFLOWS, READER_SWITCH_WORKFLOW]) {
     await workflowOnce(ctx, 'expenses', `expenses:workflow:${workflow.entityType}:v1`, workflow);
   }
 

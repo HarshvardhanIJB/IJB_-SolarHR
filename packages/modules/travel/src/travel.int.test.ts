@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
 import {
+  locations,
   approvalRequests,
   documentUploadIntents,
   employments,
@@ -46,7 +47,9 @@ import {
 } from '@solarhr/module-payroll-run/testing';
 import {
   addBill,
+  storedUpload,
   completeBillUpload,
+  placeReference,
   createClaim,
   decideLine,
   itemCode as expenseItemCode,
@@ -59,6 +62,7 @@ import {
   chooseRoute,
   requestBillUpload,
   setExpensesClockOverride,
+  stampPng,
 } from '@solarhr/module-expenses';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import { addEmployeeLogin, seedTravelForTest } from './testing';
@@ -207,11 +211,13 @@ describe.skipIf(!gate.available)('travel (database)', () => {
     return as(actor, (s) => approveRequest(s, approval.id, { comment: null }, { now: clock }));
   };
   const attach = async (actor: Actor, billId: string) => {
+    // A file of its own for every bill: one picture on two bills is a bill claimed twice.
+    const file = stampPng(PNG, billId);
     const ticket = await as(actor, (s) =>
       requestBillUpload(
         s,
         billId,
-        { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: PNG.length },
+        { fileName: 'bill.png', mediaType: 'image/png', sizeBytes: file.length },
         deps(),
       ),
     );
@@ -219,8 +225,8 @@ describe.skipIf(!gate.available)('travel (database)', () => {
       .select()
       .from(documentUploadIntents)
       .where(eq(documentUploadIntents.id, ticket.intentId));
-    await storage.store.put(intent!.storageKey, PNG, { contentType: 'image/png' });
-    await as(actor, (s) => completeBillUpload(s, billId, ticket.intentId, deps()));
+    await storage.store.put(intent!.storageKey, file, { contentType: 'image/png' });
+    storedUpload(await as(actor, (s) => completeBillUpload(s, billId, ticket.intentId, deps())));
   };
   const lineOf = async (tripId: string) => {
     const [claim] = await db().select().from(expenseClaims).where(eq(expenseClaims.tripId, tripId));
@@ -502,6 +508,35 @@ describe.skipIf(!gate.available)('travel (database)', () => {
         advancePaise: '900000',
         waiting: 'actuals',
       });
+    });
+
+    it('measures a bill’s place against a company site in the destination city, or says there is none', async () => {
+      const reference = () =>
+        as(asha, (s) =>
+          placeReference(s, {
+            personId: team.fx.persons.asha,
+            on: '2026-10-06',
+            tripId: tripA,
+          }),
+        );
+      expect((await reference()).trip).toEqual({ cities: ['Jaipur'], sites: [] });
+      const [site] = await db()
+        .insert(locations)
+        .values({
+          orgId: t.orgId,
+          legalEntityId: team.fx.entityId,
+          code: 'JPR-SITE',
+          name: 'Demo Jaipur rooftop',
+          kind: 'project_site',
+          city: 'Jaipur',
+          stateCode: 'RJ',
+          geofence: { type: 'circle', lat: 26.9124, lng: 75.7873, radiusM: 300 },
+        })
+        .returning({ id: locations.id });
+      expect((await reference()).trip!.sites).toEqual([
+        { name: 'Demo Jaipur rooftop', city: 'Jaipur', lat: 26.9124, lng: 75.7873 },
+      ]);
+      await db().delete(locations).where(eq(locations.id, site!.id));
     });
 
     it('takes the bills as an ordinary expense claim linked to the trip, and checks each line against the entitlement', async () => {

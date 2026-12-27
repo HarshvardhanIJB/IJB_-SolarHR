@@ -3,6 +3,8 @@ import { assertDemoDatabase, createDevOutboxSender, registerChannelSender } from
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import type { PdfRenderer } from '@solarhr/core/templates';
 import { createDb } from '@solarhr/db';
+import { readerConfigFrom } from '@solarhr/module-expenses';
+import { createClaudeBillReader } from '@solarhr/module-expenses/reader/claude';
 import { extractionConfigFrom } from '@solarhr/module-recruitment';
 import { createClaudeResumeExtractor } from '@solarhr/module-recruitment/extraction/claude';
 import { PgBoss } from 'pg-boss';
@@ -92,7 +94,12 @@ export async function startRuntime(options: RuntimeOptions): Promise<RuntimeHand
     // The key and model come from the environment only. Without a key, queued resume extractions
     // are marked skipped and the screens say extraction is not set up.
     const extraction = extractionConfigFrom(process.env);
+    // Bill photos are read only with a key, and only while the company has switched it on (checked
+    // for each read). A demo site sends nothing outside.
+    const bills = readerConfigFrom(process.env);
     await registerJobs(boss, {
+      billReader: bills.apiKey && !env.DEMO_MODE ? createClaudeBillReader(bills) : null,
+      billReadPollMs: 3_000,
       db: client.db,
       renderer,
       pdfRenderPollMs: 5_000,
