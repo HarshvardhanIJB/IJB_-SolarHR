@@ -130,6 +130,12 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
       personId: fx.persons.asha,
       roleKey: 'employee',
     });
+    // A claim is made in the worker's name, so bala needs a login too.
+    await addEmployeeLogin(t, {
+      name: fx.names.bala,
+      personId: fx.persons.bala,
+      roleKey: 'employee',
+    });
     hr = await t.actor('hradmin');
     admin = await t.actor('admin');
 
@@ -283,8 +289,7 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     await as(admin, (s) =>
       approveRequest(s, proposed.approvalRequestId, { comment: null }, { now: NOW }),
     );
-    const today = new Date().toISOString().slice(0, 10);
-    expect(await on(today)).toBe('exempt');
+    expect(await on('2099-01-01')).toBe('exempt');
     expect(await on('2020-01-01')).toBeNull();
   });
 });
