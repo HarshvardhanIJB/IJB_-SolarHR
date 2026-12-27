@@ -88,6 +88,16 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
       text: 'Invented reply',
       uploadId: ID,
     }),
+  'offboarding.absence.recordEnquiry': (c, i) =>
+    c.offboarding.absence.recordEnquiry({
+      caseId: i.absenceId,
+      heldOn: DATE,
+      heldBy: 'An enquiry officer',
+      attended: false,
+      response: null,
+      finding: 'Invented finding.',
+      uploadId: ID,
+    }),
   'offboarding.absence.proposeReturn': (c, i) =>
     c.offboarding.absence.proposeReturn({ caseId: i.absenceId, returnedOn: DATE }),
   'offboarding.absence.decideReturn': (c, i) =>
@@ -224,6 +234,7 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
       ['offboarding.absence.resubmitReturn', 'director'],
       ['offboarding.absence.withdrawReturn', 'director'],
       ['offboarding.absence.withdrawPay', 'director'],
+      ['offboarding.absence.recordEnquiry', 'director'],
       ['offboarding.absence.caseOfPay', 'manager'],
     ];
     for (const [procedure, who] of refused)

@@ -149,10 +149,12 @@ const absence = router({
     await ctx.scope((s) => recordReply(s, input));
     return ok;
   }),
-  recordEnquiry: authedProcedure.input(recordEnquiryInput).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => recordEnquiry(s, input));
-    return ok;
-  }),
+  recordEnquiry: permissionProcedure('offboarding.absence.decide')
+    .input(recordEnquiryInput)
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => recordEnquiry(s, input));
+      return ok;
+    }),
   proposeReturn: authedProcedure.input(proposeReturnInput).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => proposeReturn(s, input));
     return ok;

@@ -307,7 +307,6 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'offboarding.absence.prepareNotice': 'checked',
   'offboarding.absence.proposeExit': 'checked',
   'offboarding.absence.proposeReturn': 'checked',
-  'offboarding.absence.recordEnquiry': 'checked',
   'offboarding.absence.recordReply': 'checked',
   'offboarding.absence.reply': 'checked',
   'offboarding.absence.upload': 'checked',
