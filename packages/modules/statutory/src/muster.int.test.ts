@@ -53,6 +53,7 @@ import {
 } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import {
+  cancelLeave,
   periodBalances,
   leaveTaken,
   applyForLeave,
@@ -65,6 +66,7 @@ import {
   setLeaveClockOverride,
 } from '@solarhr/module-leave';
 import {
+  getPeriod,
   computePeriodOvertime,
   convertRemainingAbsences,
   payableDays,
@@ -773,7 +775,12 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       const early = await rowsOf(periodId, ist('2026-10-05', '10:00'));
       usedIsShown(early);
       const ahead = early.people.find((p) => p.personId === fx.persons.dev)!;
-      expect(ahead.days[early.dates.indexOf(SANDWICH[0]!)]).toBe('OL');
+      expect(SANDWICH.map((d) => ahead.days[early.dates.indexOf(d)])).toEqual([
+        'OL',
+        'OL',
+        'OL',
+        'OL',
+      ]);
 
       // A layout whose leave columns name no types adds up the same way: unpaid and bereavement
       // days are in no balance column.
@@ -965,7 +972,10 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       } finally {
         await own.end();
       }
-      expect((await list(hr)).withheld).toBe(0);
+      // HR still has all three, their own two and the one made above.
+      const all = await list(hr);
+      expect(all.files).toHaveLength(3);
+      expect(all.withheld).toBe(0);
 
       await expect(
         as(login.asha, (s) => previewMuster(s, { ...request(), layoutKey: 'company' })),
@@ -1585,6 +1595,139 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
           ),
         ),
       ).rejects.toThrow('errors.attendance.outsideWindow');
+    });
+  });
+
+  // Last: these change the leave and the employments the tests above read.
+  describe('the muster, after leave changes', () => {
+    /** The open cycle after the closed one: 26 October to 25 November. */
+    const nextCycle = async () =>
+      (
+        await as(hr, (s) => periodsFor(s, { legalEntityId: fx.entityId, from: TODAY, to: TODAY }))
+      )[0]!.id;
+    const casualLeave = async (who: 'asha' | 'bala', date: string) => {
+      const leaveTypeId = await typeId('CL');
+      const made = await as(login[who], (s) =>
+        applyForLeave(
+          s,
+          {
+            leaveTypeId,
+            fromDate: date,
+            toDate: date,
+            startPortion: 'full',
+            endPortion: 'full',
+            reason: 'Family matter at home.',
+          },
+          { now: NOW },
+        ),
+      );
+      await approve(login.lead, made.id);
+      return made.id;
+    };
+
+    it('writes a closed cycle’s leave as it was recorded up to its close', async () => {
+      const period = await as(hr, (s) => getPeriod(s, periodId));
+      expect(period.status).toBe('closed');
+      const atClose = await rowsOf();
+      const later = new Date(period.closedAt!.getTime() + 60_000);
+      // Recorded after the close and dated inside the cycle: a late accrual, and leave taken back.
+      await db()
+        .insert(leaveLedgerEntries)
+        .values({
+          orgId: t.orgId,
+          personId: fx.persons.head,
+          leaveTypeId: await typeId('EL'),
+          kind: 'credit',
+          milliDays: 1000,
+          effectiveOn: '2026-10-01',
+          sourceType: 'accrual',
+          idempotencyKey: 'muster-test-late-accrual',
+          createdAt: later,
+        });
+      const bereavement = await typeId('BL');
+      await db()
+        .update(leaveRequests)
+        .set({ status: 'cancelled', updatedAt: later })
+        .where(
+          and(
+            eq(leaveRequests.personId, fx.persons.dev),
+            eq(leaveRequests.leaveTypeId, bereavement),
+          ),
+        );
+      // As things stand today, both are there.
+      const today = await as(hr, (s) =>
+        leaveTaken(s, { from: atClose.from, to: atClose.to, personIds: [fx.persons.dev] }),
+      );
+      expect(today.days).toEqual([]);
+      expect((await rowsOf()).people).toEqual(atClose.people);
+    });
+
+    it('drops a sandwiched day given back when the neighbouring leave is cancelled', async () => {
+      const friday = await casualLeave('asha', '2026-11-13');
+      const monday = await casualLeave('asha', '2026-11-16');
+      // The weekend between counted with the Monday, because of the Friday.
+      const [asked] = await db().select().from(leaveRequests).where(eq(leaveRequests.id, monday));
+      const weekend = ['2026-11-14', '2026-11-15'].map((date) => ({
+        date,
+        portion: 'full',
+        milliDays: 1000,
+        skipped: null,
+        label: null,
+        bridge: friday,
+      }));
+      await db()
+        .update(leaveRequests)
+        .set({ breakdown: [...weekend, ...asked!.breakdown] })
+        .where(eq(leaveRequests.id, monday));
+      const dates = ['2026-11-13', '2026-11-14', '2026-11-15', '2026-11-16'];
+      const read = async () => {
+        const sheet = await rowsOf(await nextCycle());
+        const asha = sheet.people.find((p) => p.personId === fx.persons.asha)!;
+        addsUp(sheet);
+        await debited(sheet);
+        return { days: dates.map((d) => asha.days[sheet.dates.indexOf(d)]), asha };
+      };
+
+      const counted = await read();
+      expect(counted.days).toEqual(['SH', 'SH', 'SH', 'SH']);
+      expect(counted.asha.taken['CL']).toBe(4000);
+      await as(login.asha, (s) => cancelLeave(s, { requestId: friday }, { now: NOW }));
+      const given = await read();
+      expect(given.days).toEqual([null, null, null, 'SH']);
+      expect(given.asha.taken['CL']).toBe(1000);
+      expect(given.asha.other['CL']).toBe(0);
+    });
+
+    it('keeps leave dated after a leaver’s last day off the grid and out of "used"', async () => {
+      await casualLeave('bala', '2026-11-12');
+      await db()
+        .update(employments)
+        .set({ endDate: '2026-11-11' })
+        .where(eq(employments.personId, fx.persons.bala));
+      const sheet = await rowsOf(await nextCycle());
+      const bala = sheet.people.find((p) => p.personId === fx.persons.bala)!;
+      expect(bala.lastDay).toBe('2026-11-11');
+      expect(bala.days[sheet.dates.indexOf('2026-11-12')]).toBeNull();
+      // Used: the two late half days dated in this cycle (September's arrivals, and July's, which an
+      // earlier test also gave back the same day). Other changes: the day after leaving, less that
+      // half day given back.
+      expect(bala.taken['CL']).toBe(1000);
+      expect(bala.other['CL']).toBe(-500);
+      addsUp(sheet);
+      // The lead's August deduction was approved on the same day, so it is in this cycle too.
+      usedIsShown(sheet, { [fx.persons.bala]: { CL: 1000 }, [fx.persons.lead]: { CL: 500 } });
+      // And the sheet itself says why, so that HR acts on it.
+      const view = await as(hr, async (s) =>
+        previewMuster(
+          s,
+          { ...request(), periodId: await nextCycle(), layoutKey: 'company' },
+          { now: NOW },
+        ),
+      );
+      const note = `${fx.names.bala}: approved leave dated outside the days employed is not counted as used.`;
+      expect(view.document.notes).toEqual([expect.stringContaining(note)]);
+      const printed = await render(view);
+      expect(printed.above.flat()).toContain(view.document.notes![0]);
     });
   });
 });
