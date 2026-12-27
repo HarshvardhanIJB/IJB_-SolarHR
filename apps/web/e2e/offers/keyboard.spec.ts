@@ -27,6 +27,24 @@ test.afterAll(async () => {
 
 test.use({ storageState: OFFERS_HR_STATE });
 
+test('a pay field left before the next frame does not take the focus back', async ({ page }) => {
+  await page.goto(`/staff/hiring/offers/${readEnv().applications.keyboard}`);
+  await expect(page.getByTestId('offer-builder')).toBeVisible();
+  const place = page.getByRole('combobox', { name: 'Place of work' });
+  // Through both money fields and on, all between two frames: fast Tab presses on a busy page. In
+  // one script, so that no frame can be drawn between the three moves.
+  await place.evaluate((next: HTMLElement) => {
+    for (const id of ['annual-pay', 'current-pay'])
+      document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!.focus();
+    next.focus();
+  });
+  // A field that calls the focus back does it on the next frame.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await expect(place).toBeFocused();
+});
+
 test('the builder can be filled, checked and submitted with the keyboard', async ({ page }) => {
   const env = readEnv();
   void CANDIDATES;

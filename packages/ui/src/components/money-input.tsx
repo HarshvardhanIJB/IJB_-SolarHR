@@ -1,6 +1,6 @@
 'use client';
 
-import { forwardRef, useEffect, useState } from 'react';
+import { forwardRef, useEffect, useRef, useState } from 'react';
 import { formatMoney, parseMoney, type Paise } from '../lib/format';
 import { Input, type InputProps } from './input';
 
@@ -26,6 +26,9 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function
 ) {
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState(() => toDraft(value));
+  /** The frame that will select the text, while it is still to come. */
+  const selecting = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(selecting.current), []);
 
   useEffect(() => {
     if (!focused) setDraft(toDraft(value));
@@ -44,9 +47,16 @@ export const MoneyInput = forwardRef<HTMLInputElement, MoneyInputProps>(function
         setFocused(true);
         setDraft(toDraft(value));
         onFocus?.(e);
-        requestAnimationFrame(() => e.target.select());
+        // Selected a frame later, once the plain digits are in the field, and only if it still has
+        // the focus: select() focuses the field, so a late one would pull the focus back after Tab
+        // had moved on, and two money fields would then take it from each other on every frame.
+        const input = e.target;
+        selecting.current = requestAnimationFrame(() => {
+          if (input.ownerDocument.activeElement === input) input.select();
+        });
       }}
       onBlur={(e) => {
+        cancelAnimationFrame(selecting.current);
         setFocused(false);
         onBlur?.(e);
       }}
