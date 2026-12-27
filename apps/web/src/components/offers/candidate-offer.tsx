@@ -54,6 +54,8 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   const [ink, setInk] = useState(false);
   const [text, setText] = useState('');
   const pad = useRef<SignaturePadHandle>(null);
+  // The letter last opened here: that is the one a signature is for.
+  const [openedRef, setOpenedRef] = useState<string | null>(null);
 
   const done = () => {
     setDialog(null);
@@ -66,7 +68,11 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
       done();
       setCelebrate(true);
     },
-    onError: fail,
+    onError: (error) => {
+      fail(error);
+      // The letter may have been issued again while this page was open: show the new one.
+      done();
+    },
   });
   const decline = trpc.offers.candidate.decline.useMutation({
     onSuccess: () => {
@@ -83,7 +89,10 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
     onError: fail,
   });
   const letter = trpc.offers.candidate.letter.useMutation({
-    onSuccess: (r) => window.open(r.url, '_blank', 'noopener'),
+    onSuccess: (r) => {
+      setOpenedRef(r.letterRef);
+      window.open(r.url, '_blank', 'noopener');
+    },
     onError: fail,
   });
 
@@ -113,12 +122,16 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   const accepted = o.state === 'accepted' || o.state === 'withdrawal_pending';
   const money = (n: number | bigint) => formatMoney(BigInt(n), { paise: 'auto' });
 
+  // A letter issued again with a new date is opened before it can be signed.
+  const mustRead = o.extendedFrom !== null && openedRef === null;
   const signatureReady = consent && (method === 'typed' ? typed.trim().length >= 2 : ink);
   const submitAccept = () => {
     accept.mutate({
       offerId,
       method,
       consentAccepted: true,
+      // Only the letter opened here: the page never names one the candidate has not read.
+      ...(openedRef ? { letterRef: openedRef } : {}),
       ...(method === 'typed'
         ? { typedName: typed.trim() }
         : { drawnPng: pad.current?.toPngBase64() ?? '' }),
@@ -182,6 +195,15 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
 
       {accepted && <OnboardingEntry compact />}
 
+      {o.state === 'sent' && o.extendedFrom && (
+        <Banner tone="info" title={t('extendedTitle')}>
+          {t('extendedBody', {
+            until: formatDate(o.validUntil),
+            was: formatDate(o.extendedFrom),
+          })}
+        </Banner>
+      )}
+
       {o.state !== 'sent' && !accepted && (
         <Banner
           tone={o.state === 'revision_requested' ? 'info' : 'warning'}
@@ -224,8 +246,14 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
           loading={letter.isPending}
           data-testid="read-letter"
         >
-          {accepted ? t('openSigned') : t('readLetter')}
+          {o.signedAt ? t('openSigned') : t('readLetter')}
         </Button>
+      )}
+
+      {o.canRespond && mustRead && (
+        <p className="text-callout text-text-2" role="status">
+          {t('readFirst')}
+        </p>
       )}
 
       {o.canRespond && (
@@ -234,6 +262,7 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
             variant="primary"
             className="sm:flex-1"
             onClick={() => setDialog('accept')}
+            disabled={mustRead}
             data-testid="accept-offer"
           >
             {t('accept')}

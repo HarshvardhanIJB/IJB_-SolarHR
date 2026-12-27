@@ -32,7 +32,8 @@
     "declined": "Declined",
     "expired": "Expired",
     "withdrawal_pending": "Withdrawal in approval",
-    "withdrawn": "Withdrawn"
+    "withdrawn": "Withdrawn",
+    "did_not_join": "Did not join"
   },
   "versionStatus": {
     "draft": "Draft",
@@ -65,12 +66,49 @@
     "reasonRequired": "A reason is needed (at least 5 characters, at most 200).",
     "invalidResponse": "Please complete the form and try again.",
     "notOpen": "This offer is no longer open for a reply.",
+    "notAvailable": "This offer can no longer be accepted. Please contact the HR team.",
+    "seatFilled": "Someone holds this seat on the joining date in this offer, so it cannot be sent.",
     "expired": "This offer has expired.",
     "notAccepted": "The offer has not been accepted.",
     "invalidAppointment": "Check the details of the appointment letter.",
     "invalidSettings": "Check the settings: reminders must come before the validity ends.",
     "noLegalEntity": "The seat has no legal entity for the letterhead.",
     "useApproval": "Take the proposal back out of approval first.",
+    "letterChanged": "The letter does not match what was approved, so it cannot be used. Make a new version.",
+    "letterReplaced": "The letter was issued again while you were reading. Read the new one and sign it.",
+    "letterUnread": "Open the new letter before you accept.",
+    "figuresUnread": "Tick that you have read the figures typed into the letter, then approve.",
+    "invalidWording": "The wording could not be read. Reload and try again.",
+    "withdrawalPending": "A withdrawal of the offer is waiting for its decision. Decide it first.",
+    "seatTaken": {
+      "pending_approval": "Another offer for this seat is waiting for approval. Close it first.",
+      "approved": "Another offer for this seat is approved and not yet sent. Withdraw it first.",
+      "sent": "Another offer for this seat is with a candidate. Withdraw it or wait for the answer.",
+      "revision_requested": "Another offer for this seat is being revised for a candidate. Withdraw it first.",
+      "accepted": "Another offer for this seat has been accepted.",
+      "withdrawal_pending": "Another offer for this seat is waiting for its withdrawal to be decided."
+    },
+    "sameUser": "You recorded this yourself, so someone else has to undo it.",
+    "extension": {
+      "notLater": "Choose a date after the one the offer has now.",
+      "tooLong": "That is longer than the company allows an offer to stay open.",
+      "afterJoining": "The offer must be open on or before the joining date.",
+      "alreadyAsked": "A longer validity is already waiting.",
+      "notFrozen": "This offer was approved before letters were kept as approved. Make a new version to change its date."
+    },
+    "wording": {
+      "fixed_parts": "The table of pay and dates, the signature and the annexure must stay, in their order.",
+      "too_many": "The letter has too many paragraphs.",
+      "too_long": "A paragraph is too long (2,000 characters at most).",
+      "empty": "An empty paragraph cannot be saved. Write in it or remove it."
+    },
+    "templates": {
+      "unusedField": "The letter has lost a merge field it must carry, such as the name or the position. Put it back.",
+      "undeclaredField": "One of the merge fields is not one this letter knows.",
+      "badPlaceholder": "A merge field is not closed properly.",
+      "badMarkup": "The wording holds characters that cannot be printed as typed."
+    },
+    "figuresNoAccess": "This offer needs an approver who may read its pay figures: you cannot approve it.",
     "esign": {
       "typedRefused": "A typed name is not accepted as a signature here. Draw your signature instead.",
       "drawnRefused": "A drawn signature is not accepted here. Type your full name instead.",
@@ -80,7 +118,13 @@
   "workspace": {
     "subtitle": "{opening} · {number}",
     "back": "All offers",
-    "nothing": "There is no offer for this application yet."
+    "readFiguresFirst": "Read the typed figures and tick that you have, then approve.",
+    "nothing": "There is no offer for this application yet.",
+    "needsPayReader": "This offer needs an approver who may read its pay figures: you cannot approve it.",
+    "seatReleased": {
+      "title": "This revision no longer holds the seat",
+      "body": "What the candidate had was open until {date} and has lapsed. Another candidate's offer for this seat can now be sent; if one is, this revision cannot be."
+    }
   },
   "builder": {
     "notEligible": {
@@ -137,9 +181,12 @@
       "label": "Proposal views",
       "breakdown": "Pay breakdown",
       "letter": "Letter",
-      "compare": "Comparison"
+      "compare": "Comparison",
+      "wording": "Wording"
     },
-    "letterFrame": "Preview of the offer letter"
+    "letterFrame": "Preview of the offer letter",
+    "wordingNeedsDraft": "Save the draft first. Its wording can then be changed for this candidate only.",
+    "wordingUnsaved": "The wording has unsaved changes: save it under Wording first."
   },
   "checks": {
     "band": {
@@ -172,7 +219,8 @@
     "eligibility": {
       "not_in_offer_stage": "The candidate is not in the offer stage.",
       "no_approved_decision": "There is no approved hire decision."
-    }
+    },
+    "validity_too_long": "The offer stays open longer than the company allows."
   },
   "wage": {
     "WAGE_ADD_BACK": "Allowances left out of wages ({components}) go above the share the {regime} wage definition allows ({capSharePercent}% of total pay). The excess would count as wages, which this structure does not account for.",
@@ -303,6 +351,11 @@
     "requestWithdrawalConfirm": "Send for approval",
     "withdrawn": "Offer withdrawn",
     "withdrawalAsked": "Withdrawal sent for approval",
+    "acceptRefusedTitle": "The candidate tried to accept on {date} and could not",
+    "acceptRefused": {
+      "seat_filled": "Someone holds this seat on the joining date in this offer. If they are leaving, record their last day and ask the candidate to accept again. If they are staying, withdraw this offer.",
+      "seat_taken": "Another offer for this seat has been accepted. Withdraw this one."
+    },
     "withdrawalPendingTitle": "Withdrawal waiting for approval",
     "withdrawalPendingBody": "The candidate's acceptance stands until the withdrawal is approved.",
     "returnedTitle": "Sent back for changes",
@@ -320,7 +373,18 @@
     "exceptionBadge": "Exception",
     "notSubmitted": "Not submitted",
     "firstVersion": "The first version.",
-    "noChanges": "Nothing changed from the version before."
+    "noChanges": "Nothing changed from the version before.",
+    "didNotJoinTitle": "Did not join, recorded {date}",
+    "extensionWaiting": "A longer validity until {date} is on its way",
+    "extensionFailed": "The letter with the new date {date} could not be made. Ask again.",
+    "extendedFrom": "Extended from {date}",
+    "rewordedBadge": "Reworded",
+    "extend": "Extend validity",
+    "extendHint": "The offer's approvers decide. The letter is then issued again with the new date and the candidate signs that one.",
+    "extendConfirm": "Send for approval",
+    "newDate": "New date",
+    "extensionAsked": "Longer validity sent for approval",
+    "appointmentCancelled": "Not issued"
   },
   "changes": {
     "annualPay": {
@@ -345,7 +409,8 @@
       "label": "Place of work"
     },
     "plain": "{field}: {from} → {to}",
-    "exception": "Exception: {from} → {to}"
+    "exception": "Exception: {from} → {to}",
+    "wording": "The letter's wording changed"
   },
   "events": {
     "created": "Offer started",
@@ -363,8 +428,10 @@
     "link_copied": "Link copied",
     "viewed": "Opened by the candidate",
     "accepted": "Accepted and signed",
+    "accept_refused": "The candidate tried to accept and could not",
     "declined": "Declined",
     "revision_requested": "Candidate asked for a revision",
+    "hold_lapsed": "The seat is no longer held for this revision",
     "expired": "Expired",
     "withdrawn": "Withdrawn",
     "withdrawal_requested": "Withdrawal requested",
@@ -372,7 +439,17 @@
     "reminder_sent": "Reminder sent",
     "appointment_requested": "Appointment letter requested",
     "appointment_ready": "Appointment letter ready",
-    "appointment_viewed": "Appointment letter viewed"
+    "appointment_viewed": "Appointment letter viewed",
+    "wording_changed": "Letter wording changed",
+    "wording_reset": "Letter wording put back to the standard",
+    "extension_requested": "Longer validity asked for",
+    "extension_approved": "Longer validity approved",
+    "extension_declined": "Longer validity turned down",
+    "extended": "Letter issued again with a new date",
+    "did_not_join": "Did not join",
+    "did_not_join_undone": "Did not join undone",
+    "figures_read": "Typed figures read",
+    "extension_failed": "The letter with the new date could not be made"
   },
   "entry": {
     "open": "Offer",
@@ -449,6 +526,10 @@
       "withdrawn": {
         "title": "This offer was withdrawn",
         "body": "The company has withdrawn this offer."
+      },
+      "did_not_join": {
+        "title": "This offer is closed",
+        "body": "Our records show that you did not join. Your signed letter stays here. Contact us if that is a mistake."
       }
     },
     "stateShort": {
@@ -458,8 +539,12 @@
       "revision_requested": "Change requested",
       "expired": "Expired",
       "withdrawal_pending": "Accepted",
-      "withdrawn": "Withdrawn"
-    }
+      "withdrawn": "Withdrawn",
+      "did_not_join": "Closed"
+    },
+    "readFirst": "Open the new letter above; you can accept once you have.",
+    "extendedTitle": "The date to reply has changed",
+    "extendedBody": "You can now reply until {until} (it was {was}). The letter was issued again with the new date, and the earlier signing link is replaced by this page."
   },
   "approval": {
     "makerCannotApprove": "You proposed this offer. Someone else has to approve it.",
@@ -467,5 +552,81 @@
     "rejectBody": "The offer will not go to the candidate. The person who proposed it is told, and can start a new version.",
     "sendBackTitle": "Send this offer back?",
     "sendBackBody": "It returns to draft with your comment. Changing it makes a new version, which comes back for approval."
+  },
+  "figures": {
+    "title": "Figures typed into the letter",
+    "count": "{count, plural, one {# typed figure} other {# typed figures}}",
+    "differs": "Differs from the proposal",
+    "policy": "as per company policy",
+    "days": "{count, plural, one {# day} other {# days}}",
+    "months": "{count, plural, one {# month} other {# months}}",
+    "term": {
+      "annualPay": "Proposal: annual pay {value}",
+      "monthlyPay": "Proposal: monthly pay {value}",
+      "joining": "Proposal: joining {value}",
+      "validity": "Proposal: valid until {value}",
+      "notice": "Proposal: notice {value}",
+      "probation": "Proposal: probation {value}"
+    }
+  },
+  "wording": {
+    "intro": "The words of this candidate's letter, paragraph by paragraph. Pay, dates and terms come from the proposal through merge fields; two asterisks around words print them bold.",
+    "saveDraftFirst": "This version was submitted. Save the proposal as a new draft to change the wording.",
+    "standardChanged": "The company's standard letter has changed since this wording was started.",
+    "fields": "Merge fields you can use: {list}",
+    "fixed": "{part} (cannot be changed)",
+    "parts": {
+      "table": "Table of pay and dates",
+      "signature": "Signature",
+      "annexure": "Annexure",
+      "other": "Fixed part"
+    },
+    "paragraph": "Paragraph {n}",
+    "moveUp": "Move paragraph {n} up",
+    "moveDown": "Move paragraph {n} down",
+    "addBelow": "Add a paragraph below paragraph {n}",
+    "remove": "Remove paragraph {n}",
+    "save": "Save wording",
+    "useStandard": "Use the standard letter",
+    "useStandardBody": "This candidate's wording is discarded and the company's standard letter is used.",
+    "cancel": "Cancel",
+    "unsaved": "Not saved yet",
+    "saved": "Wording saved"
+  },
+  "review": {
+    "title": "The letter",
+    "reworded": "Reworded for this candidate",
+    "standard": "The standard letter",
+    "show": "Read the letter",
+    "editedBy": "Wording changed by {name} on {date}",
+    "was": "Was:",
+    "changed": "Changed",
+    "added": "Added",
+    "removed": "Removed",
+    "letterFrame": "The offer letter as it prints",
+    "moved": "Moved",
+    "movedPlaces": "It was {from}; it is now {to}.",
+    "place": {
+      "top": "at the start",
+      "table": "after the table of pay and dates",
+      "signature": "after the signature",
+      "annexure": "in the annexure",
+      "other": "after a fixed part"
+    },
+    "haveRead": "I have read the typed figures",
+    "readBy": "Typed figures read by {names}"
+  },
+  "settings": {
+    "open": "Offer settings",
+    "title": "Offer validity",
+    "description": "Applies to offers prepared from now on.",
+    "validityDays": "Days an offer stays open",
+    "validityHint": "Filled in on a new proposal.",
+    "maxValidityDays": "Longest any offer may stay open (days)",
+    "maxHint": "Optional. At most 90. A longer validity asked later is held to it too, from the day the offer was sent.",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saved": "Settings saved",
+    "dropped": "Reminders {days} days before the end will be removed: they do not fit this validity."
   }
 }

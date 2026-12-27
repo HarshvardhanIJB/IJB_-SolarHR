@@ -10,6 +10,7 @@ export * from './kit';
 export * from './settings';
 export {
   cancelCase,
+  reopenCase,
   caseFacts,
   caseIdForApplication,
   listCases,

@@ -25,6 +25,8 @@ import {
   createStaffWithRole,
   type TestStaff,
 } from '@solarhr/module-recruitment/testing';
+import { issueAppointmentLetter, withdrawOffer } from '@solarhr/module-offers';
+import { cancelCase } from '@solarhr/module-onboarding';
 import { seedOffersForTest } from '@solarhr/module-offers/testing';
 import { seedOnboardingForTest } from '@solarhr/module-onboarding/testing';
 import {
@@ -61,6 +63,7 @@ import {
   setArrangements,
   signAcknowledgement,
   signJoiningReport,
+  undoMarkDidNotJoin,
   withdrawConversion,
   addPolicyVersion,
   welcomeIsOpenFor,
@@ -1166,6 +1169,146 @@ describe.skipIf(!gate.available)('joining (database)', () => {
         ),
       ),
     ).toBe('errors.joining.notReady');
+  });
+
+  it('closes the offer with a no-show, and lets a second person undo a mistake', async () => {
+    const j = await make('noshow', 'Arun Demo-Noshow', '9000180091');
+    await as('hradmin', (s) => issueAppointmentLetter(s, { applicationId: j.applicationId }));
+    const openTasks = () =>
+      q(`select id from joining_tasks where joining_id = $1 and status = 'open'`, [j.joiningId]);
+    const offer = () =>
+      one<{ state: string; did_not_join_on: unknown; did_not_join_by: string | null }>(
+        `select state, did_not_join_on, did_not_join_by from offers where id = $1`,
+        [j.offerId],
+      );
+    const before = await openTasks();
+    // A copy of an undertaking asked for, not yet made when the person fails to turn up.
+    const undertaking = (await as(hr, (s) => getJoiningView(s, j.joiningId))).policies.find(
+      (x) => x.kind === 'undertaking' && x.status !== 'signed',
+    )!;
+    await asCandidate('noshow', (s) =>
+      prepareUndertaking(s, { ackId: undertaking.id, disclosure: 'Nothing to disclose.' }),
+    );
+    const mark = () => as(hr, (s) => markDidNotJoin(s, j.joiningId, { reason: 'Did not report.' }));
+    const undo = (who: TestStaff) =>
+      as(who, (s) => undoMarkDidNotJoin(s, j.joiningId, { reason: 'Marked the wrong person.' }));
+    const markedOn = (day: string) =>
+      q(
+        `update joining_events set detail = jsonb_set(detail, '{on}', to_jsonb($2::text))
+          where joining_id = $1 and kind = 'did_not_join'`,
+        [j.joiningId, day],
+      );
+
+    // Not while a withdrawal of the accepted offer is waiting.
+    const { approvalRequestId } = await as(hr, (s) =>
+      withdrawOffer(s, j.offerId, { reason: 'The seat is being reviewed.' }),
+    );
+    expect(await code(mark())).toBe('errors.offers.withdrawalPending');
+    await as(approver, (s) => rejectRequest(s, approvalRequestId!, { comment: 'The seat stays.' }));
+
+    await mark();
+    await runUndertakingSweep(t.client.db, { renderer, ...deps() });
+    expect(
+      await one(`select status, signing_request_id from joining_acknowledgements where id = $1`, [
+        undertaking.id,
+      ]),
+    ).toEqual({ status: 'requested', signing_request_id: null });
+    expect(await offer()).toMatchObject({ state: 'did_not_join', did_not_join_by: hr.id });
+    expect(
+      await q(`select status from appointment_letters where offer_id = $1`, [j.offerId]),
+    ).toEqual([{ status: 'cancelled' }]);
+
+    expect(await code(undo(hr))).toBe('errors.joining.sameUser');
+    await markedOn(addDays(TODAY, -15));
+    expect(await code(undo(hr2))).toBe('errors.joining.undoTooLate');
+    // The next day is still in time.
+    await markedOn(addDays(TODAY, -1));
+
+    // Another offer accepted for the same seat since: nothing at all is reopened.
+    const other = joiners.other!;
+    const move = async (positionId: unknown) => {
+      await q('alter table offers disable trigger offers_guard');
+      await q(`update offers set position_id = $2 where id = $1`, [other.offerId, positionId]);
+      await q('alter table offers enable trigger offers_guard');
+    };
+    const { position_id: theirs } = await one(`select position_id from offers where id = $1`, [
+      other.offerId,
+    ]);
+    const { position_id: ours } = await one(`select position_id from offers where id = $1`, [
+      j.offerId,
+    ]);
+    // These are about a hire who has not joined yet: that offer is what holds the seat.
+    const { status: was } = await one(`select status from joinings where id = $1`, [
+      other.joiningId,
+    ]);
+    const setOther = async (status: unknown) => {
+      await q('alter table joinings disable trigger joinings_guard');
+      await q(`update joinings set status = $2 where id = $1`, [other.joiningId, status]);
+      await q('alter table joinings enable trigger joinings_guard');
+    };
+    await setOther('preparing');
+    await move(ours);
+    expect(await code(undo(hr2))).toBe('errors.offers.seatTaken.accepted');
+    expect(await openTasks()).toHaveLength(0);
+    // One only sent to someone else is a live offer too.
+    const setState = (state: string) =>
+      q(`update offers set state = $2 where id = $1`, [other.offerId, state]);
+    // So is one that can still become one: in approval, or approved and not yet sent.
+    for (const state of ['pending_approval', 'approved', 'sent']) {
+      await setState(state);
+      expect(await code(undo(hr2))).toBe(`errors.offers.seatTaken.${state}`);
+    }
+    await setState('accepted');
+    await move(theirs);
+    // Someone else's joining on the seat stands in the way on its own.
+    const seatOfJoining = async (positionId: unknown) => {
+      await q('alter table joinings disable trigger joinings_guard');
+      await q(`update joinings set position_id = $2 where id = $1`, [other.joiningId, positionId]);
+      await q('alter table joinings enable trigger joinings_guard');
+    };
+    await seatOfJoining(ours);
+    expect(await code(undo(hr2))).toBe('errors.joining.seatTaken');
+    await seatOfJoining(theirs);
+
+    // A hire who has since joined holds a seat by their employment: their old offer is in nobody's way.
+    await move(ours);
+    await setOther('joined');
+    await undo(hr2);
+    await setOther(was);
+    await move(theirs);
+    expect(await offer()).toMatchObject({ state: 'accepted', did_not_join_on: null });
+    expect(await openTasks()).toHaveLength(before.length);
+    expect(
+      await one(`select status, did_not_join_reason from joinings where id = $1`, [j.joiningId]),
+    ).toEqual({ status: 'preparing', did_not_join_reason: null });
+    // The onboarding case is back where it stood.
+    expect(await one(`select status from onboarding_cases where id = $1`, [j.caseId])).toEqual({
+      status: 'verified',
+    });
+    const { note } = await one<{ note: string }>(
+      `select note from offer_events where offer_id = $1 and kind = 'did_not_join_undone'`,
+      [j.offerId],
+    );
+    expect(note).toContain('Reopened: the joining');
+    const { metadata } = await one<{ metadata: Record<string, unknown> }>(
+      `select metadata from audit_log where action = 'offers.offer.did_not_join_undo'`,
+    );
+    expect(metadata).toMatchObject({
+      markedByName: 'Hana Demo-Prep',
+      undoneByName: 'Hema Demo-Check',
+    });
+    // A case HR had cancelled themselves stays cancelled through a mark and its undo.
+    await as(hr, (s) => cancelCase(s, j.caseId, 'Cancelled by HR for another reason.'));
+    await mark();
+    await undo(hr2);
+    expect(await one(`select status from onboarding_cases where id = $1`, [j.caseId])).toEqual({
+      status: 'cancelled',
+    });
+    await expect(
+      q(`update onboarding_cases set status = 'open' where id = $1`, [j.caseId]),
+    ).rejects.toThrow();
+    // Left as a no-show for the tests that follow.
+    await mark();
   });
 
   // ---------------------------------------------------------------------------- reminders

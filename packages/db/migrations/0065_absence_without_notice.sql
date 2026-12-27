@@ -152,6 +152,7 @@ ALTER TABLE "absence_replies" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "settlements" DROP CONSTRAINT "settlements_reason_ck";--> statement-breakpoint
 ALTER TABLE "exit_letters" DROP CONSTRAINT "exit_letters_kind_ck";--> statement-breakpoint
 ALTER TABLE "settlements" ADD COLUMN "notice_extra_days" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "notice_waived_days" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "settlements" ADD COLUMN "notice_extra_decision" text;--> statement-breakpoint
 ALTER TABLE "settlements" ADD COLUMN "notice_extra_reason" text;--> statement-breakpoint
 ALTER TABLE "settlements" ADD COLUMN "notice_extra_by" uuid;--> statement-breakpoint

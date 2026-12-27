@@ -278,3 +278,17 @@ export function instantInZone(date: string, time: string, zone: string): Date {
   // Once more: the offset at the first answer may differ from the offset at the guess (daylight saving).
   return new Date(guess - zoneOffsetMinutes(first, zone) * 60_000);
 }
+
+/**
+ * A "did not join" can be undone the day it was recorded or on the company's next working day
+ * (and on the days off between them).
+ */
+export function withinUndoWindow(
+  markedOn: string,
+  today: string,
+  isOff: (date: string) => boolean,
+): boolean {
+  let next = addDays(markedOn, 1);
+  for (let i = 0; i < 30 && isOff(next); i += 1) next = addDays(next, 1);
+  return today <= next;
+}

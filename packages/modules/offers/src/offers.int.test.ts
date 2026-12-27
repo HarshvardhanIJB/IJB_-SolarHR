@@ -5,6 +5,7 @@ import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testi
 import {
   approveRequest,
   businessDate,
+  createDelegation,
   rejectRequest,
   systemActor,
   sendBackRequest,
@@ -30,43 +31,57 @@ import {
   createStaffWithRole,
   seedRecruitmentForTest,
   type TestStaff,
+  openingOnOwnSeat,
 } from '@solarhr/module-recruitment/testing';
 import {
   OfferSubmitError,
   acceptOffer,
   declineOffer,
   evaluateDraft,
+  confirmTypedFigures,
   getLetterLink,
   getMyOffer,
   getMyOfferLetter,
   getOfferById,
   getOfferForApplication,
+  getOfferWording,
   getShareLink,
   getWorkspace,
   issueAppointmentLetter,
   listMyOffers,
   listOffers,
   loadDraft,
+  loadWording,
+  offerForSigningRequest,
   offerStatutoryCover,
   offerTermsFor,
+  processAppointmentLetter,
+  recordDidNotJoin,
+  undoDidNotJoin,
   registerOfferAcceptedHook,
+  requestExtension,
   requestOfferRevision,
+  requeueLetter,
+  resetWording,
   revealOffer,
   runLetterSweep,
   runOfferSweep,
   saveProposal,
+  saveWording,
   sendOffer,
   submitProposal,
   takeBackProposal,
   updateOfferSettings,
   withdrawOffer,
   type OfferAccepted,
+  type WordingInput,
 } from './index';
 import { addDays } from './state';
 import { seedOffersForTest } from './testing';
 import { LINE_NAMES, lineKeyOf, lineName } from './line-names';
 import { BREAKDOWN_PURPOSE } from './permissions';
 import { pdfText } from './pdf-text';
+import { openSource, sealSource } from './source';
 
 registerOrgModule();
 
@@ -127,7 +142,10 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     (await t.client.pool.query(sql, params)).rows as R[];
   const asCandidate = (key: string) => apps[key]!.candidate.actor();
 
-  const apply = async (key: string, name: string) => {
+  let applicants = 0;
+  const apply = async (key: string, name: string, slug = SLUG) => {
+    // An address each: the careers page limits how many may apply from one.
+    const ipAddress = `10.20.${(applicants += 1)}.1`;
     const candidate = await createCandidate(t, name);
     const resume = await withScope(t.client.db, await candidate.actor(), async (s) => {
       const { document } = await storeDocument(
@@ -146,8 +164,9 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       );
       return document.id;
     });
-    const result = await submitApplication(t.client.db, await candidate.actor(), {
-      slug: SLUG,
+    const from = { ...(await candidate.actor()), request: { ipAddress } };
+    const result = await submitApplication(t.client.db, from, {
+      slug,
       fullName: name,
       email: `${key}@example.test`,
       totalExperienceYears: 4,
@@ -165,8 +184,8 @@ describe.skipIf(!gate.available)('offers (database)', () => {
   };
 
   /** An application in the offer stage with an approved hire decision, as the earlier packages leave it. */
-  const readyApp = async (key: string, name: string) => {
-    const id = await apply(key, name);
+  const readyApp = async (key: string, name: string, slug?: string) => {
+    const id = await apply(key, name, slug);
     await q(
       `insert into hiring_decisions (org_id, application_id, candidate_id, department_id, legal_entity_id,
                                      decision, rationale, status, proposed_by, decided_at)
@@ -190,6 +209,22 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     ...extra,
   });
 
+  /** The approver's "I have read the typed figures", for whichever request this is. */
+  const tick = async (who: TestStaff | string, requestId: string) => {
+    const [target] = await q<{ offer_id: string; version_no: number }>(
+      `select v.offer_id, v.version_no from approval_requests r
+         join offer_versions v on v.id = r.entity_id
+            or v.id in (select version_id from offer_extensions x where x.id = r.entity_id)
+        where r.id = $1`,
+      [requestId],
+    );
+    if (target) {
+      await as(who, (s) =>
+        confirmTypedFigures(s, target.offer_id, { versionNo: target.version_no }),
+      );
+    }
+  };
+
   /** The decisions of a request, one approver per step, until nothing is left. */
   const approveFully = async (requestId: string) => {
     const approvers: (TestStaff | string)[] = [approver, director];
@@ -202,6 +237,7 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       let done = false;
       for (const who of approvers) {
         try {
+          await tick(who, requestId);
           await as(who, (s) => approveRequest(s, requestId));
           done = true;
           break;
@@ -245,6 +281,24 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       roleKey: 'hiring_manager',
       scope: { department: 'QA' },
     });
+    // Only one offer for a seat can be out, so those whose offers are sent have a seat of their own.
+    // The others, and "main", share the seeded one; "after" shares the no-show's, to take it up.
+    const seats = new Map<string, string>();
+    for (const key of [
+      'revision',
+      'decline',
+      'expiry',
+      'withdraw',
+      'wording',
+      'extend',
+      'dated',
+      'answered',
+      'tampered',
+      'noshow',
+      'racing',
+    ])
+      seats.set(key, await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, key));
+    seats.set('after', seats.get('noshow')!);
     await Promise.all(
       [
         'main',
@@ -259,7 +313,15 @@ describe.skipIf(!gate.available)('offers (database)', () => {
         'withdraw',
         'decline',
         'other',
-      ].map((k, i) => readyApp(k, `Cand${i} Demo-Applicant`)),
+        'wording',
+        'extend',
+        'noshow',
+        'after',
+        'dated',
+        'answered',
+        'racing',
+        'tampered',
+      ].map((k, i) => readyApp(k, `Cand${i} Demo-Applicant`, seats.get(k))),
     );
   });
   afterAll(async () => {
@@ -702,6 +764,44 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     ).toBe('errors.offers.notOpen');
   });
 
+  it('lets only one offer for a seat be out at a time, however many are approved', async () => {
+    const seat = await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, 'shared');
+    await readyApp('first', 'Isha Demo-First', seat);
+    await readyApp('second', 'Jai Demo-Second', seat);
+    await readyApp('third', 'Kiran Demo-Third', seat);
+    const first = await approvedOffer('first');
+    const second = await approvedOffer('second');
+    const send = (id: string) => as(maker, (s) => sendOffer(s, id, deps()));
+
+    await send(first);
+    // The next candidate's offer is still submitted and approved while the first is out.
+    const third = await approvedOffer('third');
+    expect(await codeOf(send(second))).toBe('errors.offers.seatTaken.sent');
+    // Withdrawing the first frees the seat for the second.
+    await as(maker, (s) => withdrawOffer(s, first, { reason: 'The candidate asked for time.' }));
+    await send(second);
+    expect(await codeOf(send(third))).toBe('errors.offers.seatTaken.sent');
+
+    const accept = async () =>
+      acceptOffer(
+        t.client.db,
+        await asCandidate('second'),
+        { offerId: second, method: 'typed', typedName: 'Jai Demo-Second', consentAccepted: true },
+        deps(),
+      );
+    // Two out at once can only date from before this rule: once one is accepted, the other cannot be.
+    const setThird = (state: string) =>
+      q(`update offers set state = $2 where id = $1`, [third, state]);
+    await setThird('accepted');
+    expect(await codeOf(accept())).toBe('errors.offers.notAvailable');
+    expect((await as(maker, (s) => getOfferById(s, second))).acceptRefused).toMatchObject({
+      reason: 'seat_taken',
+    });
+    await setThird('approved');
+    await accept();
+    expect(await codeOf(send(third))).toBe('errors.offers.seatTaken.accepted');
+  });
+
   it('tells joining which statutory covers apply, without an amount, from the esi pack own line', async () => {
     const none = await as('hradmin', (s) => offerStatutoryCover(s, apps.main!.id));
     expect(none).toEqual({ esi: false });
@@ -1013,7 +1113,8 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     const out = await as('hradmin', (s) =>
       updateOfferSettings(s, { validityDays: 10, reminderDays: [5, 2] }),
     );
-    expect(out).toEqual({ validityDays: 10, reminderDays: [5, 2] });
+    // The company maximum stays as it was when it is not named.
+    expect(out).toEqual({ validityDays: 10, maxValidityDays: 30, reminderDays: [5, 2] });
     expect(
       await codeOf(
         as('hradmin', (s) => updateOfferSettings(s, { validityDays: 3, reminderDays: [5] })),
@@ -1048,5 +1149,798 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       `select metadata, before, after from audit_log where entity_type like 'offers.%'`,
     );
     expect(JSON.stringify(all)).not.toMatch(/700000|7,00,000|600000|6,00,000/);
+  });
+
+  // ── one candidate's wording ────────────────────────────────────────────────────────────────────
+
+  /** The draft's blocks as the editor would send them back, with paragraphs put after the greeting. */
+  const blocksWith = async (appId: string, ...paragraphs: string[]) => {
+    const draft = await as(maker, (s) => loadWording(s, appId));
+    const blocks: WordingInput['blocks'] = draft.blocks.map((b) =>
+      b.kind === 'text' ? b : { kind: 'fixed', ref: b.ref },
+    );
+    blocks.splice(2, 0, ...paragraphs.map((text) => ({ kind: 'text' as const, text })));
+    return blocks;
+  };
+  const save = (appId: string, blocks: WordingInput['blocks']) =>
+    as(maker, (s) => saveWording(s, appId, { blocks }));
+  const versionRow = async (offerId: string) =>
+    (
+      await q<Record<string, unknown>>(
+        `select v.* from offer_versions v join offers o on o.id = v.offer_id
+          where o.id = $1 and v.version_no = o.current_version_no`,
+        [offerId],
+      )
+    )[0]!;
+  const letterText = async (documentId: unknown) =>
+    pdfText(
+      (
+        await withScope(t.client.db, systemActor(t.orgId), (s) =>
+          readDocument(s, String(documentId), {}, deps()),
+        )
+      ).bytes,
+    );
+  const sweep = () => runLetterSweep(t.client.db, { renderer, ...deps() });
+  /** Runs a change the database's guard refuses, to show that the service catches it too. */
+  const tampered = async (sql: string, params: unknown[]) => {
+    await q('alter table offer_versions disable trigger offer_versions_guard');
+    try {
+      await q(sql, params);
+    } finally {
+      await q('alter table offer_versions enable trigger offer_versions_guard');
+    }
+  };
+  const accept = async (key: string, offerId: string, extra: Record<string, unknown> = {}) =>
+    acceptOffer(
+      t.client.db,
+      await asCandidate(key),
+      { offerId, method: 'typed', typedName: 'Demo Candidate', consentAccepted: true, ...extra },
+      deps(),
+    );
+  const BONUS = 'We will pay a one-time joining bonus of ₹50,000.';
+  let wordingOffer: string;
+
+  it('rewords one draft, keeping the fixed parts and refusing a figure that disagrees', async () => {
+    const id = apps.wording!.id;
+    wordingOffer = (await as(maker, (s) => saveProposal(s, id, input()))).offerId;
+    const draft = await as(maker, (s) => loadWording(s, id));
+    expect(draft.editable).toBe(true);
+    expect(draft.edited).toBe(false);
+    expect(draft.blocks.flatMap((b) => (b.kind === 'fixed' ? [b.part] : []))).toEqual(
+      expect.arrayContaining(['table', 'signature', 'annexure']),
+    );
+
+    const typed = await save(id, await blocksWith(id, 'Your annual salary will be ₹9,00,000.'));
+    expect(typed.figures).toMatchObject([
+      { kind: 'money', differs: true, proposal: { term: 'annualPay', value: INSIDE } },
+    ]);
+    await as(maker, (s) => resetWording(s, id));
+
+    const blocks = await blocksWith(id);
+    expect(
+      await codeOf(
+        save(
+          id,
+          blocks.filter((b) => b.kind !== 'fixed'),
+        ),
+      ),
+    ).toBe('errors.offers.wording.fixed_parts');
+    expect(
+      await codeOf(
+        save(
+          id,
+          blocks.filter((b) => !(b.kind === 'text' && b.text.startsWith('Dear'))),
+        ),
+      ),
+    ).toBe('errors.templates.unusedField');
+    expect(await codeOf(save(id, await blocksWith(id, 'Ask for {{currentPay}}.')))).toBe(
+      'errors.templates.undeclaredField',
+    );
+    // The template's subject names the position too, but it is not printed: the body must.
+    const unnamed = blocks
+      .filter((b) => !(b.kind === 'text' && b.subject))
+      .map((b) =>
+        b.kind === 'text' ? { ...b, text: b.text.replace('**{{positionTitle}}**', 'a role') } : b,
+      );
+    expect(await codeOf(save(id, unnamed))).toBe('errors.templates.unusedField');
+    // Moving a paragraph past the table is a change, though the words are the same.
+    const table = blocks.findIndex((b) => b.kind === 'fixed');
+    const moved = [...blocks];
+    [moved[table], moved[table + 1]] = [moved[table + 1]!, moved[table]!];
+    expect(await save(id, moved)).toMatchObject({ edited: true });
+    await as(maker, (s) => resetWording(s, id));
+
+    const saved = await save(id, await blocksWith(id, BONUS));
+    expect(saved.edited).toBe(true);
+    // The bonus and its "one-time": both typed, both listed.
+    expect(saved.figures.map((f) => f.text)).toEqual(['one', '₹50,000']);
+    const row = await versionRow(wordingOffer);
+    expect(String(row.wording_enc)).not.toContain('bonus');
+    expect(row.wording_by).toBe(maker.id);
+    const audit = await q(`select metadata from audit_log where action = 'offers.version.reword'`);
+    expect(audit.length).toBeGreaterThan(0);
+    expect(JSON.stringify(audit)).not.toContain('bonus');
+    // Only someone who builds offers rewords them.
+    expect(await codeOf(as(reader, (s) => loadWording(s, id)))).toBe('errors.core.accessDenied');
+  });
+
+  it('shows the approver the changes; the next round starts from them and rechecks the figures', async () => {
+    const id = apps.wording!.id;
+    const agreeing = 'Your annual salary is ₹7,00,000.';
+    await save(id, await blocksWith(id, agreeing));
+    const first = await as(maker, (s) => submitProposal(s, id));
+
+    const read = await as(director, (s) => getOfferWording(s, wordingOffer));
+    expect(read.changes.filter((c) => c.kind === 'added').map((c) => c.text)).toEqual([
+      agreeing,
+      BONUS,
+    ]);
+    expect(read.figures.map((f) => [f.text, f.differs])).toEqual([
+      ['₹7,00,000', false],
+      ['one', false],
+      ['₹50,000', true],
+    ]);
+    expect(read.figuresToRead).toBe(true);
+    // No approval counts until this approver says they read them.
+    expect(await codeOf(as(approver, (s) => approveRequest(s, first.approvalRequestId)))).toBe(
+      'errors.offers.figuresUnread',
+    );
+    await tick(director, first.approvalRequestId);
+    // Someone else's tick is not theirs.
+    expect(await codeOf(as(approver, (s) => approveRequest(s, first.approvalRequestId)))).toBe(
+      'errors.offers.figuresUnread',
+    );
+    expect(read.html).toContain('one-time joining bonus');
+    expect(await codeOf(as(reader, (s) => getOfferWording(s, wordingOffer)))).toBe(
+      'errors.core.accessDenied',
+    );
+    // Submitted words cannot be changed, by the service or around it.
+    expect(await codeOf(as(maker, (s) => saveWording(s, id, { blocks: [] })))).toBe(
+      'errors.offers.notDraft',
+    );
+    await expect(
+      q(`update offer_versions set wording_enc = null where offer_id = $1`, [wordingOffer]),
+    ).rejects.toThrow();
+
+    // Standing in for an approver passes on the decision, not the right to read pay figures.
+    const deputy = await createStaffWithRole(t, {
+      name: 'Devi Demo-Deputy',
+      roleKey: 'hr_executive',
+    });
+    // Approvals are handed over between colleagues only. Staff hold the colleague read, which the
+    // people module's seed gives in a real organisation and this database has not run.
+    await q(
+      `insert into role_permissions (org_id, role_id, permission)
+       select $1, r.id, 'people.celebrations.read' from roles r
+        where r.org_id = $1 and r.key in ('hr_admin', 'hr_executive', 'hiring_manager')
+       on conflict do nothing`,
+      [t.orgId],
+    );
+    for (const delegate of [reader, deputy]) {
+      await as('admin', (s) =>
+        createDelegation(s, {
+          delegatorId: approver.id,
+          delegateId: delegate.id,
+          startsOn: TODAY,
+          endsOn: addDays(TODAY, 1),
+        }),
+      );
+    }
+    const actions = () =>
+      q(`select action from approval_actions where request_id = $1 and action = 'approve'`, [
+        first.approvalRequestId,
+      ]);
+    expect(await codeOf(as(reader, (s) => approveRequest(s, first.approvalRequestId)))).toBe(
+      'errors.offers.figuresNoAccess',
+    );
+    expect(await actions()).toEqual([]);
+    expect(await as(reader, (s) => getOfferById(s, wordingOffer))).toMatchObject({
+      figuresNoAccess: true,
+      figuresToRead: false,
+    });
+    // One who may read them is asked to tick, like anyone.
+    expect(await as(deputy, (s) => getOfferById(s, wordingOffer))).toMatchObject({
+      figuresNoAccess: false,
+      figuresToRead: true,
+    });
+    expect(await codeOf(as(deputy, (s) => approveRequest(s, first.approvalRequestId)))).toBe(
+      'errors.offers.figuresUnread',
+    );
+
+    // Sending it back needs neither the figures nor a tick.
+    await as(reader, (s) =>
+      sendBackRequest(s, first.approvalRequestId, { comment: 'Raise the pay a little.' }),
+    );
+    const next = await as(maker, (s) => saveProposal(s, id, input(rupees(720_000))));
+    expect(next.versionNo).toBe(2);
+    expect(next.problems).toEqual([]);
+    const carried = await as(maker, (s) => loadWording(s, id));
+    expect(carried.edited).toBe(true);
+    expect(carried.blocks.some((b) => b.kind === 'text' && b.text === BONUS)).toBe(true);
+    // The carried pay figure now disagrees, and is shown as disagreeing.
+    expect(carried.figures.find((f) => f.text === '₹7,00,000')?.differs).toBe(true);
+
+    const fixed = (await blocksWith(id)).filter((b) => !(b.kind === 'text' && b.text === agreeing));
+    await save(id, fixed);
+    const second = await as(maker, (s) => submitProposal(s, id));
+    await tick(approver, second.approvalRequestId);
+    await as(approver, (s) => approveRequest(s, second.approvalRequestId));
+    const after = await as(approver, (s) => getOfferWording(s, wordingOffer));
+    expect(after.figuresToRead).toBe(false);
+    expect(after.figuresReadBy).toEqual(['Anil Demo-Approver']);
+    const [record] = await q<{ metadata: unknown }>(
+      `select metadata from audit_log where action = 'offers.version.figures_read'
+        order by occurred_at desc limit 1`,
+    );
+    expect(record!.metadata).toMatchObject({ count: 2, differing: 1 });
+    expect(JSON.stringify(record)).not.toContain('50,000');
+  });
+
+  it('prints, sends and signs exactly what was approved', async () => {
+    const appId = apps.wording!.id;
+    // Changed after approval: neither may reach the letter.
+    await q(`update applications set full_name = 'Renamed Demo-Person' where id = $1`, [appId]);
+    await q(
+      `update document_template_versions set status = 'retired', retired_at = now()
+        where status = 'published' and template_id =
+          (select id from document_templates where org_id = $1 and key = 'offers_offer_letter')`,
+      [t.orgId],
+    );
+    await q(
+      `insert into document_template_versions
+         (org_id, template_id, version_no, status, subject, body_html, fields, options, published_at)
+       select org_id, template_id, version_no + 1, 'published', subject,
+              body_html || '<p>A sentence added after approval.</p>', fields, options, now()
+         from document_template_versions where status = 'retired' and template_id =
+          (select id from document_templates where org_id = $1 and key = 'offers_offer_letter')`,
+      [t.orgId],
+    );
+
+    // A frozen source that no longer matches its hash is not printed.
+    const { letter_hash: hash } = await versionRow(wordingOffer);
+    await tampered(
+      `update offer_versions set letter_hash = 'x' where offer_id = $1 and version_no = 2`,
+      [wordingOffer],
+    );
+    expect((await sweep()).failed).toBe(1);
+    await tampered(
+      `update offer_versions set letter_hash = $2 where offer_id = $1 and version_no = 2`,
+      [wordingOffer, hash],
+    );
+    await as(maker, (s) => requeueLetter(s, wordingOffer));
+    expect((await sweep()).failed).toBe(0);
+
+    const row = await versionRow(wordingOffer);
+    const text = await letterText(row.letter_document_id);
+    expect(text).toContain('one-time joining bonus');
+    expect(text).not.toContain('added after approval');
+    expect(text).not.toContain('Renamed');
+    const stored = await q<{ sha256: string }>(
+      `select sha256 from document_versions where document_id = $1`,
+      [row.letter_document_id],
+    );
+    expect(stored.map((v) => v.sha256)).toContain(row.letter_sha256);
+    await expect(
+      q(`update offer_versions set letter_sha256 = 'x' where id = $1`, [row.id]),
+    ).rejects.toThrow();
+
+    await tampered(`update offer_versions set letter_sha256 = 'x' where id = $1`, [row.id]);
+    expect(await codeOf(as(maker, (s) => sendOffer(s, wordingOffer, deps())))).toBe(
+      'errors.offers.letterChanged',
+    );
+    await tampered(`update offer_versions set letter_sha256 = $2 where id = $1`, [
+      row.id,
+      row.letter_sha256,
+    ]);
+    await as(maker, (s) => sendOffer(s, wordingOffer, deps()));
+    await tampered(`update offer_versions set letter_sha256 = 'x' where id = $1`, [row.id]);
+    expect(await codeOf(accept('wording', wordingOffer))).toBe('errors.offers.letterChanged');
+    await tampered(`update offer_versions set letter_sha256 = $2 where id = $1`, [
+      row.id,
+      row.letter_sha256,
+    ]);
+    await accept('wording', wordingOffer);
+    const [signature] = await q<{ base: string }>(
+      `select v.sha256 as base from signing_requests r join document_versions v on v.id = r.base_version_id
+        where r.id = (select signing_request_id from offer_versions where id = $1)`,
+      [row.id],
+    );
+    expect(signature!.base).toBe(row.letter_sha256);
+
+    // The history a hiring manager reads names no sealed list, seal or stored file.
+    const seen = await as(reader, (s) => getOfferById(s, wordingOffer));
+    const kinds = seen.events.map((e) => e.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['figures_read', 'letter_ready']));
+    expect(seen.events.find((e) => e.kind === 'letter_ready')!.detail).toEqual({});
+    expect(Object.keys(seen.events.find((e) => e.kind === 'figures_read')!.detail).sort()).toEqual([
+      'count',
+      'differing',
+    ]);
+    const sent = JSON.stringify(seen);
+    for (const hidden of ['printedAs', '"seal"', 'logoFileKey', 'letterheadFileKey', '"list"'])
+      expect(sent).not.toContain(hidden);
+  });
+
+  // ── validity ───────────────────────────────────────────────────────────────────────────────────
+
+  it('holds a new offer to the company maximum', async () => {
+    await as('hradmin', (s) =>
+      updateOfferSettings(s, { validityDays: 7, maxValidityDays: 10, reminderDays: [3, 1] }),
+    );
+    const id = apps.extend!.id;
+    const saved = await as(maker, (s) => saveProposal(s, id, input()));
+    expect(saved.problems).toEqual(['validity_too_long']);
+    const error = (await errorOf(as(maker, (s) => submitProposal(s, id)))) as OfferSubmitError;
+    expect(error.problems).toEqual(['validity_too_long']);
+    await as('hradmin', (s) =>
+      updateOfferSettings(s, { validityDays: 7, maxValidityDays: 30, reminderDays: [3, 1] }),
+    );
+  });
+
+  it('extends a sent offer only with a reason and the approver, then has the new letter signed', async () => {
+    const offerId = await approvedOffer('extend');
+    const ask = (who: TestStaff, validUntil: string, reason = 'Waiting for a relieving letter.') =>
+      as(who, (s) => requestExtension(s, offerId, { validUntil, reason }));
+    expect(await codeOf(ask(maker, addDays(TODAY, 18)))).toBe('errors.offers.notSent');
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    expect(await codeOf(ask(maker, addDays(TODAY, 18), 'short'))).toBe(
+      'errors.offers.reasonRequired',
+    );
+    expect(await codeOf(ask(maker, VALID))).toBe('errors.offers.extension.notLater');
+    expect(await codeOf(ask(maker, addDays(TODAY, 31)))).toBe('errors.offers.extension.tooLong');
+    const limit = (maxValidityDays: number) =>
+      as('hradmin', (s) =>
+        updateOfferSettings(s, { validityDays: 7, maxValidityDays, reminderDays: [3, 1] }),
+      );
+    await limit(60);
+    expect(await codeOf(ask(maker, addDays(JOIN, 1)))).toBe('errors.offers.extension.afterJoining');
+    await limit(30);
+    // One that has run out is not lengthened, whether or not the sweep has seen it yet.
+    const { id: versionId } = await versionRow(offerId);
+    const until = (day: string) =>
+      tampered(`update offer_versions set valid_until = $2 where id = $1`, [versionId, day]);
+    await until(addDays(TODAY, -1));
+    expect(await codeOf(ask(maker, addDays(TODAY, 18)))).toBe('errors.offers.expired');
+    await until(VALID);
+
+    // An offer approved before letters were frozen is not printed again with today's wording.
+    const frozen = await versionRow(offerId);
+    await tampered(`update offer_versions set letter_source_enc = null where id = $1`, [frozen.id]);
+    expect(await codeOf(ask(maker, addDays(TODAY, 18)))).toBe('errors.offers.extension.notFrozen');
+    await tampered(`update offer_versions set letter_source_enc = $2 where id = $1`, [
+      frozen.id,
+      frozen.letter_source_enc,
+    ]);
+    const firstText = await letterText(frozen.letter_document_id);
+
+    const before = await as(maker, (s) => getOfferById(s, offerId));
+    const seen = await getMyOfferLetter(t.client.db, await asCandidate('extend'), offerId, deps());
+    // Asked by someone who holds the approver's role: they still cannot decide it themselves.
+    const asked = await ask(approver, addDays(TODAY, 18));
+    expect(await codeOf(ask(maker, addDays(TODAY, 19)))).toBe(
+      'errors.offers.extension.alreadyAsked',
+    );
+    expect(await codeOf(as(approver, (s) => approveRequest(s, asked.approvalRequestId)))).toBe(
+      'errors.approvals.makerChecker',
+    );
+    // Approved too late for the old date: refused, and nothing moves.
+    await until(addDays(TODAY, -1));
+    expect(await codeOf(as('hradmin', (s) => approveRequest(s, asked.approvalRequestId)))).toBe(
+      'errors.offers.expired',
+    );
+    await until(VALID);
+    await as('hradmin', (s) => approveRequest(s, asked.approvalRequestId));
+    // The standard letter is changed while the new date waits to be printed.
+    await q(
+      `update document_template_versions set status = 'retired', retired_at = now()
+        where status = 'published' and template_id =
+          (select id from document_templates where org_id = $1 and key = 'offers_offer_letter')`,
+      [t.orgId],
+    );
+    await q(
+      `insert into document_template_versions
+         (org_id, template_id, version_no, status, subject, body_html, fields, options, published_at)
+       select org_id, template_id, version_no + 1, 'published', subject,
+              body_html || '<p>Changed while the extension waited.</p>', fields, options, now()
+         from document_template_versions where template_id =
+          (select id from document_templates where org_id = $1 and key = 'offers_offer_letter')
+        order by version_no desc limit 1`,
+      [t.orgId],
+    );
+    // Still sent and still readable while the worker prints, even once the old date has passed.
+    await runOfferSweep(t.client.db, { now: at(addDays(VALID, 1)) });
+    expect((await getMyOffer(t.client.db, await asCandidate('extend'), offerId)).state).toBe(
+      'sent',
+    );
+    expect((await sweep()).failed).toBe(0);
+
+    const after = await getMyOffer(t.client.db, await asCandidate('extend'), offerId);
+    expect(after.validUntil).toBe(addDays(TODAY, 18));
+    expect(after.extendedFrom).toBe(VALID);
+    const reread = await getMyOfferLetter(
+      t.client.db,
+      await asCandidate('extend'),
+      offerId,
+      deps(),
+    );
+    expect(reread.letterRef).not.toBe(seen.letterRef);
+    // The reissued letter is the approved one: same words, number and date of issue.
+    const text = await letterText((await versionRow(offerId)).letter_document_id);
+    expect(text).not.toContain('Changed while the extension waited');
+    const ref = /Ref: (\S+)/.exec(firstText)![1]!;
+    expect(text).toContain(`Ref: ${ref}`);
+    expect(text).toContain(/Date: (\d+ \w+ \d{4})/.exec(firstText)![0]);
+    expect(text).not.toBe(firstText);
+    const [old] = await q<{ status: string; cancel_reason: string }>(
+      `select * from signing_requests where id = $1`,
+      [seen.letterRef],
+    );
+    expect(old!.status).toBe('cancelled');
+    expect(JSON.stringify(old)).toContain('replaced');
+    expect(
+      await offerForSigningRequest(t.client.db, await asCandidate('extend'), seen.letterRef),
+    ).toEqual({ offerId });
+    expect(
+      await offerForSigningRequest(t.client.db, await asCandidate('wording'), seen.letterRef),
+    ).toBeNull();
+    const view = await as(maker, (s) => getOfferById(s, offerId));
+    expect(view.versions[0]!.validUntil).toBe(addDays(TODAY, 18));
+    expect(view.versions[0]!.extendedFrom).toBe(before.versions[0]!.validUntil);
+    expect(view.events.map((e) => e.kind)).toContain('extended');
+    // Signing wants the new letter opened: no reference, or the old one, is refused.
+    expect(await codeOf(accept('extend', offerId))).toBe('errors.offers.letterUnread');
+    expect(await codeOf(accept('extend', offerId, { letterRef: seen.letterRef }))).toBe(
+      'errors.offers.letterReplaced',
+    );
+    // The old date passes without expiring it; the new one holds.
+    expect((await runOfferSweep(t.client.db, { now: at(addDays(VALID, 1)) })).errors).toBe(0);
+    expect((await as(maker, (s) => getOfferById(s, offerId))).state).toBe('sent');
+    await accept('extend', offerId, { letterRef: reread.letterRef });
+  });
+
+  it('has the approver of a new date read a typed old date before approving', async () => {
+    const id = apps.dated!.id;
+    await as(maker, (s) => saveProposal(s, id, input()));
+    const [y, m, d] = VALID.split('-');
+    const dated = `We would like to hear from you before ${d}/${m}/${y}.`;
+    await save(id, await blocksWith(id, dated));
+    const { approvalRequestId, offerId } = await as(maker, (s) => submitProposal(s, id));
+    await approveFully(approvalRequestId);
+    expect((await sweep()).failed).toBe(0);
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    const asked = await as(maker, (s) =>
+      requestExtension(s, offerId, {
+        validUntil: addDays(TODAY, 18),
+        reason: 'Waiting for a relieving letter.',
+      }),
+    );
+    // The tick given for the offer does not cover the new date.
+    expect(await codeOf(as(approver, (s) => approveRequest(s, asked.approvalRequestId)))).toBe(
+      'errors.offers.figuresUnread',
+    );
+    const read = await as(approver, (s) => getOfferWording(s, offerId));
+    expect(read.figures.find((f) => f.kind === 'date')).toMatchObject({ differs: true });
+    await tick(approver, asked.approvalRequestId);
+    await as(approver, (s) => approveRequest(s, asked.approvalRequestId));
+  });
+
+  it('takes a waiting extension out of the approver’s inbox when the offer is answered', async () => {
+    const offerId = await approvedOffer('answered');
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    const asked = await as(maker, (s) =>
+      requestExtension(s, offerId, {
+        validUntil: addDays(TODAY, 18),
+        reason: 'Waiting for a relieving letter.',
+      }),
+    );
+    const opened = await getMyOfferLetter(
+      t.client.db,
+      await asCandidate('answered'),
+      offerId,
+      deps(),
+    );
+    await accept('answered', offerId, { letterRef: opened.letterRef });
+    expect(
+      await q(`select status from approval_requests where id = $1`, [asked.approvalRequestId]),
+    ).toEqual([{ status: 'withdrawn' }]);
+    expect(await q(`select status from offer_extensions where offer_id = $1`, [offerId])).toEqual([
+      { status: 'cancelled' },
+    ]);
+  });
+
+  it('prints nothing from an altered source, says so, and drops the notice with that version', async () => {
+    const offerId = await approvedOffer('tampered');
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    const asked = await as(maker, (s) =>
+      requestExtension(s, offerId, {
+        validUntil: addDays(TODAY, 18),
+        reason: 'Waiting for a relieving letter.',
+      }),
+    );
+    await approveFully(asked.approvalRequestId);
+    const row = await versionRow(offerId);
+    const source = await openSource(t.orgId, String(row.letter_source_enc));
+    const altered = await sealSource(t.orgId, {
+      ...source,
+      data: { ...source.data, candidateName: 'Someone Else' },
+    });
+    const setSource = (envelope: unknown) =>
+      tampered(`update offer_versions set letter_source_enc = $2 where id = $1`, [
+        row.id,
+        envelope,
+      ]);
+    const printed = () =>
+      q(`select id from document_versions where document_id = $1`, [row.letter_document_id]);
+    const before = await printed();
+    await setSource(altered);
+    expect((await sweep()).failed).toBe(1);
+    await setSource(row.letter_source_enc);
+    expect(await printed()).toHaveLength(before.length);
+    const failed = await as(maker, (s) => getOfferById(s, offerId));
+    expect(failed.extension?.status).toBe('failed');
+    expect(failed.events.map((e) => e.kind)).toContain('extension_failed');
+    expect(failed.versions[0]!.validUntil).toBe(VALID);
+    expect(failed.state).toBe('sent');
+
+    // The old date passes; the next version's screen says nothing of the failure.
+    await runOfferSweep(t.client.db, { now: at(addDays(VALID, 1)) });
+    expect((await as(maker, (s) => getOfferById(s, offerId))).state).toBe('expired');
+    await as(maker, (s) => saveProposal(s, apps.tampered!.id, input()));
+    expect((await as(maker, (s) => getOfferById(s, offerId))).extension).toBeNull();
+  });
+
+  // ── did not join ───────────────────────────────────────────────────────────────────────────────
+
+  it('closes a no-show without printing anything more, and the requisition can offer again', async () => {
+    const offerId = await approvedOffer('noshow');
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    const id = apps.noshow!.id;
+    expect(
+      await codeOf(as(maker, (s) => recordDidNotJoin(s, id, { reason: 'Did not report.' }))),
+    ).toBe('errors.offers.badTransition');
+    await accept('noshow', offerId);
+    await as('hradmin', (s) => issueAppointmentLetter(s, { applicationId: id }));
+    expect(
+      await codeOf(as(reader, (s) => recordDidNotJoin(s, id, { reason: 'Did not report.' }))),
+    ).toBe('errors.core.accessDenied');
+    const done = await as(maker, (s) => recordDidNotJoin(s, id, { reason: 'Did not report.' }));
+    expect(done).toEqual({ offerId, appointmentsCancelled: 1 });
+    expect((await sweep()).ready).toBe(0);
+    // Even one left queued is not printed: the worker looks at the offer itself.
+    const [letter] = await q<{ id: string }>(
+      `update appointment_letters set status = 'queued' where offer_id = $1 returning id`,
+      [offerId],
+    );
+    expect(await processAppointmentLetter(t.client.db, letter!.id, { renderer, ...deps() })).toBe(
+      'skipped',
+    );
+    expect(
+      await q(`select status, document_id from appointment_letters where id = $1`, [letter!.id]),
+    ).toEqual([{ status: 'cancelled', document_id: null }]);
+    const view = await as(maker, (s) => getOfferById(s, offerId));
+    expect(view.state).toBe('did_not_join');
+    expect(view.didNotJoin).toMatchObject({ on: TODAY, reason: 'Did not report.' });
+    // The signed letter stays.
+    expect(
+      (await getMyOfferLetter(t.client.db, await asCandidate('noshow'), offerId, deps())).url,
+    ).toBeTruthy();
+    expect(await codeOf(as('hradmin', (s) => offerTermsFor(s, id)))).toBeDefined();
+    const [requisition] = await q<{ state: string }>(
+      `select r.state from requisitions r join offers o on o.requisition_id = r.id where o.id = $1`,
+      [offerId],
+    );
+    expect(requisition!.state).toBe('approved');
+    const again = await as(maker, (s) => saveProposal(s, apps.after!.id, input()));
+    expect(again.problems).toEqual([]);
+  });
+
+  it('prints no appointment letter for someone marked while it was being drawn', async () => {
+    const offerId = await approvedOffer('racing');
+    await as(maker, (s) => sendOffer(s, offerId, deps()));
+    await accept('racing', offerId);
+    const id = apps.racing!.id;
+    const { id: letterId } = await as('hradmin', (s) =>
+      issueAppointmentLetter(s, { applicationId: id }),
+    );
+    // The mark lands between the worker's first look at the offer and its write.
+    const slow = {
+      fontCss: renderer.fontCss,
+      render: async (page: Parameters<ChromiumPdfRenderer['render']>[0]) => {
+        await as(maker, (s) => recordDidNotJoin(s, id, { reason: 'Did not report.' }));
+        return renderer.render(page);
+      },
+    };
+    expect(
+      await processAppointmentLetter(t.client.db, letterId, { renderer: slow, ...deps() }),
+    ).toBe('skipped');
+    expect(
+      await q(`select status, document_id from appointment_letters where id = $1`, [letterId]),
+    ).toEqual([{ status: 'cancelled', document_id: null }]);
+  });
+
+  // Last in the file: these put offers into states by hand and run the sweep past their dates.
+  describe('one offer out per seat', () => {
+    const send = (id: string) => as(maker, (s) => sendOffer(s, id, deps()));
+    const held = 'errors.offers.seatTaken.revision_requested';
+
+    /** Two approved offers, not yet sent, for one seat of their own. */
+    const pair = async (key: string) => {
+      const seat = await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, key);
+      await readyApp(`${key}-a`, 'Lata Demo-First', seat);
+      await readyApp(`${key}-b`, 'Mohan Demo-Waiting', seat);
+      return { a: await approvedOffer(`${key}-a`), b: await approvedOffer(`${key}-b`) };
+    };
+    const askForRevision = async (key: string, offerId: string) =>
+      requestOfferRevision(t.client.db, await asCandidate(key), {
+        offerId,
+        note: 'A later joining date would help, please.',
+      });
+    const revise = (key: string, extra: Record<string, unknown> = {}) =>
+      as(maker, (s) => saveProposal(s, apps[key]!.id, input(rupees(720_000), extra)));
+
+    describe('while the first is with its candidate or accepted', () => {
+      let both: { a: string; b: string };
+      beforeAll(async () => {
+        both = await pair('states');
+        await send(both.a);
+      });
+
+      it.each(['sent', 'revision_requested', 'accepted', 'withdrawal_pending'])(
+        'refuses to send the second while the first is %s',
+        async (state) => {
+          await q(`update offers set state = $2 where id = $1`, [both.a, state]);
+          expect(await codeOf(send(both.b))).toBe(`errors.offers.seatTaken.${state}`);
+          await q(`update offers set state = 'sent' where id = $1`, [both.a]);
+        },
+      );
+    });
+
+    it('lets exactly one of two sends at the same moment through', async () => {
+      const { a, b } = await pair('race');
+      const results = await Promise.allSettled([send(a), send(b)]);
+      expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const refused = results.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+      expect((refused.reason as { code?: string }).code).toBe('errors.offers.seatTaken.sent');
+      expect(
+        await q(`select 1 from offers where id in ($1, $2) and state = 'sent'`, [a, b]),
+      ).toHaveLength(1);
+    });
+
+    it('keeps the seat for an offer being revised, from the reply until it is sent again', async () => {
+      const { a, b } = await pair('revised');
+      await send(a);
+      await askForRevision('revised-a', a);
+      expect(await codeOf(send(b))).toBe(held);
+      await revise('revised-a');
+      expect(await codeOf(send(b))).toBe(held);
+      const submit = () => as(maker, (s) => submitProposal(s, apps['revised-a']!.id));
+      // Rejected is still on its way back: HR revises it again.
+      const turnedDown = await submit();
+      await as(approver, (s) =>
+        rejectRequest(s, turnedDown.approvalRequestId, { comment: 'Not at this figure.' }),
+      );
+      const [rejected] = await q<{ state: string }>(`select state from offers where id = $1`, [a]);
+      expect(rejected!.state).toBe('rejected');
+      expect(await codeOf(send(b))).toBe(held);
+      await revise('revised-a');
+      const { approvalRequestId } = await submit();
+      expect(await codeOf(send(b))).toBe(held);
+      await approveFully(approvalRequestId);
+      expect(await codeOf(send(b))).toBe(held);
+      expect((await runLetterSweep(t.client.db, { renderer, ...deps() })).failed).toBe(0);
+      await send(a);
+      expect(await codeOf(send(b))).toBe('errors.offers.seatTaken.sent');
+    });
+
+    it('refuses to undo "did not join" against a revision still in draft', async () => {
+      const { a, b } = await pair('undone');
+      await send(b);
+      await acceptOffer(
+        t.client.db,
+        await asCandidate('undone-b'),
+        { offerId: b, method: 'typed', typedName: 'Mohan Demo-Waiting', consentAccepted: true },
+        deps(),
+      );
+      const appId = apps['undone-b']!.id;
+      await as(maker, (s) => recordDidNotJoin(s, appId, { reason: 'Did not report on the day.' }));
+      // The seat is free again: the other goes out, and its candidate asks for a change.
+      await send(a);
+      await askForRevision('undone-a', a);
+      await revise('undone-a');
+      const undo = () =>
+        as('hradmin', (s) =>
+          undoDidNotJoin(s, appId, { reason: 'Marked in error.', reopened: [] }),
+        );
+      expect(await codeOf(undo())).toBe(held);
+      await as(maker, (s) => withdrawOffer(s, a, { reason: 'The seat is taken after all.' }));
+      await undo();
+      const [back] = await q<{ state: string }>(`select state from offers where id = $1`, [b]);
+      expect(back!.state).toBe('accepted');
+    });
+
+    it('frees the seat when HR withdraws the revision', async () => {
+      const { a, b } = await pair('dropped');
+      await send(a);
+      await askForRevision('dropped-a', a);
+      await revise('dropped-a');
+      await as(maker, (s) => withdrawOffer(s, a, { reason: 'The seat goes to someone else.' }));
+      await send(b);
+    });
+
+    it('frees the seat when what the candidate had lapses, and leaves the revision as it was', async () => {
+      const { a, b } = await pair('lapsed');
+      await send(a);
+      await askForRevision('lapsed-a', a);
+      // The revision is open for longer than what the candidate had: the old date is the one that counts.
+      await revise('lapsed-a', { validUntil: addDays(VALID, 5) });
+      await runOfferSweep(t.client.db, { now: at(VALID) });
+      expect(await codeOf(send(b))).toBe(held);
+      const seatReleased = async () => (await as(maker, (s) => getOfferById(s, a))).seatReleased;
+      expect(await seatReleased()).toBeNull();
+      await runOfferSweep(t.client.db, { now: at(addDays(VALID, 2)) });
+      const [first] = await q<{ state: string }>(`select state from offers where id = $1`, [a]);
+      expect(first!.state).toBe('draft');
+      // The offer's screen says so, with the date the candidate's copy ran to.
+      expect(await seatReleased()).toEqual({ openUntil: VALID });
+      await send(b);
+    });
+
+    it('sends and accepts nothing for a seat still filled on the joining date', async () => {
+      const seat = await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, 'occupied');
+      await readyApp('occupied-a', 'Nisha Demo-Ahead', seat);
+      const offer = await approvedOffer('occupied-a');
+      const [employment] = await q<{ id: string }>(
+        `with person as (
+           insert into people (org_id, full_name) values ($1, 'Omar Demo-Leaver') returning id
+         )
+         insert into employments (org_id, person_id, position_id, start_date, source)
+         select $1, person.id, o.position_id, '2024-04-01', 'manual'
+           from person, offers o where o.id = $2
+         returning id`,
+        [t.orgId, offer],
+      );
+      const lastDay = (date: string | null) =>
+        q(`update employments set end_date = $2 where id = $1`, [employment!.id, date]);
+
+      expect(await codeOf(send(offer))).toBe('errors.offers.seatFilled');
+      await lastDay(JOIN);
+      expect(await codeOf(send(offer))).toBe('errors.offers.seatFilled');
+      // Gone the day before the new person starts: hiring ahead of a leaver works.
+      await lastDay(addDays(JOIN, -1));
+      await send(offer);
+
+      const accept = async () =>
+        acceptOffer(
+          t.client.db,
+          await asCandidate('occupied-a'),
+          {
+            offerId: offer,
+            method: 'typed',
+            typedName: 'Nisha Demo-Ahead',
+            consentAccepted: true,
+          },
+          deps(),
+        );
+      // The leaver stays after all: the candidate is turned away, and HR hears of it once.
+      await lastDay(null);
+      expect(await codeOf(accept())).toBe('errors.offers.notAvailable');
+      expect(await codeOf(accept())).toBe('errors.offers.notAvailable');
+      const view = () => as(maker, (s) => getOfferById(s, offer));
+      expect((await view()).acceptRefused).toMatchObject({ reason: 'seat_filled' });
+      expect(
+        await q(`select 1 from offer_events where offer_id = $1 and kind = 'accept_refused'`, [
+          offer,
+        ]),
+      ).toHaveLength(1);
+      expect(
+        await q(
+          `select 1 from audit_log where action = 'offers.offer.accept_refused' and entity_id = $1`,
+          [offer],
+        ),
+      ).toHaveLength(1);
+      await lastDay(addDays(JOIN, -1));
+      await accept();
+      expect((await view()).acceptRefused).toBeNull();
+    });
   });
 });

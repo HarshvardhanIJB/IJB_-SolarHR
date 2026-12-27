@@ -451,9 +451,16 @@
       "breakpoints": true
     },
     {
+      "idx": 64,
+      "version": "7",
+      "when": 1798349514735,
+      "tag": "0064_offer_wording",
+      "breakpoints": true
+    },
+    {
       "idx": 65,
       "version": "7",
-      "when": 1798359234500,
+      "when": 1798365994735,
       "tag": "0065_absence_without_notice",
       "breakpoints": true
     }
