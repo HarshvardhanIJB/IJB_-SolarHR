@@ -6,14 +6,17 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
-import { currentPosition } from '../attendance/selfie';
-import { formatTimeOfDay, useHomeErrorText, type HomeData } from './hooks';
+import { useErrorText } from '../attendance/hooks';
+import { LocationWait, useReadPosition } from '../attendance/location-wait';
+import { unrecordedKey } from '../attendance/selfie';
+import { formatTimeOfDay, type HomeData } from './hooks';
 
 /**
  * The punch control on the home: today's state and one button, through attendance's own procedures
  * (server time decides; the idempotency key is kept across a retry). When the policy requires a
  * selfie, or the location notice is still to be accepted, the button opens the attendance screen,
- * which handles both. Where the policy checks location the position goes with every punch.
+ * which handles both. Where the policy checks location the position goes with every punch. A refused
+ * punch, and one that went through without its location, are said in the attendance card's words.
  */
 export function PunchCard({
   punch,
@@ -23,9 +26,11 @@ export function PunchCard({
   timeZone: string;
 }) {
   const t = useTranslations('home.punch');
+  const tp = useTranslations('attendance.punch');
   const utils = trpc.useUtils();
   const isPhone = useIsPhone();
-  const errorText = useHomeErrorText();
+  const errorText = useErrorText();
+  const { locating, read } = useReadPosition();
   const mutation = trpc.attendance.me.punch.useMutation();
   const attempt = useRef<string | null>(null);
   const [done, setDone] = useState(false);
@@ -44,7 +49,7 @@ export function PunchCard({
     setPressing(true);
     attempt.current ??= `home-${crypto.randomUUID()}`;
     try {
-      const position = punch.location ? await currentPosition() : null;
+      const position = punch.location ? await read() : null;
       const result = await mutation.mutateAsync({
         idempotencyKey: attempt.current,
         source: isPhone ? 'phone' : 'web',
@@ -55,11 +60,13 @@ export function PunchCard({
       });
       attempt.current = null;
       setDone(true);
+      const unrecorded = unrecordedKey(punch.location, position, result.locationStatus);
       toast({
-        tone: 'positive',
+        tone: unrecorded ? 'warning' : 'positive',
         title: t(result.direction === 'in' ? 'doneIn' : 'doneOut', {
           time: formatTimeOfDay(result.at, timeZone),
         }),
+        ...(unrecorded ? { description: tp(unrecorded) } : {}),
       });
       await Promise.all([
         utils.home.get.invalidate(),
@@ -112,6 +119,7 @@ export function PunchCard({
             {inNow ? t('punchOut') : t('punchIn')}
           </Button>
         )}
+        <LocationWait waiting={locating} />
         <p className="text-caption font-normal text-text-2">
           {punch.noticeRequired
             ? t('noticeHint')

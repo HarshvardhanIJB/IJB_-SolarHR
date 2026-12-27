@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { currentPosition, POSITION_WAIT_SECONDS } from './selfie';
+import { currentPosition, POSITION_WAIT_SECONDS, unrecordedKey } from './selfie';
 
 type Success = (p: { coords: { latitude: number; longitude: number; accuracy: number } }) => void;
 
@@ -31,5 +31,22 @@ describe('currentPosition', () => {
     browser((_ok, refused) => refused());
     await expect(currentPosition()).resolves.toBeNull();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('unrecordedKey', () => {
+  const at = { lat: 18.5, lng: 73.8, accuracyM: 9 };
+
+  it('says nothing where no location was to be recorded', () => {
+    expect(unrecordedKey(false, null)).toBeNull();
+    expect(unrecordedKey(false, at, 'unavailable')).toBeNull();
+  });
+
+  it('says that none was recorded, or that the reading was too poor to check', () => {
+    expect(unrecordedKey(true, null, 'unavailable')).toBe('noPosition');
+    expect(unrecordedKey(true, at, 'unavailable')).toBe('weakPosition');
+    for (const status of ['inside', 'outside', 'not_checked', 'no_boundary', undefined]) {
+      expect(unrecordedKey(true, at, status)).toBeNull();
+    }
   });
 });
