@@ -875,8 +875,9 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     );
     // The person sees nothing of the exit before it is decided.
     expect((await as(st.employees.asha, (s) => myAbsence(s)))[0]!.open).toBe(true);
-    // Taken back before approval, the case is open again and may be proposed anew.
-    await as(hrAdmin, (s) => withdrawExit(s, exitCaseId));
+    // Taken back by whoever proposed it, before approval, the case is open again and may be
+    // proposed anew.
+    await as(hrExec, (s) => withdrawExit(s, exitCaseId));
     expect(await as(hrExec, (s) => getAbsenceCase(s, ashaCase))).toMatchObject({
       stage: 'open',
       exitCaseId: null,
