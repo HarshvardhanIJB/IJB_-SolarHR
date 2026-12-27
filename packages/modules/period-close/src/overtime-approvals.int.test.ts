@@ -41,6 +41,7 @@ import {
 } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
+import { overtimeClassFacts } from '@solarhr/module-people';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   computePeriodOvertime,
@@ -381,6 +382,27 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
     expect((await claimsOf(fx.persons.chetan, '2026-10-18')).map((c) => c.outcome)).toEqual([
       'comp_off',
     ]);
+  });
+
+  it('shows the approver the default class of someone who joined after the change starts', async () => {
+    // A change from the period's first day, sixteen days before chetan joined.
+    const [proposal] = await t.client.db
+      .insert(personOvertimeClasses)
+      .values({
+        orgId: t.orgId,
+        personId: fx.persons.chetan,
+        overtimeClass: 'eligible',
+        effectiveFrom: TEST_PERIOD.from,
+        reason: 'Works on the tools.',
+      })
+      .returning({ id: personOvertimeClasses.id });
+    expect(await as(hr, (s) => overtimeClassFacts(s, proposal!.id))).toMatchObject({
+      from: 'exempt',
+      to: 'eligible',
+    });
+    await t.client.db
+      .delete(personOvertimeClasses)
+      .where(eq(personOvertimeClasses.id, proposal!.id));
   });
 
   it('lists approved work that counted nothing for want of an overtime policy', async () => {
