@@ -487,3 +487,41 @@ test('the Tally file and the dashboard agree with the paid claims to the paisa',
     await finance.context.close();
   });
 });
+
+test('removing a bill from a claim asks first: Cancel keeps it, Remove takes it away', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(240_000);
+  const asha = await session(browser, baseURL!, ASHA_STATE);
+  const page = asha.page;
+  // A draft claim of its own; it stays a draft, empty, until the cleanup removes it.
+  await open(page, '/staff/me/claims');
+  await page.getByTestId('new-claim').click();
+  await page.getByTestId('claim-purpose').fill('Remove a bill, then keep the draft');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const form = await addBillOnScreen(page, {
+    category: 'Local travel',
+    vendor: 'Demo Cabs',
+    what: 'Cab to be removed',
+    amount: '100',
+  });
+  await form.getByRole('button', { name: 'Add this bill' }).click();
+  const bill = page.getByTestId('wizard-bill');
+  await expect(bill).toHaveCount(1);
+
+  const remove = bill.getByRole('button', { name: 'Remove' });
+  const dialog = page.getByRole('alertdialog', { name: 'Remove this bill?' });
+  await remove.click();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(bill).toHaveCount(1);
+  await expect(remove).toBeFocused();
+
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(bill).toHaveCount(0);
+  await asha.context.close();
+});
