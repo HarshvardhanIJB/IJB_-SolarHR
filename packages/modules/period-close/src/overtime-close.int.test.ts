@@ -155,7 +155,8 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
     );
     for (const [key, personId] of Object.entries(fx.persons))
       for (const date of workingDays(TEST_PERIOD.from, TEST_PERIOD.to))
-        if (key !== 'chetan' || date >= '2026-10-12')
+        // The holiday is left unworked: working it would put claims in the way of the close.
+        if (date !== '2026-10-02' && (key !== 'chetan' || date >= '2026-10-12'))
           await addWorkedDay(t.client.db, t.orgId, personId, date, '09:00', '18:00');
     const [period] = await as(hr, (s) =>
       periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }),
@@ -213,7 +214,7 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
     expect((await approvalOf(asked.id)).status).toBe('withdrawn');
     const audit = await t.client.db.select().from(auditLog).where(eq(auditLog.entityId, asked.id));
     expect(audit.map((a) => a.action)).toContain('attendance.duty.close_sent_back');
-    expect(await check('duty_waiting')).toBeUndefined();
+    expect((await check('duty_waiting'))?.count).toBe(0);
     await expect(close(hr, 'Again.')).rejects.toThrow('errors.attendance.dutyNotSentBack');
   });
 
@@ -262,7 +263,7 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
 
     // With the route back, the checks work the day out again and the claim is raised.
     await t.client.db.update(approvalWorkflows).set({ effectiveTo: null }).where(routes);
-    expect(await check('claim_missing')).toBeUndefined();
+    expect((await check('claim_missing'))?.count).toBe(0);
     await approve(lead, (await claimOf('2026-10-11'))!.id, NOW);
   });
 

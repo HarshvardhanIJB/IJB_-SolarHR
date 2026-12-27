@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import { attendanceDutyRequests, periodCloseOvertime } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { recomputeDays } from '@solarhr/module-attendance';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
 import { approvedUncounted } from './overtime';
@@ -237,6 +238,15 @@ export async function runChecks(
   state: PeriodState,
   reader: ScopedSession = t,
 ): Promise<CloseChecks> {
+  // A claim that could not be raised when its day was worked out is tried again here, before the
+  // checks are judged: a day already worked out is not otherwise computed again.
+  let uncounted = await approvedUncounted(t, state.period, state.records, state.today);
+  const missing = uncounted.filter((u) => u.reason === 'no_claim');
+  if (missing.length > 0 && state.period.status !== 'closed') {
+    for (const { personId, date } of missing)
+      await recomputeDays(t, { personIds: [personId], from: date, to: date, now: clockNow() });
+    uncounted = await approvedUncounted(t, state.period, state.records, state.today);
+  }
   const issues = await unresolvedFor(
     t,
     state,
@@ -246,7 +256,7 @@ export async function runChecks(
     state,
     issues,
     await pendingOvertimeOf(t, state.period.id),
-    await approvedUncounted(t, state.period, state.records, state.today),
+    uncounted,
     await waitingDutyOf(t, state),
   );
   return withCloseItems(t, state, own, reader);

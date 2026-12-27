@@ -245,7 +245,7 @@
       },
       "claim_missing": {
         "title": "Approved off-day work with no comp off claim",
-        "text": "The claim could not be raised, and would be lost once the month is used. Check the holiday-work approval route and the person’s sign-in."
+        "text": "The claim could not be raised, and would be lost once the month is used. Put the holiday-work approval route or the person’s sign-in right, then open these checks again."
       },
       "approved_uncounted": {
         "title": "Approved extra work that gave nothing",
