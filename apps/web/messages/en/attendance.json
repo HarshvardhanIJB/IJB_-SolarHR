@@ -12,7 +12,8 @@
     "late": "Late arrivals",
     "codes": "Day codes",
     "muster": "Muster",
-    "locations": "Locations"
+    "locations": "Locations",
+    "extraWork": "Extra work"
   },
   "errors": {
     "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
@@ -740,5 +741,29 @@
     "pendingRefuse": "Cannot punch until accepted",
     "pendingFlag": "Punches marked unavailable",
     "pendingUnset": "No retention period is set, so no position is stored and there is nothing to accept."
+  },
+  "extraWork": {
+    "title": "Extra work",
+    "subtitle": "Approval before overtime or work on a weekly off or holiday.",
+    "askTitle": "Ask before you work",
+    "askNote": "Your reporting manager approves it before the work starts. Work without approval earns neither overtime nor comp off.",
+    "kind": "What",
+    "off_day": "Work on a weekly off or holiday",
+    "overtime": "Overtime on a working day",
+    "date": "Day",
+    "hours": "Hours planned",
+    "reason": "Why",
+    "ask": "Ask for approval",
+    "sent": "Sent to your manager",
+    "late": "Asked after the work began",
+    "emptyTitle": "Nothing asked yet",
+    "emptyText": "Your requests appear here.",
+    "status": {
+      "pending": "Waiting",
+      "approved": "Approved",
+      "rejected": "Turned down",
+      "sent_back": "Sent back",
+      "withdrawn": "Withdrawn"
+    }
   }
 }

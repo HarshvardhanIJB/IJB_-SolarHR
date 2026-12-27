@@ -1,0 +1,128 @@
+'use client';
+
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  DatePicker,
+  EmptyState,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  Select,
+  Skeleton,
+  toast,
+} from '@solarhr/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
+import { formatDay, useErrorText } from './hooks';
+import { AttendanceSectionNav } from './section-nav';
+
+type Kind = 'overtime' | 'off_day';
+
+/**
+ * Asking before extra work: overtime on a working day, or duty on a weekly off or holiday. The
+ * reporting manager approves it before the work; one asked after the work began also goes to HR.
+ */
+export function ExtraWorkPage() {
+  const t = useTranslations('attendance.extraWork');
+  const locale = useLocale();
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const mine = trpc.attendance.duty.mine.useQuery(undefined, { retry: false });
+  const [workDate, setWorkDate] = useState<string | null>(null);
+  const [kind, setKind] = useState<Kind>('off_day');
+  const [hours, setHours] = useState('');
+  const [reason, setReason] = useState('');
+  const ask = trpc.attendance.duty.request.useMutation({
+    onSuccess: () => {
+      toast({ title: t('sent'), tone: 'positive' });
+      setReason('');
+      setHours('');
+      void utils.attendance.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const minutes = Math.round(Number(hours) * 60);
+  const ready = workDate !== null && minutes >= 1 && minutes <= 1440 && reason.trim().length >= 3;
+  return (
+    <Page>
+      <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      <AttendanceSectionNav />
+      <Card>
+        <CardHeader title={t('askTitle')} subtitle={t('askNote')} />
+        <form
+          className="flex flex-col gap-4"
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (ready)
+              ask.mutate({ workDate, kind, plannedMinutes: minutes, reason: reason.trim() });
+          }}
+        >
+          <Field label={t('kind')}>
+            <Select
+              aria-label={t('kind')}
+              value={kind}
+              onValueChange={(v) => setKind(v as Kind)}
+              options={(['off_day', 'overtime'] as const).map((v) => ({ value: v, label: t(v) }))}
+            />
+          </Field>
+          <Field label={t('date')}>
+            <DatePicker value={workDate} onValueChange={setWorkDate} />
+          </Field>
+          <Field label={t('hours')}>
+            <Input
+              inputMode="decimal"
+              value={hours}
+              onChange={(e) => setHours(e.target.value.replace(/[^0-9.]/g, ''))}
+              aria-label={t('hours')}
+            />
+          </Field>
+          <Field label={t('reason')}>
+            <Input
+              value={reason}
+              maxLength={1000}
+              onChange={(e) => setReason(e.target.value)}
+              aria-label={t('reason')}
+            />
+          </Field>
+          <div>
+            <Button variant="primary" type="submit" disabled={!ready} loading={ask.isPending}>
+              {t('ask')}
+            </Button>
+          </div>
+        </form>
+      </Card>
+      <div className="mt-6">
+        {mine.isLoadingError && <LoadError query={mine} title={errorText(mine.error)} />}
+        {mine.isLoading && <Skeleton className="h-32" rounded="card" />}
+        {mine.data && mine.data.length === 0 && (
+          <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyText')} />
+        )}
+        {mine.data && mine.data.length > 0 && (
+          <ul className="flex flex-col divide-y divide-border" data-testid="extra-work">
+            {mine.data.map((request) => (
+              <li key={request.id} className="flex flex-wrap items-center gap-2 py-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body">
+                    {formatDay(request.workDate, locale)} · {t(request.kind as Kind)}
+                  </span>
+                  <span className="block text-callout text-text-2">{request.reason}</span>
+                </span>
+                {request.late && <Badge tone="warning">{t('late')}</Badge>}
+                <Badge tone={request.status === 'approved' ? 'positive' : 'neutral'}>
+                  {t(`status.${request.status as 'pending'}`)}
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Page>
+  );
+}
