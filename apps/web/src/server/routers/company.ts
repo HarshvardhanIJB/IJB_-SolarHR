@@ -19,6 +19,9 @@ import {
   proposeEntityChange,
   proposeLimit,
   proposeLocationChange,
+  getOvertimeDefault,
+  overtimeDefaultSchema,
+  proposeOvertimeDefault,
 } from '@solarhr/core';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
 
@@ -54,6 +57,18 @@ export const company = router({
     propose: permissionProcedure('documents.type.manage')
       .input(documentTypeProposalSchema)
       .mutation(({ ctx, input }) => ctx.scope((s) => proposeDocumentTypeChange(s, input))),
+  }),
+  /** The overtime class new joiners get, proposed by one user and approved by another. */
+  overtimeDefault: router({
+    get: permissionProcedure(p['core.entity.manage']).query(({ ctx }) =>
+      ctx.scope((s) => getOvertimeDefault(s)),
+    ),
+    changes: permissionProcedure(p['core.entity.manage']).query(({ ctx }) =>
+      ctx.scope((s) => listCompanyChanges(s, { subject: 'setting' })),
+    ),
+    propose: permissionProcedure(p['core.entity.manage'])
+      .input(overtimeDefaultSchema)
+      .mutation(({ ctx, input }) => ctx.scope((s) => proposeOvertimeDefault(s, input))),
   }),
   /** One proposal with its before-and-after list, for the person it is sent to (any kind). */
   changes: router({

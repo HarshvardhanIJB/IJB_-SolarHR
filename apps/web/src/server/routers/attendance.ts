@@ -47,6 +47,9 @@ import {
   PRESENCE_KINDS,
   REGULARISATION_KINDS,
   ROSTER_TARGETS,
+  dutyRequestSchema,
+  myDutyRequests,
+  requestDuty,
 } from '@solarhr/module-attendance';
 import { permissionProcedure, router } from '../trpc';
 
@@ -385,7 +388,16 @@ const clockRoute = readProcedure.query(({ ctx }) =>
   }),
 );
 
+/** Approval asked before extra work: your own requests, and asking. */
+const duty = router({
+  mine: authedProcedure.query(({ ctx }) => ctx.scope((s) => myDutyRequests(s))),
+  request: punchProcedure
+    .input(dutyRequestSchema)
+    .mutation(({ ctx, input }) => ctx.scope((s) => requestDuty(s, input))),
+});
+
 export const attendance = router({
+  duty,
   clock: clockRoute,
   me,
   day,

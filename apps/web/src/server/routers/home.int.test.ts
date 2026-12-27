@@ -353,6 +353,7 @@ describe.skipIf(!gate.available)('home router (database)', () => {
       import: { read: (c) => c.org.import.list(), both: true },
       'company-locations': { read: (c) => c.company.locations.changes(), both: true },
       'company-limits': { read: (c) => c.company.limits.list(), both: true },
+      'company-overtime': { read: (c) => c.company.overtimeDefault.get(), both: true },
       'company-document-types': { read: (c) => c.documents.types.readPermissions(), both: true },
       designations: { read: (c) => c.org.designations.list(), both: true },
       'cost-centres': { read: (c) => c.org.costCentres.list(), both: true },

@@ -12,6 +12,7 @@ const SCREENS = {
   entity: '/staff/settings/company',
   location: '/staff/settings/locations',
   workflow_limit: '/staff/settings/approval-limits',
+  setting: '/staff/settings/overtime',
   document_type: '/staff/settings/document-types',
 } as const;
 
@@ -61,7 +62,9 @@ export function ChangeLanding({ id }: { id: string }) {
               ? 'locations'
               : data.subject === 'document_type'
                 ? 'documentTypes'
-                : 'limits',
+                : data.subject === 'setting'
+                  ? 'overtime'
+                  : 'limits',
         )}
       />
       {data.status === 'pending' ? (

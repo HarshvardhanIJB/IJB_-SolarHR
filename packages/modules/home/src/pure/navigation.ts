@@ -842,6 +842,13 @@ export const PALETTE_LINKS: readonly PaletteLinkDef[] = [
     labelKey: 'company.nav.limits',
   },
   {
+    id: 'company-overtime',
+    href: '/staff/settings/overtime',
+    anyOf: ['core.entity.manage'],
+    group: 'company.nav.section',
+    labelKey: 'company.nav.overtime',
+  },
+  {
     id: 'company-document-types',
     href: '/staff/settings/document-types',
     anyOf: ['documents.type.manage'],

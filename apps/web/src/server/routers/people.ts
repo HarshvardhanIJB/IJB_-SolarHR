@@ -33,6 +33,9 @@ import {
   updateDetails,
   updateEmploymentDetails,
   completenessItems,
+  getOvertimeClass,
+  overtimeClassSchema,
+  proposeOvertimeClass,
 } from '@solarhr/module-people';
 import { authedProcedure, router } from '../trpc';
 
@@ -126,6 +129,15 @@ export const peopleRouter = router({
     activity: authedProcedure
       .input(personId)
       .query(({ ctx, input }) => ctx.scope((s) => personActivity(s, input.personId))),
+  }),
+
+  overtimeClass: router({
+    get: authedProcedure
+      .input(personId)
+      .query(({ ctx, input }) => ctx.scope((s) => getOvertimeClass(s, input.personId))),
+    propose: permissionProcedure('people.employment.manage')
+      .input(overtimeClassSchema)
+      .mutation(({ ctx, input }) => ctx.scope((s) => proposeOvertimeClass(s, input))),
   }),
 
   job: router({

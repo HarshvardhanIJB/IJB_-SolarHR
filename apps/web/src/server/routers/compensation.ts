@@ -63,6 +63,7 @@ import {
   wageFlagsByCategory,
   workStates,
   type StructureReport,
+  exemptionChecks,
 } from '@solarhr/module-compensation';
 import { registerSalaryBandCheck } from '@solarhr/module-recruitment';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
@@ -443,6 +444,10 @@ const increments = router({
 });
 
 export const compensation = router({
+  /** HR's check list: exempt people at or under the supervisory wage (names only). */
+  overtimeCheck: permissionProcedure(p['compensation.pay.read']).query(({ ctx }) =>
+    ctx.scope((s) => exemptionChecks(s)),
+  ),
   revisions,
   increments,
   policy,

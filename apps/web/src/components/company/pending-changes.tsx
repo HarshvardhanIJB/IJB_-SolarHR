@@ -36,6 +36,7 @@ function useValueText() {
     if (field === 'stateCode') return stateLabel(value);
     if (field === 'placeKind') return tc(`kind.${value}` as never);
     if (field === 'allowedMediaTypes') return value;
+    if (field === 'overtimeDefaultClass') return t(`class.${value}` as never);
     if (value === 'true') return t('yes');
     if (value === 'false') return t('no');
     return value;
