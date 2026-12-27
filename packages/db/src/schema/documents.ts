@@ -151,6 +151,8 @@ export const documentVersions = pgTable(
   (t) => [
     unique('document_versions_doc_no_uq').on(t.documentId, t.versionNo),
     index('document_versions_doc_idx').on(t.documentId),
+    // The same file claimed twice is looked for by its hash.
+    index('document_versions_sha_idx').on(t.orgId, t.sha256),
     orgIsolation(t.orgId),
   ],
 );

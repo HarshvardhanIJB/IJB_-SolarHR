@@ -1,5 +1,5 @@
-import { and, eq, inArray, sql } from '@solarhr/db/orm';
-import { auditLog, ruleFieldProvenance, ruleVersions } from '@solarhr/db';
+import { and, eq } from '@solarhr/db/orm';
+import { ruleFieldProvenance, ruleVersions } from '@solarhr/db';
 import { AccessDeniedError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { RulesError, type FieldValue, type Scope } from '@solarhr/rules';
 import { RuleRefusedError } from './errors';
@@ -9,6 +9,7 @@ import { getVersionDetail, type FieldState, type VersionDetail } from './read';
 import {
   bumpRevision,
   getVersionRow,
+  isAuthor,
   requirePermission,
   rowToVersion,
   ruleRepository,
@@ -20,7 +21,7 @@ import { supportedConfidence, type StoredSource } from './sources';
  * Sign-off: each field of an approved version carries its source, confidence and a verification
  * state. A person holding `rules.value.verify` verifies a field with a note (and may correct its
  * source reference). Nobody verifies a value they entered, or any value of a version they
- * created, moved or edited. A version becomes `verified` only when every one of its fields is. On a site that requires
+ * created, moved or edited, and only a signed-in person verifies at all. A version becomes `verified` only when every one of its fields is. On a site that requires
  * verified rules, a shipped (seed) value needs two different people (the first is recorded).
  */
 
@@ -87,31 +88,10 @@ async function refreshVersionFlag(s: ScopedSession, row: VersionRow): Promise<bo
   return all;
 }
 
-/** Whether the actor created this version or saved it while it was a draft (each save is audited). */
-async function authored(s: ScopedSession, row: VersionRow): Promise<boolean> {
-  const me = s.actor.userId;
-  if (!me) return false; // The system actor is nobody's second person, and verifies nothing.
-  if (row.createdBy === me) return true;
-  const [save] = await s.tx
-    .select({ id: auditLog.id })
-    .from(auditLog)
-    .where(
-      and(
-        eq(auditLog.orgId, s.actor.orgId),
-        eq(auditLog.entityType, 'rules.version'),
-        eq(auditLog.entityId, row.id),
-        eq(auditLog.actorUserId, me),
-        inArray(auditLog.action, ['create', 'update']),
-        // Approval also writes the row, as `approved`: that is not authorship.
-        sql`${auditLog.after}->>'status' = 'draft'`,
-      ),
-    )
-    .limit(1);
-  return !!save;
-}
-
 export async function verifyField(s: ScopedSession, input: VerifyInput): Promise<VerifyResult> {
   requirePermission(s, p['rules.value.verify']);
+  const me = s.actor.userId;
+  if (!me) throw new AccessDeniedError('errors.rules.verifyNeedsPerson');
   const note = input.note.trim();
   if (note.length < 3) throw new ValidationError('errors.rules.noteRequired');
   const row = await getVersionRow(s, input.versionId);
@@ -122,7 +102,8 @@ export async function verifyField(s: ScopedSession, input: VerifyInput): Promise
   // The maker-checker rule for values: whoever entered or last changed it cannot sign it off.
   if (prov.enteredBy && prov.enteredBy === s.actor.userId)
     throw new AccessDeniedError('errors.rules.cannotVerifyOwn');
-  if (await authored(s, row)) throw new AccessDeniedError('errors.rules.cannotVerifyOwnVersion');
+  if (await isAuthor(s, row, me))
+    throw new AccessDeniedError('errors.rules.cannotVerifyOwnVersion');
   // A shipped value (nobody on the site entered it) on a site that requires verified rules needs
   // two different people: the first verification is recorded and the field stays unverified.
   if (row.origin === 'seed' && (await requiresVerifiedRules(s))) {
@@ -260,7 +241,8 @@ export async function signoffQueue(
   versionId: string,
 ): Promise<{ version: VersionDetail; queue: QueueItem[]; total: number; verified: number }> {
   const version = await getVersionDetail(s, versionId);
-  const own = await authored(s, await getVersionRow(s, versionId));
+  const me = s.actor.userId;
+  const own = !me || (await isAuthor(s, await getVersionRow(s, versionId), me));
   const queue = version.fields
     .filter((f) => f.verification !== 'verified')
     .map((f) => ({ ...f, canVerify: !own && !(f.enteredBy && f.enteredBy === s.actor.userId) }));

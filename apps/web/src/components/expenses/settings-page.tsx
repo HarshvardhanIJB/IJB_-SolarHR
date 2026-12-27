@@ -22,11 +22,13 @@ import {
 import { ExternalLink, Pencil, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useDay, useErrorText, useExpenseAccess } from './hooks';
 import type { DimensionRow } from './hooks';
+import { ReaderSettings } from './reader-settings';
 
 const CREDIT_KEYS = [
   'credit:salary',
@@ -47,6 +49,8 @@ export function SettingsPage() {
   const t = useTranslations('expenses.settings');
   const access = useExpenseAccess();
   const errorText = useErrorText();
+  const tr = useTranslations('expenses.reader');
+  const tab = useSearchParams().get('tab');
   const overview = trpc.expenses.settings.overview.useQuery(undefined, { retry: false });
   const today = overview.data?.today ?? '';
   return (
@@ -63,11 +67,12 @@ export function SettingsPage() {
       )}
       <Tabs
         aria-label={t('title')}
-        defaultValue="lists"
+        defaultValue={tab === 'photos' ? 'photos' : 'lists'}
         items={[
           { value: 'lists', label: t('lists') },
           { value: 'ledgers', label: t('ledgers') },
           { value: 'policy', label: t('policy') },
+          { value: 'photos', label: tr('tab') },
         ]}
       >
         <TabPanel value="lists">
@@ -107,6 +112,9 @@ export function SettingsPage() {
               )}
             </div>
           </Card>
+        </TabPanel>
+        <TabPanel value="photos">
+          <ReaderSettings />
         </TabPanel>
       </Tabs>
     </Page>

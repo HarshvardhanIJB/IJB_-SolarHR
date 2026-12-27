@@ -25,6 +25,7 @@ export {
   billFileDownload,
   checkClaim,
   completeBillUpload,
+  setDuplicateReason,
   createClaim,
   describeLimits,
   getClaim,
@@ -87,3 +88,69 @@ export { registerExpensesModule };
 
 registerExpensesModule();
 export { VOUCHER_QUEUE, runVoucherSweep } from './jobs';
+export * from './pure/reading';
+export { scrubPhotoLocation } from './pure/photo';
+export { pngPixels, stampPng } from './pure/png';
+export {
+  commitBillPhoto,
+  storedUpload,
+  capturesOf,
+  locationView,
+  placeReference,
+  NO_POSITION,
+  type CaptureOwner,
+  type CaptureRow,
+  type LocationView,
+  type PositionInput,
+  type Refused,
+} from './capture/capture';
+export { isApproverOf, maySeeLocation } from './capture/access';
+export { sweepAbandonedBillUploads } from './capture/abandoned';
+export { readingView, type BillPhotoView, type ReadingView } from './capture/views';
+export {
+  billPhotoDownload,
+  completeBillPhoto,
+  discardBillPhoto,
+  pendingPhotos,
+  requestBillPhoto,
+  stopReading,
+  type PendingPhoto,
+} from './capture/claim-photos';
+export * from './reader/reader';
+export {
+  SAMPLE_BILLS,
+  SAMPLE_MARK,
+  createStandInReader,
+  type SampleBill,
+  type StandInReader,
+} from './reader/stand-in';
+export {
+  confirmRead,
+  queueRead,
+  readerAvailability,
+  readerSwitchedOn,
+  readsOf,
+  runBillReadSweep,
+  type ReaderAvailability,
+  type ReadRow,
+  type ReadSweepResult,
+} from './reader/service';
+export {
+  READER_STATEMENT,
+  READER_SWITCH_ENTITY,
+  askReaderOn,
+  readerSettings,
+  runCoordinatePurge,
+  setCoordinateRetention,
+  switchReaderOff,
+  type ReaderSettingsView,
+} from './reader/switch';
+export {
+  billKey,
+  checkDuplicateReason,
+  claimDuplicates,
+  lockBillKeys,
+  registerBillDuplicateSource,
+  type BillMatch,
+  type DuplicateSource,
+} from './duplicates';

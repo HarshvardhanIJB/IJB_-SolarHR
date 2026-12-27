@@ -1,6 +1,7 @@
 import { absenceChapter } from './absence';
 import { accessChapter } from './access';
 import { benefitsChapter } from './benefits';
+import { billPhotosChapter } from './bill-photos';
 import { bonusChapter } from './bonus';
 import { engagementChapter } from './engagement';
 import { exitsChapter, exitsLateChapter } from './exits';
@@ -57,6 +58,8 @@ export const CHAPTERS: Chapter[] = [
   // After time: hours are logged beside attendance, leave and holidays.
   timesheetsChapter,
   expensesChapter,
+  // After expenses: bills read from their photos (by a stand-in), one of them claimed before.
+  billPhotosChapter,
   // Before pay: the month's register is written in the company's own layout.
   payDocumentsChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.

@@ -31,7 +31,8 @@ CREATE TABLE "absence_cases" (
 	CONSTRAINT "absence_cases_stage_ck" CHECK ("absence_cases"."stage" in ('open', 'deciding', 'returned', 'resigned', 'abandoned', 'superseded')),
 	CONSTRAINT "absence_cases_source_ck" CHECK ("absence_cases"."source" in ('alert', 'manual')),
 	CONSTRAINT "absence_cases_outcome_ck" CHECK ("absence_cases"."outcome" is null or "absence_cases"."outcome" in ('returned', 'resigned', 'abandoned')),
-	CONSTRAINT "absence_cases_dates_ck" CHECK ("absence_cases"."absent_from" > "absence_cases"."last_attended_on")
+	CONSTRAINT "absence_cases_dates_ck" CHECK ("absence_cases"."absent_from" > "absence_cases"."last_attended_on"),
+	CONSTRAINT "absence_cases_last_day_ck" CHECK ("absence_cases"."confirmed_last_day" is null or "absence_cases"."confirmed_last_day" >= "absence_cases"."last_attended_on")
 );
 --> statement-breakpoint
 ALTER TABLE "absence_cases" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -62,6 +63,7 @@ CREATE TABLE "absence_dispatches" (
 	"tracking_number" text,
 	"witness" text,
 	"proof_document_id" uuid,
+	"queued_count" integer,
 	"proof_version_id" uuid,
 	"created_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -93,6 +95,7 @@ CREATE TABLE "absence_notices" (
 	"step" integer NOT NULL,
 	"template" text NOT NULL,
 	"status" text DEFAULT 'preparing' NOT NULL,
+	"failure_reason" text,
 	"document_id" uuid,
 	"version_id" uuid,
 	"made_on" date,
@@ -104,7 +107,7 @@ CREATE TABLE "absence_notices" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "absence_notices_step_uq" UNIQUE("case_id","step"),
 	CONSTRAINT "absence_notices_template_ck" CHECK ("absence_notices"."template" in ('first', 'reminder', 'final')),
-	CONSTRAINT "absence_notices_status_ck" CHECK ("absence_notices"."status" in ('preparing', 'ready'))
+	CONSTRAINT "absence_notices_status_ck" CHECK ("absence_notices"."status" in ('preparing', 'ready', 'failed'))
 );
 --> statement-breakpoint
 ALTER TABLE "absence_notices" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -148,6 +151,11 @@ CREATE TABLE "absence_replies" (
 ALTER TABLE "absence_replies" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "settlements" DROP CONSTRAINT "settlements_reason_ck";--> statement-breakpoint
 ALTER TABLE "exit_letters" DROP CONSTRAINT "exit_letters_kind_ck";--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "notice_extra_days" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "notice_extra_decision" text;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "notice_extra_reason" text;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "notice_extra_by" uuid;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "notice_extra_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD COLUMN "notice_unserved" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD COLUMN "notice_by_attendance" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "exit_cases" ADD COLUMN "notice_served_at_approval" integer;--> statement-breakpoint

@@ -13,6 +13,10 @@ export const expensePermissions = definePermissions({
   'expenses.claim.verify': 'Check each bill of a claim, reduce or reject a line, send a claim back',
   'expenses.claim.pay': 'Choose how an approved claim is paid and record the payment',
   'expenses.originals.record': 'Mark the original paper bills of a claim as received',
+  'expenses.bill.location.read':
+    'See where and when a bill was photographed (the claimant, the uploader and the claim’s approvers always can)',
+  'expenses.reader.manage':
+    'Ask to switch reading of bill photos on, approve it, switch it off, and set how long places are kept',
   'expenses.spend.read':
     'See spend by category, department and month and the ageing of pending claims',
   'expenses.settings.read': 'See expense categories, projects, cost centres and ledger mapping',

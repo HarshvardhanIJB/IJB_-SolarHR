@@ -388,9 +388,11 @@ may briefly show an error page: wait ten seconds and refresh.
 
 ## If the build fails on Railway
 
-`next build` of the web app needs about 3 GB of memory. If the free plan cannot build it (the deploy
-log ends with `JavaScript heap out of memory` or the build is killed), build the two images on GitHub
-instead and point Railway at them. Nothing runs on GitHub unless you start it.
+`next build` of the web app needs a Node heap of more than 4 GB since December 2026 (the Dockerfile
+allows it 8 GB) and a machine with the memory to match; how much Railway's free plan gives a build is
+not known. If the free plan cannot build it (the deploy log ends with `JavaScript heap out of memory` or
+the build is killed), build the two images on GitHub instead, where the runners have 15 GB, and point
+Railway at them. Nothing runs on GitHub unless you start it.
 
 1. On GitHub: the repository's **Actions** tab → **Dev site images** → **Run workflow** (leave "demo
    mode" ticked) → wait for both jobs (`web`, `worker`) to finish. They push
@@ -422,7 +424,7 @@ available on the free plan (the documentation does not say otherwise); that the 
 offered on all three services of a free project; that waking over the private network behaves as the
 documentation says (its first request can fail with a 502, which is why the web app retries on the next
 click); which Postgres version the template installs (the code is tested on 17); and the memory Railway gives a build on the free plan. `next build` of this app needs a Node heap of
-more than 2 GB (the Dockerfile asks for 4 GB; building here used about 3 GB). If the web build is killed
+more than 4 GB (the Dockerfile asks for 8 GB; in December 2026 its type check passed 4 GB on GitHub). If the web build is killed
 for memory, tell me: the image can be built elsewhere (for example in GitHub Actions) and Railway told
 to run that image instead.
 
