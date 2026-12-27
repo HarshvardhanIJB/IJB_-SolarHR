@@ -251,8 +251,8 @@ function MonthView({
                         tabIndex={d === focused ? 0 : -1}
                         onClick={() => onEventOpen?.(ev)}
                         className={cn(
-                          // 24px tall: the smallest target WCAG 2.2 AA allows.
-                          'min-h-6 min-w-6 truncate rounded-xs border-l-2 px-1.5 py-0.5 text-left text-caption leading-5',
+                          // Real pixels: the root font is 15px, so `min-h-6` is 22.5px, under WCAG 2.2's 24px target.
+                          'min-h-[24px] min-w-[24px] truncate rounded-xs border-l-2 px-1.5 py-0.5 text-left text-caption leading-5',
                           tintBlock[ev.tint ?? 0],
                           ev.tentative && 'border-dashed',
                         )}
@@ -266,7 +266,7 @@ function MonthView({
                           <button
                             type="button"
                             tabIndex={d === focused ? 0 : -1}
-                            className="min-h-6 min-w-6 self-start rounded-xs px-1.5 text-left text-caption text-text-2 hover:bg-hover hover:text-text"
+                            className="min-h-[24px] min-w-[24px] self-start rounded-xs px-1.5 text-left text-caption text-text-2 hover:bg-hover hover:text-text"
                           >
                             {t('calendar.more', { count: list.length - 3 })}
                           </button>
@@ -488,7 +488,7 @@ function WeekView({
                     onClick={() => onEventOpen?.(ev)}
                     style={{ top, height }}
                     className={cn(
-                      'absolute inset-x-1 min-w-6 overflow-hidden rounded-control border-l-[3px] px-2 py-1 text-left text-caption shadow-card',
+                      'absolute inset-x-1 min-w-[24px] overflow-hidden rounded-control border-l-[3px] px-2 py-1 text-left text-caption shadow-card',
                       tintBlock[ev.tint ?? 0],
                       ev.tentative && 'border-dashed',
                     )}
