@@ -37,7 +37,7 @@ import {
   overtimeClassSchema,
   proposeOvertimeClass,
 } from '@solarhr/module-people';
-import { authedProcedure, router } from '../trpc';
+import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
  * Employee records (WP-12). The router only moves data: scope, permissions, validation, approval

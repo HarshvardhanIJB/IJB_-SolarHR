@@ -35,6 +35,15 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     }),
   'attendance.me.checkIn': (c) =>
     c.attendance.me.checkIn({ idempotencyKey: 'router-check-1', place: 'Router test' }),
+  'attendance.duty.mine': (c) => c.attendance.duty.mine(),
+  'attendance.duty.request': (c) =>
+    c.attendance.duty.request({
+      workDate: DAY,
+      kind: 'off_day',
+      plannedMinutes: 60,
+      reason: 'Router test request',
+    }),
+  'attendance.duty.unapproved': (c) => c.attendance.duty.unapproved({ from: DAY, to: DAY }),
   'attendance.places.day': (c) => c.attendance.places.day({ personId: ID, date: DAY }),
   'attendance.places.site': (c) => c.attendance.places.site({ siteId: ID, date: DAY }),
   'attendance.places.photo': (c) => c.attendance.places.photo({ checkInId: ID }),
@@ -109,6 +118,10 @@ const employeeMay = new Set([
   'attendance.me.month',
   'attendance.me.acceptNotice',
   'attendance.me.checkIn',
+  // Their own requests, and in the list of unapproved work their own days.
+  'attendance.duty.mine',
+  'attendance.duty.request',
+  'attendance.duty.unapproved',
   // Their own day and photo only: the services refuse anyone else's.
   'attendance.places.day',
   'attendance.places.photo',

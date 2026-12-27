@@ -395,7 +395,7 @@ const duty = router({
   unapproved: permissionProcedure('attendance.record.read')
     .input(z.object({ from: z.iso.date(), to: z.iso.date() }))
     .query(({ ctx, input }) => ctx.scope((s) => unapprovedWork(s, input))),
-  mine: authedProcedure.query(({ ctx }) => ctx.scope((s) => myDutyRequests(s))),
+  mine: punchProcedure.query(({ ctx }) => ctx.scope((s) => myDutyRequests(s))),
   request: punchProcedure
     .input(dutyRequestSchema)
     .mutation(({ ctx, input }) => ctx.scope((s) => requestDuty(s, input, { now: serverNow() }))),

@@ -38,9 +38,13 @@ export function ExtraWorkPage() {
   const locale = useLocale();
   const errorText = useErrorText();
   const utils = trpc.useUtils();
-  const mine = trpc.attendance.duty.mine.useQuery(undefined, { retry: false });
   const clock = useClock();
   const access = useAccess();
+  // Requests are one's own: asked for only by those who punch.
+  const mine = trpc.attendance.duty.mine.useQuery(undefined, {
+    retry: false,
+    enabled: access.punch,
+  });
   const unapproved = trpc.attendance.duty.unapproved.useQuery(
     { from: clock.today ? daysBefore(clock.today, 60) : '', to: clock.today ?? '' },
     { enabled: Boolean(clock.today) && access.record, retry: false },
@@ -148,7 +152,7 @@ export function ExtraWorkPage() {
       )}
       <div className="mt-6">
         {mine.isLoadingError && <LoadError query={mine} title={errorText(mine.error)} />}
-        {mine.isLoading && <Skeleton className="h-32" rounded="card" />}
+        {access.punch && mine.isLoading && <Skeleton className="h-32" rounded="card" />}
         {mine.data && mine.data.length === 0 && (
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyText')} />
         )}

@@ -43,7 +43,6 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'approvals.request.search': 'checked',
   'approvals.request.sendBack': 'own',
   'approvals.request.withdraw': 'own',
-  'attendance.duty.mine': 'own',
   'assets.clearance.approve': 'checked',
   'assets.clearance.cancel': 'checked',
   'assets.clearance.get': 'checked',

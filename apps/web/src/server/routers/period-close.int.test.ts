@@ -52,6 +52,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'periodClose.overtime.list': (c) => c.periodClose.overtime.list(),
   'periodClose.overtime.status': (c) => c.periodClose.overtime.status({ periodId: ID }),
   'periodClose.overtime.compute': (c) => c.periodClose.overtime.compute({ periodId: ID }),
+  'periodClose.overtime.withoutPolicy': (c) =>
+    c.periodClose.overtime.withoutPolicy({ periodId: ID }),
   'periodClose.adjustments.list': (c) => c.periodClose.adjustments.list(),
   'periodClose.adjustments.request': (c) =>
     c.periodClose.adjustments.request({
@@ -82,6 +84,7 @@ const managerMay = new Set([
   'periodClose.team.signOff',
   'periodClose.team.sendBack',
   'periodClose.overtime.compute',
+  'periodClose.overtime.withoutPolicy',
 ]);
 
 describe.skipIf(!gate.available)('period close router permissions (database)', () => {
@@ -166,6 +169,7 @@ describe.skipIf(!gate.available)('period close router permissions (database)', (
       'periodClose.close.reopen',
       'periodClose.settings.save',
       'periodClose.overtime.compute',
+      'periodClose.overtime.withoutPolicy',
       'periodClose.adjustments.request',
     ]) {
       expect(await code(calls[path]!(payroll)), path).toBe('FORBIDDEN');
