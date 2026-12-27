@@ -166,7 +166,24 @@
     "statementQueued": "The statement is being made",
     "download": "Download statement",
     "reopen": "Reopen",
-    "reopened": "Reopened: compute, check and approve it again"
+    "reopened": "Reopened: compute, check and approve it again",
+    "confirm": {
+      "sendTitle": "Send the settlement of {name} for checking?",
+      "sendText": "A second payroll person checks it next.",
+      "send": "Send settlement",
+      "verifyTitle": "Verify the settlement of {name}?",
+      "verifyText": "You are saying you have checked the settlement shown on this screen. It then goes for approval.",
+      "verify": "Verify settlement",
+      "approveTitle": "Approve the settlement of {name}?",
+      "approveText": "You are approving the settlement shown on this screen for the payroll run to pay.",
+      "approve": "Approve settlement",
+      "net": "Net amount: {amount}.",
+      "owes": "{name} owes {amount}.",
+      "moved": "The settlement changed while you were confirming. Check it, then try again.",
+      "verifyTextNoAmount": "You are saying you have checked this settlement. It then goes for approval.",
+      "approveTextNoAmount": "You are approving this settlement for the payroll run to pay.",
+      "approveTextNoRun": "You are approving this settlement. No pay run here can pay it."
+    }
   },
   "dialog": {
     "close": "Close",

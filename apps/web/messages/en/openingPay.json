@@ -106,7 +106,7 @@
     "moreInFile": "The downloaded file marks them.",
     "dropTitle": "Drop this file?",
     "dropText": "The checked figures are not sent for approval. You can upload a file again.",
-    "keep": "Keep it",
+    "keep": "Keep file",
     "moreAtLeast": "{count, plural, one {and at least # more} other {and at least # more}}"
   },
   "batch": {

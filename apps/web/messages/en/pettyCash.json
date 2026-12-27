@@ -155,7 +155,7 @@
     "cashWarning": "Today's cash to this payee would pass {limit}, the income-tax limit for one person in one day. You can still post it.",
     "save": "Save draft",
     "post": "Post voucher",
-    "discard": "Discard",
+    "discard": "Discard draft",
     "saved": "Draft saved",
     "posted": "Posted as {label}",
     "sentForApproval": "Sent for approval",

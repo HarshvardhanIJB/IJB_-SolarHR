@@ -387,12 +387,12 @@
       "text": "{people, plural, one {# person is} other {# people are}} paid through {files, plural, one {# released bank file} other {# released bank files}}.",
       "amount": "The run pays {amount}.",
       "final": "This cannot be undone.",
-      "notYet": "Not yet"
+      "notYet": "Cancel"
     },
     "releaseConfirm": {
       "title": "Release bank file, batch {batch}?",
       "text": "{amount} to {people, plural, one {# person} other {# people}}, value date {date}. Control hash {hash}. Releasing lets the file be downloaded for the bank.",
-      "notYet": "Not yet"
+      "notYet": "Cancel"
     }
   },
   "journal": {
