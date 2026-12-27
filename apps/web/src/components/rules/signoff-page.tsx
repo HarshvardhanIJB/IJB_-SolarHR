@@ -169,6 +169,7 @@ export function SignoffPage({ versionId }: { versionId: string }) {
           <LoadError query={queue} />
         </div>
       )}
+      <p className="mb-4 text-callout text-text-2">{t('rule')}</p>
       <div className="mb-6 flex flex-col gap-2">
         <ProgressBar
           value={total === 0 ? 100 : Math.round((done / total) * 100)}
