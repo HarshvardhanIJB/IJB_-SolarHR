@@ -101,8 +101,12 @@ const calls: Record<string, (c: Caller, i: Ids) => Promise<unknown>> = {
       choice: 'leave_out',
       reason: 'Away without notice',
     }),
+  'offboarding.absence.retryNotice': (c, i) =>
+    c.offboarding.absence.retryNotice({ noticeId: i.noticeId }),
   'offboarding.absence.delivery': (c, i) =>
     c.offboarding.absence.delivery({ dispatchId: i.dispatchId, outcome: 'delivered', on: DATE }),
+  'offboarding.absence.withdrawReturn': (c, i) =>
+    c.offboarding.absence.withdrawReturn({ caseId: i.absenceId }),
   'offboarding.absence.resubmitReturn': (c, i) =>
     c.offboarding.absence.resubmitReturn({ caseId: i.absenceId, returnedOn: DATE }),
   'offboarding.absence.decidePay': (c, i) =>

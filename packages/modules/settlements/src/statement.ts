@@ -51,6 +51,7 @@ import {
   type SettlementLayout,
 } from '@solarhr/module-payroll-outputs/pure';
 import type { SettlementResult } from '@solarhr/payroll';
+import { WAGE } from './pure/words';
 import { AUDIT, STATEMENT_DOC_TYPE, STATEMENT_FILE_ACCESS } from './constants';
 import { delegated, trustedSession } from './context';
 import { settlementPermissions as p } from './permissions';
@@ -235,6 +236,8 @@ function itemLabel(l: {
       return 'Already paid for days after leaving';
     case 'settlement.item.shortPaidBefore':
       return 'Owed from the month already paid';
+    case 'settlement.item.leftOut':
+      return `Days worked in ${q['month']}, not paid before: ${WAGE[q['wage'] ?? ''] ?? 'allowances'}`;
     case 'settlement.item.recovery':
       return `Recovery: ${q['what']}`;
     default:

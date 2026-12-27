@@ -16,6 +16,7 @@ describe('notice served during an absence', () => {
       served: 7,
       absent: 7,
       toCome: 0,
+      unknown: [],
     });
   });
 
@@ -28,7 +29,7 @@ describe('notice served during an absence', () => {
       leave: [{ from: '2027-03-08', to: '2027-03-09' }],
     });
     // 1st (before worked days), 2nd–5th, its weekend, and the two days of leave.
-    expect(served).toEqual({ served: 9, absent: 5, toCome: 0 });
+    expect(served).toEqual({ served: 9, absent: 5, toCome: 0, unknown: [] });
   });
 
   it('counts days still to come until they have passed', () => {
@@ -37,6 +38,32 @@ describe('notice served during an absence', () => {
       served: 12,
       absent: 2,
       toCome: 12,
+      unknown: [],
+    });
+  });
+
+  it('takes a working day with no record as unknown, never as served or absent', () => {
+    // Nothing on record from the 3rd on; the calendar says which days were off.
+    const served = noticeDaysServed({
+      ...range,
+      today: '2027-03-15',
+      days: week('pp'),
+      off: ['2027-03-06', '2027-03-07', '2027-03-13', '2027-03-14'],
+    });
+    expect(served).toEqual({
+      served: 2,
+      absent: 0,
+      toCome: 0,
+      unknown: [
+        '2027-03-03',
+        '2027-03-04',
+        '2027-03-05',
+        '2027-03-08',
+        '2027-03-09',
+        '2027-03-10',
+        '2027-03-11',
+        '2027-03-12',
+      ],
     });
   });
 });

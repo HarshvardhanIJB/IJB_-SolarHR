@@ -299,13 +299,19 @@ const LETTER_TITLES: Record<LetterKind, string> = {
   termination: 'Termination of service letter',
 };
 
-/** The days the notices of the absence case behind an exit were posted or handed over. */
+/**
+ * The days the notices of the absence case behind an exit were posted or handed over: of a post that
+ * came back and was sent again, the day of the one that did not come back.
+ */
 async function noticeDates(s: ScopedSession, exitCaseId: string): Promise<string> {
   const found = await s.tx.execute<{ step: number; sent_on: string }>(sql`
-    select n.step, min(d.sent_on)::text as sent_on
+    select n.step,
+           coalesce(min(d.sent_on) filter (where v.outcome is distinct from 'returned'),
+                    min(d.sent_on))::text as sent_on
       from absence_cases c
       join absence_notices n on n.case_id = c.id
       join absence_dispatches d on d.notice_id = n.id and d.channel <> 'email'
+      left join absence_deliveries v on v.dispatch_id = d.id
      where c.org_id = ${s.actor.orgId}::uuid and c.exit_case_id = ${exitCaseId}::uuid
      group by n.step order by n.step`);
   return found.rows.map((r) => longDate(r.sent_on)).join(', ');

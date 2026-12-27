@@ -182,6 +182,7 @@ function Waiting({ view }: { view: AbsenceView }) {
   const fail = useExitFail();
   const done = useDone();
   const decide = trpc.offboarding.absence.decideReturn.useMutation();
+  const drop = trpc.offboarding.absence.withdrawReturn.useMutation();
   const [amending, setAmending] = useState(false);
   const cited = view.replies.find((r) => r.id === view.resignationReplyId);
   return (
@@ -223,9 +224,20 @@ function Waiting({ view }: { view: AbsenceView }) {
           ))}
         </div>
       ) : view.can.resubmit ? (
-        <div>
+        <div className="flex gap-2">
           <Button variant="primary" onClick={() => setAmending(true)}>
             {t('sendAgain')}
+          </Button>
+          <Button
+            loading={drop.isPending}
+            onClick={() =>
+              drop.mutate(
+                { caseId: view.id },
+                { onSuccess: () => done(t('dropped')), onError: fail },
+              )
+            }
+          >
+            {t('drop')}
           </Button>
         </div>
       ) : (
@@ -312,7 +324,12 @@ function OutcomeDialog({
                 </Field>
               ))}
             <Field label={t('lastDay')}>
-              <ExitDate value={lastDay} onChange={setLastDay} today={view.today} />
+              <ExitDate
+                value={lastDay}
+                onChange={setLastDay}
+                today={view.today}
+                min={view.lastAttendedOn}
+              />
             </Field>
             {lastDay !== view.lastAttendedOn && (
               <Field label={t('lastDayWhy')}>
@@ -345,6 +362,9 @@ function Notices({ view }: { view: AbsenceView }) {
   const document = useDocument(view.id);
   const [sending, setSending] = useState<string | null>(null);
   const [delivering, setDelivering] = useState<{ id: string; sentOn: string } | null>(null);
+  const fail = useExitFail();
+  const done = useDone();
+  const retry = trpc.offboarding.absence.retryNotice.useMutation();
   const fromDelivery = view.terms.replyClockFrom === 'delivery';
   return (
     <Card data-testid="notices">
@@ -359,13 +379,33 @@ function Notices({ view }: { view: AbsenceView }) {
               testId="notice"
               actions={
                 <>
-                  <Badge tone={n.replyDueOn ? 'positive' : 'warning'}>
+                  <Badge
+                    tone={
+                      n.replyDueOn ? 'positive' : n.status === 'failed' ? 'negative' : 'warning'
+                    }
+                  >
                     {n.replyDueOn
                       ? t('served')
                       : n.status === 'ready'
                         ? t('toSend')
-                        : t('preparing')}
+                        : n.status === 'failed'
+                          ? t('failed')
+                          : t('preparing')}
                   </Badge>
+                  {view.can.notice && n.status === 'failed' && (
+                    <Button
+                      size="sm"
+                      loading={retry.isPending}
+                      onClick={() =>
+                        retry.mutate(
+                          { noticeId: n.id },
+                          { onSuccess: () => done(t('retried')), onError: fail },
+                        )
+                      }
+                    >
+                      {t('retry')}
+                    </Button>
+                  )}
                   {n.documentId && (
                     <Button
                       size="sm"
@@ -388,6 +428,13 @@ function Notices({ view }: { view: AbsenceView }) {
               }
             >
               <p className="text-body">{t(`template.${n.template}`, { step: n.step })}</p>
+              {n.failureReason && (
+                <p className="text-callout text-negative">
+                  {n.failureReason === 'errors.templates.notPublished'
+                    ? t('noTemplate')
+                    : t('failureOther', { code: n.failureReason })}
+                </p>
+              )}
               {n.replyDueOn && (
                 <p className="text-callout text-text-2">
                   {t('replyBy', { date: day(n.replyDueOn) })}
@@ -397,7 +444,7 @@ function Notices({ view }: { view: AbsenceView }) {
                 {n.dispatches.map((d) => (
                   <li key={d.id} className="text-callout" data-testid="dispatch">
                     {d.channel === 'email'
-                      ? t('queued', { date: day(d.sentOn) })
+                      ? t(d.queued ? 'queued' : 'notQueued', { date: day(d.sentOn) })
                       : t(`sent.${d.channel}`, { date: day(d.sentOn) })}
                     {d.delivery &&
                       ` · ${t(`delivery.${d.delivery.outcome}`, { date: day(d.delivery.on) })}`}
@@ -409,7 +456,9 @@ function Notices({ view }: { view: AbsenceView }) {
                       ` · ${t('awaitingDelivery')}`}
                     <span className="text-text-2">
                       {' · '}
-                      {[d.address, d.trackingNumber, d.witness].filter(Boolean).join(' · ')}
+                      {[d.address ?? t('addressUnreadable'), d.trackingNumber, d.witness]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </span>
                     {d.proofDocumentId && (
                       <Button
@@ -574,7 +623,7 @@ function SendDialog({
     setBusy(true);
     try {
       const uploadId = file && channel !== 'email' ? await upload(file, 'proof') : null;
-      await dispatch.mutateAsync({
+      const sent = await dispatch.mutateAsync({
         noticeId,
         channel,
         address: address.trim(),
@@ -583,7 +632,12 @@ function SendDialog({
         witness: channel === 'by_hand' ? witness : null,
         uploadId,
       });
-      done(t('recorded'));
+      if (sent.emailQueued === undefined) done(t('recorded'));
+      else if (sent.emailQueued > 0) done(t('emailQueued'));
+      else {
+        done(t('recorded'));
+        toast({ title: t('emailNotSent'), tone: 'warning' });
+      }
       onClose();
     } catch (error) {
       fail(error);
@@ -714,6 +768,7 @@ function Replies({ view }: { view: AbsenceView }) {
                 {t(`way.${r.way}`, { date: day(r.receivedOn) })}
               </p>
               <p className="text-body whitespace-pre-wrap">{r.text}</p>
+              {r.unreadable && <p className="text-callout text-negative">{t('unreadable')}</p>}
               {r.changed && <p className="text-callout text-text-2">{t('replaced')}</p>}
             </Row>
           ))}
@@ -771,6 +826,7 @@ function Days({ view }: { view: AbsenceView }) {
     leave: 'positive',
     leave_pending: 'warning',
     undecided: 'warning',
+    unknown: 'warning',
   } as const;
   return (
     <Card data-testid="days">
@@ -834,7 +890,7 @@ function PayMonths({ view }: { view: AbsenceView }) {
                   <Badge tone={m.choice ? 'accent' : 'warning'}>
                     {m.choice ? t(`choice.${m.choice}`) : t('notChosen')}
                   </Badge>
-                  {waiting?.mine && view.can.askPay && (
+                  {waiting && (waiting.mine || waiting.sentBack) && view.can.askPay && (
                     <Button
                       size="sm"
                       loading={withdraw.isPending}

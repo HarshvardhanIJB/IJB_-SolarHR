@@ -79,6 +79,7 @@ import {
   type TotalsRow,
 } from './pure';
 import { codesNoLongerOwed } from './sources';
+import { absenceMarkers } from './absence-checks';
 
 /*
  * Compute. A draft run is computed by a job: for each person the input is built from the modules,
@@ -596,6 +597,7 @@ export async function fingerprintOf(
   declarations: Record<string, string>,
   opening: Record<string, string> = {},
 ): Promise<Fingerprint> {
+  const absences = await absenceMarkers(s, run, rows);
   const adjustments = await s.tx.execute<{ id: string }>(
     sql`select id from payroll_adjustments where org_id = ${s.actor.orgId}::uuid and run_id = ${run.id}::uuid and status = 'approved'`,
   );
@@ -619,6 +621,7 @@ export async function fingerprintOf(
     sources: Object.fromEntries(built.map((b) => [b.row.personId, b.sourceSignature])),
     members: members.map((m) => m.personId).sort(),
     policy: [...env.policy.versionIds].sort(),
+    ...(Object.keys(absences).length > 0 ? { absences } : {}),
     ...(Object.keys(declarations).length > 0 ? { declarations } : {}),
     ...(Object.keys(opening).length > 0 ? { opening } : {}),
   };

@@ -38,6 +38,7 @@ export interface WireResult {
   lines: WireLine[];
   heldSalary: { periodFrom: string; net: string }[];
   encashment: { code: string; label: string; balanceDays: string; days: string; amount: string }[];
+  issues: { code: string; params: Record<string, string> }[];
   notice: {
     requiredDays: number;
     servedDays: number;

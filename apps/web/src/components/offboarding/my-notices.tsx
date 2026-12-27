@@ -4,15 +4,20 @@ import { Banner, Button, Card, CardHeader, Field, Textarea, toast } from '@solar
 import type { MyAbsence } from '@solarhr/module-offboarding';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
 import { openLink, Row, useNs } from '../records/shared';
-import { day, useExitFail } from './shared';
+import { day, useExitError, useExitFail } from './shared';
 
 /** The notices the company sent the person about an absence, and their own replies. */
 export function MyNotices() {
+  const errorText = useExitError();
   const query = trpc.offboarding.absence.mine.useQuery(undefined, { retry: false });
-  if (!query.data || query.data.length === 0) return null;
+  // A notice with a date to reply by may be waiting: a failed read is said, never shown as none.
+  if (query.isLoadingError) return <LoadError query={query} title={errorText(query.error)} />;
+  if (!query.data) return null;
   return (
     <>
+      {query.isError && <LoadError query={query} title={errorText(query.error)} />}
       {query.data.map((c) => (
         <Case key={c.id} data={c} />
       ))}
@@ -61,6 +66,7 @@ function Case({ data }: { data: MyAbsence }) {
               {t('yourReply', { date: day(r.receivedOn) })}
             </p>
             {r.text && <p className="text-body whitespace-pre-wrap">{r.text}</p>}
+            {r.unreadable && <p className="text-callout text-negative">{t('unreadable')}</p>}
             {r.documentId && (
               <Button size="sm" variant="ghost" onClick={() => open(r.documentId!, r.versionId)}>
                 {t('read')}

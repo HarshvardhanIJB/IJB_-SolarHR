@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   CardHeader,
+  Checkbox,
   Field,
   Input,
   Page,
@@ -472,6 +473,10 @@ function Decide({ view }: { view: View }) {
   const [releaseReason, setReleaseReason] = useState(view.release?.reason ?? '');
   const [comment, setComment] = useState('');
   const short = view.notice.requiredDays > 0 && lastDay < view.notice.ends;
+  // Counted by attendance, notice can be short whatever the dates say: waiving is offered for it.
+  const counted = !!view.absence?.attended;
+  const [waive, setWaive] = useState(false);
+  const waiving = counted && waive;
   const run = (action: 'approve' | 'reject' | 'send_back') =>
     decide.mutate(
       {
@@ -485,8 +490,8 @@ function Decide({ view }: { view: View }) {
         ...(action === 'approve' && view.can.setLastDay
           ? {
               lastDay,
-              release: short ? release : 'none',
-              releaseReason: short && release !== 'none' ? releaseReason : null,
+              release: waiving ? 'waiver' : short ? release : 'none',
+              releaseReason: waiving || (short && release !== 'none') ? releaseReason : null,
             }
           : {}),
       },
@@ -512,7 +517,26 @@ function Decide({ view }: { view: View }) {
                 testId="approve-last-day"
               />
             </Field>
-            {short && (
+            {counted && (
+              <>
+                <Checkbox
+                  label={t('waiveCounted')}
+                  description={t('waiveCountedHint')}
+                  checked={waive}
+                  onCheckedChange={(v) => setWaive(v === true)}
+                />
+                {waive && (
+                  <Field label={t('releaseReason')}>
+                    <Input
+                      value={releaseReason}
+                      onChange={(e) => setReleaseReason(e.target.value)}
+                      maxLength={300}
+                    />
+                  </Field>
+                )}
+              </>
+            )}
+            {short && !waiving && (
               <>
                 <ReleaseField
                   reason={view.reason!}
@@ -544,8 +568,9 @@ function Decide({ view }: { view: View }) {
             loading={decide.isPending && decide.variables?.action === 'approve'}
             disabled={
               view.can.setLastDay &&
-              short &&
-              (release === 'none' || releaseReason.trim().length < 3)
+              (waiving
+                ? releaseReason.trim().length < 3
+                : short && (release === 'none' || releaseReason.trim().length < 3))
             }
             onClick={() => run('approve')}
             data-testid="approve-exit"
@@ -594,12 +619,14 @@ function AbsenceFacts({ view, absence }: { view: View; absence: NonNullable<View
           <p className="text-body" data-testid="notice-treatment">
             {!unserved.recover
               ? t('notRecovered', { days: unserved.days })
-              : unserved.amount === null
-                ? t('recoveredUnknown', { days: unserved.days })
-                : t('recovered', {
-                    days: unserved.days,
-                    amount: formatMoney(BigInt(unserved.amount)),
-                  })}
+              : unserved.amountHidden
+                ? t('recoveredHidden', { days: unserved.days })
+                : unserved.amount === null
+                  ? t('recoveredUnknown', { days: unserved.days })
+                  : t('recovered', {
+                      days: unserved.days,
+                      amount: formatMoney(BigInt(unserved.amount)),
+                    })}
           </p>
         )}
         {unserved?.gratuityForfeited && <p className="text-body">{t('gratuityForfeited')}</p>}
@@ -611,6 +638,14 @@ function AbsenceFacts({ view, absence }: { view: View; absence: NonNullable<View
               toCome: absence.attended.toCome,
             })}
           </p>
+        )}
+        {absence.attended && absence.attended.unknown.length > 0 && (
+          <Banner
+            tone="warning"
+            title={t('unknownDays', {
+              days: absence.attended.unknown.map((d) => day(d)).join(', '),
+            })}
+          />
         )}
         {absence.approvedServed !== null && (
           <p className="text-body">{t('approvedServed', { served: absence.approvedServed })}</p>

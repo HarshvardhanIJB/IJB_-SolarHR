@@ -100,13 +100,13 @@ export async function notifyQuietly(
   path: string,
   /** An e-mail address to queue to instead of the recipient's sign-in address. */
   emailTo?: ReadonlyMap<string, string>,
-): Promise<void> {
+): Promise<{ inApp: number; queued: number } | null> {
   const to = [...new Set(recipients.filter((id): id is string => Boolean(id)))].filter(
     (id) => id !== s.actor.userId,
   );
-  if (to.length === 0) return;
+  if (to.length === 0) return { inApp: 0, queued: 0 };
   try {
-    await s.tx.transaction((inner) =>
+    return await s.tx.transaction((inner) =>
       notify(new ScopedSession(inner, s.actor, getFieldCipher()), {
         event,
         recipients: to,
@@ -117,5 +117,6 @@ export async function notifyQuietly(
     );
   } catch (error) {
     console.warn(`[offboarding] notice not sent: ${(error as Error).name}`);
+    return null;
   }
 }

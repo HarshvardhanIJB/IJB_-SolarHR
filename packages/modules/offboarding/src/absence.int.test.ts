@@ -49,6 +49,7 @@ import {
   requestHold,
   runChecks,
   runComputeSweep,
+  sendBackRun,
   sendForVerification as sendRun,
   verifyRun,
 } from '@solarhr/module-payroll-run';
@@ -60,6 +61,7 @@ import {
   recomputeSettlement,
   sendForVerification,
   verifySettlement,
+  waiveNoticeDays,
 } from '@solarhr/module-settlements';
 import {
   addBank,
@@ -210,20 +212,27 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
 
   /** The person is marked present on a day, as if they had turned up; the returned call undoes it. */
   async function seen(key: 'asha', date: string): Promise<() => Promise<void>> {
-    const [record] = await db()
-      .insert(attendanceDailyRecords)
-      .values({
-        orgId: t.orgId,
-        personId: person(key),
-        workDate: date,
-        status: 'present',
-        dayType: 'working',
-        inputHash: 'absence-test',
-      })
-      .returning({ id: attendanceDailyRecords.id });
+    const mark = (status: 'present' | 'absent') =>
+      db()
+        .update(attendanceDailyRecords)
+        .set({ status })
+        .where(
+          and(
+            eq(attendanceDailyRecords.personId, person(key)),
+            eq(attendanceDailyRecords.workDate, date),
+          ),
+        );
+    await mark('present');
     return async () => {
-      await db().delete(attendanceDailyRecords).where(eq(attendanceDailyRecords.id, record!.id));
+      await mark('absent');
     };
+  }
+
+  /** Day records worked out over a range, as the nightly job would: without them nothing is known. */
+  async function recorded(key: Key, from: string, to: string): Promise<void> {
+    await as(st.team.hr, (s) =>
+      recomputeDays(s, { personIds: [person(key)], from, to, now: clock }),
+    );
   }
 
   beforeAll(async () => {
@@ -307,7 +316,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       await as(hrExec, (s) =>
         recordDispatch(s, { ...sent, address: 'bala@example.invalid', channel: 'email' }, deps()),
       ),
-    ).toEqual({ replyDueOn: null });
+    ).toMatchObject({ replyDueOn: null, emailQueued: 1 });
     expect(
       await refusal(
         as(hrExec, (s) => recordDispatch(s, { ...sent, channel: 'registered_post' }, deps())),
@@ -571,6 +580,11 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(await absenceChecks()).toEqual([['absence_days_undecided', 'blocking', 1]]);
     await agree(st.approver, (await ask(hrAdmin, 'pay_worked', 'Pay what was worked.')).id);
     expect(await absenceChecks()).toEqual([]);
+    // Days after the cut-off are the next run's: absent and undecided, they do not hold this one.
+    today('2026-11-02');
+    await recorded('asha', '2026-10-26', '2026-11-01');
+    expect(await absenceChecks()).toEqual([]);
+    today('2026-10-26');
 
     // Attendance is closed (the helper adds nobody's day for Asha) and the run is locked.
     await closeAttendancePeriod(t, st.team, {
@@ -583,6 +597,17 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       holidays: ['2026-10-02'],
       now: clock,
     });
+    // Approved, and then the choice is put in question: neither waiting nor agreed lets it lock.
+    await toApproved(ashaRun);
+    const tryLock = () => as(st.preparer, (s) => lockRun(s, { runId: ashaRun }));
+    const second = await ask(hrAdmin, 'leave_out', 'Second thoughts.');
+    expect(await refusal(tryLock())).toBe('errors.payrollRun.absenceBlocking');
+    await agree(st.approver, second.id);
+    expect(await refusal(tryLock())).toBe('errors.payrollRun.stale');
+    await as(st.preparer, (s) =>
+      sendBackRun(s, { runId: ashaRun, comment: 'The pay choice changed.' }),
+    );
+    await agree(st.approver, (await ask(hrAdmin, 'pay_worked', 'Pay what was worked.')).id);
     await lock(ashaRun);
     const rows = await as(st.preparer, (s) => listRunPeople(s, { runId: ashaRun }));
     ashaPaid = BigInt(rows.find((r) => r.personId === person('asha'))!.net!);
@@ -604,6 +629,11 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
 
   /** Computes a run and takes it through checking and approval to locked. */
   async function lock(runId: string): Promise<void> {
+    await toApproved(runId);
+    await as(st.preparer, (s) => lockRun(s, { runId }));
+  }
+
+  async function toApproved(runId: string): Promise<void> {
     await as(st.preparer, (s) => queueCompute(s, { runId }, { now: clock }));
     expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
     await as(st.preparer, (s) => sendRun(s, { runId }));
@@ -613,7 +643,6 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       await as(st.verifier, (s) => markReviewed(s, { runId, personIds: flagged }));
     await as(st.verifier, (s) => verifyRun(s, { runId }));
     await as(st.approver, (s) => approveRun(s, { runId }));
-    await as(st.preparer, (s) => lockRun(s, { runId }));
   }
 
   it('ends services for abandonment only after every notice, approved by a second person', async () => {
@@ -696,6 +725,23 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       outcome: 'abandoned' as const,
       lastDay: '2026-10-06',
     };
+    // Nothing on record since the October close: that is not the same as not having come.
+    expect(await refusal(as(hrAdmin, (s) => proposeAbsenceExit(s, ending)))).toBe(
+      'errors.offboarding.daysUnknown',
+    );
+    await recorded('asha', '2026-10-26', '2026-11-22');
+    // Nor can services be said to have ended before a day they attended.
+    expect(
+      await refusal(
+        as(hrAdmin, (s) =>
+          proposeAbsenceExit(s, {
+            ...ending,
+            lastDay: '2026-10-05',
+            lastDayReason: 'Left at noon the day before.',
+          }),
+        ),
+      ),
+    ).toBe('errors.offboarding.lastDayEarly');
     // Seen since the absence began: their services are not ended.
     const undo = await seen('asha', '2026-11-20');
     expect(await refusal(as(hrAdmin, (s) => proposeAbsenceExit(s, ending)))).toBe(
@@ -730,6 +776,16 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(shown.can.setLastDay).toBe(false);
     expect(shown.absence!.unserved).toMatchObject({ recover: true, gratuityForfeited: false });
     expect(BigInt(shown.absence!.unserved!.amount!)).toBeGreaterThan(0n);
+    const noSalary: Actor = {
+      ...st.approver,
+      grants: st.approver.grants.filter((g) => g.permission !== 'sensitive.salary.reveal'),
+    };
+    const hidden = await as(noSalary, (s) => getExit(s, again.exitCaseId));
+    expect(hidden.absence!.unserved).toMatchObject({
+      recover: true,
+      amount: null,
+      amountHidden: true,
+    });
     expect(
       await refusal(decide({ action: 'approve', release: 'waiver', releaseReason: 'Let it go.' })),
     ).toBe('errors.offboarding.absenceRelease');
@@ -936,6 +992,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
 
     // A week on, days that were still to come have passed without them.
     today('2026-12-21');
+    await recorded('chetan', '2026-12-14', '2026-12-20');
     const id = exit!.settlementId!;
     await as(st.preparer, (s) => recomputeSettlement(s, { id }));
     expect((await as(st.preparer, (s) => getSettlement(s, { id }))).warnings).toContain(
@@ -944,7 +1001,11 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     const { result } = await as(st.preparer, (s) =>
       getSettlementFigures(s, { id, reason: 'Checking the figures.' }),
     );
-    expect(result?.notice.servedDays).toBe(served);
+    // Counted again: fewer days served than were approved, and the difference is named.
+    expect(result!.notice.servedDays).toBeLessThan(served);
+    expect((await as(st.preparer, (s) => getSettlement(s, { id }))).noticeExtra.days).toBe(
+      served - result!.notice.servedDays,
+    );
   });
 
   let headCase = '';
@@ -1028,6 +1089,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
 
   it('keeps naming the days a person who came back is still owed for', async () => {
     today('2026-12-28');
+    await recorded('head', '2026-12-22', '2026-12-27');
     const asked = await as(hrAdmin, (s) =>
       chooseAbsencePay(s, {
         caseId: headCase,
@@ -1079,5 +1141,72 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(owed?.items).toMatchObject([
       { personId: person('head'), detail: 'December 2026: 4 days not paid' },
     ]);
+    // Owed whatever the case ended as, not only after a return.
+    await force(`update absence_cases set stage = 'superseded' where id = $1`, [headCase]);
+    const after = await as(st.preparer, (s) => runChecks(s, { runId: next.id }));
+    expect(after.checks.find((c) => c.key === 'absence_owed')?.items).toHaveLength(1);
+    await force(`update absence_cases set stage = 'returned' where id = $1`, [headCase]);
+  });
+
+  it('pays in the settlement the days worked in a month a run left them out of', async () => {
+    today('2027-01-04');
+    const theirs = await as(st.team.managers.head, (s) => resign(s, { note: 'Moving on.' }));
+    const [request] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, theirs.id));
+    for (const manager of [st.team.managers.director, st.team.managers.lead]) {
+      const answer = await refusal(
+        as(manager, (s) => approveRequest(s, request!.id, { comment: null })),
+      );
+      if (answer === 'NOT REFUSED') break;
+    }
+    await as(st.approver, (s) => decideExit(s, { caseId: theirs.id, action: 'approve' }));
+    const [exit] = await db().select().from(exitCases).where(eq(exitCases.id, theirs.id));
+    const id = exit!.settlementId!;
+    await as(st.preparer, (s) => recomputeSettlement(s, { id }));
+    const { result, problems } = await as(st.preparer, (s) =>
+      getSettlementFigures(s, { id, reason: 'Checking the figures.' }),
+    );
+    expect(problems).toEqual([]);
+    const lines = result!.items.filter((i) => i.group === 'left_out');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      expect(line).toMatchObject({ kind: 'earning', labelParams: { month: 'December 2026' } });
+      expect(line.amount).toBeGreaterThan(0n);
+    }
+  });
+
+  it('will not approve a settlement until the days found absent are recovered or waived', async () => {
+    today('2027-01-20');
+    const [exit] = await db()
+      .select()
+      .from(exitCases)
+      .where(and(eq(exitCases.personId, person('chetan')), eq(exitCases.reason, 'resignation')));
+    const id = exit!.settlementId!;
+    await recorded('chetan', '2026-12-21', exit!.approvedLastDay!);
+    await as(hrAdmin, (s) =>
+      overrideClearance(s, { caseId: exit!.id, reason: 'Nothing was issued to them.' }),
+    );
+    const toVerified = async () => {
+      await as(st.preparer, (s) => recomputeSettlement(s, { id }));
+      await as(st.preparer, (s) => sendForVerification(s, { id }));
+      await as(st.verifier, (s) => verifySettlement(s, { id }));
+    };
+    await toVerified();
+    expect(await refusal(as(st.approver, (s) => approveSettlement(s, { id })))).toBe(
+      'errors.settlements.noticeDaysDecision',
+    );
+    await as(st.approver, (s) => waiveNoticeDays(s, { id, reason: 'Agreed with the site head.' }));
+    expect((await as(st.preparer, (s) => getSettlement(s, { id }))).status).toBe('draft');
+    await toVerified();
+    const view = await as(st.preparer, (s) => getSettlement(s, { id }));
+    expect(view.noticeExtra).toMatchObject({ days: 0, decision: 'waive' });
+    const { result } = await as(st.preparer, (s) =>
+      getSettlementFigures(s, { id, reason: 'Checking the figures.' }),
+    );
+    expect(result!.notice.servedDays).toBe(exit!.noticeServedAtApproval);
+    await as(st.approver, (s) => approveSettlement(s, { id }));
+    expect((await as(st.preparer, (s) => getSettlement(s, { id }))).status).toBe('approved');
   });
 });

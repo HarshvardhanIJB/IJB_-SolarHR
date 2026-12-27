@@ -21,11 +21,10 @@ import {
   withdrawRequestAsSystem,
 } from '@solarhr/core';
 import { refuseOwnDecision } from '@solarhr/module-people';
-import { attendedNotice } from '@solarhr/module-settlements';
 import { SEPARATION_REASONS } from '@solarhr/payroll';
 import { changeAccess } from './account';
 import { absenceExitApproved, absenceExitRefused, liveAbsenceOf } from './absence/outcomes';
-import { requireStillAway } from './absence/shared';
+import { countedServed, requireStillAway } from './absence/shared';
 import { createChecklist, endFor, payrollClosed, settleFor } from './apply';
 import { now } from './clock';
 import { AUDIT, RESIGNATION_ENTITY, SEPARATION_ENTITY, TERMINATION_ENTITY } from './constants';
@@ -908,6 +907,9 @@ export async function decideExit(
       lastDay: input.lastDay,
       release: releaseKind,
       releaseReason: input.releaseReason ?? null,
+      counted:
+        row.reason === 'resignation' &&
+        (row.noticeByAttendance || !!(await liveAbsenceOf(s, row.employmentId))),
     });
     await refuseUnpaidInLieu(s, releaseKind, row.reason, input.lastDay);
     await updateCase(s, row, {
@@ -919,8 +921,8 @@ export async function decideExit(
   await approveRequest(s, row.approvalRequestId, { comment });
 }
 
-const servedNow = async (s: ScopedSession, row: ExitCaseRow, lastDay: string) =>
-  (await attendedNotice(s, { personId: row.personId, from: row.noticeStart, to: lastDay })).served;
+const servedNow = (s: ScopedSession, row: ExitCaseRow, lastDay: string) =>
+  countedServed(s, { personId: row.personId, from: row.noticeStart, to: lastDay });
 
 // ---------------------------------------------------------------------------------------------
 // Approval handlers

@@ -27,39 +27,68 @@ export interface ExitAbsence {
   unserved: {
     recover: boolean;
     days: number;
-    /** Paise as text; null when it cannot be worked out yet. */
+    /** Paise as text; null when it cannot be worked out yet, or is hidden. */
     amount: string | null;
+    /** The viewer may not reveal salary figures: the amount is about a month's pay. */
+    amountHidden: boolean;
     gratuityForfeited: boolean;
   } | null;
   /** A resignation during the absence, not yet approved: notice served so far. */
-  attended: { served: number; absent: number; toCome: number } | null;
+  attended: { served: number; absent: number; toCome: number; unknown: string[] } | null;
   /** The count kept when it was approved, which the settlement uses. */
   approvedServed: number | null;
 }
 
-export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<ExitAbsence | null> {
+/**
+ * The case that decides how this exit is counted: the one it was raised from or linked to, and, for
+ * a resignation nobody has linked yet, the case still open (it is counted by attendance all the
+ * same).
+ */
+async function caseBehind(s: ScopedSession, row: ExitCaseRow) {
   const t = trustedSession(s);
-  const undecided = row.stage === 'pending' || row.stage === 'sent_back';
-  const resignation = !row.noticeUnserved && row.reason === 'resignation';
-  let [found] = await t.tx
+  const [linked] = await t.tx
     .select()
     .from(absenceCases)
     .where(and(eq(absenceCases.orgId, s.actor.orgId), eq(absenceCases.exitCaseId, row.id)))
     .limit(1);
-  // A resignation nobody has linked yet is counted by attendance all the same while a case is open:
-  // its approver is shown that too.
-  if (!found && resignation && undecided)
-    [found] = await t.tx
-      .select()
-      .from(absenceCases)
-      .where(
-        and(
-          eq(absenceCases.orgId, s.actor.orgId),
-          eq(absenceCases.employmentId, row.employmentId),
-          inArray(absenceCases.stage, [...ABSENCE_LIVE_STAGES]),
-        ),
-      )
-      .limit(1);
+  if (linked) return linked;
+  const undecided = row.stage === 'pending' || row.stage === 'sent_back';
+  if (row.noticeUnserved || row.reason !== 'resignation' || !undecided) return null;
+  const [open] = await t.tx
+    .select()
+    .from(absenceCases)
+    .where(
+      and(
+        eq(absenceCases.orgId, s.actor.orgId),
+        eq(absenceCases.employmentId, row.employmentId),
+        inArray(absenceCases.stage, [...ABSENCE_LIVE_STAGES]),
+      ),
+    )
+    .limit(1);
+  return open ?? null;
+}
+
+/**
+ * The days of notice counted served for a resignation that is counted by attendance, for every
+ * screen that states notice; null where the calendar is what counts.
+ */
+export async function countedForExit(s: ScopedSession, row: ExitCaseRow): Promise<number | null> {
+  if (row.noticeUnserved || row.reason !== 'resignation') return null;
+  if (row.stage !== 'pending' && row.stage !== 'sent_back')
+    return row.noticeByAttendance ? row.noticeServedAtApproval : null;
+  if (!row.noticeByAttendance && !(await caseBehind(s, row))) return null;
+  const counted = await attendedNotice(s, {
+    personId: row.personId,
+    from: row.noticeStart,
+    to: row.approvedLastDay ?? row.proposedLastDay,
+  });
+  return counted.served;
+}
+
+export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<ExitAbsence | null> {
+  const undecided = row.stage === 'pending' || row.stage === 'sent_back';
+  const resignation = !row.noticeUnserved && row.reason === 'resignation';
+  const found = await caseBehind(s, row);
   if (!found) return null;
   const scope = {
     orgId: s.actor.orgId,
@@ -93,7 +122,12 @@ export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<E
         ? found.terms.noticeRecovery === 'recover'
         : policy.recoverNoticeShortfall;
     let amount: bigint | null = null;
-    if (recover && approves && undecided && row.legalEntityId) {
+    // A month's pay or so: shown only to whoever may reveal this person's salary.
+    const reveals =
+      can(s, 'sensitive.salary.reveal') &&
+      (await s.allows(casesResource, 'sensitive.salary.reveal', scope));
+    const wanted = recover && approves && undecided && !!row.legalEntityId;
+    if (wanted && reveals && row.legalEntityId) {
       amount = await noticeAmount(s, {
         personId: row.personId,
         legalEntityId: row.legalEntityId,
@@ -111,6 +145,7 @@ export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<E
       recover,
       days: row.noticeRequiredDays,
       amount: amount === null ? null : String(amount),
+      amountHidden: wanted && !reveals,
       gratuityForfeited:
         row.reason === 'abandonment' && found.terms.gratuityOnAbandonment === 'forfeit',
     };

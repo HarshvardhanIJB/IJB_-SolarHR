@@ -117,19 +117,44 @@ export interface NoticeDeps extends DocumentDeps {
   renderer: PdfRenderer;
 }
 
+/** A notice whose letter could not be made is put back for the worker, once what stopped it is put right. */
+export async function retryNotice(s: ScopedSession, input: { noticeId: string }): Promise<void> {
+  requireUser(s);
+  const [found] = await trustedSession(s)
+    .tx.select({ caseId: absenceNotices.caseId })
+    .from(absenceNotices)
+    .where(and(eq(absenceNotices.orgId, s.actor.orgId), eq(absenceNotices.id, input.noticeId)));
+  if (!found) throw new NotFoundError();
+  const row = await actOn(s, found.caseId, p['offboarding.absence.notice']);
+  stillOpen(row);
+  const [again] = await trustedSession(s)
+    .tx.update(absenceNotices)
+    .set({ status: 'preparing', failureReason: null, updatedAt: new Date() })
+    .where(and(eq(absenceNotices.id, input.noticeId), eq(absenceNotices.status, 'failed')))
+    .returning({ step: absenceNotices.step });
+  if (!again) throw new ConflictError('errors.offboarding.noticeNotFailed');
+  await s.audit({
+    action: 'offboarding.absence.notice_retried',
+    entityType: ABSENCE_AUDIT,
+    entityId: row.id,
+    after: { step: again.step },
+  });
+}
+
 /** The worker: makes the letters of notices waiting for one, from the published templates. */
 export async function runAbsenceNotices(
   db: Database,
   deps: NoticeDeps,
-): Promise<{ ready: number; waiting: number; failed: number }> {
-  const result = { ready: 0, waiting: 0, failed: 0 };
+): Promise<{ ready: number; failed: number }> {
+  const result = { ready: 0, failed: 0 };
+  // Only those still preparing: one that failed leaves the queue, so it can never starve the rest.
   const pending = await db
-    .select({ id: absenceNotices.id, orgId: absenceNotices.orgId })
+    .select({ id: absenceNotices.id, orgId: absenceNotices.orgId, caseId: absenceNotices.caseId })
     .from(absenceNotices)
     .where(eq(absenceNotices.status, 'preparing'))
     .orderBy(asc(absenceNotices.updatedAt))
     .limit(50);
-  for (const { id, orgId } of pending) {
+  for (const { id, orgId, caseId } of pending) {
     try {
       const outcome = await withScope(db, systemActor(orgId), async (s) => {
         const [notice] = await s.tx
@@ -139,11 +164,7 @@ export async function runAbsenceNotices(
           .for('update', { skipLocked: true });
         if (!notice || notice.documentId) return 'skipped' as const;
         const key = ABSENCE_NOTICE_TEMPLATE_KEYS[notice.template as NoticeTemplate];
-        const published = await getPublishedVersion(s, key).then(
-          (v) => v,
-          () => null,
-        );
-        if (!published) return 'waiting' as const;
+        const published = await getPublishedVersion(s, key);
         const row = await absenceRow(s, notice.caseId);
         const [person] = await s.tx.select().from(people).where(eq(people.id, notice.personId));
         if (!person) throw new NotFoundError();
@@ -202,12 +223,17 @@ export async function runAbsenceNotices(
         return 'ready' as const;
       });
       if (outcome === 'ready') result.ready += 1;
-      if (outcome === 'waiting') result.waiting += 1;
     } catch (error) {
       result.failed += 1;
-      console.warn(
-        `[offboarding] absence notice failed: ${(error as Error).name} ${(error as { code?: string }).code ?? ''}`,
-      );
+      // The code or the kind of error, never its message: that may carry what was being written.
+      const reason = (error as { code?: string }).code ?? (error as Error).name;
+      console.warn(`[offboarding] absence notice ${id} of case ${caseId} failed: ${reason}`);
+      await withScope(db, systemActor(orgId), async (s) => {
+        await s.tx
+          .update(absenceNotices)
+          .set({ status: 'failed', failureReason: reason, updatedAt: new Date() })
+          .where(and(eq(absenceNotices.id, id), eq(absenceNotices.status, 'preparing')));
+      });
     }
   }
   return result;
@@ -218,7 +244,11 @@ async function earlierWords(s: ScopedSession, caseId: string, before: number): P
   const notices = (await noticesOf(s, caseId)).filter((n) => n.step < before);
   if (notices.length === 0) return '—';
   const sent = await s.tx
-    .select({ noticeId: absenceDispatches.noticeId, sentOn: absenceDispatches.sentOn })
+    .select({
+      id: absenceDispatches.id,
+      noticeId: absenceDispatches.noticeId,
+      sentOn: absenceDispatches.sentOn,
+    })
     .from(absenceDispatches)
     .where(
       and(
@@ -228,9 +258,22 @@ async function earlierWords(s: ScopedSession, caseId: string, before: number): P
       ),
     )
     .orderBy(asc(absenceDispatches.sentOn));
+  const back = await s.tx
+    .select({ dispatchId: absenceDeliveries.dispatchId })
+    .from(absenceDeliveries)
+    .where(
+      and(
+        eq(absenceDeliveries.orgId, s.actor.orgId),
+        eq(absenceDeliveries.caseId, caseId),
+        eq(absenceDeliveries.outcome, 'returned'),
+      ),
+    );
+  const returned = new Set(back.map((x) => x.dispatchId));
   return notices
     .map((n) => {
-      const first = sent.find((x) => x.noticeId === n.id);
+      // A post that came back and was sent again is quoted by the day it went again.
+      const of = sent.filter((x) => x.noticeId === n.id);
+      const first = of.find((x) => !returned.has(x.id)) ?? of[0];
       return first ? `notice ${n.step} of ${longDate(first.sentOn)}` : null;
     })
     .filter(Boolean)
@@ -311,7 +354,7 @@ export async function recordDispatch(
   s: ScopedSession,
   raw: z.input<typeof dispatchInput>,
   deps: DocumentDeps = {},
-): Promise<{ replyDueOn: string | null }> {
+): Promise<{ replyDueOn: string | null; emailQueued?: number }> {
   const input = dispatchInput.parse(raw);
   const userId = requireUser(s);
   const [found] = await trustedSession(s)
@@ -356,6 +399,19 @@ export async function recordDispatch(
     counts && !waitsForDelivery
       ? (notice.replyDueOn ?? replyDueOn(input.sentOn, step.replyDays))
       : null;
+  // The e-mail is queued first, so that what is recorded is what happened.
+  const queued = counts
+    ? null
+    : ((
+        await notifyQuietly(
+          s,
+          absenceNotify.byEmail,
+          [login],
+          {},
+          '/staff/me/exit',
+          login ? new Map([[login, input.address]]) : undefined,
+        )
+      )?.queued ?? 0);
   await trustedSession(s)
     .tx.insert(absenceDispatches)
     .values({
@@ -370,6 +426,7 @@ export async function recordDispatch(
       witness,
       proofDocumentId: proof?.documentId ?? null,
       proofVersionId: proof?.versionId ?? null,
+      queuedCount: queued,
       createdBy: userId,
     });
   if (due && !notice.replyDueOn)
@@ -377,25 +434,23 @@ export async function recordDispatch(
       .tx.update(absenceNotices)
       .set({ replyDueOn: due })
       .where(eq(absenceNotices.id, notice.id));
-  await absenceEvent(s, row, counts ? 'notice_sent' : 'notice_email_queued', {
+  const happened = counts
+    ? 'notice_sent'
+    : queued
+      ? 'notice_email_queued'
+      : 'notice_email_not_sent';
+  await absenceEvent(s, row, happened, {
     comment: String(notice.step),
     documentId: proof?.documentId ?? null,
   });
   await s.audit({
-    action: counts ? 'offboarding.absence.notice_sent' : 'offboarding.absence.notice_queued',
+    action: `offboarding.absence.${happened}`,
     entityType: ABSENCE_AUDIT,
     entityId: row.id,
     after: { step: notice.step, channel: input.channel, sentOn: input.sentOn, replyDueOn: due },
   });
-  await notifyQuietly(
-    s,
-    counts ? absenceNotify.sent : absenceNotify.byEmail,
-    [login],
-    {},
-    '/staff/me/exit',
-    counts || !login ? undefined : new Map([[login, input.address]]),
-  );
-  return { replyDueOn: due };
+  if (counts) await notifyQuietly(s, absenceNotify.sent, [login], {}, '/staff/me/exit');
+  return { replyDueOn: due, ...(queued === null ? {} : { emailQueued: queued }) };
 }
 
 const replyText = z.string().trim().min(3).max(4000);

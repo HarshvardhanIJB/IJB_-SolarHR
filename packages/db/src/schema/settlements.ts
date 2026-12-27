@@ -84,6 +84,12 @@ export const settlements = pgTable(
     lastWorkingDay: date('last_working_day').notNull(),
     noticeRequiredDays: integer('notice_required_days').notNull().default(0),
     noticeServedDays: integer('notice_served_days').notNull().default(0),
+    /** Days counted served at the exit's approval and found absent since: the approver decides them. */
+    noticeExtraDays: integer('notice_extra_days').notNull().default(0),
+    noticeExtraDecision: text('notice_extra_decision').$type<'recover' | 'waive'>(),
+    noticeExtraReason: text('notice_extra_reason'),
+    noticeExtraBy: uuid('notice_extra_by'),
+    noticeExtraAt: timestamp('notice_extra_at', { withTimezone: true }),
     fixedTerm: boolean('fixed_term').notNull().default(false),
     /** Pay by this date (wage_payment pack), and the rule that set it. */
     dueOn: date('due_on'),

@@ -24,9 +24,15 @@ import { offboardingPermissions as p } from '../permissions';
 import { monthOf, noticeProgress } from '../pure/absence';
 import { addDays, monthEnd } from '../pure/dates';
 import { isOwnResignation } from '../pure/stages';
-import { isSentBack } from './outcomes';
 import { payChoicesOf } from './pay';
-import { absenceResource, absenceRow, absentDays, noticesOf, repliesOf } from './shared';
+import {
+  absenceResource,
+  absenceRow,
+  absentDays,
+  noticesOf,
+  repliesOf,
+  isSentBack,
+} from './shared';
 
 /*
  * Reading cases. HR sees the whole case as one dated trail; the person sees only the notices sent to
@@ -109,9 +115,12 @@ export interface DispatchView {
   id: string;
   channel: string;
   sentOn: string;
-  address: string;
+  /** Null when the sealed address cannot be opened. */
+  address: string | null;
   trackingNumber: string | null;
   witness: string | null;
+  /** E-mail only: whether anything was queued. */
+  queued: boolean | null;
   proofDocumentId: string | null;
   /** The version filed when it was recorded, which is the one shown. */
   proofVersionId: string | null;
@@ -130,6 +139,8 @@ export interface NoticeView {
   step: number;
   template: string;
   status: string;
+  /** Why the letter could not be made: a code, never a message. */
+  failureReason: string | null;
   documentId: string | null;
   versionId: string | null;
   madeOn: string | null;
@@ -142,6 +153,7 @@ export interface ReplyView {
   receivedOn: string;
   way: string;
   text: string;
+  unreadable: boolean;
   documentId: string | null;
   versionId: string | null;
   changed: boolean;
@@ -211,6 +223,24 @@ export interface AbsenceView {
   };
 }
 
+/**
+ * One sealed value opened on its own: one that cannot be is said as such (and logged), and never
+ * blanks the rest of the case.
+ */
+async function opened(
+  s: ScopedSession,
+  seal: string,
+  value: string,
+  id: string,
+): Promise<string | null> {
+  try {
+    return await unsealJson<string>(s, seal, value);
+  } catch (error) {
+    console.warn(`[offboarding] sealed value of ${id} not opened: ${(error as Error).name}`);
+    return null;
+  }
+}
+
 /** Which of these documents now has a later version than the one pinned. */
 async function replaced(
   s: ScopedSession,
@@ -257,9 +287,10 @@ async function noticeViews(s: ScopedSession, row: AbsenceCaseRow): Promise<Notic
         id: d.id,
         channel: d.channel,
         sentOn: d.sentOn,
-        address: await unsealJson<string>(s, ABSENCE_ADDRESS_SEAL, d.addressEnc),
+        address: await opened(s, ABSENCE_ADDRESS_SEAL, d.addressEnc, d.id),
         trackingNumber: d.trackingNumber,
         witness: d.witness,
+        queued: d.channel === 'email' ? (d.queuedCount ?? 0) > 0 : null,
         proofDocumentId: d.proofDocumentId,
         proofVersionId: d.proofVersionId,
         proofChanged: !!d.proofVersionId && changed.has(d.proofVersionId),
@@ -272,6 +303,7 @@ async function noticeViews(s: ScopedSession, row: AbsenceCaseRow): Promise<Notic
       step: n.step,
       template: n.template,
       status: n.status,
+      failureReason: n.failureReason,
       documentId: n.documentId,
       versionId: n.versionId,
       madeOn: n.madeOn,
@@ -286,16 +318,19 @@ async function replyViews(s: ScopedSession, caseId: string): Promise<ReplyView[]
   const replies = await repliesOf(s, caseId);
   const changed = await replaced(s, replies);
   const out: ReplyView[] = [];
-  for (const r of replies)
+  for (const r of replies) {
+    const text = await opened(s, ABSENCE_REPLY_SEAL, r.textEnc, r.id);
     out.push({
       id: r.id,
       receivedOn: r.receivedOn,
       way: r.way,
-      text: await unsealJson<string>(s, ABSENCE_REPLY_SEAL, r.textEnc),
+      text: text ?? '',
+      unreadable: text === null,
       documentId: r.documentId,
       versionId: r.versionId,
       changed: !!r.versionId && changed.has(r.versionId),
     });
+  }
   return out;
 }
 
@@ -324,7 +359,11 @@ async function trailOf(
   return events.map((e) => {
     const detail: Record<string, string> = {};
     let on: string | null = null;
-    if (e.action === 'notice_sent' || e.action === 'notice_email_queued') {
+    if (
+      e.action === 'notice_sent' ||
+      e.action === 'notice_email_queued' ||
+      e.action === 'notice_email_not_sent'
+    ) {
       const counts = e.action === 'notice_sent';
       const key = `${e.comment}:${counts}`;
       const index = taken.get(key) ?? 0;
@@ -335,7 +374,7 @@ async function trailOf(
       if (d) {
         on = d.sentOn;
         detail['channel'] = d.channel;
-        detail['address'] = d.address;
+        if (d.address) detail['address'] = d.address;
         if (d.trackingNumber) detail['tracking'] = d.trackingNumber;
         if (d.witness) detail['witness'] = d.witness;
         if (counts && notice?.replyDueOn) detail['replyDueOn'] = notice.replyDueOn;
@@ -475,7 +514,7 @@ export async function getAbsenceCase(s: ScopedSession, caseId: string): Promise<
       decide: open && can(s, p['offboarding.absence.decide']),
       approve:
         row.stage === 'deciding' && !returnSentBack && can(s, p['offboarding.absence.approve']),
-      resubmit: returnSentBack && row.proposedBy === s.actor.userId,
+      resubmit: returnSentBack && can(s, p['offboarding.absence.decide']),
       askPay: (open || row.stage === 'deciding') && can(s, p['offboarding.absence.decide']),
       approvePay: can(s, p['offboarding.absence.approve']),
       lossOfPay: can(s, 'leave.lop.manage'),
@@ -517,7 +556,11 @@ export async function myAbsence(s: ScopedSession): Promise<MyAbsence[]> {
               step: n.step,
               documentId: n.documentId,
               versionId: n.versionId,
-              sentOn: n.dispatches.find((d) => d.counts)?.sentOn ?? n.dispatches[0]!.sentOn,
+              sentOn: (
+                n.dispatches.find((d) => d.counts && d.delivery?.outcome !== 'returned') ??
+                n.dispatches.find((d) => d.counts) ??
+                n.dispatches[0]!
+              ).sentOn,
               replyDueOn: n.replyDueOn,
             },
           ]

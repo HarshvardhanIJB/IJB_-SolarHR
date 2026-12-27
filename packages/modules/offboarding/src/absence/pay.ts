@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { and, asc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, eq } from '@solarhr/db/orm';
 import {
   absencePayChoices,
   payrollRunPeople,
@@ -32,7 +32,15 @@ import { can, delegated, orgToday, require_, requireUser, trustedSession } from 
 import { offboardingPermissions as p } from '../permissions';
 import { monthOf } from '../pure/absence';
 import { addDays, monthEnd } from '../pure/dates';
-import { absenceEvent, absenceResource, absenceRow, absentDays, actOn } from './shared';
+import {
+  absenceEvent,
+  absenceResource,
+  absenceRow,
+  absentDays,
+  actOn,
+  isSentBack,
+  requireKnownDays,
+} from './shared';
 
 /*
  * How a person who has stopped coming is paid while their case is open: HR asks, for a pay month, to
@@ -50,10 +58,25 @@ export const payChoiceInput = z.object({
   reason: z.string().trim().min(5).max(300),
 });
 
-/** True when a locked or paid run of the month holds a row for the person, left out or not. */
-async function monthLocked(s: ScopedSession, personId: string, month: string): Promise<boolean> {
-  const [found] = await trustedSession(s)
-    .tx.select({ id: payrollRunPeople.id })
+/**
+ * True when a locked or paid run of the month actually pays the person for it. An off-cycle run
+ * dated in the month, and a run they were left out of, decide nothing about the month's salary.
+ * With `lock`, the month's runs are held until the caller commits: a run being locked at the same
+ * moment is seen as locked, or sees the choice.
+ */
+async function monthLocked(
+  s: ScopedSession,
+  personId: string,
+  month: string,
+  options: { lock?: boolean } = {},
+): Promise<boolean> {
+  const q = trustedSession(s)
+    .tx.select({
+      status: payrollRuns.status,
+      kind: payrollRuns.kind,
+      state: payrollRunPeople.state,
+      mode: payrollRunPeople.mode,
+    })
     .from(payrollRunPeople)
     .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
     .where(
@@ -61,12 +84,23 @@ async function monthLocked(s: ScopedSession, personId: string, month: string): P
         eq(payrollRunPeople.orgId, s.actor.orgId),
         eq(payrollRunPeople.personId, personId),
         eq(payrollRuns.periodFrom, month),
-        inArray(payrollRuns.status, ['locked', 'paid']),
       ),
-    )
-    .limit(1);
-  return !!found;
+    );
+  const rows = options.lock ? await q.for('update', { of: payrollRuns }) : await q;
+  return rows.some(
+    (r) =>
+      (r.status === 'locked' || r.status === 'paid') &&
+      r.kind !== 'off_cycle' &&
+      r.mode === 'full' &&
+      r.state !== 'excluded',
+  );
 }
+
+/** The last day of a pay month that has passed: what a choice for it is decided on. */
+const passedBy = (month: string, today: string): string => {
+  const yesterday = addDays(today, -1);
+  return monthEnd(month) < yesterday ? monthEnd(month) : yesterday;
+};
 
 export async function chooseAbsencePay(
   s: ScopedSession,
@@ -89,6 +123,7 @@ export async function chooseAbsencePay(
   }
   if (await monthLocked(s, row.personId, month))
     throw new ConflictError('errors.offboarding.payMonthLocked');
+  await requireKnownDays(s, row.personId, row.absentFrom, passedBy(month, today));
   const [waiting] = await trustedSession(s)
     .tx.select({ id: absencePayChoices.id })
     .from(absencePayChoices)
@@ -185,17 +220,31 @@ export async function decideAbsencePay(
   else await rejectRequest(s, choice.approvalRequestId, { comment });
 }
 
-/** Whoever asked takes it back (to ask again, also after it was sent back). */
+/**
+ * Whoever asked takes it back; once sent back, anyone who manages the case may, to ask again.
+ */
 export async function withdrawAbsencePay(
   s: ScopedSession,
   input: { choiceId: string },
 ): Promise<void> {
-  requireUser(s);
+  const userId = requireUser(s);
   require_(s, p['offboarding.absence.decide']);
   const choice = await choiceRow(s, input.choiceId);
+  // In scope of the case, and never on a case about themself.
+  const row = await actOn(s, choice.caseId, p['offboarding.absence.decide']);
   if (choice.status !== 'pending' || !choice.approvalRequestId)
     throw new ConflictError('errors.offboarding.notPending');
-  await withdrawRequest(s, choice.approvalRequestId);
+  if (choice.chosenBy === userId) {
+    await withdrawRequest(s, choice.approvalRequestId);
+    return;
+  }
+  if (!(await isSentBack(s, choice.approvalRequestId)))
+    throw new ConflictError('errors.offboarding.notYourRequest');
+  await withdrawRequestAsSystem(trustedSession(s), choice.approvalRequestId, {
+    comment: 'Taken back by HR after it was sent back.',
+    causedBy: { entityType: ABSENCE_AUDIT, entityId: row.id },
+    closedBy: 'hr',
+  });
 }
 
 /** A case closed: nothing about it is left waiting. */
@@ -222,8 +271,10 @@ async function approved(context: ApprovalOutcomeContext): Promise<void> {
   const row = await absenceRow(trusted, choice.caseId, { lock: true });
   if (row.stage !== 'open' && row.stage !== 'deciding')
     throw new ConflictError('errors.offboarding.absenceNotOpen');
-  if (await monthLocked(trusted, row.personId, choice.month))
+  if (await monthLocked(trusted, row.personId, choice.month, { lock: true }))
     throw new ConflictError('errors.offboarding.payMonthLocked');
+  const today = await orgToday(session.tx, session.actor.orgId);
+  await requireKnownDays(trusted, row.personId, row.absentFrom, passedBy(choice.month, today));
   await trusted.tx
     .update(absencePayChoices)
     .set({ status: 'superseded' })
@@ -241,9 +292,7 @@ async function approved(context: ApprovalOutcomeContext): Promise<void> {
 
   let recorded = 0;
   if (choice.choice === 'pay_worked') {
-    const today = await orgToday(session.tx, session.actor.orgId);
-    const yesterday = addDays(today, -1);
-    const to = monthEnd(choice.month) < yesterday ? monthEnd(choice.month) : yesterday;
+    const to = passedBy(choice.month, today);
     // Asked by someone who may record loss of pay and agreed by a second person.
     const recorder = delegated(session, ['leave.lop.manage']);
     for (const day of await absentDays(session, row.personId, row.absentFrom, to)) {

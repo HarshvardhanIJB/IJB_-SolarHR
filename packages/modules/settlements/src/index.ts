@@ -30,6 +30,7 @@ export {
   reopenSettlement,
   removeRecovery,
   sendBackSettlement,
+  waiveNoticeDays,
   sendForVerification,
   setHold,
   settlementCandidates,

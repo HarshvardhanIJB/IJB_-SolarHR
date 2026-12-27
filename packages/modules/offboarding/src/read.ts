@@ -24,7 +24,7 @@ import {
   lateAssetRecoveries,
   type DeadlineState,
 } from '@solarhr/module-settlements';
-import { exitAbsence, type ExitAbsence } from './absence/approval-view';
+import { countedForExit, exitAbsence, type ExitAbsence } from './absence/approval-view';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
 import { reopenedState } from './reinstate';
@@ -445,6 +445,8 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     release: row.release as Release,
     unserved: row.noticeUnserved,
   });
+  // A resignation during an absence: the card says what the settlement will count.
+  const counted = await countedForExit(s, row);
   let detail: Awaited<ReturnType<typeof getRequestDetail>> | null = null;
   if (row.approvalRequestId)
     detail = await getRequestDetail(s, row.approvalRequestId).catch(() => null);
@@ -532,8 +534,13 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       ends: notice.noticeEnds,
       lastDay,
       approved: row.approvedLastDay !== null && approvedish,
-      servedDays: notice.servedDays,
-      shortfallDays: notice.shortfallDays,
+      servedDays: counted ?? notice.servedDays,
+      shortfallDays:
+        counted === null
+          ? notice.shortfallDays
+          : row.release === 'waiver'
+            ? 0
+            : Math.max(0, row.noticeRequiredDays - counted),
     },
     release:
       row.release === 'none'

@@ -45,9 +45,7 @@ export async function registerOffboardingJobs(
       }
       const notices = await runAbsenceNotices(deps.db, { renderer, now: deps.now });
       if (notices.ready || notices.failed) {
-        console.info(
-          `[worker] absence notices ready=${notices.ready} waiting=${notices.waiting} failed=${notices.failed}`,
-        );
+        console.info(`[worker] absence notices ready=${notices.ready} failed=${notices.failed}`);
       }
       return result;
     });

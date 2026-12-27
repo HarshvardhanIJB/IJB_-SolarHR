@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { and, eq, inArray } from '@solarhr/db/orm';
 import {
   absenceCases,
-  approvalRequests,
   users,
   ABSENCE_LIVE_STAGES,
   type AbsenceCaseRow,
@@ -24,7 +23,6 @@ import {
   type ApprovalOutcomeContext,
 } from '@solarhr/core';
 import { refuseOwnDecision } from '@solarhr/module-people';
-import { attendedNotice } from '@solarhr/module-settlements';
 import { ABSENCE_AUDIT, ABSENCE_RETURN_ENTITY } from '../constants';
 import { orgToday, require_, requireUser, trustedSession } from '../context';
 import { raiseAbsenceExit } from '../cases';
@@ -40,7 +38,9 @@ import {
   absenceRow,
   absentDays,
   actOn,
+  countedServed,
   fileRecord,
+  isSentBack,
   leaveAsked,
   noticesOf,
   repliesOf,
@@ -112,6 +112,8 @@ async function requireDaysDecided(
 ): Promise<void> {
   const to = addDays(returnedOn, -1);
   const days = await absentDays(s, row.personId, row.absentFrom, to);
+  if (days.some((d) => d.state === 'unknown'))
+    throw new ConflictError('errors.offboarding.daysUnknown');
   if (days.some((d) => d.state === 'undecided'))
     throw new ConflictError('errors.offboarding.daysUndecided');
   const asked = await leaveAsked(s, row.personId, row.absentFrom, to);
@@ -143,25 +145,28 @@ export async function decideReturn(
 
 export const resubmitReturnInput = z.object({ caseId: z.uuid(), returnedOn: date, note });
 
-/** A return that was sent back is amended and sent again on the same request. */
+/**
+ * A return that was sent back is amended and sent again: on the same request by whoever proposed
+ * it, or, by anyone else who manages the case, as their own proposal in its place.
+ */
 export async function resubmitReturn(
   s: ScopedSession,
   raw: z.input<typeof resubmitReturnInput>,
 ): Promise<void> {
   const input = resubmitReturnInput.parse(raw);
-  requireUser(s);
-  const row = await actOn(s, input.caseId, p['offboarding.absence.decide']);
-  if (row.stage !== 'deciding' || row.outcome !== 'returned' || !row.approvalRequestId)
-    throw new ConflictError('errors.offboarding.notSentBack');
-  if (!(await isSentBack(s, row.approvalRequestId)))
-    throw new ConflictError('errors.offboarding.notSentBack');
+  const userId = requireUser(s);
+  const row = await sentBackReturn(s, input.caseId);
+  if (row.proposedBy !== userId) {
+    await closeSentBack(s, row);
+    await proposeReturn(s, input);
+    return;
+  }
   const today = await orgToday(s.tx, s.actor.orgId);
   if (input.returnedOn > today || input.returnedOn < row.absentFrom)
     throw new ValidationError('errors.offboarding.badReturnDate');
   await requireDaysDecided(s, row, input.returnedOn);
   await updateAbsence(s, row, { outcomeOn: input.returnedOn, note: input.note?.trim() || null });
-  // Only its maker may send it again; the engine refuses anyone else.
-  await resubmitRequest(s, row.approvalRequestId, {
+  await resubmitRequest(s, row.approvalRequestId!, {
     facts: {
       subjectId: row.personId,
       legalEntityId: row.legalEntityId,
@@ -177,12 +182,41 @@ export async function resubmitReturn(
   });
 }
 
-export async function isSentBack(s: ScopedSession, requestId: string): Promise<boolean> {
-  const [request] = await trustedSession(s)
-    .tx.select({ status: approvalRequests.status })
-    .from(approvalRequests)
-    .where(and(eq(approvalRequests.orgId, s.actor.orgId), eq(approvalRequests.id, requestId)));
-  return request?.status === 'sent_back';
+/** The case, locked, whose return the approver sent back, for someone who manages it. */
+async function sentBackReturn(s: ScopedSession, caseId: string): Promise<AbsenceCaseRow> {
+  const row = await actOn(s, caseId, p['offboarding.absence.decide']);
+  if (
+    row.stage !== 'deciding' ||
+    row.outcome !== 'returned' ||
+    !row.approvalRequestId ||
+    !(await isSentBack(s, row.approvalRequestId))
+  )
+    throw new ConflictError('errors.offboarding.notSentBack');
+  return row;
+}
+
+/** Closes a sent-back request for whoever manages the case now: the case is open again. */
+async function closeSentBack(s: ScopedSession, row: AbsenceCaseRow): Promise<void> {
+  await withdrawRequestAsSystem(trustedSession(s), row.approvalRequestId!, {
+    comment: 'Taken back by HR after it was sent back.',
+    causedBy: { entityType: ABSENCE_AUDIT, entityId: row.id },
+    closedBy: 'hr',
+  });
+  await s.audit({
+    action: 'offboarding.absence.return_withdrawn',
+    entityType: ABSENCE_AUDIT,
+    entityId: row.id,
+    after: { outcome: row.outcome },
+  });
+}
+
+/** A sent-back return is dropped: by whoever manages the case, not only whoever proposed it. */
+export async function withdrawReturnProposal(
+  s: ScopedSession,
+  input: { caseId: string },
+): Promise<void> {
+  requireUser(s);
+  await closeSentBack(s, await sentBackReturn(s, input.caseId));
 }
 
 /** The written record of a decision, in the person's file for HR. */
@@ -348,6 +382,8 @@ export async function proposeAbsenceExit(
   const why = input.lastDayReason?.trim() || null;
   if (!theirs) {
     if (!lastDay || lastDay > today) throw new ValidationError('errors.offboarding.lastDayNeeded');
+    // Services cannot be said to have ended before a day the person attended.
+    if (lastDay < row.lastAttendedOn) throw new ValidationError('errors.offboarding.lastDayEarly');
     if (lastDay !== row.lastAttendedOn && (why?.length ?? 0) < 3)
       throw new ValidationError('errors.offboarding.lastDayReason');
   }
@@ -365,13 +401,11 @@ export async function proposeAbsenceExit(
       noticeByAttendance: true,
       ...(approved
         ? {
-            noticeServedAtApproval: (
-              await attendedNotice(s, {
-                personId: theirs.personId,
-                from: theirs.noticeStart,
-                to: theirs.approvedLastDay!,
-              })
-            ).served,
+            noticeServedAtApproval: await countedServed(s, {
+              personId: theirs.personId,
+              from: theirs.noticeStart,
+              to: theirs.approvedLastDay!,
+            }),
           }
         : {}),
     });

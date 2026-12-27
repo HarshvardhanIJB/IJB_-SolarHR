@@ -11,7 +11,7 @@ import {
   users,
 } from '@solarhr/db';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
-import { absenceFindings, owedAfterReturn, type AbsenceCheckKey } from './absence-checks';
+import { absenceFindings, owedDays, type AbsenceCheckKey } from './absence-checks';
 import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
@@ -70,7 +70,7 @@ export type CheckKey =
   | 'tax_nil_months'
   // Absent without notice: how this month is paid, as approved.
   | AbsenceCheckKey
-  // Back from an absence: days worked in a month that was run without them.
+  // After an absence: days worked in a month that was run without them, still unpaid.
   | 'absence_owed';
 
 export type CheckLink =
@@ -185,7 +185,9 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       out({
         key,
         severity: draft ? 'blocking' : 'info',
-        items: mine.map((a) => item(a.personId, names)),
+        items: mine.map((a) =>
+          item(a.personId, names, a.days ? `No attendance record: ${a.days.join(', ')}` : null),
+        ),
         count: 0,
         link: {
           kind: 'absence',
@@ -193,7 +195,7 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
         },
       });
     }
-    const owed = await owedAfterReturn(s, run, rows);
+    const owed = await owedDays(s, run, rows);
     const monthWords = new Intl.DateTimeFormat('en-IN', {
       month: 'long',
       year: 'numeric',

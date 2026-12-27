@@ -107,8 +107,14 @@ export interface AbsenceCandidate {
   workingDays: number;
 }
 
-/** People the absence alert named who are still away long enough and have no open case. */
-export async function absenceCandidates(s: ScopedSession): Promise<AbsenceCandidate[]> {
+/**
+ * People the absence alert named who are still away long enough and have no open case. No policy to
+ * judge "long enough" by is a stated answer, never "nobody is absent"; any other failure is an
+ * error.
+ */
+export async function absenceCandidates(
+  s: ScopedSession,
+): Promise<{ noPolicy: boolean; rows: AbsenceCandidate[] }> {
   if (!can(s, p['offboarding.absence.open'])) throw new AccessDeniedError();
   const t = trustedSession(s);
   const today = await orgToday(s.tx, s.actor.orgId);
@@ -128,13 +134,14 @@ export async function absenceCandidates(s: ScopedSession): Promise<AbsenceCandid
       ),
     )
     .orderBy(desc(leaveAbsenceAlerts.toDate));
-  if (alerts.length === 0) return [];
   let policy;
   try {
     policy = await absencePolicyOn(s, today);
-  } catch {
-    return [];
+  } catch (error) {
+    if ((error as { code?: string }).code !== 'errors.offboarding.noAbsencePolicy') throw error;
+    return { noPolicy: true, rows: [] };
   }
+  if (alerts.length === 0) return { noPolicy: false, rows: [] };
   const open = await t.tx
     .select({ personId: absenceCases.personId })
     .from(absenceCases)
@@ -167,5 +174,5 @@ export async function absenceCandidates(s: ScopedSession): Promise<AbsenceCandid
       workingDays: spell.workingDays,
     });
   }
-  return out;
+  return { noPolicy: false, rows: out };
 }

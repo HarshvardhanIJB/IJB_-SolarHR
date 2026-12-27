@@ -29,9 +29,11 @@ import {
   resubmitReturn,
   resubmitReturnInput,
   withdrawAbsencePay,
+  withdrawReturnProposal,
   recordReplyInput,
   replyToAbsence,
   requestAbsenceUpload,
+  retryNotice,
   uploadInput,
   changeInput,
   clearTypedExitDate,
@@ -129,6 +131,12 @@ const absence = router({
   dispatch: authedProcedure
     .input(dispatchInput)
     .mutation(({ ctx, input }) => ctx.scope((s) => recordDispatch(s, input))),
+  retryNotice: authedProcedure
+    .input(z.object({ noticeId: id }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => retryNotice(s, input));
+      return ok;
+    }),
   delivery: authedProcedure.input(deliveryInput).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => recordDelivery(s, input));
     return ok;
@@ -139,6 +147,10 @@ const absence = router({
   }),
   proposeReturn: authedProcedure.input(proposeReturnInput).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => proposeReturn(s, input));
+    return ok;
+  }),
+  withdrawReturn: authedProcedure.input(caseId).mutation(async ({ ctx, input }) => {
+    await ctx.scope((s) => withdrawReturnProposal(s, input));
     return ok;
   }),
   resubmitReturn: authedProcedure.input(resubmitReturnInput).mutation(async ({ ctx, input }) => {

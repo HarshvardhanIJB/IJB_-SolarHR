@@ -4,6 +4,7 @@ import {
   absenceEvents,
   absenceNotices,
   absenceReplies,
+  approvalRequests,
   attendancePunches,
   leaveRequests,
   orgs,
@@ -20,7 +21,8 @@ import {
 } from '@solarhr/core';
 import { storeDocument, type DocumentDeps } from '@solarhr/core/documents';
 import { dailyRecords } from '@solarhr/module-attendance';
-import { lossOfPay } from '@solarhr/module-leave';
+import { lossOfPay, unrecordedDays } from '@solarhr/module-leave';
+import { attendedNotice } from '@solarhr/module-settlements';
 import { ABSENCE_AUDIT, ABSENCE_DOCUMENT_TYPE } from '../constants';
 import { can, delegated, trustedSession } from '../context';
 import { offboardingPermissions as p } from '../permissions';
@@ -194,6 +196,8 @@ export async function requireStillAway(
   today: string,
 ): Promise<void> {
   const t = trustedSession(s);
+  // Not seen is not the same as nothing on record.
+  await requireKnownDays(s, personId, absentFrom, addDays(today, -1));
   const records = await dailyRecords(t, {
     personIds: [personId],
     from: absentFrom < addDays(today, -365) ? addDays(today, -365) : absentFrom,
@@ -272,11 +276,35 @@ export async function spellDays(
   }));
 }
 
-export type DayState = 'loss_of_pay' | 'leave' | 'leave_pending' | 'undecided';
+/**
+ * Refused while a passed working day of the range has no attendance record: nothing is decided on a
+ * guess about whether they came. The case and the exit name the days.
+ */
+export async function requireKnownDays(
+  s: ScopedSession,
+  personId: string,
+  from: string,
+  to: string,
+): Promise<void> {
+  if ((await unrecordedDays(trustedSession(s), personId, from, to)).length > 0)
+    throw new ConflictError('errors.offboarding.daysUnknown');
+}
+
+/** The notice counted as served so far, where every passed day of the period says something. */
+export async function countedServed(
+  s: ScopedSession,
+  input: { personId: string; from: string; to: string },
+): Promise<number> {
+  const counted = await attendedNotice(s, input);
+  if (counted.unknown.length > 0) throw new ConflictError('errors.offboarding.daysUnknown');
+  return counted.served;
+}
+
+export type DayState = 'loss_of_pay' | 'leave' | 'leave_pending' | 'undecided' | 'unknown';
 
 /**
  * The absent days of a range and what has been decided about each: loss of pay recorded, approved
- * leave, leave still waiting, or nothing yet.
+ * leave, leave still waiting, or nothing yet. A working day with no record is listed as unknown.
  */
 export async function absentDays(
   s: ScopedSession,
@@ -288,14 +316,18 @@ export async function absentDays(
   const t = trustedSession(s);
   const records = await dailyRecords(t, { personIds: [personId], from, to });
   const absent = records.filter((r) => r.status === 'absent').map((r) => r.workDate);
-  if (absent.length === 0) return [];
+  const unknown = (await unrecordedDays(t, personId, from, to)).map((date) => ({
+    date,
+    state: 'unknown' as const,
+  }));
+  if (absent.length === 0) return unknown;
   const asked = await leaveAsked(s, personId, from, to);
   const register = await lossOfPay(t, { from, to, personIds: [personId] });
   const lost = new Map<string, number>();
   for (const d of register.days) lost.set(d.workDate, (lost.get(d.workDate) ?? 0) + d.milliDays);
   for (const r of register.reversalsOfDays)
     lost.set(r.originalWorkDate, (lost.get(r.originalWorkDate) ?? 0) - r.milliDays);
-  return absent.map((date) => {
+  const decided = absent.map((date) => {
     const leave = asked.find((l) => l.from <= date && l.to >= date);
     // Unpaid leave records loss of pay too: the leave is what was decided.
     const state: DayState =
@@ -308,6 +340,7 @@ export async function absentDays(
             : 'undecided';
     return { date, state };
   });
+  return [...decided, ...unknown].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** Notices of a case in step order. */
@@ -325,4 +358,12 @@ export async function repliesOf(s: ScopedSession, caseId: string) {
     .from(absenceReplies)
     .where(and(eq(absenceReplies.orgId, s.actor.orgId), eq(absenceReplies.caseId, caseId)))
     .orderBy(asc(absenceReplies.createdAt));
+}
+
+export async function isSentBack(s: ScopedSession, requestId: string): Promise<boolean> {
+  const [request] = await trustedSession(s)
+    .tx.select({ status: approvalRequests.status })
+    .from(approvalRequests)
+    .where(and(eq(approvalRequests.orgId, s.actor.orgId), eq(approvalRequests.id, requestId)));
+  return request?.status === 'sent_back';
 }

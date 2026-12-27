@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, or, gte, lte } from '@solarhr/db/orm';
+import { and, eq, gt, inArray, or, gte, lte } from '@solarhr/db/orm';
 import {
   absenceCases,
   bonusRunPeople,
@@ -6,7 +6,7 @@ import {
   employments,
   exitCases,
   leaveRequests,
-  payrollPayGroups,
+  periodClosePeriods,
   settlementRecoveries,
   type AbsenceTerms,
   type SettlementRow,
@@ -14,10 +14,12 @@ import {
 import { DomainError, type ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { dailyRecords, holidaysFor } from '@solarhr/module-attendance';
-import { balancesFor, lossOfPay } from '@solarhr/module-leave';
+import { balancesFor, lossOfPay, personCalendar, unrecordedDays } from '@solarhr/module-leave';
 import {
   heldPayOf,
+  leftOutMonths,
   paidMonthsFrom,
+  payGroupsOfPeople,
   previewPersonPay,
   wageHistory,
   withoutSalary,
@@ -147,13 +149,125 @@ export async function attendedNotice(
         lte(leaveRequests.fromDate, input.to),
       ),
     );
+  // Where a passed day has no record, the calendar says whether it was a working day.
+  const recorded = new Set(records.map((r) => r.workDate));
+  const missing: string[] = [];
+  for (let date = input.from; date <= passed; date = addDays(date, 1))
+    if (!recorded.has(date)) missing.push(date);
+  const calendar =
+    missing.length > 0
+      ? await personCalendar(trustedSession(s), input.personId, input.from, passed)
+      : null;
   return noticeDaysServed({
     from: input.from,
     to: input.to,
     today,
     days: records.map((r) => ({ date: r.workDate, status: r.status })),
     leave,
+    off: calendar ? missing.filter((date) => calendar.isOff(date)) : [],
   });
+}
+
+const WORKED: readonly string[] = ['present', 'half_day', 'on_duty', 'on_leave'];
+
+interface LeftOutPay {
+  month: string;
+  input: PaidMonth['input'];
+  minimumWageMonthly: bigint;
+  signature: string;
+}
+
+/**
+ * The months before the leaving one that a run left the person out of while they were away, with
+ * days they worked in them and nothing paid: each as the run would have taken it, the days not
+ * worked as loss of pay. A month that cannot be worked out, or with a day nothing says anything
+ * about, is a problem of the settlement and never a month quietly left unpaid.
+ */
+async function leftOutPay(
+  s: ScopedSession,
+  book: RuleBook,
+  row: { personId: string; employmentId: string; payGroupId: string | null },
+  lwd: string,
+  problems: string[],
+  warnings: string[],
+): Promise<LeftOutPay[]> {
+  if (!row.payGroupId) return [];
+  const t = trustedSession(s);
+  const cases = await t.tx
+    .select({ from: absenceCases.lastAttendedOn })
+    .from(absenceCases)
+    .where(
+      and(eq(absenceCases.orgId, s.actor.orgId), eq(absenceCases.employmentId, row.employmentId)),
+    );
+  if (cases.length === 0) return [];
+  const months = await leftOutMonths(t, {
+    personId: row.personId,
+    from: monthStart(cases.map((c) => c.from).sort()[0]!),
+    before: monthStart(lwd),
+  });
+  const attendance = delegated(s, ['attendance.record.read']);
+  const out: LeftOutPay[] = [];
+  for (const month of months) {
+    const preview = await previewPersonPay(s, {
+      payGroupId: row.payGroupId,
+      month: month.slice(0, 7),
+      personId: row.personId,
+      skipSources: [SETTLEMENT_SOURCE, BONUS_SOURCE],
+    });
+    const [period] = preview.attendance.periodId
+      ? await t.tx
+          .select({ from: periodClosePeriods.fromDate, to: periodClosePeriods.toDate })
+          .from(periodClosePeriods)
+          .where(eq(periodClosePeriods.id, preview.attendance.periodId))
+      : [];
+    if (!preview.input || !period) {
+      problems.push('LEFT_OUT_MONTH_UNKNOWN');
+      continue;
+    }
+    const range = { personIds: [row.personId], from: period.from, to: period.to };
+    const records = await dailyRecords(attendance, range);
+    if (!records.some((r) => WORKED.includes(r.status))) continue;
+    const unknown = await unrecordedDays(attendance, row.personId, period.from, period.to);
+    if (unknown.length > 0) problems.push('LEFT_OUT_DAYS_UNKNOWN');
+    // Absent days nobody has turned into loss of pay or leave yet are not days worked.
+    const register = await lossOfPay(delegated(s, ['leave.export.read']), range);
+    const lost = new Map<string, number>();
+    for (const d of register.days) lost.set(d.workDate, (lost.get(d.workDate) ?? 0) + d.milliDays);
+    for (const r of register.reversalsOfDays)
+      lost.set(r.originalWorkDate, (lost.get(r.originalWorkDate) ?? 0) - r.milliDays);
+    const leave = await t.tx
+      .select({ from: leaveRequests.fromDate, to: leaveRequests.toDate })
+      .from(leaveRequests)
+      .where(
+        and(
+          eq(leaveRequests.orgId, s.actor.orgId),
+          eq(leaveRequests.personId, row.personId),
+          eq(leaveRequests.status, 'approved'),
+          gte(leaveRequests.toDate, period.from),
+          lte(leaveRequests.fromDate, period.to),
+        ),
+      );
+    let more = 0;
+    for (const r of records)
+      if (r.status === 'absent' && !leave.some((l) => l.from <= r.workDate && l.to >= r.workDate))
+        more += Math.max(0, 1000 - (lost.get(r.workDate) ?? 0));
+    const { time, statutory, scope } = preview.input;
+    out.push({
+      month,
+      input: {
+        ...preview.input,
+        history: [],
+        time: { ...time, lopDays: milliText(Math.round(Number(time.lopDays) * 1000) + more) },
+      },
+      minimumWageMonthly: minimumWageOf(
+        book,
+        { periodFrom: month, state: scope.state ?? null, minimumWage: statutory.minimumWage },
+        warnings,
+      ),
+      signature: preview.signature,
+    });
+  }
+  return out;
 }
 
 /**
@@ -213,6 +327,8 @@ export interface Gathered {
   warnings: string[];
   /** Recoveries taken from the asset register's approved exit clearance (no amount here). */
   assetRecoveries: AssetRecoveryRef[];
+  /** Days counted served at approval and found absent since, not yet waived. */
+  noticeExtraDays: number;
 }
 
 /**
@@ -382,18 +498,22 @@ export async function gatherFacts(
     : policy.policy;
   let notice = { requiredDays: row.noticeRequiredDays, servedDays: row.noticeServedDays };
   let servedToday: number | undefined;
+  let noticeExtraDays = 0;
   if (absence?.byAttendance) {
-    // The approved count is used. Days that were still to come counted as served then: what
-    // attendance says of them since is said here, never applied by itself.
-    servedToday = (
-      await attendedNotice(s, {
-        personId: row.personId,
-        from: absence.noticeStart,
-        to: lwd,
-      })
-    ).served;
-    const served = absence.servedAtApproval ?? servedToday;
-    if (served !== servedToday) warnings.push('NOTICE_ATTENDANCE_CHANGED');
+    // Days still to come counted as served at approval: they are counted again here. Days found
+    // absent since are recovered unless the settlement's approver waives them.
+    const counted = await attendedNotice(s, {
+      personId: row.personId,
+      from: absence.noticeStart,
+      to: lwd,
+    });
+    if (counted.unknown.length > 0) problems.push('NOTICE_DAYS_UNKNOWN');
+    servedToday = counted.served;
+    const approved = absence.servedAtApproval ?? servedToday;
+    const waivedHere = row.noticeExtraDecision === 'waive';
+    const served = waivedHere ? Math.max(approved, servedToday) : servedToday;
+    if (!absence.waived && !waivedHere) noticeExtraDays = Math.max(0, approved - servedToday);
+    if (approved !== servedToday) warnings.push('NOTICE_ATTENDANCE_CHANGED');
     notice = {
       requiredDays: absence.waived
         ? Math.min(row.noticeRequiredDays, served)
@@ -492,6 +612,9 @@ export async function gatherFacts(
   const held = heldRows
     .filter((h) => !h.releasedInRunId && h.periodFrom < monthStart(lwd))
     .map((h) => ({ periodFrom: h.periodFrom, net: h.net, rowId: h.rowId, runId: h.runId }));
+
+  // Months a run left them out of while they were away: owed however the case ended.
+  const leftOut = await leftOutPay(d, book, row, lwd, problems, warnings);
 
   // Bonus wages of the accounting year so far (the final month is added by the calculation).
   let bonusMonths: BonusMonth[] | null = null;
@@ -645,6 +768,9 @@ export async function gatherFacts(
       serviceFrom,
       gratuityPaid,
       ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
+      ...(leftOut.length > 0
+        ? { leftOut: leftOut.map((m) => [m.month, m.signature, m.input.time.lopDays]) }
+        : {}),
     }),
     leave: keyedHash(orgId, leave),
     policy: keyedHash(orgId, {
@@ -692,6 +818,14 @@ export async function gatherFacts(
         bonusMonths,
         ...(finalMonthPaid ? { finalMonthPaid } : {}),
         heldSalary: held.map((h) => ({ periodFrom: h.periodFrom, net: h.net })),
+        ...(leftOut.length > 0
+          ? {
+              leftOutMonths: leftOut.map(({ input, minimumWageMonthly }) => ({
+                input,
+                minimumWageMonthly,
+              })),
+            }
+          : {}),
         recoveries: recoveryList,
         policy: settled,
         gratuityPaid,
@@ -708,6 +842,7 @@ export async function gatherFacts(
     held,
     bonusRows,
     warnings,
+    noticeExtraDays,
     assetRecoveries,
   };
 }
@@ -759,24 +894,22 @@ export async function noticeAmount(
   s: ScopedSession,
   input: { personId: string; legalEntityId: string; lastWorkingDay: string; days: number },
 ): Promise<bigint | null> {
-  const [group] = await trustedSession(s)
-    .tx.select({ id: payrollPayGroups.id })
-    .from(payrollPayGroups)
-    .where(
-      and(
-        eq(payrollPayGroups.orgId, s.actor.orgId),
-        eq(payrollPayGroups.legalEntityId, input.legalEntityId),
-        eq(payrollPayGroups.active, true),
-      ),
-    )
-    .orderBy(asc(payrollPayGroups.code))
-    .limit(1);
-  if (!group) return null;
+  // The person's own pay group, as that month's run would take them.
+  const month = input.lastWorkingDay.slice(0, 7);
+  const last = parseDate(input.lastWorkingDay);
+  const groups = await payGroupsOfPeople(trustedSession(s), {
+    legalEntityId: input.legalEntityId,
+    periodFrom: `${month}-01`,
+    periodTo: `${month}-${String(daysInMonth(last.year, last.month)).padStart(2, '0')}`,
+    personIds: [input.personId],
+  });
+  const groupId = groups.get(input.personId)?.[0];
+  if (!groupId) return null;
   let preview: PersonPayPreview;
   try {
     preview = await previewPersonPay(delegated(s, READ_GRANTS), {
-      payGroupId: group.id,
-      month: input.lastWorkingDay.slice(0, 7),
+      payGroupId: groupId,
+      month,
       personId: input.personId,
       skipSources: [SETTLEMENT_SOURCE, BONUS_SOURCE],
     });

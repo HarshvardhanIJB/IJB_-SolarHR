@@ -51,6 +51,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'settlements.settlement.send': (c) => c.settlements.settlement.send({ id: ID }),
   'settlements.settlement.verify': (c) => c.settlements.settlement.verify({ id: ID }),
   'settlements.settlement.approve': (c) => c.settlements.settlement.approve({ id: ID }),
+  'settlements.settlement.waiveNotice': (c) =>
+    c.settlements.settlement.waiveNotice({ id: ID, reason: 'Router test' }),
   'settlements.settlement.sendBack': (c) =>
     c.settlements.settlement.sendBack({ id: ID, comment: 'Router test' }),
   'settlements.settlement.recordRecovery': (c) =>
@@ -168,6 +170,7 @@ const MAY: Record<string, string[]> = {
     ...FIGURES,
     ...OPEN,
     'settlements.settlement.approve',
+    'settlements.settlement.waiveNotice',
     'settlements.settlement.sendBack',
     ...STATEMENT,
     ...BONUS_READ,
@@ -178,6 +181,7 @@ const MAY: Record<string, string[]> = {
     ...READ,
     ...FIGURES,
     'settlements.settlement.approve',
+    'settlements.settlement.waiveNotice',
     'settlements.settlement.sendBack',
     ...STATEMENT,
     ...BONUS_READ,

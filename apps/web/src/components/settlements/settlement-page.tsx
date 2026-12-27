@@ -182,6 +182,7 @@ function Notices({ view }: { view: SettlementView }) {
   const tp = useTranslations('settlements.problem');
   const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
+  const ti = useTranslations('settlements.issue');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const recompute = trpc.settlements.settlement.recompute.useMutation({
@@ -235,6 +236,29 @@ function Notices({ view }: { view: SettlementView }) {
         // A locked run pays these figures: the settlement cannot be reopened; corrections go later.
         <div data-testid="reopen-blocked">
           <Banner tone="info" title={t('reopenBlocked')} />
+        </div>
+      )}
+      {view.noticeExtra.days > 0 && view.noticeExtra.decision !== 'waive' && (
+        <Banner tone="warning" title={t('noticeExtra', { days: view.noticeExtra.days })} />
+      )}
+      {view.noticeExtra.decision === 'waive' && (
+        <Banner
+          tone="info"
+          title={t('noticeWaivedBy', {
+            name: view.noticeExtra.by ?? '',
+            reason: view.noticeExtra.reason ?? '',
+          })}
+        />
+      )}
+      {view.issues.length > 0 && (
+        <div data-testid="issues">
+          <Banner tone="warning" title={t('issuesTitle')}>
+            <ul className="list-disc pl-5">
+              {view.issues.map((code) => (
+                <li key={code}>{ti.has(code as never) ? ti(code as never) : ti('other')}</li>
+              ))}
+            </ul>
+          </Banner>
         </div>
       )}
       {view.warnings.length > 0 && (
@@ -335,7 +359,7 @@ function LateRecoveries({ view }: { view: SettlementView }) {
   );
 }
 
-type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen';
+type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen' | 'waiveNotice';
 
 /** `reason`: the reason given to open the figures; staff download a statement only with one. */
 function Actions({ view, reason }: { view: SettlementView; reason: string | null }) {
@@ -414,16 +438,26 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         {t('verify')}
       </Button>,
     );
+  // Days found absent since the exit was approved: approving says they are recovered.
+  const extra = view.noticeExtra.days > 0 && view.noticeExtra.decision !== 'waive';
   if (view.can.approve)
     buttons.push(
       <Button
         key="approve"
         variant="primary"
         loading={approve.isPending}
-        onClick={() => approve.mutate({ id: view.id })}
+        onClick={() =>
+          approve.mutate({ id: view.id, ...(extra ? { recoverNoticeDays: true } : {}) })
+        }
         data-testid="approve"
       >
-        {t('approve')}
+        {extra ? t('approveRecover', { days: view.noticeExtra.days }) : t('approve')}
+      </Button>,
+    );
+  if (view.can.approve && extra)
+    buttons.push(
+      <Button key="waive" onClick={() => setPending('waiveNotice')} data-testid="waive-notice">
+        {t('waiveNotice')}
       </Button>,
     );
   if (view.can.sendBack)
@@ -505,6 +539,14 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
       <div className="flex flex-wrap gap-2" data-testid="actions">
         {buttons}
       </div>
+      {pending === 'waiveNotice' && (
+        <TextDialog
+          kind="waiveNotice"
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('noticeWaived'))}
+        />
+      )}
       {pending === 'sendBack' && (
         <TextDialog
           kind="sendBack"
@@ -555,7 +597,7 @@ function TextDialog({
   onClose,
   onDone,
 }: {
-  kind: 'sendBack' | 'hold' | 'cancel' | 'reopen';
+  kind: 'sendBack' | 'hold' | 'cancel' | 'reopen' | 'waiveNotice';
   id: string;
   onClose: () => void;
   onDone: () => void;
@@ -582,12 +624,18 @@ function TextDialog({
     onSuccess: onDone,
     onError: fail,
   });
-  const busy = sendBack.isPending || hold.isPending || cancel.isPending || reopen.isPending;
+  const waive = trpc.settlements.settlement.waiveNotice.useMutation({
+    onSuccess: onDone,
+    onError: fail,
+  });
+  const busy =
+    sendBack.isPending || hold.isPending || cancel.isPending || reopen.isPending || waive.isPending;
   const submit = () => {
     const value = text.trim();
     if (kind === 'sendBack') sendBack.mutate({ id, comment: value });
     else if (kind === 'hold') hold.mutate({ id, onHold: true, reason: value });
     else if (kind === 'reopen') reopen.mutate({ id, reason: value });
+    else if (kind === 'waiveNotice') waive.mutate({ id, reason: value });
     else cancel.mutate({ id, reason: value });
   };
   return (
@@ -601,7 +649,7 @@ function TextDialog({
             <Button onClick={onClose}>{t('close')}</Button>
             <Button
               variant="primary"
-              disabled={text.trim().length < 3}
+              disabled={text.trim().length < (kind === 'waiveNotice' ? 5 : 3)}
               loading={busy}
               onClick={submit}
               data-testid="dialog-confirm"
@@ -973,9 +1021,16 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
     );
   const groups: Group[] = ['final', 'settlement', 'inputs', 'statutory', 'recoveries', 'employer'];
   const net = BigInt(r.totals.net);
+  const unbalanced = r.issues.find((i) => i.code === 'PAID_MONTH_UNBALANCED');
   return (
     <div className="flex flex-col gap-6" data-testid="figures">
       {failed}
+      {unbalanced && (
+        <Banner
+          tone="negative"
+          title={t('unbalanced', { amount: money(unbalanced.params['amount'] ?? '0') })}
+        />
+      )}
       <Card padding="md" data-testid="totals">
         <CardHeader title={t('totals')} />
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">

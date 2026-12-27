@@ -33,6 +33,7 @@ import {
   requestStatement,
   sendBackBonusRun,
   sendBackSettlement,
+  waiveNoticeDays,
   sendBonusRun,
   sendForVerification,
   setHold,
@@ -182,9 +183,17 @@ const settlement = router({
       return { ok: true };
     }),
   approve: approve
-    .input(z.object({ id, comment: text(500).optional() }))
+    .input(
+      z.object({ id, comment: text(500).optional(), recoverNoticeDays: z.boolean().optional() }),
+    )
     .mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => approveSettlement(s, input));
+      return { ok: true };
+    }),
+  waiveNotice: approve
+    .input(z.object({ id, reason: text(300).min(5) }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => waiveNoticeDays(s, input));
       return { ok: true };
     }),
   sendBack: sendBackProcedure

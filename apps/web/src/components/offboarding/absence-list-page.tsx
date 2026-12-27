@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Banner,
   Badge,
   Button,
   Card,
@@ -96,6 +97,7 @@ export function AbsenceListPage() {
 
 function Open() {
   const t = useNs('offboarding.absenceList');
+  const errorText = useExitError();
   const fail = useExitFail();
   const router = useRouter();
   const [q, setQ] = useState('');
@@ -116,9 +118,11 @@ function Open() {
   return (
     <Card className="mb-6" data-testid="absence-open">
       <CardHeader title={t('openTitle')} subtitle={t('openSubtitle')} />
-      {(candidates.data?.length ?? 0) > 0 && (
+      {candidates.isError && <LoadError query={candidates} title={errorText(candidates.error)} />}
+      {candidates.data?.noPolicy && <Banner tone="warning" title={t('noPolicy')} />}
+      {(candidates.data?.rows.length ?? 0) > 0 && (
         <ul className="mb-4">
-          {candidates.data!.map((c) => (
+          {candidates.data!.rows.map((c) => (
             <Row
               key={c.personId}
               testId="absence-alert"

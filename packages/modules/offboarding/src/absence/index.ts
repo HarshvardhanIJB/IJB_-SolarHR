@@ -16,6 +16,7 @@ export {
   recordReplyInput,
   replyToAbsence,
   requestAbsenceUpload,
+  retryNotice,
   runAbsenceNotices,
   uploadInput,
   type NoticeDeps,
@@ -29,6 +30,7 @@ export {
   proposeReturnInput,
   resubmitReturn,
   resubmitReturnInput,
+  withdrawReturnProposal,
 } from './outcomes';
 export {
   caseOfPayChoice,

@@ -91,6 +91,7 @@
         "pay_changed": "Pay or contribution settings changed for {names}.",
         "source_changed": "Items from another part of payroll changed for {names}.",
         "declaration_changed": "The tax declaration changed for {names}.",
+        "absence_changed": "The absence case or the pay choice changed for {names}.",
         "people_changed": "The people in the run changed.",
         "policy_changed": "The payroll policy changed."
       }
@@ -773,6 +774,7 @@
     "blockingChecks": "Something still stops this run. Fix the checks first.",
     "stale": "Something changed since the run was calculated. Calculate again.",
     "blockedPeople": "Someone in the run cannot be calculated. Fix them, or hold or leave them out.",
+    "absenceBlocking": "An absence case still needs a decision for someone in this run. Send the run back, settle it on their case and compute again.",
     "replayDiffers": "The run could not be reproduced exactly, so it was not locked.",
     "notVerifying": "The run is not with the verifier.",
     "notApproving": "The run is not with the approver.",

@@ -95,6 +95,8 @@ export function releaseProblem(input: {
   lastDay: string;
   release: Release;
   releaseReason: string | null;
+  /** A resignation during an absence: notice may be short by attendance though not by the calendar. */
+  counted?: boolean;
 }):
   | 'lastDayBeforeNotice'
   | 'releaseNeeded'
@@ -109,7 +111,8 @@ export function releaseProblem(input: {
   const short =
     input.lastDay < noticeEnds(input.noticeStart, input.requiredDays) && input.requiredDays > 0;
   if (short && input.release === 'none') return 'releaseNeeded';
-  if (!short && input.release !== 'none') return 'releaseNotNeeded';
+  if (!short && input.release !== 'none' && !(input.counted && input.release === 'waiver'))
+    return 'releaseNotNeeded';
   if (input.release !== 'none' && (input.releaseReason?.trim().length ?? 0) < 3)
     return 'releaseReasonNeeded';
   return null;

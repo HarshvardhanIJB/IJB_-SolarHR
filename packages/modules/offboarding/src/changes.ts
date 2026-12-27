@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { and, eq } from '@solarhr/db/orm';
 import { EXIT_RELEASES, exitCaseChanges, type ExitCaseChangeRow, settlements } from '@solarhr/db';
-import { attendedNotice } from '@solarhr/module-settlements';
+import { countedServed } from './absence/shared';
 import {
   AccessDeniedError,
   changeExitAccess,
@@ -268,13 +268,11 @@ async function applyNewDate(
     // A new last day is a new notice period: its count is taken and kept at this approval.
     ...(row.noticeByAttendance
       ? {
-          noticeServedAtApproval: (
-            await attendedNotice(s, {
-              personId: row.personId,
-              from: row.noticeStart,
-              to: newDay,
-            })
-          ).served,
+          noticeServedAtApproval: await countedServed(s, {
+            personId: row.personId,
+            from: row.noticeStart,
+            to: newDay,
+          }),
         }
       : {}),
     approvedLastDay: newDay,

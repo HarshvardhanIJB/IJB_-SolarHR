@@ -387,6 +387,7 @@ export const ABSENCE_STAGES = [
 ] as const;
 export type AbsenceStage = (typeof ABSENCE_STAGES)[number];
 export const ABSENCE_LIVE_STAGES = ['open', 'deciding'] as const;
+export const ABSENCE_CLOSED_STAGES = ['returned', 'resigned', 'abandoned', 'superseded'] as const;
 export const ABSENCE_SOURCES = ['alert', 'manual'] as const;
 export const ABSENCE_OUTCOMES = ['returned', 'resigned', 'abandoned'] as const;
 export type AbsenceOutcome = (typeof ABSENCE_OUTCOMES)[number];
@@ -480,6 +481,10 @@ export const absenceCases = pgTable(
       sql`${t.outcome} is null or ${t.outcome} in (${sql.raw(list(ABSENCE_OUTCOMES))})`,
     ),
     check('absence_cases_dates_ck', sql`${t.absentFrom} > ${t.lastAttendedOn}`),
+    check(
+      'absence_cases_last_day_ck',
+      sql`${t.confirmedLastDay} is null or ${t.confirmedLastDay} >= ${t.lastAttendedOn}`,
+    ),
     orgIsolation(t.orgId),
   ],
 );
@@ -496,8 +501,9 @@ export const absenceNotices = pgTable(
     personId: personRef(),
     step: integer('step').notNull(),
     template: text('template').notNull(),
-    /** `preparing` until the worker has made the letter. */
+    /** `preparing` until the worker has made the letter; `failed`, with why, until HR tries again. */
     status: text('status').notNull().default('preparing'),
+    failureReason: text('failure_reason'),
     documentId: uuid('document_id'),
     versionId: uuid('version_id'),
     /** The day the letter was made: it cannot have been sent before. */
@@ -514,7 +520,7 @@ export const absenceNotices = pgTable(
       'absence_notices_template_ck',
       sql`${t.template} in (${sql.raw(list(ABSENCE_NOTICE_TEMPLATES))})`,
     ),
-    check('absence_notices_status_ck', sql`${t.status} in ('preparing', 'ready')`),
+    check('absence_notices_status_ck', sql`${t.status} in ('preparing', 'ready', 'failed')`),
     orgIsolation(t.orgId),
   ],
 );
@@ -539,6 +545,8 @@ export const absenceDispatches = pgTable(
     trackingNumber: text('tracking_number'),
     witness: text('witness'),
     proofDocumentId: uuid('proof_document_id'),
+    /** For the e-mail channel, how many messages were queued (none: it was not sent). */
+    queuedCount: integer('queued_count'),
     /** The file as it was when the sending was recorded. */
     proofVersionId: uuid('proof_version_id'),
     createdBy: uuid('created_by'),

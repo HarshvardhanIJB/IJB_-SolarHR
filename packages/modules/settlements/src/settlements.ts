@@ -69,6 +69,7 @@ import {
   gatherFacts,
   hasAssetClearance,
   type AssetRecoveryRef,
+  attendedNotice,
 } from './facts';
 import { releaseSettlementClaims } from './claims';
 import { employedOn } from './employed';
@@ -552,6 +553,11 @@ async function computeRow(
     recoverable: result ? result.totals.recoverable > 0n : false,
     computedAt: options.now ?? clockNow(),
     computedBy: s.actor.userId,
+    noticeExtraDays: gathered.noticeExtraDays,
+    // Figures worked again: whoever approves decides again. A waiver stands.
+    ...(row.noticeExtraDecision === 'recover'
+      ? { noticeExtraDecision: null, noticeExtraBy: null, noticeExtraAt: null }
+      : {}),
   });
   await event(s, row, 'computed');
   await s.audit({
@@ -1085,14 +1091,64 @@ export async function verifySettlement(
 /** Approves a verified settlement: its figures are fixed. Needs `settlements.settlement.approve`. */
 export async function approveSettlement(
   s: ScopedSession,
-  input: { id: string; comment?: string | undefined },
+  input: { id: string; comment?: string | undefined; recoverNoticeDays?: boolean | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.approve']);
   const row = await lockBehindRequests(s, input.id, p['settlements.settlement.approve']);
   if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
   refuse('approve', s, row);
+  if (row.noticeExtraDays > 0 && input.recoverNoticeDays) {
+    await update(s, row, {
+      noticeExtraDecision: 'recover',
+      noticeExtraReason: null,
+      noticeExtraBy: s.actor.userId,
+      noticeExtraAt: clockNow(),
+    });
+    await s.audit({
+      action: 'settlements.notice.extra_recovered',
+      entityType: AUDIT.settlement,
+      entityId: row.id,
+      after: { days: row.noticeExtraDays },
+    });
+  }
   const request = await openRequest(s, APPROVE_ENTITY, row.id);
   await approveRequest(s, request.id, { comment: input.comment ?? null });
+  return loadSettlement(s, row.id);
+}
+
+/**
+ * The approver lets the days go that were counted as served at the exit's approval and have turned
+ * out absent. The figures change, so the settlement goes back to be computed and verified again.
+ */
+export async function waiveNoticeDays(
+  s: ScopedSession,
+  input: { id: string; reason: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.approve']);
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 300)
+    throw new ValidationError('errors.settlements.commentRequired');
+  const row = await lockBehindRequests(s, input.id, p['settlements.settlement.approve']);
+  if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
+  refuse('approve', s, row);
+  if (row.noticeExtraDays <= 0) throw new ConflictError('errors.settlements.noNoticeDays');
+  await refuseNoticeRunning(s, row);
+  await update(s, row, {
+    noticeExtraDecision: 'waive',
+    noticeExtraReason: reason,
+    noticeExtraBy: s.actor.userId,
+    noticeExtraAt: clockNow(),
+  });
+  await s.audit({
+    action: 'settlements.notice.extra_waived',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    after: { days: row.noticeExtraDays },
+    metadata: { reason },
+  });
+  await rejectRequest(s, (await openRequest(s, APPROVE_ENTITY, row.id)).id, {
+    comment: `Notice days waived: ${reason}`,
+  });
   return loadSettlement(s, row.id);
 }
 
@@ -1123,6 +1179,21 @@ export async function sendBackSettlement(
     await rejectRequest(s, (await openRequest(s, APPROVE_ENTITY, row.id)).id, { comment });
   } else throw new ConflictError('errors.settlements.cannotSendBack');
   return loadSettlement(s, row.id);
+}
+
+/**
+ * A notice period counted by attendance is not settled while it still runs: the days to come would
+ * be paid as served and never looked at again.
+ */
+export async function refuseNoticeRunning(s: ScopedSession, row: SettlementRow): Promise<void> {
+  const absence = await absenceExitOf(s, row);
+  if (!absence?.byAttendance || absence.waived) return;
+  const counted = await attendedNotice(s, {
+    personId: row.personId,
+    from: absence.noticeStart,
+    to: row.lastWorkingDay,
+  });
+  if (counted.toCome > 0) throw new ConflictError('errors.settlements.noticeStillRunning');
 }
 
 /** The digest the payout run is checked against (keyed: reveals nothing). */
@@ -1299,7 +1370,16 @@ export interface SettlementView extends SettlementListRow {
   sentBackComment: string | null;
   statementState: string;
   attendanceClosed: boolean | null;
+  /** What the calculation itself flagged (codes only; any amount comes with the figures). */
+  issues: string[];
   trail: { action: string; at: string; actor: string | null; comment: string | null }[];
+  /** Notice days counted served at approval and found absent since, and what was decided. */
+  noticeExtra: {
+    days: number;
+    decision: 'recover' | 'waive' | null;
+    reason: string | null;
+    by: string | null;
+  };
 }
 
 /** A settlement's page (no figures; `getSettlementFigures` gives them). */
@@ -1313,7 +1393,13 @@ export async function getSettlement(
   const today = await orgToday(s, options.now);
   const t = trustedSession(s);
   const names = await personNames(t, [row.personId]);
-  const users = await userNames(t, [row.openedBy, row.preparedBy, row.verifiedBy, row.approvedBy]);
+  const users = await userNames(t, [
+    row.openedBy,
+    row.preparedBy,
+    row.verifiedBy,
+    row.approvedBy,
+    row.noticeExtraBy,
+  ]);
   const status = row.status as SettlementStatus;
   const me = s.actor.userId ?? '';
   const who = {
@@ -1325,6 +1411,10 @@ export async function getSettlement(
   const stored =
     row.inputEnc && can(s, p['settlements.settlement.figures'])
       ? await unsealJson<StoredInput>(s, SEAL.input, row.inputEnc)
+      : null;
+  const computed =
+    row.resultEnc && seeFigures
+      ? await unsealJson<SettlementResult>(s, SEAL.result, row.resultEnc)
       : null;
   const stale =
     status === 'draft' && can(s, p['settlements.settlement.prepare']) ? await staleOf(s, row) : [];
@@ -1396,12 +1486,21 @@ export async function getSettlement(
     legalEntityId: row.legalEntityId,
     noticeRequiredDays: row.noticeRequiredDays,
     noticeServedDays: row.noticeServedDays,
+    noticeExtra: {
+      days: row.noticeExtraDays,
+      decision: row.noticeExtraDecision ?? null,
+      reason: row.noticeExtraReason,
+      by: row.noticeExtraBy ? (users.get(row.noticeExtraBy) ?? null) : null,
+    },
     fixedTerm: row.fixedTerm,
     dueRule: row.dueRule,
     holdReason: row.holdReason,
     stage: stageIndex(status),
     stale,
     problems: stored?.problems ?? [],
+    issues: [
+      ...new Set((computed?.issues ?? []).filter((i) => i.severity !== 'info').map((i) => i.code)),
+    ],
     blocks,
     actors: {
       openedBy: users.get(row.openedBy) ?? null,

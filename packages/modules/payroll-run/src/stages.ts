@@ -31,6 +31,7 @@ import {
   type EmployeeResult,
 } from '@solarhr/payroll';
 import { APPROVE_ENTITY, AUDIT, SEAL, VERIFY_ENTITY } from './constants';
+import { assertNoAbsenceBlock } from './absence-checks';
 import { assertNoBlocking } from './checks';
 import { writeRunEvent as event, currentFingerprint, holdAfterExitPeople } from './compute';
 import { can, delegated, require_, seal, today, trustedSession, unseal } from './context';
@@ -590,6 +591,7 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
     .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
   if (rows.some((r) => r.state === 'included' && r.mode !== 'release' && r.resultStatus !== 'ok'))
     throw new ConflictError('errors.payrollRun.blockedPeople');
+  await assertNoAbsenceBlock(s, run, rows);
   // Money becomes final here: a release on a row this run does not pay is refused, never marked
   // released (WP-37 review 8; the database refuses such a row too).
   if (rows.some((r) => r.releasesRowId !== null && r.state !== 'included'))

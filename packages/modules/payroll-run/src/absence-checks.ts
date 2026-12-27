@@ -1,17 +1,21 @@
-import { and, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
+import { and, desc, eq, gte, inArray, lt, lte, ne } from '@solarhr/db/orm';
 import {
   absenceCases,
   absencePayChoices,
   leaveRequests,
   payrollRunPeople,
   payrollRuns,
+  periodClosePeriods,
+  settlements,
+  ABSENCE_CLOSED_STAGES,
   ABSENCE_LIVE_STAGES,
 } from '@solarhr/db';
-import type { ScopedSession } from '@solarhr/core';
+import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { dailyRecords } from '@solarhr/module-attendance';
-import { lossOfPay } from '@solarhr/module-leave';
-import { delegated } from './context';
+import { lossOfPay, unrecordedDays } from '@solarhr/module-leave';
+import { delegated, today } from './context';
 import type { RunPersonRow, RunRow } from './gather';
+import { addDays } from '@solarhr/rules';
 import { addMonths, monthOf, payPeriodOf } from './pure';
 
 /*
@@ -21,8 +25,8 @@ import { addMonths, monthOf, payPeriodOf } from './pure';
  * with no day worked can only be left out, and pay held for them is released from the hold first: a
  * held month would block their settlement.
  *
- * Once they are back, days they worked in a month that was run without them stay owed: every later
- * run names them until a run has paid that month.
+ * Days they worked in a month that was run without them stay owed however the case ends: every later
+ * run names them until a run or their settlement has paid that month.
  */
 
 export type AbsenceCheckKey =
@@ -36,29 +40,17 @@ export interface AbsenceFinding {
   key: AbsenceCheckKey;
   personId: string;
   caseId: string;
+  /** The days with no record, where that is what blocks. */
+  days?: string[];
 }
 
 export async function absenceFindings(
   s: ScopedSession,
-  run: Pick<RunRow, 'periodFrom' | 'periodTo'>,
+  run: Pick<RunRow, 'periodFrom' | 'periodTo' | 'attendancePeriodId'>,
   rows: readonly RunPersonRow[],
 ): Promise<AbsenceFinding[]> {
   const paid = rows.filter((r) => r.state !== 'excluded' && r.mode === 'full');
-  if (paid.length === 0) return [];
-  const cases = await s.tx
-    .select()
-    .from(absenceCases)
-    .where(
-      and(
-        eq(absenceCases.orgId, s.actor.orgId),
-        inArray(
-          absenceCases.personId,
-          paid.map((r) => r.personId),
-        ),
-        inArray(absenceCases.stage, [...ABSENCE_LIVE_STAGES]),
-        lte(absenceCases.absentFrom, run.periodTo),
-      ),
-    );
+  const cases = await liveCases(s, run, paid);
   if (cases.length === 0) return [];
   const choices = await s.tx
     .select()
@@ -74,10 +66,13 @@ export async function absenceFindings(
         inArray(absencePayChoices.status, ['pending', 'approved']),
       ),
     );
+  const window = await deductedDays(s, run);
+  const yesterday = addDays(await today(s), -1);
   const out: AbsenceFinding[] = [];
   for (const c of cases) {
     const row = paid.find((r) => r.personId === c.personId)!;
-    const found = (key: AbsenceCheckKey) => out.push({ key, personId: c.personId, caseId: c.id });
+    const found = (key: AbsenceCheckKey, days?: string[]) =>
+      out.push({ key, personId: c.personId, caseId: c.id, ...(days ? { days } : {}) });
     const mine = choices.filter((x) => x.caseId === c.id);
     const choice = mine.find((x) => x.status === 'approved')?.choice;
     if (row.state === 'held') found('absence_held');
@@ -86,9 +81,89 @@ export async function absenceFindings(
     else if (c.lastAttendedOn < run.periodFrom || choice === 'leave_out')
       found('absence_leave_out');
     else if (!choice) found('absence_pay_choice');
-    else if (await undecidedDays(s, c.personId, c.absentFrom, run)) found('absence_days_undecided');
+    else {
+      // The days this run takes loss of pay from, both ends, and no others.
+      const from = c.absentFrom > window.from ? c.absentFrom : window.from;
+      const unknown = await unrecordedDays(
+        delegated(s, ['attendance.record.read']),
+        c.personId,
+        from,
+        window.to < yesterday ? window.to : yesterday,
+      );
+      if (unknown.length > 0) found('absence_days_undecided', unknown);
+      else if (await undecidedDays(s, c.personId, from, window.to)) found('absence_days_undecided');
+    }
   }
   return out;
+}
+
+/** Asked again at lock: whatever blocked the send blocks it, however the run got this far. */
+export async function assertNoAbsenceBlock(
+  s: ScopedSession,
+  run: Pick<RunRow, 'periodFrom' | 'periodTo' | 'kind' | 'attendancePeriodId'>,
+  rows: readonly RunPersonRow[],
+): Promise<void> {
+  if (run.kind === 'off_cycle') return;
+  if ((await absenceFindings(s, run, rows)).length > 0)
+    throw new ConflictError('errors.payrollRun.absenceBlocking');
+}
+
+/**
+ * What the open absence cases and approved pay choices say of each person the run pays: part of the
+ * run's fingerprint, so that a case opened or a choice approved after computing makes it stale.
+ */
+export async function absenceMarkers(
+  s: ScopedSession,
+  run: Pick<RunRow, 'periodFrom' | 'periodTo' | 'kind'>,
+  rows: readonly RunPersonRow[],
+): Promise<Record<string, string>> {
+  if (run.kind === 'off_cycle') return {};
+  const paid = rows.filter((r) => r.state !== 'excluded' && r.mode === 'full');
+  const cases = await liveCases(s, run, paid);
+  if (cases.length === 0) return {};
+  const choices = await s.tx
+    .select()
+    .from(absencePayChoices)
+    .where(
+      and(
+        eq(absencePayChoices.orgId, s.actor.orgId),
+        inArray(
+          absencePayChoices.caseId,
+          cases.map((c) => c.id),
+        ),
+        eq(absencePayChoices.month, run.periodFrom),
+        eq(absencePayChoices.status, 'approved'),
+      ),
+    );
+  const out: Record<string, string[]> = {};
+  for (const c of cases) {
+    const choice = choices.find((x) => x.caseId === c.id);
+    (out[c.personId] ??= []).push(`${c.id}:${choice?.id ?? 'none'}`);
+  }
+  return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.sort().join(',')]));
+}
+
+/** The open cases, begun by the run's end, of the people the run pays. */
+async function liveCases(
+  s: ScopedSession,
+  run: Pick<RunRow, 'periodTo'>,
+  paid: readonly RunPersonRow[],
+) {
+  if (paid.length === 0) return [];
+  return s.tx
+    .select()
+    .from(absenceCases)
+    .where(
+      and(
+        eq(absenceCases.orgId, s.actor.orgId),
+        inArray(
+          absenceCases.personId,
+          paid.map((r) => r.personId),
+        ),
+        inArray(absenceCases.stage, [...ABSENCE_LIVE_STAGES]),
+        lte(absenceCases.absentFrom, run.periodTo),
+      ),
+    );
 }
 
 export interface OwedDays {
@@ -102,10 +177,46 @@ export interface OwedDays {
 const WORKED: readonly string[] = ['present', 'half_day', 'on_duty', 'on_leave'];
 
 /**
- * Months, of people who came back, that a locked run left them out of and no run has paid since,
- * with the days attended or on leave in each. The month of the run itself is being paid here.
+ * Months from `from` up to and before `before` (first days of months) that a locked run left the
+ * person out of and that no run has paid since. Reads what is stored; the caller checks its own
+ * right to ask. The reminder below and the settlement share it.
  */
-export async function owedAfterReturn(
+export async function leftOutMonths(
+  s: ScopedSession,
+  input: { personId: string; from: string; before: string },
+): Promise<string[]> {
+  const rows = await s.tx
+    .select({
+      month: payrollRuns.periodFrom,
+      state: payrollRunPeople.state,
+      mode: payrollRunPeople.mode,
+    })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRunPeople.personId, input.personId),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        ne(payrollRuns.kind, 'off_cycle'),
+        gte(payrollRuns.periodFrom, input.from),
+        lt(payrollRuns.periodFrom, input.before),
+      ),
+    );
+  const paid = new Set(
+    rows.filter((r) => r.mode === 'full' && r.state !== 'excluded').map((r) => r.month),
+  );
+  return [...new Set(rows.filter((r) => r.state === 'excluded').map((r) => r.month))]
+    .filter((month) => !paid.has(month))
+    .sort();
+}
+
+/**
+ * Days worked that are still owed, however the case ended: a month a run left the person out of,
+ * named on every later run until a run has paid it, or a settlement approved for a later month has
+ * taken it in. The month of the run itself is being paid here.
+ */
+export async function owedDays(
   s: ScopedSession,
   run: Pick<RunRow, 'periodFrom'>,
   rows: readonly RunPersonRow[],
@@ -121,43 +232,34 @@ export async function owedAfterReturn(
           absenceCases.personId,
           rows.map((r) => r.personId),
         ),
-        eq(absenceCases.stage, 'returned'),
-      ),
-    );
-  if (cases.length === 0) return [];
-  const months = await s.tx
-    .select({
-      personId: payrollRunPeople.personId,
-      month: payrollRuns.periodFrom,
-      state: payrollRunPeople.state,
-      mode: payrollRunPeople.mode,
-    })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(
-      and(
-        eq(payrollRunPeople.orgId, s.actor.orgId),
-        inArray(
-          payrollRunPeople.personId,
-          cases.map((c) => c.personId),
-        ),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        ne(payrollRuns.kind, 'off_cycle'),
-        gte(payrollRuns.periodFrom, monthStartOf(cases.map((c) => c.absentFrom).sort()[0]!)),
+        inArray(absenceCases.stage, [...ABSENCE_CLOSED_STAGES]),
       ),
     );
   const out: OwedDays[] = [];
   for (const c of cases) {
-    const until = monthStartOf(c.outcomeOn ?? c.absentFrom);
-    for (
-      let month = monthStartOf(c.lastAttendedOn);
-      month <= until;
-      month = `${addMonths(monthOf(month), 1)}-01`
-    ) {
+    const ended = c.closedOn ?? c.outcomeOn ?? c.absentFrom;
+    const months = await leftOutMonths(s, {
+      personId: c.personId,
+      from: monthStartOf(c.lastAttendedOn),
+      before: `${addMonths(monthOf(ended), 1)}-01`,
+    });
+    if (months.length === 0) continue;
+    const [settled] = await s.tx
+      .select({ lastDay: settlements.lastWorkingDay })
+      .from(settlements)
+      .where(
+        and(
+          eq(settlements.orgId, s.actor.orgId),
+          eq(settlements.employmentId, c.employmentId),
+          inArray(settlements.status, ['approved', 'paid']),
+        ),
+      )
+      .orderBy(desc(settlements.lastWorkingDay))
+      .limit(1);
+    for (const month of months) {
       if (month === run.periodFrom) continue;
-      const mine = months.filter((m) => m.personId === c.personId && m.month === month);
-      const leftOut = mine.some((m) => m.state === 'excluded');
-      if (!leftOut || mine.some((m) => m.mode === 'full' && m.state !== 'excluded')) continue;
+      if (settled && monthStartOf(settled.lastDay) >= month) continue;
+      if (out.some((o) => o.personId === c.personId && o.month === month)) continue;
       const records = await dailyRecords(delegated(s, ['attendance.record.read']), {
         personIds: [c.personId],
         from: month,
@@ -172,16 +274,39 @@ export async function owedAfterReturn(
 
 const monthStartOf = (date: string): string => `${date.slice(0, 7)}-01`;
 
-/** An absent day of the month with neither approved leave nor a full day of loss of pay. */
+/**
+ * The days whose loss of pay a run takes: its attendance period, which may begin in the month before
+ * and end before the month does; the pay month itself where the run reads no period.
+ */
+async function deductedDays(
+  s: ScopedSession,
+  run: Pick<RunRow, 'periodFrom' | 'periodTo' | 'attendancePeriodId'>,
+): Promise<{ from: string; to: string }> {
+  if (run.attendancePeriodId) {
+    const [period] = await s.tx
+      .select({ from: periodClosePeriods.fromDate, to: periodClosePeriods.toDate })
+      .from(periodClosePeriods)
+      .where(
+        and(
+          eq(periodClosePeriods.orgId, s.actor.orgId),
+          eq(periodClosePeriods.id, run.attendancePeriodId),
+        ),
+      );
+    if (period) return period;
+  }
+  return { from: run.periodFrom, to: run.periodTo };
+}
+
+/** An absent day of the range with neither approved leave nor a full day of loss of pay. */
 async function undecidedDays(
   s: ScopedSession,
   personId: string,
-  absentFrom: string,
-  run: Pick<RunRow, 'periodFrom' | 'periodTo'>,
+  from: string,
+  to: string,
 ): Promise<boolean> {
-  const from = absentFrom > run.periodFrom ? absentFrom : run.periodFrom;
+  if (to < from) return false;
   const d = delegated(s, ['attendance.record.read', 'leave.export.read']);
-  const records = await dailyRecords(d, { personIds: [personId], from, to: run.periodTo });
+  const records = await dailyRecords(d, { personIds: [personId], from, to });
   const absent = records.filter((r) => r.status === 'absent').map((r) => r.workDate);
   if (absent.length === 0) return false;
   const leave = await s.tx
@@ -193,10 +318,10 @@ async function undecidedDays(
         eq(leaveRequests.personId, personId),
         eq(leaveRequests.status, 'approved'),
         gte(leaveRequests.toDate, from),
-        lte(leaveRequests.fromDate, run.periodTo),
+        lte(leaveRequests.fromDate, to),
       ),
     );
-  const register = await lossOfPay(d, { from, to: run.periodTo, personIds: [personId] });
+  const register = await lossOfPay(d, { from, to, personIds: [personId] });
   const lost = new Map<string, number>();
   for (const x of register.days) lost.set(x.workDate, (lost.get(x.workDate) ?? 0) + x.milliDays);
   for (const x of register.reversalsOfDays)

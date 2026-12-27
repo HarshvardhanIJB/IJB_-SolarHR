@@ -103,7 +103,9 @@
     "reject": "Do not approve",
     "done_approve": "Decision recorded",
     "done_reject": "Not approved",
-    "done_send_back": "Sent back"
+    "done_send_back": "Sent back",
+    "waiveCounted": "Waive the notice not served",
+    "waiveCountedHint": "Nothing is recovered for days of notice the person does not attend."
   },
   "notice": {
     "title": "Notice and last working day",
@@ -523,8 +525,12 @@
     "badPayMonth": "That month is not one of this absence.",
     "noDayWorked": "No day was worked in that month, so the person can only be left out.",
     "absenceLastDay": "The dates of this exit come from the absence case and cannot be changed. Refuse or withdraw it instead.",
-    "proposeFromCase": "This exit came from an absence, so it cannot be resumed here. Propose it again from the absence case.",
-    "noticeChanged": "The count of notice served has changed since this page was opened. Reload it and read it again."
+    "proposeFromCase": "This exit came from an absence, so it cannot be resumed here. Withdraw this request, then propose it again from the absence case.",
+    "noticeChanged": "The count of notice served has changed since this page was opened. Reload it and read it again.",
+    "lastDayEarly": "The last working day cannot be before the last day the person attended.",
+    "daysUnknown": "Some working days have no attendance record, so nothing can be decided about them yet. They are listed on the absence case and on the exit.",
+    "noticeNotFailed": "This notice is not waiting to be tried again.",
+    "notYourRequest": "This is waiting for approval: only whoever asked can take it back."
   },
   "reopened": {
     "title": "Employment reopened",
@@ -552,7 +558,8 @@
     "alert": "{days} working days absent since {date}",
     "findPerson": "Find a person",
     "nobody": "Nobody by that name",
-    "opened": "Case opened"
+    "opened": "Case opened",
+    "noPolicy": "No absence policy is set, so nobody can be named as absent long enough. Set it under the rules."
   },
   "absenceStage": {
     "open": "Notices going out",
@@ -615,7 +622,9 @@
     "whichReply": "Reply or letter it rests on",
     "noReply": "Record the resignation letter as a reply first.",
     "lastDay": "Last working day",
-    "lastDayWhy": "Why it differs from the last day attended"
+    "lastDayWhy": "Why it differs from the last day attended",
+    "drop": "Drop the proposal",
+    "dropped": "Dropped: the case is open again"
   },
   "absenceNotices": {
     "title": "Notices",
@@ -668,7 +677,16 @@
     },
     "onDate": "On",
     "deliveryRecorded": "Delivery recorded",
-    "replaced": "A later version of this file exists. The one recorded is shown."
+    "replaced": "A later version of this file exists. The one recorded is shown.",
+    "addressUnreadable": "address cannot be opened",
+    "failed": "Could not be made",
+    "retry": "Try again",
+    "retried": "It will be made again",
+    "noTemplate": "No wording for this notice is published. Publish its template, then try again.",
+    "failureOther": "The letter could not be made ({code}). Try again, or tell whoever looks after the system.",
+    "notQueued": "E-mail of {date} was not sent: nothing could be queued",
+    "emailQueued": "E-mail queued, not delivered",
+    "emailNotSent": "No e-mail was queued: the person’s sign-in is not active, or e-mail is switched off."
   },
   "absenceReplies": {
     "title": "Replies",
@@ -694,7 +712,8 @@
     "document": "The document",
     "save": "Record reply",
     "recorded": "Reply recorded",
-    "replaced": "A later version of this file exists. The one recorded is shown."
+    "replaced": "A later version of this file exists. The one recorded is shown.",
+    "unreadable": "This reply cannot be opened."
   },
   "absenceDays": {
     "title": "Absent days",
@@ -703,7 +722,8 @@
       "loss_of_pay": "Loss of pay",
       "leave": "Approved leave",
       "leave_pending": "Leave waiting",
-      "undecided": "Not decided"
+      "undecided": "Not decided",
+      "unknown": "No attendance record"
     },
     "lossOfPay": "Record loss of pay",
     "reason": "Absent without notice.",
@@ -767,7 +787,8 @@
       "return_sent_back": "Return to work sent back",
       "return_resubmitted": "Return to work sent again",
       "pay_pay_worked_asked": "Pay asked: days worked",
-      "pay_leave_out_asked": "Pay asked: left out"
+      "pay_leave_out_asked": "Pay asked: left out",
+      "notice_email_not_sent": "Notice {step} not sent by e-mail"
     }
   },
   "myNotices": {
@@ -781,7 +802,8 @@
     "yourReply": "Your reply of {date}",
     "write": "Your reply",
     "send": "Send reply",
-    "replied": "Reply sent"
+    "replied": "Reply sent",
+    "unreadable": "This reply cannot be shown. Tell HR."
   },
   "exitAbsence": {
     "title": "Absence without notice",
@@ -791,10 +813,12 @@
     "recovered": "Notice of {days, plural, one {# day} other {# days}} was not served. {amount} is recovered in the settlement, under the company’s absence policy.",
     "recoveredUnknown": "Notice of {days, plural, one {# day} other {# days}} was not served and is recovered in the settlement, under the company’s absence policy. The amount cannot be worked out yet.",
     "gratuityForfeited": "Gratuity is not paid, under the company’s absence policy.",
-    "attended": "Resigned while absent. Only days attended or on approved leave count as notice: {served} served, {absent} absent, {toCome} still to come and counted as served. Approving keeps this count; changing the last day works it afresh.",
+    "attended": "Resigned while absent. Only days attended or on approved leave count as notice: {served} served, {absent} absent, {toCome} still to come and counted as served. Approving keeps this count; the settlement counts the days to come again once they pass.",
     "replies": "Replies",
     "cited": "the resignation rests on this",
     "openCase": "Open the absence case of {name}",
-    "approvedServed": "Approved with {served, plural, one {# day} other {# days}} of notice counted as served. The settlement uses that figure."
+    "approvedServed": "Approved with {served, plural, one {# day} other {# days}} of notice counted as served. The settlement uses that figure.",
+    "unknownDays": "No attendance record for: {days}. Record attendance before deciding.",
+    "recoveredHidden": "Notice of {days, plural, one {# day} other {# days}} was not served and is recovered in the settlement, under the company’s absence policy. You do not have the right to see salary figures, so the amount is hidden."
   }
 }

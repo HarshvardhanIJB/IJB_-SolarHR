@@ -63,10 +63,9 @@ export async function awayOn(ctx: StoryContext): Promise<(date: string) => boole
 /**
  * What a pay run cannot go on with while an absence case is open. For the story's own case HR does
  * what the case screen offers: a month with days worked is asked to be paid (the approval records
- * the absent days as loss of pay, also those after the attendance cut-off), a month without any is
- * asked to be left out and `leaveOut` takes her out of the run; a second HR administrator agrees
- * each time. Anything else (a visitor's case, or a choice a visitor made) is HR's to decide: the
- * answer is true and the run waits.
+ * the absent days as loss of pay), a month without any is asked to be left out and `leaveOut` takes
+ * her out of the run; a second HR administrator agrees each time. Anything else (a visitor's case,
+ * or a choice a visitor made) is HR's to decide: the answer is true and the run waits.
  */
 export async function answerAbsence(
   ctx: StoryContext,
@@ -78,9 +77,7 @@ export async function answerAbsence(
   for (const finding of findings) {
     const found = finding.personName === STOPPED_COMING ? await storyCase(ctx) : undefined;
     const out = finding.key === 'absence_leave_out';
-    const worked = finding.key === 'absence_pay_choice' || finding.key === 'absence_days_undecided';
-    if (!found || !finding.personId || !(out || worked)) return true;
-    const choice = out ? 'leave_out' : 'pay_worked';
+    if (!found || !finding.personId || !(out || finding.key === 'absence_pay_choice')) return true;
     const [agreed] = await ctx.db
       .select({ choice: absencePayChoices.choice })
       .from(absencePayChoices)
@@ -92,27 +89,21 @@ export async function answerAbsence(
         ),
       )
       .limit(1);
-    // Asked again when days are still undecided: its approval records them.
-    if (!agreed || finding.key === 'absence_days_undecided') {
-      // HR answers today, not at the run's earlier time: attendance may show days past that one,
-      // and only days gone by can be recorded as loss of pay.
-      const now = ctx.clock.now;
-      ctx.clock.pin(now);
-      await atStoryTime(now, async () => {
+    if (!agreed)
+      // At the run's own time: the case's months are counted from the story's today.
+      await atStoryTime(at, async () => {
         const asked = await ctx.as(HR, (s) =>
           chooseAbsencePay(s, {
             caseId: found.id,
             month,
-            choice,
+            choice: out ? 'leave_out' : 'pay_worked',
             reason: out
               ? 'Still not heard from: nothing is paid for this month now.'
               : 'Pay the days worked while we wait to hear from her.',
           }),
         );
-        await ctx.approveAll(ABSENCE_PAY_ENTITY, asked.id, [HR_CHECKER], now);
+        await ctx.approveAll(ABSENCE_PAY_ENTITY, asked.id, [HR_CHECKER], at);
       });
-      ctx.clock.pin(at);
-    }
     if (out) await leaveOut(finding.personId);
   }
   return false;
