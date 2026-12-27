@@ -19,6 +19,7 @@ import { registerPeopleModule } from './index';
  * workflows are core's.) Ids keep the `people-requests:` names the seed always used.
  */
 
+import { OVERTIME_CLASS_ENTITY } from './overtime-class';
 const CELEBRATIONS = 'people.celebrations.read';
 
 /** Colleagues see each other's day: every staff role, at the scope the role is given. */
@@ -40,6 +41,13 @@ export async function applyPeopleReference(ctx: ReferenceContext): Promise<numbe
   await workflowOnce(ctx, 'people', `people-requests:workflow:${PROFILE_CHANGE}:v1`, {
     entityType: PROFILE_CHANGE,
     name: 'Employee record change',
+    effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+    fallbackRoleKey: 'admin',
+    steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],
+  });
+  await workflowOnce(ctx, 'people', `people-requests:workflow:${OVERTIME_CLASS_ENTITY}:v1`, {
+    entityType: OVERTIME_CLASS_ENTITY,
+    name: 'Overtime class of a person',
     effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
     fallbackRoleKey: 'admin',
     steps: [{ name: 'HR review', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 }],

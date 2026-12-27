@@ -366,6 +366,9 @@ async function canManageChange(s: ScopedSession, row: CompanyChangeRow): Promise
       return hasPermission(s.actor, 'approvals.workflow.manage');
     case 'document_type':
       return hasPermission(s.actor, 'documents.type.manage');
+    // A setting is the whole company's: the set-up right for every legal entity.
+    case 'setting':
+      return s.allows(legalEntitiesResource, p['core.entity.manage'], { orgId });
   }
 }
 
@@ -1054,7 +1057,8 @@ async function applyChange(
       status: 'approved',
       decidedAt: new Date(),
       decidedBy: session.actor.userId,
-      payload: {},
+      // A setting's value holds nothing sealed and is its history: it stays on the request.
+      payload: change.subject === 'setting' ? payload : {},
     })
     .where(eq(companyChangeRequests.id, change.id));
   await tx.execute(sql`select set_config('solarhr.company_change', ${change.id}, true)`);
@@ -1207,6 +1211,11 @@ async function applyChange(
     const written = await applyLimit(trusted, tx, { slot: slot.key, value, by });
     entityId = written.workflowId;
     summary = { slot: slot.key, version: written.version };
+  } else if (change.subject === 'setting') {
+    // Nothing to write: the approved request is the setting's history.
+    entityType = 'core.org';
+    entityId = orgId;
+    summary = { overtimeDefaultClass: payload['overtimeDefaultClass'], from: change.effectiveOn };
   } else if (change.subject === 'document_type') {
     entityType = 'documents.document_type';
     const written = await applyDocumentTypeChange(trusted, change, payload);

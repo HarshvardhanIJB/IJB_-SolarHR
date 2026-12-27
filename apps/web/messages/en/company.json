@@ -429,7 +429,8 @@
       "consentRequired": "Consent needed",
       "consentPurpose": "Consent purpose",
       "consentTextVersion": "Consent wording version",
-      "active": "Offered for new uploads"
+      "active": "Offered for new uploads",
+      "overtimeDefaultClass": "Overtime class of new joiners"
     },
     "previewLabel": "What this change does",
     "colField": "Field",

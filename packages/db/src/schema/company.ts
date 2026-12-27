@@ -25,6 +25,7 @@ export const companyChangeSubject = pgEnum('company_change_subject', [
   'location',
   'workflow_limit',
   'document_type',
+  'setting',
 ]);
 
 export const companyChangeKind = pgEnum('company_change_kind', [

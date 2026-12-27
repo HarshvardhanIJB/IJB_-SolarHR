@@ -57,6 +57,7 @@ export const SUBJECT_WORDS: Record<CompanyChangeRow['subject'], string> = {
   location: 'location',
   workflow_limit: 'approval route',
   document_type: 'document type',
+  setting: 'company setting',
 };
 
 export const VERB: Record<CompanyChangeRow['kind'], string> = {

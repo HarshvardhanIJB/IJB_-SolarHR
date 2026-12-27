@@ -1,0 +1,63 @@
+ALTER TYPE "public"."company_change_subject" ADD VALUE 'setting';--> statement-breakpoint
+CREATE TABLE "person_overtime_classes" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"person_id" uuid NOT NULL,
+	"overtime_class" text NOT NULL,
+	"effective_from" date NOT NULL,
+	"reason" text NOT NULL,
+	"status" text DEFAULT 'pending' NOT NULL,
+	"decided_at" timestamp with time zone,
+	"decided_by" uuid,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "person_overtime_classes_class_ck" CHECK ("person_overtime_classes"."overtime_class" in ('eligible', 'exempt')),
+	CONSTRAINT "person_overtime_classes_status_ck" CHECK ("person_overtime_classes"."status" in ('pending', 'approved', 'rejected', 'withdrawn'))
+);
+--> statement-breakpoint
+ALTER TABLE "person_overtime_classes" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "person_overtime_classes" ADD CONSTRAINT "person_overtime_classes_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "person_overtime_classes" ADD CONSTRAINT "person_overtime_classes_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "person_overtime_classes_person_idx" ON "person_overtime_classes" USING btree ("org_id","person_id","effective_from");--> statement-breakpoint
+CREATE UNIQUE INDEX "person_overtime_classes_pending_uq" ON "person_overtime_classes" USING btree ("org_id","person_id") WHERE "person_overtime_classes"."status" = 'pending';--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "person_overtime_classes" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("person_overtime_classes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("person_overtime_classes"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+-- A class record is never deleted, starts pending, and once decided never changes: an approval names a
+-- second person, not the one who proposed it.
+REVOKE DELETE ON person_overtime_classes FROM solarhr_app;
+--> statement-breakpoint
+CREATE FUNCTION person_overtime_classes_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+BEGIN
+  IF current_user <> 'solarhr_app' THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'pending' THEN
+      RAISE EXCEPTION 'person_overtime_classes: a record starts pending'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF OLD.status <> 'pending' THEN
+    RAISE EXCEPTION 'person_overtime_classes: a decided record does not change'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF (NEW.org_id, NEW.person_id, NEW.overtime_class, NEW.effective_from, NEW.created_by)
+     IS DISTINCT FROM
+     (OLD.org_id, OLD.person_id, OLD.overtime_class, OLD.effective_from, OLD.created_by) THEN
+    RAISE EXCEPTION 'person_overtime_classes: what a record says does not change'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NEW.status = 'approved' AND (NEW.decided_by IS NULL OR OLD.created_by IS NULL
+                                  OR NEW.decided_by = OLD.created_by) THEN
+    RAISE EXCEPTION 'person_overtime_classes: a class is approved by a second user'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER person_overtime_classes_guard BEFORE INSERT OR UPDATE ON person_overtime_classes
+  FOR EACH ROW EXECUTE FUNCTION person_overtime_classes_guard();

@@ -94,7 +94,11 @@
       "sensitiveAccess": "You may not view this kind of document.",
       "intentExpired": "The upload took too long. Start again.",
       "missingObject": "The file did not arrive. Try the upload again."
-    }
+    },
+    "classStart": "A class can change only from a period that is not closed, and from one that has begun only while nothing is worked in it for this person. Pick a later period.",
+    "classUnchanged": "That is already this person’s class from then.",
+    "classNoPeriods": "Attendance periods are not available, so a class cannot be set.",
+    "classInvalid": "Choose a class and say why."
   },
   "directory": {
     "title": "Directory",
