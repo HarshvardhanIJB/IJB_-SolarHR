@@ -137,6 +137,12 @@ describe('settlements messages', () => {
     }
   });
 
+  // One reason covers the final month and the months before it (pay brought in or paid since).
+  it('does not put a change of pay in the final month alone', () => {
+    const text = (en.stale as Record<string, string>).pay_changed;
+    expect(text).toContain('for the leaving month or an earlier one');
+  });
+
   it('says truthfully why an approved settlement a locked run pays cannot be reopened', () => {
     // A locked run is not sent back and, once paid, the settlement is paid: never "pay, then reopen".
     for (const text of [
