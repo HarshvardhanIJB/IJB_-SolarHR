@@ -43,6 +43,7 @@ import {
   assertEndDateMoveAllowed,
   bumpRevision,
   getVersionRow,
+  isAuthor,
   getVersionRowByKey,
   requirePermission,
   rowToVersion,
@@ -798,7 +799,8 @@ export async function activateVersion(
 ): Promise<void> {
   const row = await getVersionRow(trusted, input.versionId);
   if (row.status !== 'draft') throw new RuleRefusedError('errors.rules.notEditable');
-  if (input.approverId === row.createdBy || input.approverId === row.updatedBy)
+  // Nobody who ever saved the draft decides it, however long ago and whoever saved after them.
+  if (input.approverId === row.updatedBy || (await isAuthor(trusted, row, input.approverId)))
     throw new RuleRefusedError('errors.rules.approverIsMaker');
   const version = rowToVersion(row);
   for (const check of approvalChecks)
