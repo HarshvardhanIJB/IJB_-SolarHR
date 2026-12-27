@@ -96,6 +96,7 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'careers.submit': 'candidate',
   'company.approvers': 'checked',
   'company.changes.get': 'checked',
+  'company.overtime.used': 'reference',
   'compensation.revisions.letterLink': 'own',
   'compensation.revisions.myLetters': 'own',
   'compensation.revisions.signLetter': 'own',
