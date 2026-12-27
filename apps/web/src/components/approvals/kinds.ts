@@ -108,6 +108,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'attendance',
     screen: to('/staff/attendance/holiday-work'),
   },
+  'attendance.duty_request': {
+    key: 'attendance_duty_request',
+    module: 'attendance',
+    screen: to('/staff/attendance/extra-work'),
+  },
   'attendance.location_retention': {
     key: 'attendance_location_retention',
     module: 'attendance',
@@ -348,6 +353,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
   },
   'people.bank_change': {
     key: 'people_bank_change',
+    module: 'people',
+    screen: to('/staff/people'),
+  },
+  'people.overtime_class': {
+    key: 'people_overtime_class',
     module: 'people',
     screen: to('/staff/people'),
   },

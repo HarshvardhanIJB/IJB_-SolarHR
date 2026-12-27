@@ -938,6 +938,14 @@
       "vault_export": {
         "name": "Records export",
         "needs": "{count, plural, one {# records export} other {# records exports}} to decide"
+      },
+      "attendance_duty_request": {
+        "name": "Approval before extra work",
+        "needs": "{count, plural, one {# request before extra work} other {# requests before extra work}} to decide"
+      },
+      "people_overtime_class": {
+        "name": "Overtime class",
+        "needs": "{count, plural, one {# overtime class} other {# overtime classes}} to decide"
       }
     },
     "delegations": {
