@@ -260,6 +260,10 @@ export async function owedOfCases(
         if (job.to && job.to < to) to = job.to;
         const unknown =
           from <= to ? (await unrecordedDays(attendance, c.personId, from, to)).length : 0;
+        // The close record and attendance can disagree. The record's paid days are employment
+        // less loss of pay and take no account of day records; closing fills the missing ones
+        // first and locks them, but skips a day with no seat or no grade policy. Where they do,
+        // the unknown day wins: the month is not released, and only a pay run of it settles it.
         const nothing = record.paidDaysMilli === 0 && unknown === 0;
         if (!nothing) {
           const state: OwedState = !record.runLocked

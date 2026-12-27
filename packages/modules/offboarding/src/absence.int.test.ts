@@ -764,25 +764,6 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       'errors.offboarding.daysUnknown',
     );
     await recorded('asha', '2026-10-26', '2026-11-22');
-    // Nor can services be said to have ended before a day they attended.
-    expect(
-      await refusal(
-        as(hrAdmin, (s) =>
-          proposeAbsenceExit(s, {
-            ...ending,
-            lastDay: '2026-10-05',
-            lastDayReason: 'Left at noon the day before.',
-          }),
-        ),
-      ),
-    ).toBe('errors.offboarding.lastDayEarly');
-    // Seen since the absence began: their services are not ended.
-    const undo = await seen('asha', '2026-11-20');
-    expect(await refusal(as(hrAdmin, (s) => proposeAbsenceExit(s, ending)))).toBe(
-      'errors.offboarding.cameBack',
-    );
-    await undo();
-
     // The demo policy holds a domestic enquiry: nothing is proposed until it is on record.
     expect(await refusal(as(hrAdmin, (s) => proposeAbsenceExit(s, ending)))).toBe(
       'errors.offboarding.enquiryNeeded',
@@ -839,6 +820,25 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       chargeSheet: { datedOn: '2026-11-16' },
     };
     expect((await shownCase()).enquiry!.record).toMatchObject(onRecord);
+
+    // Nor can services be said to have ended before a day they attended.
+    expect(
+      await refusal(
+        as(hrAdmin, (s) =>
+          proposeAbsenceExit(s, {
+            ...ending,
+            lastDay: '2026-10-05',
+            lastDayReason: 'Left at noon the day before.',
+          }),
+        ),
+      ),
+    ).toBe('errors.offboarding.lastDayEarly');
+    // Seen since the absence began: their services are not ended.
+    const undo = await seen('asha', '2026-11-20');
+    expect(await refusal(as(hrAdmin, (s) => proposeAbsenceExit(s, ending)))).toBe(
+      'errors.offboarding.cameBack',
+    );
+    await undo();
 
     const { exitCaseId } = await as(hrAdmin, (s) => proposeAbsenceExit(s, ending));
     // The approver reads it with the exit.
@@ -1107,7 +1107,15 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(await refusal(decide(served + 1))).toBe('errors.offboarding.noticeChanged');
     await decide(served);
     const [exit] = await db().select().from(exitCases).where(eq(exitCases.id, theirs.id));
-    expect(exit).toMatchObject({ stage: 'approved', noticeServedAtApproval: served });
+    // Asked for before the notice runs out: the approval keeps it as an early release.
+    expect(exit).toMatchObject({
+      stage: 'approved',
+      noticeServedAtApproval: served,
+      approvedLastDay: '2026-12-31',
+      release: 'early_release',
+      releaseReason: 'Asked for this day.',
+      noticeUnserved: false,
+    });
 
     // A week on, days that were still to come have passed without them.
     today('2026-12-21');
@@ -1407,6 +1415,13 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(await owedNamed()).toEqual([
       'December 2026: not known (1 days with no attendance record)',
     ]);
+    // The two sources disagree here: the closed period's record still gives paid days, while
+    // attendance knows nothing of one. The unknown wins, on the case as on the run.
+    const unsure = (await as(hrExec, (s) => getAbsenceCase(s, headCase))).owed.find(
+      (o) => o.month === '2026-12',
+    )!;
+    expect(unsure).toMatchObject({ state: 'unknown', unknown: 1 });
+    expect(unsure.days).toBeGreaterThan(0);
     // Put back as it was: the period is closed, so nothing would work the day out again.
     await db().insert(attendanceDailyRecords).values(gone!);
   });
@@ -1462,6 +1477,14 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
         month: '2026-12',
         label: 'Left out while away',
         payDate: '2027-01-04',
+      }),
+    );
+    // It takes in everyone not paid for December: Chetan's is the settlement's, so by hand.
+    await as(st.preparer, (s) =>
+      excludePerson(s, {
+        runId: supplementary.id,
+        personId: person('chetan'),
+        reason: 'Paid by the final settlement.',
       }),
     );
     await lock(supplementary.id);

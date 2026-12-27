@@ -121,7 +121,7 @@
     "owedMonth": "{month}: its pay run was locked without them, and {days, plural, one {# day is} other {# days are}} to be paid. Pay it by a supplementary run of that month.",
     "owedNotRun": "{month}: the month's pay run has still to be locked.",
     "owedNoRecord": "{month}: the closed attendance has no figure for them, so what is due cannot be told.",
-    "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record, so what is due cannot be told. Record them."
+    "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record, so what is due cannot be told. Record them; where the month's attendance is closed, pay the month by a supplementary run."
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
@@ -157,7 +157,7 @@
     "ASSET_RECOVERY_TWICE": "The person has an asset clearance and an asset recovery is also typed here. Remove the typed one, or settle the item through the asset clearance: the settlement cannot go on with both.",
     "LEFT_OUT_OWED": "A month's pay run was locked without them while they were away and it is still unpaid. Pay each by a supplementary run of that month, then compute again.",
     "LEFT_OUT_NOT_RUN": "An earlier month of the absence has not had its pay run locked yet. Lock it, then compute again.",
-    "LEFT_OUT_UNKNOWN": "What is due for an earlier month of the absence cannot be told: days have no attendance record, or the closed attendance has no figure. Put the record right, then compute again."
+    "LEFT_OUT_UNKNOWN": "What is due for an earlier month of the absence cannot be told: days have no attendance record, or the closed attendance has no figure. Put the record right, or where attendance is closed pay the month by a supplementary run, then compute again."
   },
   "actions": {
     "recompute": "Compute again",
