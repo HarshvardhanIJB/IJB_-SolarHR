@@ -1219,9 +1219,9 @@ async function applyChange(
     entityType = 'core.org';
     entityId = orgId;
     summary = {
-        overtimeDefaultClass: payload['overtimeDefaultClass'],
-        from: from < today ? today : from,
-      };
+      overtimeDefaultClass: payload['overtimeDefaultClass'],
+      from: from < today ? today : from,
+    };
   } else if (change.subject === 'document_type') {
     entityType = 'documents.document_type';
     const written = await applyDocumentTypeChange(trusted, change, payload);
