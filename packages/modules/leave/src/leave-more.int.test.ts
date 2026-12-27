@@ -3,6 +3,7 @@ import ExcelJS from 'exceljs';
 import { and, eq } from '@solarhr/db/orm';
 import {
   attendanceHolidayClaims,
+  auditLog,
   leaveAdjustments,
   leaveCreditNotices,
   leaveHolidayCalendarVersions,
@@ -41,10 +42,12 @@ import {
   readPolicyMatrix,
   policyBook,
   registerLeaveSeams,
+  remindOverdueCompOff,
   requestAdjustment,
   reverseLossOfPay,
   runAccrual,
   runCompOffExpiry,
+  saveLeaveSettings,
   saveHolidays,
   saveLeaveType,
   startCalendarChange,
@@ -239,6 +242,42 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
         runCompOffExpiry(s, { now: ist('2027-03-01', '09:00') }),
       );
       expect(done.expired).toBe(0);
+    });
+  });
+
+  describe('comp off not credited in time', () => {
+    it('is raised with HR once, and only when the company set a due date', async () => {
+      const [claim] = await t.client.db
+        .insert(attendanceHolidayClaims)
+        .values({
+          orgId: t.orgId,
+          personId: sameerId,
+          workDate: '2026-10-25',
+          dayKind: 'weekly_off',
+          workedMinutes: 480,
+          outcome: 'comp_off',
+          status: 'pending',
+        })
+        .returning({ id: attendanceHolidayClaims.id });
+      const remind = () =>
+        h.as(kavita, (s) => remindOverdueCompOff(s, { now: ist('2026-11-13', '10:00') }));
+      const reported = () =>
+        t.client.db
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(
+            and(eq(auditLog.action, 'leave.comp_off.overdue'), eq(auditLog.entityId, claim!.id)),
+          );
+
+      // No due date set: nothing is overdue.
+      expect(await remind()).toBe(0);
+      await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: 7 }));
+      expect(await remind()).toBeGreaterThanOrEqual(1);
+      expect(await reported()).toHaveLength(1);
+      expect(await remind()).toBe(0);
+      const sent = await t.client.db.select().from(notifications);
+      expect(sent.some((n) => n.eventKey === 'leave.comp_off.overdue')).toBe(true);
+      await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: null }));
     });
   });
 
