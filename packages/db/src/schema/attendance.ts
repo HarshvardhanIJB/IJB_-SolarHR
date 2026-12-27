@@ -213,8 +213,9 @@ export const LOCATION_STATUS_VALUES = [
 
 /**
  * One punch. Append-only: the server's time is authoritative, the client's own clock is kept beside
- * it, and the idempotency key makes a retry return the first punch. Coordinates are not stored: the
- * location check keeps its result, the distance from the boundary centre and the reported accuracy.
+ * it, and the idempotency key makes a retry return the first punch. The row keeps the location
+ * check's result, the distance from the boundary centre and the reported accuracy; where the punch
+ * was made is in `attendance_positions`, which retention can delete.
  */
 export const attendancePunches = pgTable(
   'attendance_punches',
@@ -515,6 +516,121 @@ export const attendanceLateDecisions = pgTable(
       'attendance_late_decisions_days_ck',
       sql`${t.milliDays} > 0 and ${t.leaveMilli} >= 0 and ${t.lopMilli} >= 0 and ${t.leaveMilli} + ${t.lopMilli} <= ${t.milliDays}`,
     ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * A check-in a person records during a field day: where they say they are and why, optionally with a
+ * photo. Append-only. It is a record the person makes, not a trail: nothing is captured between
+ * check-ins, and it changes no attendance status or pay.
+ */
+export const attendanceCheckIns = pgTable(
+  'attendance_check_ins',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    workDate: date('work_date').notNull(),
+    recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull(),
+    place: text('place'),
+    note: text('note'),
+    photoDocumentId: uuid('photo_document_id'),
+    /** The person's work location on the day, for the site's view. */
+    siteId: uuid('site_id').references(() => locations.id),
+    idempotencyKey: text('idempotency_key').notNull(),
+    createdBy: uuid('created_by'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('attendance_check_ins_idem_uq').on(t.orgId, t.personId, t.idempotencyKey),
+    index('attendance_check_ins_person_day_idx').on(t.orgId, t.personId, t.workDate),
+    index('attendance_check_ins_day_idx').on(t.orgId, t.workDate),
+    check('attendance_check_ins_said_ck', sql`${t.place} is not null or ${t.note} is not null`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * Where one punch or check-in was made, with the boundary the punch was judged against as it was
+ * then. Personal data kept for the company's retention period: a row is never changed, and only the
+ * retention sweep may delete it (migration guard), leaving the punch and its result behind.
+ */
+export const attendancePositions = pgTable(
+  'attendance_positions',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    punchId: uuid('punch_id').references(() => attendancePunches.id),
+    checkInId: uuid('check_in_id').references(() => attendanceCheckIns.id),
+    workDate: date('work_date').notNull(),
+    siteId: uuid('site_id').references(() => locations.id),
+    latitude: doublePrecision('latitude').notNull(),
+    longitude: doublePrecision('longitude').notNull(),
+    accuracyM: integer('accuracy_m').notNull(),
+    /** A circle or polygon as `geofenceSchema` in core describes it; null when nothing was judged. */
+    fence: jsonb('fence').$type<
+      | { type: 'circle'; lat: number; lng: number; radiusM: number }
+      | { type: 'polygon'; points: [number, number][] }
+    >(),
+    capturedAt: timestamp('captured_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('attendance_positions_punch_uq').on(t.punchId),
+    unique('attendance_positions_check_in_uq').on(t.checkInId),
+    index('attendance_positions_person_day_idx').on(t.orgId, t.personId, t.workDate),
+    index('attendance_positions_day_idx').on(t.orgId, t.workDate),
+    check('attendance_positions_of_ck', sql`(${t.punchId} is null) <> (${t.checkInId} is null)`),
+    check('attendance_positions_lat_ck', sql`${t.latitude} between -90 and 90`),
+    check('attendance_positions_lng_ck', sql`${t.longitude} between -180 and 180`),
+    check('attendance_positions_accuracy_ck', sql`${t.accuracyM} >= 0`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** How long a company keeps punch and check-in positions (and check-in photos). */
+export const attendanceLocationSettings = pgTable(
+  'attendance_location_settings',
+  {
+    id: id(),
+    orgId: orgRef(),
+    retentionDays: integer('retention_days').notNull(),
+    /** A shorter period waiting for a second person's approval; null when none is waiting. */
+    pendingRetentionDays: integer('pending_retention_days'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_location_settings_org_uq').on(t.orgId),
+    check('attendance_location_settings_days_ck', sql`${t.retentionDays} between 1 and 3650`),
+    check(
+      'attendance_location_settings_pending_ck',
+      sql`${t.pendingRetentionDays} is null or ${t.pendingRetentionDays} between 1 and 3650`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * A person's acceptance of the location notice: which wording and how many days they were shown.
+ * Append-only. A position is stored only while the latest acceptance matches the notice in force.
+ */
+export const attendanceLocationNotices = pgTable(
+  'attendance_location_notices',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    textVersion: text('text_version').notNull(),
+    retentionDays: integer('retention_days').notNull(),
+    textSha256: text('text_sha256').notNull(),
+    acceptedAt: timestamp('accepted_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('attendance_location_notices_person_idx').on(t.orgId, t.personId, t.acceptedAt),
     orgIsolation(t.orgId),
   ],
 );

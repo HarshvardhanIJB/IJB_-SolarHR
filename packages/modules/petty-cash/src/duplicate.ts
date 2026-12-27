@@ -1,4 +1,4 @@
-import { and, desc, eq, ne, notInArray, sql } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, ne, notInArray, sql } from '@solarhr/db/orm';
 import {
   documentVersions,
   expenseBills,
@@ -8,7 +8,10 @@ import {
   pettyCashVouchers,
   type PettyFlag,
 } from '@solarhr/db';
-import type { ScopedSession } from '@solarhr/core';
+import { hasPermission, type ScopedSession } from '@solarhr/core';
+import { lockBillKeys, type DuplicateSource } from '@solarhr/module-expenses';
+import { pettyCashPermissions as p } from './permissions';
+import { floatsResource } from './resources';
 import { billNumberKey, partyKey, voucherLabel } from './pure/cash';
 
 /*
@@ -110,17 +113,6 @@ export interface PayingVoucher {
   match: PettyFlag['match'];
 }
 
-/** Takes a transaction lock on the bill (by file and by number) so two posting it at once see each other. */
-async function lockBill(s: ScopedSession, hash: string | null, number: string): Promise<void> {
-  for (const key of [hash ? `file:${hash}` : null, number ? `number:${number}` : null]) {
-    if (key) {
-      await s.tx.execute(
-        sql`select pg_advisory_xact_lock(hashtextextended(${`pettycash:${s.actor.orgId}:${key}`}, 0))`,
-      );
-    }
-  }
-}
-
 /**
  * The petty cash vouchers that already paid this bill: the same file, or the same bill number with
  * the same amount or payee. Cancelled vouchers do not count. It reads across every float of the
@@ -132,7 +124,8 @@ export async function vouchersPayingBill(
   bill: BillKey,
 ): Promise<PayingVoucher[]> {
   const number = bill.billNumber ? billNumberKey(bill.billNumber) : '';
-  await lockBill(s, bill.sha256, number);
+  // The same lock a claim takes when it is handed in, so the two see each other.
+  await lockBillKeys(s, [{ sha256: bill.sha256, billNumber: bill.billNumber }]);
   const found = new Map<string, PayingVoucher>();
   const add = (
     v: Awaited<ReturnType<typeof voucherMatches>>[number],
@@ -167,6 +160,62 @@ export async function vouchersPayingBill(
   }
   return [...found.values()];
 }
+
+/**
+ * The vouchers that paid a bill now being claimed: the same file, or vendor, number, day and amount
+ * (the claim screens' rule). Takes no lock: it is also run when a claim is only read. A voucher is
+ * named only to one who may see its float.
+ */
+export const vouchersForClaim: DuplicateSource = async (s, bill) => {
+  const found = new Map<string, { floatId: string; match: 'file' | 'details'; label: string }>();
+  const add = (
+    v: Awaited<ReturnType<typeof voucherMatches>>[number],
+    match: 'file' | 'details',
+  ) => {
+    if (!found.has(v.id)) {
+      const label = voucherLabel(v.code, v.fyLabel, v.number);
+      found.set(v.id, { floatId: v.floatId, match, label });
+    }
+  };
+  if (bill.sha256) {
+    for (const v of await voucherMatches(
+      s,
+      sql`${pettyCashVouchers.billSha256} = ${bill.sha256}`,
+    )) {
+      add(v, 'file');
+    }
+  }
+  const number = bill.billNumber ? billNumberKey(bill.billNumber) : '';
+  if (number) {
+    for (const v of await voucherMatches(
+      s,
+      sql`${numberKeySql(pettyCashVouchers.billNumber)} = ${number}
+        and ${pettyCashVouchers.txnDate} = ${bill.billDate}
+        and ${pettyCashVouchers.amountPaise} = ${bill.amountPaise}`,
+    )) {
+      if (partyKey(v.party) === partyKey(bill.vendor)) add(v, 'details');
+    }
+  }
+  if (found.size === 0) return [];
+  const floatIds = [...new Set([...found.values()].map((f) => f.floatId))];
+  const seen = hasPermission(s.actor, p['pettycash.float.read'])
+    ? await s.tx
+        .select({ id: pettyCashFloats.id })
+        .from(pettyCashFloats)
+        .where(
+          and(
+            await s.where(floatsResource, p['pettycash.float.read']),
+            inArray(pettyCashFloats.id, floatIds),
+          ),
+        )
+    : [];
+  const readable = new Set(seen.map((f) => f.id));
+  return [...found.values()].map((f) => ({
+    match: f.match,
+    label: f.label,
+    mayName: readable.has(f.floatId),
+  }));
+};
 
 /**
  * Where a voucher's bill appears already: on other vouchers, and on expense claims (only read;

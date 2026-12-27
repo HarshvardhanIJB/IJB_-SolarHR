@@ -36,7 +36,8 @@ export type ModuleKey =
   | 'timesheets'
   | 'petty_cash'
   | 'benefits'
-  | 'engagement';
+  | 'engagement'
+  | 'vault';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -107,6 +108,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'attendance',
     screen: to('/staff/attendance/holiday-work'),
   },
+  'attendance.location_retention': {
+    key: 'attendance_location_retention',
+    module: 'attendance',
+    screen: to('/staff/attendance/settings'),
+  },
   'period_close.close': {
     key: 'period_close_close',
     module: 'period_close',
@@ -156,6 +162,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'expenses',
     screen: (id) => `/staff/expenses/claims/${id}`,
   },
+  // Switching bill reading on: decided on the settings tab, under the sentence saying where images go.
+  'expenses.bill_reader_switch': {
+    key: 'expenses_bill_reader_switch',
+    module: 'expenses',
+    screen: to('/staff/expenses/settings?tab=photos'),
+  },
   // Trips (WP-42) are decided on the trip's own screen: its route, entitlement and what is above it.
   'travel.trip': {
     key: 'travel_trip',
@@ -195,6 +207,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'tax_regime_reopen',
     module: 'payroll',
     screen: to('/staff/tax/verify'),
+  },
+  // It decides the tax of the coming pay runs: decided on the import's own screen, with the totals.
+  'opening_pay.batch': {
+    key: 'opening_pay_batch',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/opening/batches/${id}`,
   },
   // A loan, and a change to one, are decided on the loan's Record.
   'loans.loan': {
@@ -260,6 +278,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'payroll',
     screen: (id) => `/staff/payroll/bank-files/${id}`,
   },
+  // A change to how the payslip, register or statement looks: decided where its preview is.
+  'payroll.document_layout_change': {
+    key: 'payroll_document_layout',
+    module: 'payroll',
+    screen: (id) => `/staff/payroll/settings/documents?change=${id}`,
+  },
   // Decided on its own screen, never inline or in bulk: the entity id is the challan record, and the
   // page behind this address finds its obligation and opens the filing page with the record on it.
   'statutory.challan': {
@@ -299,6 +323,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
   },
   'offers.offer_withdrawal': {
     key: 'offers_offer_withdrawal',
+    module: 'offers',
+    screen: to('/staff/hiring/offers'),
+  },
+  'offers.offer_extension': {
+    key: 'offers_offer_extension',
     module: 'offers',
     screen: to('/staff/hiring/offers'),
   },
@@ -419,6 +448,18 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'rules',
     screen: (id) => `/staff/settings/rules/versions/${id}`,
   },
+  // The vault's three second-user decisions, each made on the screen that shows what is asked.
+  'vault.signature_policy': {
+    key: 'vault_signature_policy',
+    module: 'vault',
+    screen: to('/staff/vault/settings'),
+  },
+  'vault.hold_release': {
+    key: 'vault_hold_release',
+    module: 'vault',
+    screen: to('/staff/vault/holds'),
+  },
+  'vault.export': { key: 'vault_export', module: 'vault', screen: to('/staff/vault/exports') },
   'core.company_change': {
     key: 'core_company_change',
     module: 'company',
@@ -436,6 +477,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'timesheets_week',
     module: 'timesheets',
     screen: (id) => `/staff/timesheets/review/${id}`,
+  },
+  // Which identity numbers a company's joining form prints in full.
+  'onboarding.kit_reveal': {
+    key: 'onboarding_kit_reveal',
+    module: 'joining',
+    screen: () => '/staff/hiring/onboarding/forms',
   },
   'templates.template_version': {
     key: 'templates_template_version',

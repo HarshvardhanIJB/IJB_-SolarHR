@@ -1,6 +1,15 @@
 'use client';
 
-import { Avatar, Badge, Banner, DecisionBar, Page, PageHeader, Skeleton } from '@solarhr/ui';
+import {
+  Avatar,
+  Badge,
+  Banner,
+  DecisionBar,
+  Page,
+  PageHeader,
+  Skeleton,
+  formatDate,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -31,12 +40,12 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
       retry: false,
       refetchInterval: (q) => {
         const current = q.state.data?.versions[0];
-        return active &&
-          current &&
-          current.status === 'approved' &&
-          ['queued', 'rendering'].includes(current.letterState)
-          ? 3000
-          : false;
+        // The worker is printing: an approved letter, or one with an approved new date.
+        const printing =
+          (current?.status === 'approved' &&
+            ['queued', 'rendering'].includes(current.letterState)) ||
+          ['approved', 'rendering'].includes(q.state.data?.extension?.status ?? '');
+        return active && printing ? 3000 : false;
       },
     },
   );
@@ -108,6 +117,12 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
           <LoadError query={offer} />
         </div>
       )}
+      {/* Said before a send is refused: the lapse happens on its own, in the worker’s sweep. */}
+      {o?.seatReleased && (
+        <Banner tone="warning" title={t('seatReleased.title')} className="mb-6">
+          {t('seatReleased.body', { date: formatDate(o.seatReleased.openUntil) })}
+        </Banner>
+      )}
       {builder && (!o || o.can.edit) ? (
         <ProposalBuilder
           workspace={ws}
@@ -121,12 +136,18 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
         <>
           <OfferRecord
             offer={o}
+            deciding={showDecision}
             onEdit={() => setEditing(true)}
             onChanged={() => void utils.offers.invalidate()}
           />
           {o.approval && showDecision && (
             <DecisionBar>
               <ApprovalDecisionBar
+                {...(o.figuresNoAccess
+                  ? { approveBlocked: t('needsPayReader') }
+                  : o.figuresToRead
+                    ? { approveBlocked: t('readFiguresFirst') }
+                    : {})}
                 texts={approvalTexts}
                 requestId={o.approval.requestId}
                 onDecided={() => void utils.offers.invalidate()}

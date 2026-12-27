@@ -43,6 +43,8 @@ import {
 import { DEMO_DELIMITED_LAYOUT, DEMO_FIXED_LAYOUT } from './demo-layouts';
 import { OutputsError, runOutputsSweep } from './outputs';
 import { exportRegister, getRegister, loadRegisterPeople } from './register';
+// main's default register, verbatim (see that file for how to refresh it).
+import * as before from './register.frozen';
 import {
   downloadPayslip,
   listRunPayslips,
@@ -68,7 +70,7 @@ import {
 } from './payments';
 import { exportJournal, getJournal, mappingNeeds, saveMapping } from './ledger';
 import { costReport, costReportWorkbook, saveOutputSettings, type CostReportInput } from './cost';
-import { pdfText } from './pdf-text';
+import { pdfPages, pdfText } from './pdf-text';
 import { amountInWords } from './pure';
 
 /*
@@ -113,8 +115,17 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
   let store: TestObjectStore;
   let st: Story;
   const renderer = createChromiumPdfRenderer();
+  // Every page handed to the renderer, as it was handed.
+  const drawn: Parameters<typeof renderer.render>[0][] = [];
+  const spy = {
+    fontCss: renderer.fontCss,
+    render: (input: Parameters<typeof renderer.render>[0]) => {
+      drawn.push(input);
+      return renderer.render(input);
+    },
+  };
   const db = () => t.client.db;
-  const deps = () => ({ renderer, store: store.store });
+  const deps = () => ({ renderer: spy, store: store.store });
   const people = (runId: string) => as(st, st.preparer, (s) => loadRegisterPeople(s, runId));
   const runId = () => st.runs.aug!;
   const slipOf = async (id: string, personKey: 'asha' | 'bala' | 'chetan' | 'director' | 'dev') => {
@@ -228,6 +239,27 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(text).toContain('Salary register');
       expect(text).toContain('locked by');
     });
+
+    it('draws the default register exactly as before a company could set its own', async () => {
+      const view = await as(st, st.preparer, (s) => getRegister(s, { runId: runId() }));
+      // The page made at lock: main's body, on the paper it always had.
+      const sent = drawn.find((d) => d.html.includes('<div class="reg">'))!;
+      expect(sent.html).toContain(before.registerHtml(view));
+      expect(sent.page).toBeUndefined();
+      // The spreadsheet, cell for cell.
+      const link = await as(st, st.preparer, (s) =>
+        exportRegister(s, { runId: runId(), format: 'xlsx' }, { store: store.store }),
+      );
+      const was = await as(st, st.preparer, (s) => before.registerWorkbook(s, view));
+      const cells = async (bytes: Buffer) => {
+        const book = new ExcelJS.Workbook();
+        await book.xlsx.load(bytes as never);
+        const rows: unknown[] = [];
+        book.getWorksheet('Register')!.eachRow((row) => rows.push(row.values));
+        return rows;
+      };
+      expect(await cells(await fetchFile(link.url))).toEqual(await cells(was.bytes));
+    });
   });
 
   // ---------------------------------------------------------------------------------------------
@@ -248,6 +280,8 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(T(slip.totals.net)).toBe(T(slip.totals.gross) - T(slip.totals.deductions));
       expect(slip.netInWords).toBe(amountInWords(T(slip.totals.net)));
       expect(slip.bank).toMatch(/^Demo Bank X+\d{4}$/);
+      // The product's own layout: the screen draws the slip itself.
+      expect(slip.paper).toBeNull();
       expect(slip.tax).not.toBeNull();
       expect(slip.unverifiedRules.length).toBeGreaterThan(0);
       expect(mine[0]).toMatchObject({ month: '2026-08-01', kind: 'regular', net: slip.totals.net });
@@ -278,6 +312,24 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(page).toContain('Rupees');
       // The text is one golden file: a changed layout is a visible diff.
       golden('payslip-asha-aug.txt', `${(await pdfText(bytes)).join('\n---\n')}\n`);
+    });
+
+    it('puts every standard payslip on one page, clear of the edges', async () => {
+      const rows = await db()
+        .select()
+        .from(payrollPayslips)
+        .where(eq(payrollPayslips.runId, runId()));
+      expect(rows).toHaveLength(6);
+      for (const row of rows) {
+        const bytes = await as(st, st.preparer, (s) =>
+          readPayslipFile(s, { slipId: row.id }, { store: store.store }),
+        );
+        const pages = await pdfPages(bytes);
+        expect(pages).toHaveLength(1);
+        const { clear } = pages[0]!;
+        for (const side of ['left', 'right', 'top', 'bottom'] as const)
+          expect(clear[side], `${side} ${JSON.stringify(clear)}`).toBeGreaterThanOrEqual(10);
+      }
     });
 
     it('never shows an employee another person’s slip, or a slip at all without the right', async () => {

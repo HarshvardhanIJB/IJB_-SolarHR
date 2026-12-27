@@ -24,6 +24,7 @@
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-incentives": "workspace:*",
     "@solarhr/module-loans": "workspace:*",
+    "@solarhr/module-opening-pay": "workspace:*",
     "@solarhr/module-tax-declarations": "workspace:*",
     "@solarhr/module-settlements": "workspace:*",
     "@solarhr/module-offboarding": "workspace:*",
@@ -47,6 +48,7 @@
     "pg": "8.23.1",
     "pg-boss": "12.38.2",
     "@solarhr/module-reports": "workspace:*",
+    "@solarhr/module-vault": "workspace:*",
     "@solarhr/module-org": "workspace:*",
     "@solarhr/module-people": "workspace:*"
   },

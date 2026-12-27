@@ -21,6 +21,9 @@ export const payrollOutputsPermissions = definePermissions({
   'payroll.journal.read': 'See the accounting journal of a locked run and download it',
   'payroll.mapping.manage': 'Change which ledger each pay line posts to',
   'payroll.cost.read': 'See cost reports by department, grade, entity and location',
+  'payroll.doclayout.read': 'See the layouts of the payslip, register and settlement statement',
+  'payroll.doclayout.manage':
+    'Propose a change to those layouts (someone else approves it before it applies)',
 });
 export type PayrollOutputsPermission = keyof typeof payrollOutputsPermissions;
 const p = payrollOutputsPermissions;
@@ -41,6 +44,8 @@ export const ROLE_GRANTS: Record<string, string[]> = {
     'payroll.layout.manage',
     'payroll.journal.read',
     'payroll.mapping.manage',
+    'payroll.doclayout.read',
+    'payroll.doclayout.manage',
     'people.bank.payout.read',
   ],
   hr_admin: [
@@ -50,6 +55,8 @@ export const ROLE_GRANTS: Record<string, string[]> = {
     'payroll.bankfile.release',
     'payroll.journal.read',
     'payroll.cost.read',
+    'payroll.doclayout.read',
+    'payroll.doclayout.manage',
   ],
   // HR executives see which slips exist, never a figure (that needs the run's result right too).
   hr_executive: ['payroll.payslip.read'],

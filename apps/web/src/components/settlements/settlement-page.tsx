@@ -49,6 +49,7 @@ import {
 } from './hooks';
 import { RevealGate } from './reveal';
 import { NoOtherApprover } from '../records/no-other-approver';
+import { FullStatement } from '../pay-documents/full-copy';
 import { LoadError } from '../load-error';
 
 const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
@@ -157,7 +158,15 @@ function NextUp({ view }: { view: SettlementView }) {
     <div data-testid="next-action" data-action={view.nextAction ?? ''}>
       <Banner
         tone="info"
-        title={view.onHold ? t('held') : view.nextAction ? t(view.nextAction) : t('none')}
+        title={
+          view.onHold
+            ? t('held')
+            : view.noPayRun && view.nextAction === 'pay'
+              ? t('noPayRun')
+              : view.nextAction
+                ? t(view.nextAction)
+                : t('none')
+        }
       >
         {refusal && te.has(refusal as never) ? (
           <span data-testid="refusal">{te(refusal as never)}</span>
@@ -184,6 +193,14 @@ function Notices({ view }: { view: SettlementView }) {
   });
   return (
     <>
+      {view.noPayRun && (
+        // Said before approval and after it: nobody should think this one will be paid by a run.
+        <div data-testid="no-pay-run">
+          <Banner tone="negative" title={t('noPayRunTitle')}>
+            {t('noPayRunText')}
+          </Banner>
+        </div>
+      )}
       {view.stale.length > 0 && (
         <div data-testid="stale">
           <Banner
@@ -469,6 +486,8 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         </Button>
       ),
     );
+  if (view.can.seeFigures && view.statementState === 'ready')
+    buttons.push(<FullStatement key="full-copy" id={view.id} reason={reason} />);
   if (view.can.cancel)
     buttons.push(
       <Button
@@ -979,6 +998,21 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
         </dl>
       </Card>
       <Parts result={r} />
+      {(data.leftOut?.length ?? 0) > 0 && (
+        <Card padding="none" data-testid="left-out">
+          <div className="px-4 pt-4">
+            <CardHeader title={t('leftOut')} subtitle={t('leftOutText')} />
+          </div>
+          <ul className="divide-y divide-border">
+            {data.leftOut!.map((x, i) => (
+              <li key={`${x.label}-${i}`} className="flex items-center gap-4 px-4 py-3">
+                <span className="min-w-0 flex-1 break-words">{x.label}</span>
+                <span className="num font-medium">{money(x.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {groups.map((g) => {
         const lines = r.lines.filter((l) => groupOf(l) === g && l.amount !== '0');
         if (lines.length === 0) return null;

@@ -48,6 +48,9 @@ import {
   listRunPeople,
   listRuns,
   lockRun,
+  previewPersonPay,
+  registerOpeningPaySource,
+  resetOpeningPaySource,
   markReviewed,
   queueCompute,
   recordPayment,
@@ -683,6 +686,35 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       const { getPin } = await import('@solarhr/module-rules');
       const pin = await as(team.hr, (s) => getPin(s, 'payroll.run', runId));
       expect(pin).not.toBeNull();
+    });
+
+    it('pays someone already paid here as before where no opening figures are entered', async () => {
+      // August is locked and the director was employed long before it, with nothing on record for
+      // April to July: a site that runs payroll and brings nothing in.
+      const september = () =>
+        as(preparer, (s) =>
+          previewPersonPay(s, {
+            payGroupId: team.payGroupId,
+            month: '2026-09',
+            personId: team.fx.persons.director,
+          }),
+        );
+      resetOpeningPaySource();
+      const without = await september();
+      registerOpeningPaySource({
+        coverage: async (_s, query) => new Map(query.personIds.map((id) => [id, []])),
+        months: async () => new Map(),
+        monthsBetween: async () => [],
+      });
+      try {
+        const withSource = await september();
+        expect(withSource.problems).toEqual([]);
+        // The same pay, tax figures and history into the engine, and the same signature.
+        expect(withSource.input).toEqual(without.input);
+        expect(withSource.signature).toBe(without.signature);
+      } finally {
+        resetOpeningPaySource();
+      }
     });
 
     it('never changes after lock: not by compute, not by a decision, not by a direct update', async () => {

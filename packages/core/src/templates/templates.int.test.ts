@@ -386,5 +386,105 @@ describe.skipIf(!gate.available)(
       expect(pdf.text).toContain('Confirmation of employment');
       expect(pdf.text).toContain('This letter is issued on request.');
     });
+
+    it('prints a frozen body through the same checks and escaping, never from a draft', async () => {
+      const versionId = t.id('template:offer_letter:v1');
+      const [published] = await db
+        .select()
+        .from(documentTemplateVersions)
+        .where(eq(documentTemplateVersions.id, versionId));
+      const failure = async (content: NonNullable<GenerateInput['content']>) => {
+        const error = await errorOf(
+          as('hrexec', async (s) => generateDocument(s, { ...offer(), content }, deps)),
+        );
+        return (error as TemplateError | undefined)?.code;
+      };
+      const body = published!.bodyHtml;
+      const reworded = (extra: string) => ({
+        templateVersionId: versionId,
+        bodyHtml: body + extra,
+      });
+      expect(await failure(reworded('<script>alert(1)</script>'))).toBe(
+        'errors.templates.tagNotAllowed',
+      );
+      expect(await failure(reworded('<p onclick="x()">hi</p>'))).toBe(
+        'errors.templates.attributeNotAllowed',
+      );
+      expect(await failure(reworded('<p>{{ghost}}</p>'))).toBe('errors.templates.undeclaredField');
+      expect(await failure({ templateVersionId: versionId, bodyHtml: '<p>Short.</p>' })).toBe(
+        'errors.templates.unusedField',
+      );
+      // Another template's version, and a version that was never published, are refused.
+      expect(await failure({ templateVersionId: t.id('template:hr_letter:v1') })).toBe(
+        'errors.templates.notPublished',
+      );
+      const { version: draft } = await as('hrexec', async (s) =>
+        createTemplate(s, {
+          key: 'frozen_draft',
+          kind: 'letter',
+          name: 'Never published',
+          bodyHtml: '<p>Hello {{name}}</p>',
+          fields: [{ key: 'name', label: 'Name', type: 'text', required: true, sensitive: false }],
+        }),
+      );
+      const notPrintable = await errorOf(
+        as('hrexec', async (s) =>
+          generateDocument(
+            s,
+            {
+              ...offer(),
+              templateKey: 'frozen_draft',
+              data: { name: 'Isha' },
+              content: { templateVersionId: draft.id },
+            },
+            deps,
+          ),
+        ),
+      );
+      expect((notPrintable as TemplateError).code).toBe('errors.templates.notPublished');
+
+      const result = await as('hrexec', async (s) =>
+        generateDocument(s, { ...offer(), content: reworded('<p>See you in January.</p>') }, deps),
+      );
+      expect(result.templateVersionId).toBe(versionId);
+      const pdf = await inspectPdf(
+        (await as('hrexec', async (s) => readDocument(s, result.documentId, {}, deps))).bytes,
+      );
+      expect(pdf.text).toContain('See you in January.');
+
+      // Printing it again repeats its number and date; a caller cannot write in others.
+      const content = { templateVersionId: versionId, as: result.printedAs };
+      const reprint = (printed: typeof result.printedAs, documentId = result.documentId) =>
+        errorOf(
+          as('hrexec', async (s) =>
+            generateDocument(
+              s,
+              {
+                ...offer(),
+                issueDate: '2030-01-01',
+                documentId,
+                content: { ...content, as: printed },
+              },
+              deps,
+            ),
+          ),
+        );
+      for (const forged of [
+        { ...result.printedAs, letterNumber: 'OFR/DHE/26-27/9999' },
+        { ...result.printedAs, issueDate: '2025-01-01' },
+        { ...result.printedAs, documentId: randomUUID() },
+      ]) {
+        const refused = await reprint(forged, forged.documentId);
+        expect((refused as TemplateError).code).toBe('errors.templates.notThatDocument');
+      }
+      // Another document cannot borrow them.
+      const elsewhere = await reprint(result.printedAs, randomUUID());
+      expect((elsewhere as TemplateError).code).toBe('errors.templates.notThatDocument');
+      const again = await as('hrexec', async (s) =>
+        generateDocument(s, { ...offer(), documentId: result.documentId, content }, deps),
+      );
+      expect(again.letterNumber).toBe(result.letterNumber);
+      expect(again.printedAs.issueDate).toBe(result.printedAs.issueDate);
+    });
   },
 );

@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import en from '../../../messages/en/attendance.json';
+import { LOCATION_NOTICE_VERSION } from '../../../../../packages/modules/attendance/src/constants';
 import { DAY_STATUSES } from '../../../../../packages/modules/attendance/src/engine/types';
 
 /*
@@ -90,5 +92,18 @@ describe('attendance messages', () => {
     }
     expect(codes.size).toBeGreaterThan(20);
     for (const code of codes) expect(errors[code], code).toBeTruthy();
+  });
+});
+
+describe('location notice', () => {
+  it('is worded as its version says: a change of wording asks everyone to accept it again', () => {
+    const n = en.locationNotice;
+    const text = [n.title, n.stored, n.never, n.who, n.howLong, n.ifNotFlag, n.ifNotRefuse];
+    const hash = createHash('sha256').update(JSON.stringify(text)).digest('hex');
+    // Changed the wording? Raise LOCATION_NOTICE_VERSION and put the new pair here.
+    expect([LOCATION_NOTICE_VERSION, hash]).toEqual([
+      'v1',
+      '510a6962c6019bc049bd044e699e3f1f987f7c0b1aefb1e59c578c97428f296b',
+    ]);
   });
 });

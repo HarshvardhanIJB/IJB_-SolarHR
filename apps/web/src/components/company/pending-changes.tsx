@@ -3,6 +3,7 @@
 import { Badge, Card, CardHeader } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { ApprovalPanel } from '../org/approval-panel';
+import { WaitingPictures } from '../pay-documents/branding-card';
 import type { RouterOutputs } from '../org/hooks';
 import { useStateLabel } from './shared';
 
@@ -102,6 +103,10 @@ export function ChangeCard({ change, onDecided }: { change: Change; onDecided: (
         </p>
       )}
       <ChangePreview change={change} />
+      {change.targetId &&
+        change.preview.some((row) => row.field === 'logo' || row.field === 'letterhead') && (
+          <WaitingPictures entityId={change.targetId} />
+        )}
       {change.approvalRequestId && (
         <ApprovalPanel
           requestId={change.approvalRequestId}

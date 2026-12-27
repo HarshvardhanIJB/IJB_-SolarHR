@@ -138,6 +138,12 @@ export interface SettlementInput {
   readonly leave: readonly SettlementLeave[];
   /** Earlier months of the bonus accounting year (this period is added); null = no bonus due. */
   readonly bonusMonths: readonly BonusMonth[] | null;
+  /**
+   * The final period's bonus wage and days worked where the month was already paid outside this
+   * calculation, so that the base pays nothing for it: used for the bonus in place of the base's
+   * own. Paise, not negative; days from 0 to the days of the month, at most three decimals.
+   */
+  readonly finalMonthPaid?: { readonly bonusWage: bigint; readonly daysWorked: string } | undefined;
   /** Gratuity already settled for this service (e.g. paid earlier): skip it. */
   readonly gratuityPaid?: boolean;
   /**
@@ -654,10 +660,19 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
   if (raw.bonusMonths) {
     // The final period itself: its bonus wage and paid days come from the engine on the base input.
     const finalPeriod = computeEmployee(book, base, { taxCalculator: salaryTaxCalculator });
+    const paid = raw.finalMonthPaid;
+    const usable =
+      paid !== undefined &&
+      typeof paid.bonusWage === 'bigint' &&
+      paid.bonusWage >= 0n &&
+      /^\d{1,2}(\.\d{1,3})?$/.test(paid.daysWorked) &&
+      Number(paid.daysWorked) <= monthDays;
+    if (paid !== undefined && !usable)
+      issues.push(settlementIssue('INVALID_INPUT', 'blocking', { path: 'finalMonthPaid' }));
     const finalMonth: BonusMonth = {
       periodFrom: base.period.from,
-      bonusWage: finalPeriod.facts.wageBases?.['bonus_wage'] ?? 0n,
-      daysWorked: finalPeriod.facts.time?.payableDays ?? '0',
+      bonusWage: usable ? paid.bonusWage : (finalPeriod.facts.wageBases?.['bonus_wage'] ?? 0n),
+      daysWorked: usable ? paid.daysWorked : (finalPeriod.facts.time?.payableDays ?? '0'),
       minimumWageMonthly:
         raw.bonusMonths.find((m) => m.periodFrom === base.period.from)?.minimumWageMonthly ?? 0n,
     };

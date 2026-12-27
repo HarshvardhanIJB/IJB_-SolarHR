@@ -9,3 +9,4 @@ export * from './head-detail';
 export * from './names';
 export * from './totals';
 export * from './stale';
+export * from './opening';

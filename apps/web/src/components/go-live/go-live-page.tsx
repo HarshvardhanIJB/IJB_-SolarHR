@@ -18,6 +18,7 @@ import { useCallback, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
+import { OpeningPayGoLiveCard } from '../opening-pay/go-live-card';
 import { downloadBase64, readFileBase64 } from '../imports/import-wizard';
 import type { RouterOutputs } from '../org/hooks';
 
@@ -68,6 +69,9 @@ export function GoLivePage() {
             {query.data.map((step, index) => (
               <StepCard key={step.key} step={step} number={index + 1} />
             ))}
+            <li>
+              <OpeningPayGoLiveCard number={query.data.length + 1} />
+            </li>
           </ol>
           <Totals />
         </div>

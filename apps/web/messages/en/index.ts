@@ -26,11 +26,13 @@ import backup from './backup.json';
 import incentives from './incentives.json';
 import loans from './loans.json';
 import taxDeclarations from './taxDeclarations.json';
+import openingPay from './openingPay.json';
 import goLive from './goLive.json';
 import movements from './movements.json';
 import offboarding from './offboarding.json';
 import org from './org.json';
 import people from './people.json';
+import payDocuments from './payDocuments.json';
 import pettyCash from './pettyCash.json';
 import payrollOutputs from './payrollOutputs.json';
 import learning from './learning.json';
@@ -41,6 +43,7 @@ import performanceGoals from './performanceGoals.json';
 import performanceReviews from './performanceReviews.json';
 import statutory from './statutory.json';
 import travel from './travel.json';
+import vault from './vault.json';
 import timesheets from './timesheets.json';
 import payrollRun from './payrollRun.json';
 import periodClose from './periodClose.json';
@@ -78,11 +81,13 @@ const en = {
   incentives,
   loans,
   taxDeclarations,
+  openingPay,
   goLive,
   movements,
   offboarding,
   org,
   people,
+  payDocuments,
   pettyCash,
   payrollOutputs,
   learning,
@@ -93,6 +98,7 @@ const en = {
   performanceReviews,
   statutory,
   travel,
+  vault,
   timesheets,
   payrollRun,
   periodClose,

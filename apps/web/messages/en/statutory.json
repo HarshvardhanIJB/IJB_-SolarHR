@@ -423,7 +423,7 @@
     },
     "templates": {
       "title": "Register formats",
-      "text": "A register's columns and where each value comes from. Adding a state's own format is a new version here, with no change to the program.",
+      "text": "A register's columns and where each value comes from. Adding a state's own format is a new version here, with no change to the program. A register prints neither logo nor letterhead unless its format says \"letterhead\": true.",
       "kinds": {
         "wage": "Register of wages",
         "attendance": "Attendance register",

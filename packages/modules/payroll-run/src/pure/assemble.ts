@@ -15,8 +15,9 @@ import {
 } from '@solarhr/payroll';
 import type { Scope } from '@solarhr/rules';
 import type { DeclaredTax } from '../declarations';
-import { halfYearStart, monthOf, monthsBetween } from './calendar';
+import { addMonths, halfYearStart, monthOf, monthsBetween } from './calendar';
 import { milliToText, textToMilli } from './days';
+import { countedOpeningMonths, type OpeningMonth } from './opening';
 import type { RunKind } from './states';
 
 /*
@@ -29,6 +30,8 @@ import type { RunKind } from './states';
  *   time                         period close (payable days of the attendance period the pay group reads)
  *   year to date, history,       this module's own earlier locked runs
  *   carry-forwards, tax months
+ *   months paid before the      the registered opening figures (approved), only before the first
+ *   product paid them             locked run of that person in that legal entity
  *   tax regime and declarations  the registered yearly declaration, else onboarding's joining one,
  *                                else the tax pack's default regime with nothing declared
  *   one-offs                     approved adjustments and registered input sources
@@ -54,6 +57,8 @@ export interface EarlierRow {
   /** The run-person row this was read from. */
   rowId: string;
   runId: string;
+  /** The legal entity that paid it (opening figures stop at its first locked month). */
+  legalEntityId?: string;
   kind: RunKind;
   mode: 'full' | 'one_off' | 'release';
   /** ISO instant the run was locked: orders rows of the same period. */
@@ -101,6 +106,17 @@ export interface AssembleArgs {
   esiPeriodNumber: string | null;
   earlier: readonly EarlierRow[];
   /**
+   * Months of this person paid before this product paid them (approved opening figures), per legal
+   * entity, each with the contribution period its month falls in. Only those before the run's month
+   * and before the first locked run of that entity are counted, so no month counts twice.
+   */
+  opening?: readonly (OpeningMonth & { legalEntityId: string; esiPeriod: string | null })[];
+  /**
+   * The run's legal entity. Where the opening figures hold this run's own month for it, that
+   * month's salary was paid outside this product and is not paid again.
+   */
+  legalEntityId?: string;
+  /**
    * Tax first year (missing month): the periods (first day, as on the run) of locked regular runs of
    * the pay group the person belonged to for that period, as payroll-run resolves membership. A
    * period among them with no row of the person paid in it is a month known to have paid nothing.
@@ -133,6 +149,10 @@ export interface AssemblyNotes {
   unplaced: { payPeriodFrom: string; kind: 'late_lop' | 'reversal' }[];
   /** Periods recorded for tax as months of nil pay (the group's run locked without the person). */
   nilTaxPeriods: string[];
+  /** Months paid outside this product (opening figures) that this input counts. */
+  openingMonths: string[];
+  /** The run's own month was brought in: no salary, no monthly levies, only the other items. */
+  paidOutside: boolean;
 }
 
 const ORDER = (a: EarlierRow, b: EarlierRow) =>
@@ -213,6 +233,17 @@ function asHistory(row: EarlierRow, reversalMilli: number) {
 }
 
 /**
+ * The pay sources that ask for something every month, by the start of their line codes: loan and
+ * advance instalments and benefit premiums. A month brought in from before this product paid
+ * takes none of them; what payroll adds on purpose (an approved adjustment, a settlement's own
+ * recovery) is taken as always.
+ */
+const RECURRING = ['loans', 'benefits'];
+export const isRecurringSource = (key: string): boolean => RECURRING.includes(key);
+export const isRecurringDeduction = (code: string): boolean =>
+  RECURRING.some((key) => code.startsWith(`src.${key}.`));
+
+/**
  * A one-off row (off-cycle, supplementary one-off) pays only what was put on it. Every employed day
  * is loss of pay, but a component paid in full whatever the days (a flat allowance) would still be
  * paid, a second time in the month. So the structure is passed with every paid component prorated:
@@ -235,6 +266,8 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     reversalsApplied: [],
     unplaced: [],
     nilTaxPeriods: [],
+    openingMonths: [],
+    paidOutside: false,
   };
   const earlier = [...args.earlier].filter((r) => r.mode !== 'release').sort(ORDER);
 
@@ -245,9 +278,37 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
   const reversalsNow: { payPeriodFrom: string; milli: number }[] = [];
   const employedDays = employedDaysIn(period, args.joiningDate, args.exitDate);
   const afterExit = args.afterExit ?? null;
+  // The months paid before this product paid them: never one the product's own rows hold.
+  const firstLocked = new Map<string, string>();
+  for (const r of earlier) {
+    // Only a month the product paid in full, this tax year: a one-off beside the salary, a row with
+    // no result, or a row of an earlier year does not stand for the month's pay.
+    if (!r.legalEntityId || r.mode !== 'full' || r.result.status !== 'ok') continue;
+    // Nor one that paid no day: it stands for no month's pay, so brought-in figures still count.
+    if (r.result.facts.time?.payableDays === '0') continue;
+    if (r.input.period.from < args.taxYear.start || r.input.period.from > args.taxYear.end)
+      continue;
+    const month = monthOf(r.input.period.from);
+    const had = firstLocked.get(r.legalEntityId);
+    if (had === undefined || month < had) firstLocked.set(r.legalEntityId, month);
+  }
+  // A month brought in with pay in it was paid by the old system: a leaver's last month is often
+  // one. It is computed like a one-off row (no salary), so that its other items can still be paid.
+  // Only a month that counts as brought in: one before this product first paid them there.
+  const paidOutside =
+    !afterExit &&
+    (args.opening ?? []).some(
+      (m) =>
+        m.month === monthOf(period.from) &&
+        m.legalEntityId === args.legalEntityId &&
+        m.gross > 0n &&
+        m.month < (firstLocked.get(m.legalEntityId) ?? '9999-99'),
+    );
+  const mode: RunMode = paidOutside ? 'one_off' : args.mode;
+  notes.paidOutside = paidOutside;
   if (afterExit) {
     lopText = '0';
-  } else if (args.mode === 'one_off') {
+  } else if (mode === 'one_off') {
     lopText = String(employedDays);
     workingDays = { inPeriod: String(employedDays), employed: String(employedDays) };
   } else {
@@ -272,12 +333,29 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       .map(([periodFrom, milli]) => ({ periodFrom, days: milliToText(milli) }));
   }
 
-  // History: the earlier periods whose pay can change.
+  // History: the earlier periods whose pay can change. A month brought in that a run computed
+  // without salary is not one: its pay was never this product's to revise.
+  const revisable = earlier.filter(
+    (r) =>
+      !(
+        r.result.facts.time?.payableDays === '0' &&
+        (args.opening ?? []).some(
+          (m) =>
+            m.month === monthOf(r.input.period.from) &&
+            m.legalEntityId === r.legalEntityId &&
+            m.gross > 0n,
+        )
+      ),
+  );
   const named = [...lateLop.map((l) => l.periodFrom), ...reversalsNow.map((r) => r.payPeriodFrom)];
   const picked =
-    args.mode === 'one_off'
+    mode === 'one_off'
       ? []
-      : selectHistory(earlier, { salaryRange: args.salaryRange, named, currentFrom: period.from });
+      : selectHistory(revisable, {
+          salaryRange: args.salaryRange,
+          named,
+          currentFrom: period.from,
+        });
   const paid = new Set(picked.map((r) => r.input.period.from));
   for (const l of lateLop)
     if (!paid.has(l.periodFrom))
@@ -312,13 +390,28 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
         r.input.period.from <= args.taxYear.end &&
         r.input.period.from <= period.from,
   );
-  const ytdTaxableSalary = inYear.reduce((s, r) => s + taxableOf(r.result), 0n);
-  const ytdTds = inYear.reduce((s, r) => s + lineAmount(r.result, 'tds'), 0n);
-  const ytdPt = inYear.reduce((s, r) => s + lineAmount(r.result, 'pt.employee'), 0n);
+  const opening = countedOpeningMonths(args.opening ?? [], {
+    taxYear: args.taxYear,
+    // The run's own month counts with the earlier ones where the old system paid it.
+    runMonth: paidOutside ? addMonths(monthOf(period.from), 1) : monthOf(period.from),
+    firstLocked,
+  });
+  notes.openingMonths = [...new Set(opening.filter((m) => m.gross > 0n).map((m) => m.month))];
+  const openingSum = (of: (m: OpeningMonth) => bigint) => opening.reduce((s, m) => s + of(m), 0n);
+
+  const ytdTaxableSalary =
+    inYear.reduce((s, r) => s + taxableOf(r.result), 0n) + openingSum((m) => m.taxableSalary);
+  const ytdTds =
+    inYear.reduce((s, r) => s + lineAmount(r.result, 'tds'), 0n) + openingSum((m) => m.tds);
+  const ytdPt =
+    inYear.reduce((s, r) => s + lineAmount(r.result, 'pt.employee'), 0n) +
+    openingSum((m) => m.professionalTax);
   const halfFrom = halfYearStart(period.from, args.taxYear.start);
-  const ptBasis = earlier
-    .filter((r) => r.input.period.from >= halfFrom && r.input.period.from <= period.from)
-    .reduce((s, r) => s + r.result.totals.gross, 0n);
+  const ptBasis =
+    earlier
+      .filter((r) => r.input.period.from >= halfFrom && r.input.period.from <= period.from)
+      .reduce((s, r) => s + r.result.totals.gross, 0n) +
+    opening.filter((m) => `${m.month}-01` >= halfFrom).reduce((s, m) => s + m.gross, 0n);
 
   // Tax: earlier months of the tax year, one record per period.
   const byPeriod = new Map<string, TaxMonthRecord>();
@@ -337,6 +430,21 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
           }
         : rec,
     );
+  }
+  // The opening months join them, one record per month (two entities in a month of a move add up).
+  for (const m of opening) {
+    const periodFrom = `${m.month}-01`;
+    const had = byPeriod.get(periodFrom);
+    byPeriod.set(periodFrom, {
+      periodFrom,
+      taxableSalary: (had?.taxableSalary ?? 0n) + m.taxableSalary,
+      hraReceived: (had?.hraReceived ?? 0n) + m.hraReceived,
+      basicSalary: (had?.basicSalary ?? 0n) + m.basicSalary,
+      professionalTax: (had?.professionalTax ?? 0n) + m.professionalTax,
+      tds: (had?.tds ?? 0n) + m.tds,
+      // A month with nothing paid applied no regime of its own.
+      regime: had?.regime ?? m.regime ?? args.tax.regime,
+    });
   }
   // A period the person's own pay group locked without paying them is known: nil pay. Keyed like
   // the records above (the run's first day); a real record of the period, from any run, wins.
@@ -361,14 +469,24 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
   const months = [...byPeriod.values()].sort((a, b) => (a.periodFrom < b.periodFrom ? -1 : 1));
 
   // ESI: covered earlier in this contribution period.
+  const within = (from: string) => {
+    const gap = monthsBetween(from, monthOf(period.from));
+    return gap >= 0 && gap < 12;
+  };
   const coveredEarlier =
     args.esiPeriodNumber !== null &&
-    earlier.some((r) => {
+    (earlier.some((r) => {
       const esi = r.result.facts.esi;
       if (!esi?.covered || esi.contributionPeriod !== args.esiPeriodNumber) return false;
-      const gap = monthsBetween(monthOf(r.input.period.from), monthOf(period.from));
-      return gap >= 0 && gap < 12;
-    });
+      return within(monthOf(r.input.period.from));
+    }) ||
+      (args.opening ?? []).some(
+        (m) =>
+          m.esiCovered &&
+          m.esiPeriod === args.esiPeriodNumber &&
+          m.month < monthOf(period.from) &&
+          within(m.month),
+      ));
 
   // Carry-forwards: what the latest earlier result left unrecovered.
   const last = earlier.at(-1);
@@ -383,7 +501,8 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
     }));
 
   // The one-off policy skip does not reach a payment after exit: the after-exit pack decides.
-  const skip = args.mode === 'one_off' && args.skipMonthlyLevies && !afterExit;
+  // A month paid outside had its monthly levies taken there.
+  const skip = mode === 'one_off' && (args.skipMonthlyLevies || paidOutside) && !afterExit;
   const statutory: StatutorySettings = {
     ...args.statutory,
     professionalTax: {
@@ -450,7 +569,7 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       joiningDate: args.joiningDate,
       ...(args.exitDate ? { exitDate: args.exitDate } : {}),
     },
-    salary: afterExit ? [] : args.mode === 'one_off' ? args.salary.map(payingNothing) : args.salary,
+    salary: afterExit ? [] : mode === 'one_off' ? args.salary.map(payingNothing) : args.salary,
     statutory,
     time: {
       lopDays: lopText,
@@ -458,7 +577,8 @@ export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes
       ...(lateLop.length > 0 ? { lateLop } : {}),
     },
     oneOffEarnings: [...args.oneOffEarnings],
-    deductions: [...args.deductions],
+    // A month paid outside had its instalments and premiums taken there.
+    deductions: args.deductions.filter((d) => !(paidOutside && isRecurringDeduction(d.code))),
     carryForwards,
     tax: {
       regime,

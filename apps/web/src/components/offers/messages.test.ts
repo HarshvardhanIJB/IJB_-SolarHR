@@ -76,4 +76,13 @@ describe('offers messages', () => {
       expect(en.state[state as keyof typeof en.state], state).toBeTruthy();
     }
   });
+
+  // The approval bar reads `hiring.errors`, and only the offer's own screen may approve one.
+  it('has words for a refused approval, and no generic or bulk button for offers', async () => {
+    const hiring = (await import('../../../messages/en/hiring.json')).default;
+    expect(hiring.errors.offers.figuresUnread).toContain('Tick');
+    const { BULK_SAFE_TYPES, INLINE_DECISION_TYPES } = await import('@solarhr/module-home/pure');
+    for (const type of [...BULK_SAFE_TYPES, ...INLINE_DECISION_TYPES])
+      expect(type.startsWith('offers.'), type).toBe(false);
+  });
 });

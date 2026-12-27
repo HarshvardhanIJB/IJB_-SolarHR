@@ -390,6 +390,7 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     anyOf: ['joining.probation.read'],
   },
   { id: 'moves', group: 'people', href: '/staff/people/moves', anyOf: ['movements.move.read'] },
+  { id: 'vault', group: 'people', href: '/staff/vault', anyOf: ['vault.file.read'] },
   {
     id: 'record-changes',
     group: 'people',
@@ -499,6 +500,13 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     group: 'pay',
     href: '/staff/payroll',
     anyOf: ['payroll.run.read'],
+    matchPrefix: true,
+  },
+  {
+    id: 'opening-pay',
+    group: 'pay',
+    href: '/staff/payroll/opening',
+    anyOf: ['opening_pay.figures.read'],
     matchPrefix: true,
   },
   {

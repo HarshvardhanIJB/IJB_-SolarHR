@@ -569,6 +569,8 @@ export interface LockedPerson {
   versionIds: string[];
   /** The earlier run's row this one releases, if any. */
   releasesRowId: string | null;
+  /** The calculation counted pay brought in from before this product paid them. */
+  earlierPayElsewhere: boolean;
   /** WP-39: paid after the employment ended; `exitDate` is its last day (null otherwise). */
   afterExit: boolean;
   exitDate: string | null;
@@ -736,6 +738,9 @@ export async function runPeopleLocked(
         : null,
       versionIds: result ? [...result.pin.versionIds] : [],
       releasesRowId: paysRelease(r) ? r.releasesRowId : null,
+      earlierPayElsewhere: r.extrasEnc
+        ? fromJson<RowExtras>(await unsealText(s, SEAL.extras, r.extrasEnc)).broughtIn === true
+        : false,
       afterExit: r.afterExit,
       exitDate: result?.facts.afterExit?.exitDate ?? null,
       paidOn: run.paidOn ?? null,

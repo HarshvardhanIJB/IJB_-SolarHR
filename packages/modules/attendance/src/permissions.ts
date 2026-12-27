@@ -15,7 +15,10 @@ export const attendancePermissions = definePermissions({
     'Export approved holiday-work claims for the leave and payroll packages',
   'attendance.roster.read': 'View shifts, weekly-off patterns and rosters',
   'attendance.roster.manage': 'Define shifts and weekly-off patterns and assign rosters',
-  'attendance.location.manage': 'Set the boundary of work locations for the location check',
+  'attendance.location.manage':
+    'Set the boundary of work locations for the location check, and how long positions are kept',
+  'attendance.location.view':
+    'See where people punched and checked in, in scope (every view of someone else is audited)',
   'attendance.selfie.view': 'View punch selfies in scope (every view is audited)',
   'attendance.record.recompute': 'Recompute attendance days after an input changed',
   'attendance.policy.read': 'View the attendance policy by grade',
@@ -42,6 +45,7 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'attendance.roster.read',
     'attendance.policy.read',
     'attendance.late.read',
+    'attendance.location.view',
   ],
   payroll: [
     'attendance.record.read',
@@ -65,6 +69,7 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'attendance.policy.read',
     ['attendance.late.read', 'team'],
     ['attendance.late.decide', 'team'],
+    ['attendance.location.view', 'team'],
   ],
   interviewer: [
     'attendance.punch.self',

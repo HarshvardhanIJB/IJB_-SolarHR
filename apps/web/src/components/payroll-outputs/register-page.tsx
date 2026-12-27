@@ -11,12 +11,13 @@ import {
   createDataTableColumns,
   toast,
 } from '@solarhr/ui';
-import { Download, FileSpreadsheet } from 'lucide-react';
+import { Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo } from 'react';
 import { trpc } from '../../trpc/client';
 import { useRunTitle } from '../payroll-run/hooks';
 import { LoadError } from '../load-error';
+import { CopyDialog } from '../pay-documents/full-copy';
 import { saveLink, useDayLabel, useErrorText, useMoney, type RegisterView } from './hooks';
 import { RunOutputsNav, WhenOutputsReady } from './run-outputs-nav';
 
@@ -57,6 +58,9 @@ function Register({ runId }: { runId: string }) {
   const reg = trpc.payrollOutputs.register.get.useQuery({ runId }, { retry: false });
   const exporter = trpc.payrollOutputs.register.export.useMutation({
     onSuccess: (link) => saveLink(link.url, link.fileName),
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const reprint = trpc.payrollOutputs.register.reprint.useMutation({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   const data = reg.data;
@@ -187,7 +191,18 @@ function Register({ runId }: { runId: string }) {
         >
           {t('pdf')}
         </Button>
+        {data.reprintable && (
+          <Button
+            leading={<Printer />}
+            loading={reprint.isPending}
+            onClick={() => reprint.mutate({ runId })}
+            data-testid="register-reprint"
+          >
+            {t('reprint')}
+          </Button>
+        )}
       </div>
+      <CopyDialog copy={reprint.data} note={t('reprintNote')} onClose={() => reprint.reset()} />
       <div data-testid="register-table">
         <DataTable
           label={t('tableLabel')}

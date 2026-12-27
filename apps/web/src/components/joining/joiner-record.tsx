@@ -87,7 +87,15 @@ export function JoinerRecordPage({ joiningId }: { joiningId: string }) {
   return <Record view={query.data} failed={failed} />;
 }
 
-type Dialogs = null | 'postpone' | 'didNotJoin' | 'arrangements' | 'buddy' | 'report' | 'convert';
+type Dialogs =
+  | null
+  | 'postpone'
+  | 'didNotJoin'
+  | 'undoDidNotJoin'
+  | 'arrangements'
+  | 'buddy'
+  | 'report'
+  | 'convert';
 
 function Record({ view, failed }: { view: JoiningRecord; failed: ReactNode }) {
   const t = useT('record');
@@ -110,6 +118,10 @@ function Record({ view, failed }: { view: JoiningRecord; failed: ReactNode }) {
   });
   const didNot = trpc.joining.didNotJoin.useMutation({
     onSuccess: ok('didNotJoinToast'),
+    onError: fail,
+  });
+  const undo = trpc.joining.undoDidNotJoin.useMutation({
+    onSuccess: ok('undoDidNotJoinToast'),
     onError: fail,
   });
   const [newDate, setNewDate] = useState<string | null>(null);
@@ -135,6 +147,11 @@ function Record({ view, failed }: { view: JoiningRecord; failed: ReactNode }) {
                 <MenuItem onSelect={() => setDialog('didNotJoin')}>{t('didNotJoin')}</MenuItem>
               </MenuContent>
             </Menu>
+          ) : view.can.manage && view.status === 'did_not_join' ? (
+            // Who may still undo it, and until when, the server says.
+            <Button onClick={() => setDialog('undoDidNotJoin')} data-testid="undo-did-not-join">
+              {t('undoDidNotJoin')}
+            </Button>
           ) : undefined
         }
       />
@@ -192,6 +209,16 @@ function Record({ view, failed }: { view: JoiningRecord; failed: ReactNode }) {
         destructive
         loading={didNot.isPending}
         onConfirm={(reason) => didNot.mutate({ joiningId: view.id, reason })}
+      />
+      <ReasonDialog
+        open={dialog === 'undoDidNotJoin'}
+        onOpenChange={(o) => !o && setDialog(null)}
+        title={t('undoDidNotJoinTitle')}
+        description={t('undoDidNotJoinBody')}
+        label={t('reasonLabel')}
+        confirm={t('undoDidNotJoin')}
+        loading={undo.isPending}
+        onConfirm={(reason) => undo.mutate({ joiningId: view.id, reason })}
       />
       <ArrangementsDialog
         view={view}

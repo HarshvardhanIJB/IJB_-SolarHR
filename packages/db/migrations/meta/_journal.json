@@ -407,6 +407,55 @@
       "when": 1798175626941,
       "tag": "0057_leave_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1798190106062,
+      "tag": "0058_red_molly_hayes",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798192168195,
+      "tag": "0059_joining_kit",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1798195011405,
+      "tag": "0060_opening_pay",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798267169829,
+      "tag": "0061_sturdy_lester",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798271001193,
+      "tag": "0062_records_vault",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798342599593,
+      "tag": "0063_red_edwin_jarvis",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798349514735,
+      "tag": "0064_offer_wording",
+      "breakpoints": true
     }
   ]
 }

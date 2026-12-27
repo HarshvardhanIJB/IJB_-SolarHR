@@ -9,7 +9,7 @@ import {
   type ReferenceContext,
 } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
-import { DOC_TYPES, FILE_ACCESS, RELEASE_ENTITY } from './constants';
+import { DOC_TYPES, FILE_ACCESS, LAYOUT_ENTITY, RELEASE_ENTITY } from './constants';
 import { ROLE_GRANTS } from './permissions';
 import { registerPayrollOutputsModule } from './register-module';
 
@@ -85,6 +85,22 @@ export async function applyPayrollOutputsReference(ctx: ReferenceContext): Promi
         slaHours: 24,
         escalateAfterHours: 24,
         escalateTo: { kind: 'role' as const, ref: 'hr_admin' },
+      },
+    ],
+  });
+  // Payroll or the HR administrator proposes; an HR administrator approves, never the maker.
+  await workflowOnce(ctx, 'payroll-outputs', `payroll-outputs:workflow:${LAYOUT_ENTITY}:v1`, {
+    entityType: LAYOUT_ENTITY,
+    name: 'Payslip, register and statement layouts (a second person)',
+    effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+    fallbackRoleKey: 'admin',
+    steps: [
+      {
+        name: 'Approve the layout',
+        approver: { kind: 'role' as const, ref: 'hr_admin' },
+        slaHours: 48,
+        escalateAfterHours: 48,
+        escalateTo: { kind: 'role' as const, ref: 'admin' },
       },
     ],
   });

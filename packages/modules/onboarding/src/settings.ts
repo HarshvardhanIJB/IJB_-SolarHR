@@ -10,8 +10,15 @@ import {
 } from '@solarhr/db';
 import { NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import { conditionSchema, parseConditions, type Condition } from './applicability';
-import { AUDIT, onboardingPermissions as p, WORDING_KINDS, type WordingKind } from './permissions';
+import {
+  AUDIT,
+  FORM_TEMPLATES,
+  onboardingPermissions as p,
+  WORDING_KINDS,
+  type WordingKind,
+} from './permissions';
 import { requirePermission, requireStaff, sessionToday } from './context';
+import { proposeConfirmation, redrawUnsigned, withdrawConfirmations } from './kit/reveals';
 import { addDays } from './state';
 import { SECTION_KEYS } from './steps';
 
@@ -33,12 +40,17 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'errors.onboarding.badDa
 
 // -------------------------------------------------------------------------------------- numbers
 
+type Statutory = keyof typeof FORM_TEMPLATES;
+const STATUTORY_KINDS = Object.keys(FORM_TEMPLATES) as [Statutory, ...Statutory[]];
+
 export const settingsInput = z.strictObject({
   toFollowDays: z.number().int().min(1).max(365),
   dueDaysBeforeJoining: z.number().int().min(0).max(60),
   reminderDays: z.array(z.number().int().min(0).max(60)).min(1).max(5),
   fyStartMonth: z.number().int().min(1).max(12),
   minorAgeYears: z.number().int().min(1).max(25),
+  /** The statutory layouts the company's lawyer has confirmed. Left out, they stay as they were. */
+  confirmedForms: z.array(z.enum(STATUTORY_KINDS)).max(STATUTORY_KINDS.length).optional(),
 });
 export type SettingsInput = z.input<typeof settingsInput>;
 
@@ -65,11 +77,21 @@ export async function updateSettings(s: ScopedSession, raw: SettingsInput): Prom
   if (!parsed.success) throw new ValidationError('errors.onboarding.invalidSettings');
   const days = [...new Set(parsed.data.reminderDays)].sort((a, b) => b - a);
   const before = await loadSettings(s.tx, s.actor.orgId);
+  // Taking a layout's confirmation back only adds caution and happens now; confirming one waits
+  // for a second person.
+  const asked = parsed.data.confirmedForms;
+  const kept = asked ? before.confirmedForms.filter((k) => (asked as string[]).includes(k)) : null;
+  const added = (asked ?? []).filter((kind) => !before.confirmedForms.includes(kind));
+  const removed = before.confirmedForms.filter((kind) => kept && !kept.includes(kind));
+  const changes = { ...parsed.data, ...(kept ? { confirmedForms: kept } : {}) };
   const [row] = await s.tx
     .update(onboardingSettings)
-    .set({ ...parsed.data, reminderDays: days, updatedBy: userId })
+    .set({ ...changes, reminderDays: days, updatedBy: userId })
     .where(eq(onboardingSettings.orgId, s.actor.orgId))
     .returning();
+  await proposeConfirmation(s, added);
+  if (asked) await withdrawConfirmations(s, asked);
+  await redrawUnsigned(s, removed as Statutory[]);
   await s.audit({
     action: 'onboarding.settings.update',
     entityType: AUDIT.settings,
@@ -80,8 +102,9 @@ export async function updateSettings(s: ScopedSession, raw: SettingsInput): Prom
       reminderDays: before.reminderDays,
       fyStartMonth: before.fyStartMonth,
       minorAgeYears: before.minorAgeYears,
+      confirmedForms: before.confirmedForms,
     },
-    after: { ...parsed.data, reminderDays: days },
+    after: { ...changes, reminderDays: days, confirmedForms: row!.confirmedForms },
   });
   return row!;
 }

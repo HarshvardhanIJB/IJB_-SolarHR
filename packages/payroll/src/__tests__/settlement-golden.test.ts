@@ -263,6 +263,39 @@ describe('full and final settlement golden cases', () => {
     expect(r.items.filter((i) => i.group === 'gratuity')).toEqual([]);
   });
 
+  it('counts the leaving month as paid where it was, and changes nothing where not said', () => {
+    // Last day 14 Nov 2026 on a base that pays no day of it (paid outside this calculation).
+    const paidOutside = base({ time: { lopDays: '14' } });
+    const october = {
+      periodFrom: '2026-10-01',
+      bonusWage: rs(20000),
+      daysWorked: '20',
+      minimumWageMonthly: 0n,
+    };
+    const without = settle({ base: paidOutside, bonusMonths: [october] });
+    // October alone: ₹7,000 counted, 20 days, under the 30 a bonus needs.
+    expect([without.bonus!.daysWorked, show(without.bonus!.bonus)]).toEqual(['20', '0.00']);
+
+    const finalMonthPaid = { bonusWage: rs(20000), daysWorked: '14' };
+    const counted = settle({ base: paidOutside, bonusMonths: [october], finalMonthPaid });
+    // ₹7,000 for each of the two months at 12 % is ₹1,680; 34 days.
+    expect(counted.bonus!.daysWorked).toBe('34');
+    expect(show(counted.bonus!.bonus)).toBe('1680.00');
+    expect(counted.items.find((i) => i.code === 'bonus')?.amount).toBe(rs(1680));
+    // Nothing else of the settlement moves but what the bonus adds.
+    expect(counted.totals.gross - without.totals.gross).toBe(rs(1680));
+
+    // Days beyond the month, or a negative wage, block: never a figure worked from them.
+    for (const bad of [
+      { ...finalMonthPaid, daysWorked: '31' },
+      { ...finalMonthPaid, bonusWage: -1n },
+    ]) {
+      const refused = settle({ base: paidOutside, bonusMonths: [october], finalMonthPaid: bad });
+      expect(refused.status).toBe('blocked');
+      expect(refused.issues.map((i) => i.code)).toContain('INVALID_INPUT');
+    }
+  });
+
   it('is deterministic and every settlement line explains itself', () => {
     const input = {
       leave: [

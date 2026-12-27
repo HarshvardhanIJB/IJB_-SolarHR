@@ -66,6 +66,7 @@ export function useOutputsAccess() {
       download: has('payroll.bankfile.download'),
       record: has('payroll.payment.record'),
       layouts: has('payroll.layout.manage'),
+      documentLayouts: has('payroll.doclayout.read'),
       journal: has('payroll.journal.read'),
       mapping: has('payroll.mapping.manage'),
       cost: has('payroll.cost.read'),

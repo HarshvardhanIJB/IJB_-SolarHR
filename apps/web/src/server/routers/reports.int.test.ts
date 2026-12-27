@@ -28,6 +28,7 @@ import {
   users,
 } from '@solarhr/db';
 import {
+  approveRequest,
   createDelegation,
   getFieldCipher,
   loadActor,
@@ -58,6 +59,8 @@ import {
   type TeamFixture,
 } from '@solarhr/module-home/testing';
 import { EXIT_END_REASON } from '@solarhr/module-offboarding';
+import { recordNoEarlierPay } from '@solarhr/module-opening-pay';
+import { seedOpeningPay } from '@solarhr/module-opening-pay/seed';
 import { runOutputsSweep } from '@solarhr/module-payroll-outputs';
 import { addDebitAccount, lockAugust, startStory } from '@solarhr/module-payroll-outputs/testing';
 import { runSummary, setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
@@ -1223,7 +1226,23 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
     let runEntity: string;
 
     beforeAll(async () => {
+      // Before the logins are made, so that payroll's hold the opening-pay rights.
+      await seedOpeningPay(t.client.db, t.orgId);
       const story = await startStory(t, { prefix: 'RPA' });
+      // August is the first run here: payroll states that nobody was paid earlier in the tax year,
+      // and a second person approves, or the run would not work their tax out.
+      const stated = await as(story.preparer, (s) =>
+        recordNoEarlierPay(s, {
+          personIds: (['director', 'head', 'lead', 'asha', 'bala', 'dev'] as const).map(
+            (key) => story.team.fx.persons[key],
+          ),
+          reason: 'The company began paying here in August.',
+          before: '2026-08',
+        }),
+      );
+      await as(story.verifier, (s) =>
+        approveRequest(s, stated.approvalRequestId, { comment: null }),
+      );
       await addDebitAccount(story);
       const runId = await lockAugust(story);
       await runOutputsSweep(t.client.db, { deps: { store: objects.store } });

@@ -3,6 +3,7 @@ import type { Database } from '@solarhr/db';
 import {
   runAutoCheckoutSweep,
   runLateSettleSweep,
+  runLocationRetentionSweep,
   runNightlyRecompute,
 } from '@solarhr/module-attendance';
 
@@ -10,6 +11,8 @@ import {
 export const ATTENDANCE_AUTO_CHECKOUT_QUEUE = 'attendance.auto-checkout';
 /** Brings recent attendance days up to date for everyone: finishes yesterday, picks up rule and roster changes (ATT-04). */
 export const ATTENDANCE_NIGHTLY_QUEUE = 'attendance.nightly-recompute';
+/** Deletes punch and check-in positions (and check-in photos) past the company's retention period. */
+export const ATTENDANCE_LOCATION_RETENTION_QUEUE = 'attendance.location-retention';
 /** Records the loss of pay of late deductions once their leave part is approved. */
 export const ATTENDANCE_LATE_SETTLE_QUEUE = 'attendance.late-settle';
 
@@ -53,7 +56,21 @@ export async function registerAttendanceJobs(
     }
     return result;
   });
+  await boss.createQueue(ATTENDANCE_LOCATION_RETENTION_QUEUE, {
+    policy: 'stately',
+    retryLimit: 1,
+  });
+  await boss.work(ATTENDANCE_LOCATION_RETENTION_QUEUE, async () => {
+    const result = await runLocationRetentionSweep(deps.db, { now: deps.now() });
+    if (result.positions || result.photos || result.errors) {
+      console.info(
+        `[worker] attendance location-retention positions=${result.positions} photos=${result.photos} errors=${result.errors}`,
+      );
+    }
+    return result;
+  });
   if (deps.schedules) {
+    await boss.schedule(ATTENDANCE_LOCATION_RETENTION_QUEUE, '15 21 * * *');
     await boss.schedule(ATTENDANCE_LATE_SETTLE_QUEUE, '*/10 * * * *');
     await boss.schedule(
       ATTENDANCE_AUTO_CHECKOUT_QUEUE,

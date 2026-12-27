@@ -22,6 +22,7 @@ const demoId = (name: string) => {
 };
 
 export const DEMO_VALIDITY_DAYS = 7;
+export const DEMO_MAX_VALIDITY_DAYS = 30;
 export const DEMO_REMINDER_DAYS = [3, 1];
 
 export interface OffersSeedSummary {
@@ -48,6 +49,7 @@ export async function seedOffers(db: Database, orgId: string): Promise<OffersSee
         id: demoId('settings'),
         orgId,
         validityDays: DEMO_VALIDITY_DAYS,
+        maxValidityDays: DEMO_MAX_VALIDITY_DAYS,
         reminderDays: DEMO_REMINDER_DAYS,
       })
       .onConflictDoNothing();

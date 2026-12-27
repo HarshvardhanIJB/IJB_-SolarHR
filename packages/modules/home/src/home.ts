@@ -103,6 +103,8 @@ export interface HomeData {
     selfieRequired: boolean;
     /** The workplace checks the location: the punch sends the device position when it has one. */
     location: boolean;
+    /** The location notice is not accepted yet: the attendance screen shows it first. */
+    noticeRequired: boolean;
   } | null;
   needs: NeedGroups;
   /** The same rows in order, for a phone's short list. */
@@ -451,16 +453,19 @@ async function organisationPart(
 }
 
 async function punchPart(s: ScopedSession, now: Date): Promise<HomeData['punch']> {
-  const status = await punchStatus(s, { now });
+  const status = await punchStatus(s, { now, checkIns: false });
   const first = status.punches.find((p) => p.direction === 'in');
   const last = status.punches.at(-1);
+  const { notice } = status.capture;
   return {
     next: status.next,
     firstIn: first?.at ?? null,
     lastAt: last?.at ?? null,
     count: status.punches.length,
     selfieRequired: status.capture.selfie === 'required',
-    location: status.capture.location !== 'off',
+    // A check-out closes a day of the same kind: nothing is read for one worked from home.
+    location: status.capture.location !== 'off' && !(status.next === 'out' && last?.kind === 'wfh'),
+    noticeRequired: notice !== null && notice.retentionDays !== null && !notice.accepted,
   };
 }
 

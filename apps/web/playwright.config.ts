@@ -764,6 +764,21 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    {
+      // Where attendance happened, on phone-sized screens. It restores the demo data and changes the
+      // policy, so it runs last and restores both.
+      name: 'attendance-places',
+      testMatch: /attendance\/places\.spec\.ts/,
+      dependencies: ['attendance-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 375, height: 812 },
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
     // ── Interviews and scorecards (WP-15). Need the database: DATABASE_URL points at an e2e database.
     // `interviews-setup` restores the demo candidates and makes the interviews, scorecards, decision,
     // references and checks through the services, and signs in the HR administrator, a panel member
@@ -847,7 +862,7 @@ export default defineConfig({
       testMatch: /leave\/setup\.spec\.ts/,
       // Puts the leave and attendance clock files back also when a project of the group failed half-way.
       teardown: 'leave-cleanup',
-      dependencies: process.env.E2E_LEAVE_ONLY ? [] : ['attendance-keyboard'],
+      dependencies: process.env.E2E_LEAVE_ONLY ? [] : ['attendance-places'],
     },
     { name: 'leave-cleanup', testMatch: /leave\/cleanup\.spec\.ts/ },
     {
@@ -1129,6 +1144,15 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
+    // The company's own joining forms (kit.spec.ts): imports the invented demo kit, fills and signs it on a
+    // phone and at a desk, and removes the kit again.
+    {
+      name: 'onboarding-kit',
+      testMatch: /onboarding\/kit\.spec\.ts/,
+      dependencies: ['onboarding-keyboard'],
+      fullyParallel: false,
+      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', actionTimeout: 20_000 },
+    },
     // ── Joining, policies, welcome and probation (WP-18). Need the database: DATABASE_URL points at an e2e
     // database. `joining-setup` makes a manager and a buddy with seats of their own, joiners whose offers are
     // accepted through the offers services (the joinings open by the hook) and the logins the specs use; one
@@ -1384,6 +1408,33 @@ export default defineConfig({
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // Payslip, register and settlement layouts: the layout screen and its preview at 1440 and 360 px,
+    // then (desktop) a change sent for approval and turned down, so nothing is left in force. No pictures.
+    {
+      name: 'payout-documents',
+      testMatch: /payroll-outputs\/documents\.spec\.ts/,
+      dependencies: ['payout-keyboard'],
+      fullyParallel: false,
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'payout-documents-phone',
+      testMatch: /payroll-outputs\/documents\.spec\.ts/,
+      dependencies: ['payout-documents'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
         reducedMotion: 'reduce',
         actionTimeout: 20_000,
       },
@@ -2525,6 +2576,42 @@ export default defineConfig({
       name: 'tax-phone',
       testMatch: /\/tax\/flow\.spec\.ts/,
       dependencies: ['tax'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Opening pay and tax figures. `openpay-setup` makes its own legal entity (WPO) and team, two payroll
+    // people, an HR administrator and a draft October run; `openpay` (1440 px) and then `openpay-phone`
+    // (360 px) each meet the block, import a file with errors and one without, approve it and record a
+    // statement for people of their own. `openpay-cleanup` removes everything. E2E_OPENPAY_ONLY=true
+    // skips the other packages' projects before it.
+    {
+      name: 'openpay-setup',
+      testMatch: /\/openpay\/setup\.spec\.ts/,
+      teardown: 'openpay-cleanup',
+      dependencies: process.env.E2E_OPENPAY_ONLY ? [] : ['tax-phone'],
+    },
+    { name: 'openpay-cleanup', testMatch: /\/openpay\/cleanup\.spec\.ts/ },
+    {
+      name: 'openpay',
+      testMatch: /\/openpay\/flow\.spec\.ts/,
+      dependencies: ['openpay-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'openpay-phone',
+      testMatch: /\/openpay\/flow\.spec\.ts/,
+      dependencies: ['openpay'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 780 },

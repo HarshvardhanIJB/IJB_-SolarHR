@@ -175,3 +175,24 @@ test('pipeline: moving a card onto Offer opens the offer wizard for that candida
   await expect(page).toHaveURL(/\/showcase\/screens\/offer\?candidate=/);
   await expect(page.getByRole('heading', { level: 1 })).toContainText(name);
 });
+
+// The shared MoneyInput selects its text a frame after taking the focus. Two of them passed through
+// and left between two frames, as fast Tab presses do on a busy page, must not call the focus back.
+test('money fields: one left before the next frame stays left', async ({ page }) => {
+  await open(page, '/showcase/components/inputs');
+  const next = page.getByRole('switch').first();
+  const stops = await Promise.all(
+    [
+      page.getByRole('textbox', { name: 'Annual CTC' }),
+      page.getByRole('textbox', { name: 'Joining bonus' }),
+      next,
+    ].map((stop) => stop.elementHandle()),
+  );
+  // In one script, so that no frame can be drawn between the three moves.
+  await page.evaluate((all) => all.forEach((el) => (el as HTMLElement).focus()), stops);
+  // A field that calls the focus back does it on the next frame.
+  await page.evaluate(
+    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))),
+  );
+  await expect(next).toBeFocused();
+});
