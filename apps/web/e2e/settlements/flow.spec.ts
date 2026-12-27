@@ -48,6 +48,7 @@ test('a settlement is started, checked and approved by three people', async ({
   await page.getByTestId('recompute').click();
   await expect(page.getByTestId('stale')).toHaveCount(0);
   await page.getByTestId('send').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Send settlement' }).click();
   await expect(stage(page)).toHaveAttribute('data-status', 'verifying');
   // The maker holds the right to check but prepared this one: the page says a second person checks it.
   await expect(page.getByTestId('verify')).toHaveCount(0);
@@ -57,6 +58,10 @@ test('a settlement is started, checked and approved by three people', async ({
   await open(verifier.page, url.replace(baseURL!, ''));
   await expect(verifier.page.getByTestId('next-action')).toHaveAttribute('data-action', 'verify');
   await verifier.page.getByTestId('verify').click();
+  await verifier.page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Verify settlement' })
+    .click();
   await expect(stage(verifier.page)).toHaveAttribute('data-status', 'verified');
   await expect(verifier.page.getByTestId('approve')).toHaveCount(0);
 
@@ -64,6 +69,10 @@ test('a settlement is started, checked and approved by three people', async ({
   await open(approver.page, url.replace(baseURL!, ''));
   await expect(approver.page.getByTestId('next-action')).toHaveAttribute('data-action', 'approve');
   await approver.page.getByTestId('approve').click();
+  await approver.page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Approve settlement' })
+    .click();
   await expect(stage(approver.page)).toHaveAttribute('data-status', 'approved');
   await expect(approver.page.getByTestId('next-action')).toHaveAttribute('data-action', 'pay');
 

@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   CardHeader,
+  ConfirmDialog,
   DatePicker,
   DescriptionList,
   Dialog,
@@ -28,7 +29,7 @@ import {
 import { ChevronDown, ChevronUp, Download, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { blockWords, lineWords } from '@solarhr/module-payroll-run/client';
 import { trpc } from '../../trpc/client';
 import { saveLink } from '../payroll-outputs/hooks';
@@ -51,6 +52,8 @@ import { RevealGate } from './reveal';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { FullStatement } from '../pay-documents/full-copy';
 import { LoadError } from '../load-error';
+import { useAsk } from '../payroll-run/use-ask';
+import { useLostRefusal } from '../payroll-run/use-lost-refusal';
 
 const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
 
@@ -336,6 +339,7 @@ function LateRecoveries({ view }: { view: SettlementView }) {
 }
 
 type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen';
+type Step = 'send' | 'verify' | 'approve';
 
 /** `reason`: the reason given to open the figures; staff download a statement only with one. */
 function Actions({ view, reason }: { view: SettlementView; reason: string | null }) {
@@ -350,21 +354,111 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
   };
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const recompute = trpc.settlements.settlement.recompute.useMutation({
-    onSuccess: done(t('recomputed')),
+    onSuccess: () => {
+      [send, verify, approve].forEach((x) => x.reset());
+      done(t('recomputed'))();
+    },
     onError: fail,
   });
+  // Send, verify and approve ask first. A refusal stays in the dialog, then on the page.
+  const lost = useLostRefusal(errorText);
+  const asked = useAsk<{ step: Step; version: string; net: string | null }>();
+  const [moved, setMoved] = useState(false);
+  const stageDone = (message: string) => () => {
+    asked.onOpenChange(false);
+    done(message)();
+  };
   const send = trpc.settlements.settlement.send.useMutation({
-    onSuccess: done(t('sent')),
-    onError: fail,
+    onSuccess: stageDone(t('sent')),
+    onError: lost.onError,
   });
   const verify = trpc.settlements.settlement.verify.useMutation({
-    onSuccess: done(t('verified')),
-    onError: fail,
+    onSuccess: stageDone(t('verified')),
+    onError: lost.onError,
   });
   const approve = trpc.settlements.settlement.approve.useMutation({
-    onSuccess: done(t('approved')),
-    onError: fail,
+    onSuccess: stageDone(t('approved')),
+    onError: lost.onError,
   });
+  const stages = { send, verify, approve };
+  const stageError = send.error ?? verify.error ?? approve.error;
+  const stagePending = send.isPending || verify.isPending || approve.isPending;
+  // The amount is the one the figures panel shows: the same query, so nothing more is opened or
+  // logged. Until this person has opened the figures, no amount is said.
+  const figures = trpc.settlements.settlement.figures.useQuery(
+    { id: view.id, reason: reason ?? '' },
+    {
+      enabled: !!reason && view.can.seeFigures,
+      retry: false,
+      refetchOnMount: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    },
+  );
+  // The view refreshes itself (on focus, say) and the figures do not, so they are fetched again when
+  // the settlement changes. An amount is said only when fetched since this state of it was seen.
+  const state = JSON.stringify([
+    view.status,
+    view.onHold,
+    view.resultStatus,
+    view.stale,
+    view.blocks,
+    view.recoveries,
+    view.trail.length,
+  ]);
+  const [seen, setSeen] = useState<{ state: string; at: number } | null>(null);
+  useEffect(() => {
+    if (seen?.state === state) return;
+    setSeen({ state, at: Date.now() });
+    if (seen && reason && view.can.seeFigures) void figures.refetch();
+  }, [state, seen, reason, view.can.seeFigures, figures]);
+  const fetched = (figures.data as unknown as WireFigures | undefined)?.result?.totals.net ?? null;
+  const agrees =
+    seen?.state === state &&
+    figures.dataUpdatedAt >= seen.at &&
+    !figures.isFetching &&
+    !figures.isError;
+  const net = agrees ? fetched : null;
+  const money = useMoney();
+  const amount =
+    net === null
+      ? ''
+      : BigInt(net) < 0n
+        ? t('confirm.owes', { name: view.personName, amount: money((-BigInt(net)).toString()) })
+        : t('confirm.net', { amount: money(net) });
+  /** What the confirmation says. Without an amount it does not speak of what is on screen. */
+  const words = (step: Step) => {
+    if (step === 'send') return t('confirm.sendText');
+    if (step === 'verify')
+      return net === null ? t('confirm.verifyTextNoAmount') : t('confirm.verifyText');
+    if (view.noPayRun) return t('confirm.approveTextNoRun');
+    return net === null ? t('confirm.approveTextNoAmount') : t('confirm.approveText');
+  };
+  /** What the settlement looked like when a confirmation was opened. */
+  const version = JSON.stringify([
+    state,
+    view.noPayRun,
+    view.can.send,
+    view.can.verify,
+    view.can.approve,
+  ]);
+  const outdated =
+    asked.asked !== null &&
+    !stagePending &&
+    (asked.asked.version !== version || (asked.asked.net !== null && asked.asked.net !== fetched));
+  useEffect(() => {
+    if (!outdated) return;
+    asked.onOpenChange(false);
+    setMoved(true);
+  }, [outdated, asked]);
+  /** A refusal is about the settlement as it was asked about: it goes once that changes. */
+  const [askedFor, setAskedFor] = useState(version);
+  const ask = (step: Step) => {
+    [send, verify, approve].forEach((x) => x.reset());
+    setMoved(false);
+    setAskedFor(version);
+    asked.ask({ step, version, net });
+  };
   const hold = trpc.settlements.settlement.hold.useMutation({
     onSuccess: done(t('holdSaved')),
     onError: fail,
@@ -396,7 +490,7 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         variant="primary"
         disabled={!view.can.send}
         loading={send.isPending}
-        onClick={() => send.mutate({ id: view.id })}
+        onClick={() => ask('send')}
         data-testid="send"
       >
         {t('send')}
@@ -408,7 +502,7 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         key="verify"
         variant="primary"
         loading={verify.isPending}
-        onClick={() => verify.mutate({ id: view.id })}
+        onClick={() => ask('verify')}
         data-testid="verify"
       >
         {t('verify')}
@@ -420,7 +514,7 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         key="approve"
         variant="primary"
         loading={approve.isPending}
-        onClick={() => approve.mutate({ id: view.id })}
+        onClick={() => ask('approve')}
         data-testid="approve"
       >
         {t('approve')}
@@ -499,12 +593,28 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         {t('cancel')}
       </Button>,
     );
-  if (buttons.length === 0) return null;
+  const refusal = asked.asked === null && askedFor === version ? stageError : null;
+  if (buttons.length === 0 && !moved && asked.asked === null && !refusal) return null;
   return (
     <>
+      {refusal && <Banner tone="negative" title={errorText(refusal)} />}
+      {moved && <Banner tone="warning" title={t('confirm.moved')} />}
       <div className="flex flex-wrap gap-2" data-testid="actions">
         {buttons}
       </div>
+      {(['send', 'verify', 'approve'] as const).map((step) => (
+        <ConfirmDialog
+          key={step}
+          open={asked.asked?.step === step && !outdated}
+          onOpenChange={asked.onOpenChange}
+          title={t(`confirm.${step}Title`, { name: view.personName })}
+          description={`${amount} ${words(step)}`.trim()}
+          confirmLabel={t(`confirm.${step}`)}
+          confirmLoading={stages[step].isPending}
+          error={stages[step].error ? errorText(stages[step].error) : undefined}
+          onConfirm={() => stages[step].mutate({ id: view.id })}
+        />
+      ))}
       {pending === 'sendBack' && (
         <TextDialog
           kind="sendBack"

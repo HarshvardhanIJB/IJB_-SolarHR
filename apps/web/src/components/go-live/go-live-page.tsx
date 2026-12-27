@@ -252,6 +252,7 @@ function StepCard({ step, number }: { step: Step; number: number }) {
                   compact
                   accept=".xlsx"
                   title={t('row.fileLabel', { step: t(`steps.${step.key}.title`) })}
+                  browseLabel={t('row.browseLabel', { step: t(`steps.${step.key}.title`) })}
                   hint={t('row.fileHint')}
                   disabled={upload.isPending}
                   onFiles={async ([file]) => {

@@ -23,11 +23,10 @@ export interface ConfirmDialogProps {
    * `open` when the request succeeds; while true, nothing can be sent twice or dismissed.
    */
   confirmLoading?: boolean;
-  /**
-   * Figures to check before agreeing, or the reason the last try failed. Give a failure message
-   * `role="alert"` so it is announced; the slot itself is silent.
-   */
+  /** Figures to check before agreeing. This slot is silent: a failure reason goes in `error`. */
   children?: ReactNode;
+  /** Why the last try failed. It is announced as an alert. */
+  error?: ReactNode;
 }
 
 /** Confirmation for consequential actions. Focus starts on Cancel. */
@@ -42,6 +41,7 @@ export function ConfirmDialog({
   onConfirm,
   confirmLoading,
   children,
+  error,
 }: ConfirmDialogProps) {
   const spring = usePreset('smooth');
   const fade = usePreset('fade');
@@ -93,6 +93,11 @@ export function ConfirmDialog({
                     {description}
                   </A.Description>
                   {children && <div className="mt-4">{children}</div>}
+                  {error && (
+                    <div role="alert" className="mt-4 text-callout text-negative-ink">
+                      {error}
+                    </div>
+                  )}
                   <div className="mt-6 flex justify-end gap-2">
                     <A.Cancel asChild>
                       <Button variant="secondary" disabled={confirmLoading}>

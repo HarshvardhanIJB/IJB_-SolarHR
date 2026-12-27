@@ -50,6 +50,7 @@
     "template": "Download template",
     "chooseFile": "Upload a file",
     "fileLabel": "Excel file for {step}",
+    "browseLabel": "Choose file: {step}",
     "submit": "Send for approval",
     "discard": "Drop this file",
     "approvals": "Open approvals",
@@ -63,7 +64,7 @@
     "outsideBandNote": "{count, plural, one {# pay is outside its grade’s band} other {# pays are outside their grade’s band}}. The person who approves decides on each one, or sends the file back.",
     "reasonLabel": "Why you are opening the pay (kept in the audit trail)",
     "declareNone": "We have no opening balances",
-    "noApprover": "Nobody but the person who uploaded this file may open pay in clear, so nobody else can approve it. Give a second person the permission to reveal salaries first (the payroll role has it).",
+    "noApprover": "Only the person who uploaded this file can see its pay figures, so nobody else can approve it. Give another person the permission to reveal salaries (the payroll role has it), then continue.",
     "fileHint": "An .xlsx file made from the template."
   },
   "result": {

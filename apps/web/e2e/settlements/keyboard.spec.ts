@@ -8,7 +8,7 @@ import { skipToContent } from '../shared/skip-link';
  * Starting a settlement and sending it for checking with the keyboard only: the maker reaches "Start
  * settlement" by Tab, opens it with Enter, dismisses it with Escape (focus returns to the button), opens
  * it again, chooses Lata from the person list by typing, starts the settlement, then reaches "Send for
- * checking" on its page by Tab and presses Enter.
+ * checking" on its page by Tab, presses Enter and confirms in the dialog.
  */
 test.afterAll(async () => {
   await closeFnfDb();
@@ -57,6 +57,12 @@ test('a settlement is started and sent by keyboard', async ({ browser, baseURL }
   await page.waitForURL(/\/staff\/payroll\/settlements\/[0-9a-f-]{36}$/);
   await expect(page.getByTestId('stage-bar')).toHaveAttribute('data-status', 'draft');
   await tabTo(page, focus('send'));
+  await page.keyboard.press('Enter');
+  // The confirmation starts on "Cancel": Tab to its action and press it.
+  const confirm = page.getByRole('alertdialog');
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirm.getByRole('button', { name: 'Send settlement' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('stage-bar')).toHaveAttribute('data-status', 'verifying');
   await maker.context.close();
