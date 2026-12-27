@@ -402,7 +402,7 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
       await as(asha, (s) => discardBillPhoto(s, photo.captureId));
     });
 
-    it('tells HR, not the claimant, that the key or the settings are wrong', async () => {
+    it('tells HR, not the claimant, when reading fails for reasons not the bill’s', async () => {
       const refusing = (status: number): BillReader => ({
         provider: 'stand_in',
         model: null,
@@ -410,28 +410,42 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
           throw Object.assign(new Error('a provider’s words, never stored'), { status });
         },
       });
+      let n = 400;
+      const read = async (reader: BillReader) => {
+        const photo = await upload(asha, claimA, sample('meal', (n += 1)));
+        const swept = await sweep(reader);
+        const seen = (await photoOf(asha, claimA, photo.captureId)).reading!;
+        await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+        const told = (await as(hr, (s) => readerSettings(s, KEY))).problem;
+        return { photo, swept, seen, told };
+      };
+      const good = () => read(createStandInReader());
+
+      expect((await good()).told).toBeNull();
+      // A 400 is that bill's failure: one bad picture answers it, so HR is not warned by one.
+      const bad = await read(refusing(400));
+      expect(bad.swept.problems).toEqual([
+        { captureId: bad.photo.captureId, code: 'reader_error', errorClass: 'Error', status: 400 },
+      ]);
+      expect(bad.told).toBeNull();
+      // A wrong model or beta name answers 400 every time: the fifth in a row says so.
+      for (const status of [400, 429, 400]) expect((await read(refusing(status))).told).toBeNull();
+      expect((await read(refusing(400))).told).toBe('reader_failing');
+      expect((await good()).told).toBeNull();
+
       for (const [status, code] of [
         [401, 'reader_auth'],
-        [400, 'reader_config'],
-        [429, null],
+        [403, 'reader_auth'],
+        [404, 'reader_config'],
       ] as const) {
-        const photo = await upload(asha, claimA, sample('meal', 42 + status));
-        const swept = await sweep(refusing(status));
-        expect(swept.problems).toEqual([
-          {
-            captureId: photo.captureId,
-            code: code ?? 'reader_error',
-            errorClass: 'Error',
-            status,
-          },
-        ]);
+        const refused = await read(refusing(status));
+        expect(refused.swept.problems[0]).toMatchObject({ code, status });
         // The claimant is told only that it could not be read.
-        expect((await photoOf(asha, claimA, photo.captureId)).reading).toMatchObject({
-          state: 'failed',
-          errorCode: 'reader_error',
-        });
-        expect((await as(hr, (s) => readerSettings(s, KEY))).problem).toBe(code);
-        await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+        expect(refused.seen).toMatchObject({ state: 'failed', errorCode: 'reader_error' });
+        expect(refused.told).toBe(code);
+        // A busy provider afterwards does not take the warning away; a read that works does.
+        expect((await read(refusing(429))).told).toBe(code);
+        expect((await good()).told).toBeNull();
       }
     });
 

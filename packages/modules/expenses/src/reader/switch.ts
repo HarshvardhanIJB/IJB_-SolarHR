@@ -25,10 +25,11 @@ import { sweepFailure, type SweepFailure } from '../sweep';
 import { readerConfigFrom, type ReaderConfig } from './reader';
 import {
   abandonOpenReads,
-  isSetupProblem,
+  FAILING_STREAK,
+  problemFrom,
   readerAvailability,
   type ReaderAvailability,
-  type SetupProblem,
+  type ReaderProblem,
 } from './service';
 
 /*
@@ -49,8 +50,8 @@ export interface ReaderSettingsView {
   availability: ReaderAvailability;
   model: string;
   statement: string;
-  /** The last reading failed for the key or the settings: nothing will be read until fixed. */
-  problem: SetupProblem | null;
+  /** Reads are failing for a reason that is not the bills' own. */
+  problem: ReaderProblem | null;
   retentionDays: number | null;
   canManage: boolean;
   pending: {
@@ -95,19 +96,24 @@ export async function readerSettings(
     )
     .orderBy(desc(billReaderRequests.createdAt))
     .limit(1);
-  // The last bill the provider answered for: one read since clears the warning.
-  const [last] = await s.tx
-    .select({ errorCode: billReads.errorCode })
+  // Only reads that were sent: a skipped or stopped one says nothing about the provider.
+  const latest = await s.tx
+    .select({ state: billReads.state, errorCode: billReads.errorCode })
     .from(billReads)
-    .where(and(eq(billReads.orgId, s.actor.orgId), inArray(billReads.state, ['done', 'failed'])))
+    .where(
+      and(
+        eq(billReads.orgId, s.actor.orgId),
+        inArray(billReads.state, ['done', 'failed', 'timed_out']),
+      ),
+    )
     .orderBy(desc(billReads.finishedAt), desc(billReads.requestedAt))
-    .limit(1);
+    .limit(FAILING_STREAK);
   return {
     enabled: row?.enabled ?? false,
     availability: await readerAvailability(s.tx, s.actor.orgId, config),
     model: config.model,
     statement: READER_STATEMENT,
-    problem: last && isSetupProblem(last.errorCode) ? last.errorCode : null,
+    problem: problemFrom(latest),
     retentionDays: row?.coordinateRetentionDays ?? null,
     canManage: hasPermission(s.actor, p['expenses.reader.manage']),
     pending: open

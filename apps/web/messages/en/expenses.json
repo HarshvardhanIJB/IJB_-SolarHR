@@ -645,6 +645,7 @@
     "save": "Save",
     "saved": "Saved",
     "reader_auth": "The model provider refused the key, so bills are not being read. Ask whoever runs this site to check the key.",
-    "reader_config": "The model provider refused the request, so bills are not being read. Ask whoever runs this site to check the reader’s model and settings."
+    "reader_config": "The model provider refused the request, so bills are not being read. Ask whoever runs this site to check the reader’s model and settings.",
+    "reader_failing": "The last five bills could not be read: the model provider did not answer them or refused them. Ask whoever runs this site to check the reader’s model and settings."
   }
 }

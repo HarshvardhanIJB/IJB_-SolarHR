@@ -133,11 +133,36 @@ export interface ReadProblem {
   status: number | null;
 }
 
-/** The provider refused the key (`reader_auth`) or the request (`reader_config`): HR's to fix. */
+/**
+ * The provider refused the key (`reader_auth`) or does not know the model (`reader_config`): HR's
+ * to fix, said at once. A 400 is not one of them: a single bad picture answers it too.
+ */
 export const SETUP_PROBLEMS = ['reader_auth', 'reader_config'] as const;
 export type SetupProblem = (typeof SETUP_PROBLEMS)[number];
 export const isSetupProblem = (code: string | null): code is SetupProblem =>
   (SETUP_PROBLEMS as readonly (string | null)[]).includes(code);
+
+/** The provider answered and it was the bill that would not read. */
+const BILL_FAILURES = ['unreadable', 'declined', 'nothing_usable', 'too_large', 'unsupported_type'];
+/** So many reads in a row without an answer are no longer about the bills. */
+export const FAILING_STREAK = 5;
+export type ReaderProblem = SetupProblem | 'reader_failing';
+
+/**
+ * What HR is told is wrong with reading, from how the latest reads ended, newest first: a refused
+ * key or model until the provider answers again, or a run of reads none of which it answered (a
+ * wrong model or setting that only shows as a 400, or an outage).
+ */
+export function problemFrom(
+  latest: readonly { state: ReadState; errorCode: string | null }[],
+): ReaderProblem | null {
+  const recent = latest.slice(0, FAILING_STREAK);
+  for (const read of recent) {
+    if (read.state === 'done' || BILL_FAILURES.includes(read.errorCode ?? '')) return null;
+    if (isSetupProblem(read.errorCode)) return read.errorCode;
+  }
+  return recent.length === FAILING_STREAK ? 'reader_failing' : null;
+}
 
 /** `asked`: the bill had been handed to the reader, so a status is the provider's answer. */
 function problemOf(captureId: string, error: unknown, asked: boolean): ReadProblem {
@@ -150,7 +175,7 @@ function problemOf(captureId: string, error: unknown, asked: boolean): ReadProbl
   const code =
     status === 401 || status === 403
       ? 'reader_auth'
-      : status === 400 || status === 404
+      : status === 404
         ? 'reader_config'
         : 'reader_error';
   return { captureId, code, errorClass, status };
