@@ -123,5 +123,11 @@
     "band": "Outside the grade’s band",
     "accept": "Accept this pay",
     "reopen": "Take back"
+  },
+  "overtimeDefault": {
+    "title": "No overtime class is chosen for new joiners",
+    "body": "Until one is, people with no class are paid for extra work as before.",
+    "choose": "Choose it",
+    "waiting": "See the choice awaiting approval"
   }
 }

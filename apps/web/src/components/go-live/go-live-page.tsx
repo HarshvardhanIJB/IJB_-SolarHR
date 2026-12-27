@@ -68,6 +68,7 @@ export function GoLivePage() {
         )
       ) : (
         <div className="flex flex-col gap-6">
+          <OvertimeDefaultNotice />
           <ol className="flex flex-col gap-4" aria-label={t('page.title')}>
             {query.data.map((step, index) => (
               <StepCard key={step.key} step={step} number={index + 1} />
@@ -80,6 +81,29 @@ export function GoLivePage() {
         </div>
       )}
     </Page>
+  );
+}
+
+/**
+ * A company chooses the overtime class its new joiners start with; nothing is chosen for it. Shown
+ * until it has, to those who may choose (the read is refused to everyone else).
+ */
+function OvertimeDefaultNotice() {
+  const t = useTranslations('goLive.overtimeDefault');
+  const setting = trpc.company.overtimeDefault.get.useQuery(undefined, { retry: false });
+  if (!setting.data || setting.data.current !== null) return null;
+  return (
+    <Banner
+      tone="warning"
+      title={t('title')}
+      action={
+        <Link href="/staff/settings/overtime" className="text-callout text-accent underline">
+          {t(setting.data.pending ? 'waiting' : 'choose')}
+        </Link>
+      }
+    >
+      {t('body')}
+    </Banner>
   );
 }
 
