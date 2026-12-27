@@ -203,6 +203,8 @@ export interface MusterPerson {
   /** Signed: what else moved a balance, such as a year-end lapse or a manual change. */
   other: Record<string, number>;
   closing: Record<string, number>;
+  /** Approved leave dated outside the days employed, in thousandths, moved to `other`. */
+  outsideEmployment: number;
   notes: Record<string, string>;
 }
 
@@ -225,6 +227,8 @@ export interface MusterDocument {
   revisionNumber: string;
   paper: MusterLayout['paper'];
   provisional: string | null;
+  /** Lines saying why a figure is what it is, where someone has to act on it. */
+  notes?: string[];
   parameters: { label: string; value: string }[];
   legendHeading: string;
   legend: { code: string; name: string }[];
@@ -381,6 +385,19 @@ const TEXT_SOURCES = new Set<MusterSource>([
   'note',
 ]);
 
+/** For each person with such leave, on a sheet that shows leave balances: what to do about it. */
+function leaveOutsideNotes(layout: MusterLayout, data: MusterData): string[] {
+  const other = layout.columns.find((c) => c.source === 'leave_other');
+  if (!other && !layout.columns.some((c) => c.source === 'leave_taken')) return [];
+  const where = other ? ` What it took from the balance is under “${other.heading}”.` : '';
+  return data.people
+    .filter((p) => p.outsideEmployment > 0)
+    .map(
+      (p) =>
+        `${p.name}: approved leave dated outside the days employed is not counted as used.${where} Cancel that leave or adjust the balance.`,
+    );
+}
+
 export function buildMuster(layout: MusterLayout, data: MusterData): MusterDocument {
   const headings: string[] = [];
   const kinds: MusterKind[] = [];
@@ -431,6 +448,7 @@ export function buildMuster(layout: MusterLayout, data: MusterData): MusterDocum
     revisionNumber: layout.revisionNumber,
     paper: layout.paper,
     provisional: data.provisional ? layout.provisionalText : null,
+    notes: leaveOutsideNotes(layout, data),
     parameters: layout.parameters.map((p) => ({ label: p.label, value: value(p.source) })),
     legendHeading: layout.legend.heading,
     legend,

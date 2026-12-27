@@ -1,5 +1,6 @@
 import { accessChapter } from './access';
 import { benefitsChapter } from './benefits';
+import { billPhotosChapter } from './bill-photos';
 import { bonusChapter } from './bonus';
 import { engagementChapter } from './engagement';
 import { exitsChapter, exitsLateChapter } from './exits';
@@ -25,6 +26,7 @@ import { statutoryChapter } from './statutory';
 import { taxChapter } from './tax';
 import { timeChapter } from './time';
 import { timesheetsChapter } from './timesheets';
+import { vaultChapter } from './vault';
 
 export type { Chapter } from './shared';
 
@@ -55,6 +57,8 @@ export const CHAPTERS: Chapter[] = [
   // After time: hours are logged beside attendance, leave and holidays.
   timesheetsChapter,
   expensesChapter,
+  // After expenses: bills read from their photos (by a stand-in), one of them claimed before.
+  billPhotosChapter,
   // Before pay: the month's register is written in the company's own layout.
   payDocumentsChapter,
   // Before pay: the cycle that a locked run of an older month takes is approved first.
@@ -89,6 +93,8 @@ export const CHAPTERS: Chapter[] = [
   leaveRulesChapter,
   // After the joiners: the company's own joining forms (they signed the product's before these).
   joiningKitChapter,
+  // Needs only the people: a checklist, one legal hold and one approved export.
+  vaultChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

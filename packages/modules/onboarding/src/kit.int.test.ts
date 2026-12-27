@@ -32,6 +32,7 @@ import {
   createStaffWithRole,
   seedRecruitmentForTest,
   type TestStaff,
+  openingOnOwnSeat,
 } from '@solarhr/module-recruitment/testing';
 import {
   acceptOffer,
@@ -75,6 +76,7 @@ import {
   readSettings,
   registerKitSource,
   registerLeavingPeople,
+  assistedRecordPaperForm,
   requestCaseKitScan,
   requestMyKitScan,
   retireKitForm,
@@ -214,7 +216,7 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
   const q = async <R = Record<string, unknown>>(sql: string, params: unknown[] = []) =>
     (await t.client.pool.query(sql, params)).rows as R[];
   const cand = (key: string) => apps[key]!.candidate.actor();
-  const apply = async (key: string, name: string) => {
+  const apply = async (key: string, name: string, slug?: string) => {
     const candidate = await createCandidate(t, name);
     const resume = await withScope(t.client.db, await candidate.actor(), async (s) => {
       const { document } = await storeDocument(
@@ -234,7 +236,8 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
       return document.id;
     });
     const result = await submitApplication(t.client.db, await candidate.actor(), {
-      slug: SLUG,
+      // Each candidate has a seat of their own: an offer with one holds it against the others.
+      slug: slug ?? (await openingOnOwnSeat(t.client.pool, t.orgId, SLUG, key)),
       fullName: name,
       email: `${key}@example.test`,
       totalExperienceYears: 4,
@@ -251,8 +254,8 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     return result.id;
   };
 
-  const readyApp = async (key: string, name: string) => {
-    const id = await apply(key, name);
+  const readyApp = async (key: string, name: string, slug?: string) => {
+    const id = await apply(key, name, slug);
     await q(
       `insert into hiring_decisions (org_id, application_id, candidate_id, department_id, legal_entity_id,
                                      decision, rationale, status, proposed_by, decided_at)
@@ -1099,6 +1102,62 @@ describe.skipIf(!gate.available)("a company's own joining kit (database)", () =>
     );
     await storage.store.put(intent!.storage_key, bytes, { contentType: 'application/pdf' });
   };
+
+  it('files nothing signed on paper where the company does not count paper', async () => {
+    const caseId = await caseIdOf('office');
+    const bytes = tinyPdf();
+    const ticket = await as(hr, (s) =>
+      requestCaseKitScan(
+        s,
+        caseId,
+        F08,
+        { fileName: 'late.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+        deps(),
+      ),
+    );
+    await putBytes(ticket.intentId, bytes);
+    // An approved policy with paper off (the vault's two-user change has its own tests).
+    const [policy] = await q<{ id: string }>(
+      `insert into signature_policy_changes
+         (org_id, typed_accepted, drawn_accepted, paper_accepted, status, reason,
+          created_by, decided_by, decided_at)
+       select org_id, true, true, false, 'approved', 'A test of the refusal',
+              gen_random_uuid(), gen_random_uuid(), now()
+         from onboarding_cases where id = $1
+       returning id`,
+      [caseId],
+    );
+    const [intent] = await q<{ storage_key: string }>(
+      `select storage_key from document_upload_intents where id = $1`,
+      [ticket.intentId],
+    );
+    try {
+      // No ticket is given while paper is off, so no bytes are sent at all.
+      expect(
+        await codeOf(
+          as(hr, (s) =>
+            requestCaseKitScan(
+              s,
+              caseId,
+              F08,
+              { fileName: 'no.pdf', mediaType: 'application/pdf', sizeBytes: bytes.length },
+              deps(),
+            ),
+          ),
+        ),
+      ).toBe('errors.esign.paperRefused');
+      expect(
+        await codeOf(as(hr, (s) => completeCaseKitScan(s, caseId, F08, ticket.intentId, deps()))),
+      ).toBe('errors.esign.paperRefused');
+      // What had already been uploaded under the earlier ticket is gone.
+      expect(await storage.store.head(intent!.storage_key)).toBeNull();
+      expect(
+        await codeOf(as(hr, (s) => assistedRecordPaperForm(s, caseId, 'gratuity_nomination'))),
+      ).toBe('errors.esign.paperRefused');
+    } finally {
+      await q(`delete from signature_policy_changes where id = $1`, [policy!.id]);
+    }
+  });
 
   it('takes a joiner’s scan for their own box only, and HR’s for every box', async () => {
     const actor = await cand('office');

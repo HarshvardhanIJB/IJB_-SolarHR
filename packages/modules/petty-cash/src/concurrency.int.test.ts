@@ -115,7 +115,8 @@ describe.skipIf(!gate.available)('petty cash, two at once', () => {
     const [a, b] = await overlap(
       t,
       { actor: sameer, work: (s) => postDraft(s, mine.id) },
-      () => as(farhan, (s) => postDraft(s, theirs.id)),
+      () =>
+        as(farhan, (s) => postDraft(s, theirs.id, { duplicateReason: 'Two offices, one bill.' })),
       'pg_advisory_xact_lock',
     );
     expect(a).toMatchObject({ status: 'fulfilled', value: { status: 'posted' } });

@@ -13,3 +13,9 @@ Behaviour changes (not just presentation):
 Pictures will differ (not updated by this session): org chart and outline (Hire pills), exit case and clearance, person cards/directory, tables with linked names (hover only), entities on phone (new row layout).
 
 Not run: tsc, Vitest, browser tests. Check e2e for offboarding, onboarding, joining, offers, people, org chart (duplicate link names, reason lengths).
+
+Row links do not prefetch (`prefetch={false}` in `RowLink`):
+- Where: every `RowLink`: offers, logins, positions, probation, joiners, directory (table and cards), headcount seats, openings, talent pool, candidates, requisitions, asset register, onboarding desk, entities. Other links are unchanged.
+- Feel: a first open in production may start slightly later (nothing is fetched on hover or scroll into view). Dev is the same. Directory and positions plain clicks open the inspector, so they do not change.
+- Saves: one route request per visible link. It does not save record reads: the person page loads its data in the browser after opening, so prefetch never fetched records or masked fields.
+- Recommendation: leave it off, also on short lists; no `prefetch` prop until someone notices a delay. Cost and saving are not measured.

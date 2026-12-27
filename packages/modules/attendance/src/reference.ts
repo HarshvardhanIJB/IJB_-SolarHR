@@ -1,5 +1,5 @@
-import { eq } from '@solarhr/db/orm';
-import { attendanceLocationSettings } from '@solarhr/db';
+import { and, eq } from '@solarhr/db/orm';
+import { attendanceLocationSettings, documentTypes } from '@solarhr/db';
 import {
   documentTypeOnce,
   defineReferenceData,
@@ -19,6 +19,7 @@ import {
   REGULARISATION_ENTITY,
   SELFIE_CONSENT_PURPOSE,
   SELFIE_DOCUMENT_TYPE,
+  SELFIE_SEALED,
 } from './constants';
 import { ATTENDANCE_PACKS } from './packs';
 import { ROLE_GRANTS } from './permissions';
@@ -80,13 +81,33 @@ export async function applyAttendanceReference(ctx: ReferenceContext): Promise<n
           allowedMediaTypes: ['image/jpeg', 'image/png'],
           maxSizeBytes: 2 * 1024 * 1024,
           sensitive: true,
-          readPermission: 'attendance.selfie.view',
+          readPermission: SELFIE_SEALED,
           consentRequired: true,
           consentPurpose: SELFIE_CONSENT_PURPOSE,
           consentTextVersion: 'v1',
         });
       }),
   );
+  // A company set up before selfies were sealed: its type still lets core's lists and downloads
+  // offer them. A read permission the company chose itself is left as it is.
+  await ctx.once('attendance:change:0001-seal-punch-selfies', async () => {
+    const [type] = await ctx.db
+      .select()
+      .from(documentTypes)
+      .where(and(eq(documentTypes.orgId, ctx.orgId), eq(documentTypes.key, SELFIE_DOCUMENT_TYPE)));
+    if (type?.readPermission !== 'attendance.selfie.view') return false;
+    await withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+      // Through the service, so the change of access is audited.
+      await upsertDocumentType(s, {
+        key: type.key,
+        name: type.name,
+        allowedMediaTypes: type.allowedMediaTypes,
+        maxSizeBytes: type.maxSizeBytes,
+        readPermission: SELFIE_SEALED,
+      });
+    });
+    return true;
+  });
   await documentTypeOnce(
     ctx,
     `attendance:document-type:${CHECK_IN_PHOTO_DOCUMENT_TYPE}`,

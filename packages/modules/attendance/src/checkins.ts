@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, eq, gte, lt, sql } from '@solarhr/db/orm';
-import { attendanceCheckIns, attendancePunches } from '@solarhr/db';
+import { attendanceCheckIns, attendancePunches, documentVersions } from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -76,6 +76,24 @@ const said = (value: string | null | undefined, max: number): string | null => {
   return text === '' ? null : text;
 };
 
+/** True when the sent photo is the stored one (both without metadata), or neither has one. */
+async function samePhoto(
+  s: ScopedSession,
+  documentId: string | null,
+  photo: CheckInRequest['photo'],
+): Promise<boolean> {
+  if (!documentId || !photo) return !documentId && !photo;
+  const bytes = stripJpegMetadata(Buffer.from(photo.base64, 'base64'));
+  if (!bytes) return false;
+  const [stored] = await s.tx
+    .select({ sha256: documentVersions.sha256 })
+    .from(documentVersions)
+    .where(
+      and(eq(documentVersions.orgId, s.actor.orgId), eq(documentVersions.documentId, documentId)),
+    );
+  return stored?.sha256 === createHash('sha256').update(bytes).digest('hex');
+}
+
 /** Records a check-in for the signed-in person, at the server's time. */
 export async function recordCheckIn(
   s: ScopedSession,
@@ -100,7 +118,7 @@ export async function recordCheckIn(
     if (
       seen.place !== place ||
       seen.note !== note ||
-      (seen.photoDocumentId !== null) !== Boolean(input.photo)
+      !(await samePhoto(s, seen.photoDocumentId, input.photo))
     )
       throw new ConflictError('errors.attendance.checkInChanged');
     return {

@@ -276,7 +276,10 @@ test('HR does not approve the other resignation, and is told the request can be 
 
   const page = await openAs(browser, baseURL!, OFF_HR_STATE);
   await page.goto(exitUrl(raised.id));
-  await page.getByTestId('decide').getByRole('button', { name: 'Do not approve' }).click();
+  // Not approving needs a comment.
+  const decide = page.getByTestId('decide');
+  await decide.getByLabel('Comment').fill('The handover is not arranged (invented).');
+  await decide.getByRole('button', { name: 'Do not approve' }).click();
   await expect(page.getByTestId('decide')).toHaveCount(0);
   await expect(page.getByRole('main')).toContainText('Not approved');
   await page.goto('/staff');

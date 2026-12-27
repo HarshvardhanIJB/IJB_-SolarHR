@@ -50,6 +50,8 @@ export const CHECK_IN_OWNER_TYPE = 'attendance.check_in';
  * it is `viewCheckInPhoto`, which checks the location permission and writes the location audit.
  */
 export const CHECK_IN_PHOTO_SEALED = 'sealed.checkin_photo';
+/** The same for punch selfies: only `viewSelfie` opens one. */
+export const SELFIE_SEALED = 'sealed.punch_selfie';
 /** Approval entity: a shorter retention period, which a second person approves. */
 export const LOCATION_RETENTION_ENTITY = 'attendance.location_retention';
 export const CHECK_IN_PLACE_MAX = 120;

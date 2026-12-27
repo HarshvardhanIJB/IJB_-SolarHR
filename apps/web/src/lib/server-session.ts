@@ -74,6 +74,16 @@ export async function redirectIfSignedIn(): Promise<void> {
 
 const createCaller = createCallerFactory(appRouter);
 
+/** The candidate's own offer behind a signing request, for the link its notice carries. */
+export async function loadOfferForSigningRequest(requestId: string): Promise<string | null> {
+  const requestHeaders = await headers();
+  const caller = createCaller(
+    createContext({ req: new Request('http://localhost/api/trpc', { headers: requestHeaders }) }),
+  );
+  const found = await caller.offers.candidate.bySigningRequest({ requestId }).catch(() => null);
+  return found?.offerId ?? null;
+}
+
 /**
  * Staff profile for the app shell, through the `me.get` procedure. That procedure refuses staff
  * who have not enrolled two-step verification when the organisation requires it; they are sent to

@@ -1,4 +1,6 @@
 import { mkdirSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { stampPng } from '@solarhr/module-expenses';
 import { join } from 'node:path';
 import { expect, test, setTheme, type Page } from '../auth/fixtures';
 import { billPng } from '../expenses/support';
@@ -134,10 +136,16 @@ test('each approval and payment step can be done on screen by the right person',
     );
     // Out after in, inside the days travelled: two nights.
     await pickDate(me.page, form.getByRole('button', { name: 'Checked out' }), '2026-10-07');
+    // A picture of its own each time: the phone project runs this again in the same database,
+    // and the same picture twice is a bill claimed twice, which cannot be handed in unexplained.
     await form
       .locator('input[type=file]')
       .first()
-      .setInputFiles({ name: 'bill.png', mimeType: 'image/png', buffer: billPng(61) });
+      .setInputFiles({
+        name: 'bill.png',
+        mimeType: 'image/png',
+        buffer: stampPng(billPng(61), randomUUID()),
+      });
     await form.getByLabel('Shop or vendor').fill('Demo Lodge');
     await form.getByLabel('What it was for').fill('Two nights in Jaipur');
     await form.getByLabel('Amount on the bill').fill('3800');

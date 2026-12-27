@@ -109,15 +109,17 @@ export function DirectoryPage() {
       row.status !== 'no_employment',
   ).length;
 
+  // Stable, unlike the object around it: the columns are not rebuilt on every render.
+  const openInspector = inspector.open;
   const open = useCallback(
     (row: Row) =>
-      inspector.open({
+      openInspector({
         key: row.personId,
         title: row.fullName,
         description: row.employeeCode ?? t('noCode'),
         content: <PersonInspector row={row} />,
       }),
-    [inspector, t],
+    [openInspector, t],
   );
 
   const columns = useMemo(

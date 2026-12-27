@@ -10,6 +10,9 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { cancelSigning } from './signing';
+import { closeExtensions } from './extensions';
+import { requireFiguresRead } from './figure-reads';
+import { cancelQueuedAppointments } from './outcome';
 import {
   AUDIT,
   OFFER_APPROVAL,
@@ -87,6 +90,11 @@ defineApprovalEntity({
   subject: 'none',
   noSubjectReason:
     'candidates are not people records until conversion; internal applicants are an open item',
+  // Every approver of a letter with typed figures has ticked that they read them.
+  beforeApprove: async (c) => {
+    const { version } = await context(c);
+    await requireFiguresRead(c.trusted, version, c.session);
+  },
   onApproved: async (c) => {
     const { version, offer, candidateName, openingTitle } = await context(c);
     if (version.status !== 'pending') throw new ConflictError('errors.offers.notPending');
@@ -254,6 +262,7 @@ defineApprovalEntity({
       detail: { approved: true },
     });
     await cancelSigning(c.trusted, offer.id);
+    await cancelQueuedAppointments(c.trusted, offer.id);
     await notifyQuietly(
       c.session,
       offerEvents.withdrawalDecided,
@@ -377,6 +386,7 @@ export async function withdrawOffer(
     metadata: { reason },
   });
   await cancelSigning(s, offer.id);
+  await closeExtensions(s, offer.id);
   if (offer.candidateUserId && ['sent', 'revision_requested', 'expired'].includes(state)) {
     await notifyQuietly(
       s,

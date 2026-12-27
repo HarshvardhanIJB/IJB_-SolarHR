@@ -36,7 +36,8 @@ export type ModuleKey =
   | 'timesheets'
   | 'petty_cash'
   | 'benefits'
-  | 'engagement';
+  | 'engagement'
+  | 'vault';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -160,6 +161,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'expenses_emergency_claim',
     module: 'expenses',
     screen: (id) => `/staff/expenses/claims/${id}`,
+  },
+  // Switching bill reading on: decided on the settings tab, under the sentence saying where images go.
+  'expenses.bill_reader_switch': {
+    key: 'expenses_bill_reader_switch',
+    module: 'expenses',
+    screen: to('/staff/expenses/settings?tab=photos'),
   },
   // Trips (WP-42) are decided on the trip's own screen: its route, entitlement and what is above it.
   'travel.trip': {
@@ -319,6 +326,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'offers',
     screen: to('/staff/hiring/offers'),
   },
+  'offers.offer_extension': {
+    key: 'offers_offer_extension',
+    module: 'offers',
+    screen: to('/staff/hiring/offers'),
+  },
   'joining.conversion': {
     key: 'joining_conversion',
     module: 'joining',
@@ -436,6 +448,18 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'rules',
     screen: (id) => `/staff/settings/rules/versions/${id}`,
   },
+  // The vault's three second-user decisions, each made on the screen that shows what is asked.
+  'vault.signature_policy': {
+    key: 'vault_signature_policy',
+    module: 'vault',
+    screen: to('/staff/vault/settings'),
+  },
+  'vault.hold_release': {
+    key: 'vault_hold_release',
+    module: 'vault',
+    screen: to('/staff/vault/holds'),
+  },
+  'vault.export': { key: 'vault_export', module: 'vault', screen: to('/staff/vault/exports') },
   'core.company_change': {
     key: 'core_company_change',
     module: 'company',

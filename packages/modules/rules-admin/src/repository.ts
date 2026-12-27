@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
+  auditLog,
   rulePacks,
   rulePins,
   ruleFieldProvenance,
@@ -36,6 +37,7 @@ import {
 } from '@solarhr/rules';
 import { RuleRefusedError } from './errors';
 import { rulesPermissions as p } from './permissions';
+import { provenanceAfterChange, type StoredSource, type ValueProvenance } from './sources';
 import { ruleVersionsResource, rulePacksResource } from './resources';
 
 /*
@@ -488,6 +490,33 @@ export class DbRuleRepository implements RuleRepository {
   }
 }
 
+/**
+ * Whether this person created the version or saved it while it was a draft. Every save is audited;
+ * approval also writes the row, as `approved`, which is not authorship.
+ */
+export async function isAuthor(
+  s: ScopedSession,
+  row: VersionRow,
+  userId: string,
+): Promise<boolean> {
+  if (row.createdBy === userId) return true;
+  const [save] = await s.tx
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.orgId, s.actor.orgId),
+        eq(auditLog.entityType, 'rules.version'),
+        eq(auditLog.entityId, row.id),
+        eq(auditLog.actorUserId, userId),
+        inArray(auditLog.action, ['create', 'update']),
+        sql`${auditLog.after}->>'status' = 'draft'`,
+      ),
+    )
+    .limit(1);
+  return !!save;
+}
+
 function summary(row: VersionRow) {
   return {
     status: row.status,
@@ -533,9 +562,18 @@ export async function getVersionRowByKey(
   return row;
 }
 
+const asValueProvenance = (row: typeof ruleFieldProvenance.$inferSelect) => ({
+  valueHash: row.valueHash,
+  sources: row.sources as StoredSource[],
+  confidence: row.confidence as ValueProvenance['confidence'],
+  review: row.review,
+  note: row.note,
+});
+
 /**
  * Makes the provenance rows of a draft match its values: a row for every field, and a changed
- * value starts unverified again, entered by the actor.
+ * value starts again, unverified, entered by the actor. What becomes of its sources is
+ * `provenanceAfterChange`: a citation stays only under a figure its text states.
  */
 export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise<void> {
   const values = row.values as Record<string, FieldValue>;
@@ -546,6 +584,18 @@ export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise
       and(eq(ruleFieldProvenance.orgId, s.actor.orgId), eq(ruleFieldProvenance.versionId, row.id)),
     );
   const byField = new Map(existing.map((e) => [e.field, e]));
+  const based = row.basedOnId
+    ? await s.tx
+        .select()
+        .from(ruleFieldProvenance)
+        .where(
+          and(
+            eq(ruleFieldProvenance.orgId, s.actor.orgId),
+            eq(ruleFieldProvenance.versionId, row.basedOnId),
+          ),
+        )
+    : [];
+  const baseByField = new Map(based.map((e) => [e.field, asValueProvenance(e)]));
   const now = new Date();
   for (const [field, value] of Object.entries(values)) {
     const hash = hashValue(value);
@@ -560,10 +610,20 @@ export async function syncProvenance(s: ScopedSession, row: VersionRow): Promise
         valueHash: hash,
       });
     } else if (current.valueHash !== hash) {
+      const next = provenanceAfterChange(
+        value,
+        hash,
+        asValueProvenance(current),
+        baseByField.get(field),
+      );
       await s.tx
         .update(ruleFieldProvenance)
         .set({
           valueHash: hash,
+          sources: next.sources as unknown as object,
+          confidence: next.confidence,
+          review: next.review,
+          note: next.note,
           verification: 'unverified',
           verifiedBy: null,
           verifiedAt: null,

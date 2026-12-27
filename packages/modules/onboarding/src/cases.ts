@@ -5,6 +5,7 @@ import {
   people,
   offers,
   onboardingCases,
+  onboardingEvents,
   onboardingItems,
   type Executor,
 } from '@solarhr/db';
@@ -623,19 +624,31 @@ export async function refreshChecklist(
   return { added };
 }
 
-/** Closes a case (the offer was withdrawn, the person will not join). The reason is kept in history. */
-export async function cancelCase(s: ScopedSession, caseId: string, reason: string): Promise<void> {
+/**
+ * Closes a case (the offer was withdrawn, the person will not join). The reason is kept in history.
+ * Says whether this call closed it: false when it was already cancelled.
+ */
+export async function cancelCase(
+  s: ScopedSession,
+  caseId: string,
+  reason: string,
+): Promise<boolean> {
   const access = await staffAccess(s, caseId, p['onboarding.case.manage'], { lock: true });
   const text = reason.trim();
   if (text.length < 5 || text.length > 300)
     throw new ValidationError('errors.onboarding.reasonRequired');
-  if (access.row.status === 'cancelled') return;
+  if (access.row.status === 'cancelled') return false;
   await s.tx
     .update(onboardingCases)
     .set({ status: 'cancelled', updatedBy: s.actor.userId })
     .where(eq(onboardingCases.id, caseId));
   await cancelKitSigning(s, caseId);
-  await addEvent(s, { caseId, kind: 'status_cancelled', reason: text });
+  await addEvent(s, {
+    caseId,
+    kind: 'status_cancelled',
+    reason: text,
+    detail: { from: access.row.status },
+  });
   await auditCase(
     s,
     caseId,
@@ -643,5 +656,32 @@ export async function cancelCase(s: ScopedSession, caseId: string, reason: strin
     { reasonGiven: true },
     { status: access.row.status },
     { status: 'cancelled' },
+  );
+  return true;
+}
+
+/** Undoes a cancellation made by mistake: the case goes back to where it stood. */
+export async function reopenCase(s: ScopedSession, caseId: string, reason: string): Promise<void> {
+  const access = await staffAccess(s, caseId, p['onboarding.case.manage'], { lock: true });
+  if (access.row.status !== 'cancelled') return;
+  const [cancelled] = await s.tx
+    .select({ detail: onboardingEvents.detail })
+    .from(onboardingEvents)
+    .where(and(eq(onboardingEvents.caseId, caseId), eq(onboardingEvents.kind, 'status_cancelled')))
+    .orderBy(desc(onboardingEvents.createdAt))
+    .limit(1);
+  const to = (cancelled?.detail as { from?: CaseState } | null)?.from ?? 'open';
+  await s.tx
+    .update(onboardingCases)
+    .set({ status: to, updatedBy: s.actor.userId })
+    .where(eq(onboardingCases.id, caseId));
+  await addEvent(s, { caseId, kind: `status_${to}`, reason, detail: { from: 'cancelled' } });
+  await auditCase(
+    s,
+    caseId,
+    'onboarding.case.reopen_cancelled',
+    { reasonGiven: true },
+    { status: 'cancelled' },
+    { status: to },
   );
 }

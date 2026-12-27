@@ -60,6 +60,12 @@ const JPEG = Buffer.from([
   0x78, 0x69, 0x66, 0x47, 0x50, 0x53, 0x4d, 0x4b, 0xff, 0xda, 0x00, 0x04, 0x01, 0x00, 0x12, 0x34,
   0xff, 0xd9,
 ]).toString('base64');
+/** Another picture: one byte of the image differs. */
+const OTHER_JPEG = (() => {
+  const bytes = Buffer.from(JPEG, 'base64');
+  bytes[bytes.length - 3] = 0x35;
+  return bytes.toString('base64');
+})();
 
 describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
   let t: SeededTestDatabase;
@@ -282,6 +288,11 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
           photo: { base64: JPEG },
         }),
       ).rejects.toMatchObject({ code: 'errors.attendance.checkInChanged' });
+      // The same words with a replaced photo is an edited retry too.
+      await expect(
+        checkIn(ist(day, '14:06'), { idempotencyKey: press, photo: { base64: OTHER_JPEG } }),
+      ).rejects.toMatchObject({ code: 'errors.attendance.checkInChanged' });
+      expect((await t.client.db.select().from(documents)).length).toBe(before + 1);
     });
 
     const placedOf = async (checkInId: string) =>
@@ -594,7 +605,42 @@ describe.skipIf(!gate.available)('positions and check-ins (database)', () => {
         code: 'errors.attendance.retentionPending',
       });
       const asked = await request();
-      await expect(as(kavita, (s) => approveRequest(s, asked.id))).rejects.toThrow();
+      await expect(as(kavita, (s) => approveRequest(s, asked.id))).rejects.toMatchObject({
+        code: 'errors.approvals.makerChecker',
+      });
+      // While the shorter period waits, the sweep still works to the longer one in force: a
+      // position older than one day and younger than sixty stays.
+      const [young] = await t.client.db
+        .insert(attendancePunches)
+        .values({
+          orgId: t.orgId,
+          personId: sameerId,
+          punchedAt: ist('2026-10-20', '09:00'),
+          direction: 'in',
+          source: 'web',
+          idempotencyKey: 'pending-period',
+        })
+        .returning();
+      await t.client.db.insert(attendancePositions).values({
+        orgId: t.orgId,
+        personId: sameerId,
+        punchId: young!.id,
+        workDate: '2026-10-20',
+        latitude: OFFICE.lat,
+        longitude: OFFICE.lng,
+        accuracyM: 5,
+        capturedAt: ist('2026-10-20', '09:00'),
+      });
+      const held = async () =>
+        (
+          await t.client.db
+            .select()
+            .from(attendancePositions)
+            .where(eq(attendancePositions.punchId, young!.id))
+        ).length;
+      const now = ist('2026-11-30', '09:00');
+      await runLocationRetentionSweep(t.client.db, { now });
+      expect(await held()).toBe(1);
       await as(second, (s) => rejectRequest(s, asked.id, { comment: 'Too short' }));
       expect(await period()).toEqual({ retentionDays: 60, pendingDays: null });
 

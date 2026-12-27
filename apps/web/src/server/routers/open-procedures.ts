@@ -21,6 +21,7 @@
 export type OpenProcedure = 'checked' | 'own' | 'reference' | 'candidate' | 'public';
 
 export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
+  'vault.signatureMethods': 'reference',
   'access.account.recoveryLink': 'own',
   'access.changes.get': 'checked',
   'access.invitation.accept': 'public',
@@ -224,6 +225,7 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'joining.conversion.prepare': 'checked',
   'joining.conversion.withdraw': 'checked',
   'joining.didNotJoin': 'checked',
+  'joining.undoDidNotJoin': 'checked',
   'joining.get': 'checked',
   'joining.links': 'checked',
   'joining.list': 'checked',
@@ -334,6 +336,7 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'offers.appointment.list': 'checked',
   'offers.byId': 'checked',
   'offers.candidate.accept': 'candidate',
+  'offers.candidate.bySigningRequest': 'candidate',
   'offers.candidate.decline': 'candidate',
   'offers.candidate.get': 'candidate',
   'offers.candidate.letter': 'candidate',
@@ -345,6 +348,7 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'offers.draft.save': 'checked',
   'offers.draft.submit': 'checked',
   'offers.draft.workspace': 'checked',
+  'offers.extend': 'checked',
   'offers.forApplication': 'checked',
   'offers.letterLink': 'checked',
   'offers.list': 'checked',
@@ -357,6 +361,11 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'offers.states': 'checked',
   'offers.takeBack': 'checked',
   'offers.withdraw': 'checked',
+  'offers.wording.figuresRead': 'checked',
+  'offers.wording.load': 'checked',
+  'offers.wording.reset': 'checked',
+  'offers.wording.review': 'checked',
+  'offers.wording.save': 'checked',
   'onboarding.assisted.completeUpload': 'checked',
   'onboarding.assisted.prepareForm': 'checked',
   'onboarding.assisted.recordPaperForm': 'checked',
