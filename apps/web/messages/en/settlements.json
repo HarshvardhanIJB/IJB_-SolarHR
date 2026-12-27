@@ -125,7 +125,7 @@
     "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record, so what is due cannot be told. Record them; where the month's attendance is closed, pay the month by a supplementary run."
   },
   "stale": {
-    "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
+    "pay_changed": "Pay, attendance or a payroll input changed, for the leaving month or an earlier one.",
     "leave_changed": "The leave balance changed.",
     "policy_changed": "A rule or the company policy changed.",
     "held_changed": "Pay held in an earlier month changed.",
