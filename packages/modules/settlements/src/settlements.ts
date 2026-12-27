@@ -1196,6 +1196,11 @@ export async function sendBackSettlement(
   return loadSettlement(s, row.id);
 }
 
+/** Figures are not passed on once the facts behind them have moved: send back and compute again. */
+export async function refuseStale(s: ScopedSession, row: SettlementRow): Promise<void> {
+  if ((await staleOf(s, row)).length > 0) throw new ConflictError('errors.settlements.stale');
+}
+
 /**
  * A notice period counted by attendance is not settled while it still runs: the days to come would
  * be paid as served and never looked at again.
