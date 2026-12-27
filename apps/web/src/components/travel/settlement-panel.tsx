@@ -9,6 +9,7 @@ import {
   Field,
   SegmentedControl,
   Select,
+  Skeleton,
   Textarea,
   toast,
 } from '@solarhr/ui';
@@ -26,7 +27,7 @@ import {
   draftFromPhoto,
   type BillDraft,
 } from '../expenses/bill-form';
-import { onlyListed } from '../expenses/bill-draft';
+import { onlyListed, savedLineDraft } from '../expenses/bill-draft';
 import { DuplicateNote, PlaceNote, ReadingNote } from '../expenses/bill-photo';
 import {
   PendingPhotoCard,
@@ -84,6 +85,7 @@ export function SettlementPanel({
   const resultWords = useTranslations('travel.result');
   const expenseWords = useTranslations('expenses.wizard');
   const photoWords = useTranslations('expenses.photo');
+  const expenseBillWords = useTranslations('expenses.bill');
   const kindWords = useTranslations('travel.kind');
   const claimWords = useTranslations('expenses.status');
   const modeWords = useTranslations('travel.modes');
@@ -117,7 +119,11 @@ export function SettlementPanel({
   const [uploading, setUploading] = useState(false);
   const [why, setWhy] = useState(data.trip.actualsReason ?? '');
   /** A line that was saved while its file did not go up: the form is on it and says so. */
-  const [unattached, setUnattached] = useState<{ billId: string; why: string } | null>(null);
+  const [unattached, setUnattached] = useState<{
+    billId: string;
+    why: string;
+    draft: BillDraft;
+  } | null>(null);
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
 
   const entitlement = trpc.travel.trips.entitlement.useQuery(
@@ -320,13 +326,10 @@ export function SettlementPanel({
             }
           : null,
       });
-      if (attachError) {
-        // The saved line is fetched first: the form must open on its values, never blank ones.
-        await claim.refetch();
-        setUnattached({ billId: saved.id, why: errorText(attachError.error) });
-      } else {
-        setUnattached(null);
-      }
+      // The form goes on with what was typed: the saved line may not be on the screen yet.
+      setUnattached(
+        attachError ? { billId: saved.id, why: errorText(attachError.error), draft } : null,
+      );
       setChecking(null);
       setEditing(attachError ? saved.id : null);
       refreshBills();
@@ -371,6 +374,15 @@ export function SettlementPanel({
 
   const editingBill =
     editing && editing !== 'new' ? claim.data?.bills.find((b) => b.id === editing) : undefined;
+  const lineDraft =
+    editing && editing !== 'new'
+      ? savedLineDraft(editing, unattached, editingBill ? draftFromBill(editingBill) : null)
+      : null;
+  const closeForm = () => {
+    setEditing(null);
+    setChecking(null);
+    setUnattached(null);
+  };
 
   const balance = BigInt(view.balancePaise);
   const outstanding = BigInt(view.outstandingPaise);
@@ -723,40 +735,48 @@ export function SettlementPanel({
               </div>
             )}
           </div>
-          <BillForm
-            // The first values are read once: the form starts again when the fare and hotel categories arrive.
-            key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}-${checking?.captureId ?? ''}-${editingBill ? 'line' : ''}`}
-            claimId={claimId}
-            today={today}
-            categories={categoryRows}
-            projects={projects.data ?? []}
-            costCentres={centres.data ?? []}
-            {...(checking
-              ? {
-                  photo: {
-                    preview: <PhotoPreview photo={checking} />,
-                    currency: checking.reading?.proposed.currency?.value,
-                    read:
-                      checking.reading?.state === 'done'
-                        ? offered(checking.reading.proposed)
-                        : null,
-                  },
-                }
-              : {})}
-            initial={
-              checking
-                ? onlyListed(
-                    draftFromPhoto(offered(checking.reading?.proposed ?? {})),
-                    categoryRows.map((c) => c.code),
-                    kind === 'fare'
-                      ? (fareCodes[0] ?? '')
-                      : kind === 'stay'
-                        ? (stayCodes[0] ?? '')
-                        : '',
-                  )
-                : editingBill
-                  ? draftFromBill(editingBill)
-                  : {
+          {editing !== 'new' && !lineDraft ? (
+            // A saved line whose values are not here: wait for them.
+            <div className="flex flex-col items-start gap-3" data-testid="line-waiting">
+              {claim.isError && <LoadError query={claim} title={errorText(claim.error)} />}
+              {!claim.isError && <Skeleton className="h-40 w-full" rounded="card" />}
+              <Button size="sm" variant="ghost" onClick={closeForm}>
+                {expenseBillWords('cancel')}
+              </Button>
+            </div>
+          ) : (
+            <BillForm
+              // The first values are read once: the form starts again when the fare and hotel categories arrive.
+              key={`${editing}-${kind}-${ent ? 'ready' : 'loading'}-${checking?.captureId ?? ''}`}
+              claimId={claimId}
+              today={today}
+              categories={categoryRows}
+              projects={projects.data ?? []}
+              costCentres={centres.data ?? []}
+              {...(checking
+                ? {
+                    photo: {
+                      preview: <PhotoPreview photo={checking} />,
+                      currency: checking.reading?.proposed.currency?.value,
+                      read:
+                        checking.reading?.state === 'done'
+                          ? offered(checking.reading.proposed)
+                          : null,
+                    },
+                  }
+                : {})}
+              initial={
+                checking
+                  ? onlyListed(
+                      draftFromPhoto(offered(checking.reading?.proposed ?? {})),
+                      categoryRows.map((c) => c.code),
+                      kind === 'fare'
+                        ? (fareCodes[0] ?? '')
+                        : kind === 'stay'
+                          ? (stayCodes[0] ?? '')
+                          : '',
+                    )
+                  : (lineDraft ?? {
                       ...blankDraft(today),
                       categoryCode:
                         kind === 'fare'
@@ -764,19 +784,16 @@ export function SettlementPanel({
                           : kind === 'stay'
                             ? (stayCodes[0] ?? '')
                             : '',
-                    }
-            }
-            hasFile={Boolean(editingBill?.hasFile)}
-            busy={uploading}
-            submitLabel={editing === 'new' ? t('saveBill') : t('saveChanges')}
-            entitlementNote={entitlementNote()}
-            onCancel={() => {
-              setEditing(null);
-              setChecking(null);
-              setUnattached(null);
-            }}
-            onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
-          />
+                    })
+              }
+              hasFile={Boolean(editingBill?.hasFile)}
+              busy={uploading}
+              submitLabel={editing === 'new' ? t('saveBill') : t('saveChanges')}
+              entitlementNote={entitlementNote()}
+              onCancel={closeForm}
+              onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
+            />
+          )}
         </Card>
       )}
 

@@ -249,6 +249,16 @@ describe('a file built to be expensive to read', () => {
     expect(within.entries).toBe(100);
   });
 
+  it('is not one of many pages: a PDF of twenty scans is stored, each without its place', () => {
+    const pages = Array.from({ length: 20 }, () => cameraJpeg(PLACE));
+    const work = tally();
+    const done = scrubPhotoLocation(Buffer.concat([PDF, ...pages]), work);
+    expect(done.bytes).not.toBeNull();
+    expect(done.place).not.toBeNull();
+    expect(work.blocks).toBe(20);
+    expect(scrubPhotoLocation(done.bytes!).place).toBeNull();
+  });
+
   it('is refused for more XMP packets than a file has, having searched each only to its end', () => {
     const many = Buffer.concat([PDF, Buffer.from('<rdf:RDF></rdf:RDF>'.repeat(20_000))]);
     const work = tally();

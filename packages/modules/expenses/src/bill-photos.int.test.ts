@@ -411,11 +411,11 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         },
       });
       let n = 400;
-      const read = async (reader: BillReader) => {
-        const photo = await upload(asha, claimA, sample('meal', (n += 1)));
+      const read = async (reader: BillReader, who = asha, claim = claimA) => {
+        const photo = await upload(who, claim, sample('meal', (n += 1)));
         const swept = await sweep(reader);
-        const seen = (await photoOf(asha, claimA, photo.captureId)).reading!;
-        await as(asha, (s) => discardBillPhoto(s, photo.captureId));
+        const seen = (await photoOf(who, claim, photo.captureId)).reading!;
+        await as(who, (s) => discardBillPhoto(s, photo.captureId));
         const told = (await as(hr, (s) => readerSettings(s, KEY))).problem;
         return { photo, swept, seen, told };
       };
@@ -428,9 +428,14 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         { captureId: bad.photo.captureId, code: 'reader_error', errorClass: 'Error', status: 400 },
       ]);
       expect(bad.told).toBeNull();
-      // A wrong model or beta name answers 400 every time: the fifth in a row says so.
-      for (const status of [400, 429, 400]) expect((await read(refusing(status))).told).toBeNull();
-      expect((await read(refusing(400))).told).toBe('reader_failing');
+      // Five in a row from one person are as likely five bad pictures.
+      for (const status of [400, 429, 400, 400]) {
+        expect((await read(refusing(status))).told).toBeNull();
+      }
+      // A wrong model or beta name answers 400 to everyone: with a second person in the run, said.
+      expect((await read(refusing(400), bala, claimB)).told).toBe('reader_failing');
+      // It is for whoever can put it right, not for everyone who may read the settings.
+      expect((await as(asha, (s) => readerSettings(s, KEY))).problem).toBeNull();
       expect((await good()).told).toBeNull();
 
       for (const [status, code] of [
@@ -447,6 +452,28 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         expect((await read(refusing(429))).told).toBe(code);
         expect((await good()).told).toBeNull();
       }
+    });
+
+    it('does not blame the provider for a bill that could not be fetched', async () => {
+      const store = Object.assign(Object.create(storage.store) as typeof storage.store, {
+        get: async () => {
+          throw new TypeError('the store would not');
+        },
+      });
+      for (const [i, who] of [asha, bala, asha, bala, asha].entries()) {
+        const claim = who === asha ? claimA : claimB;
+        const photo = await upload(who, claim, sample('meal', 500 + i));
+        const swept = await runBillReadSweep(db(), {
+          reader: createStandInReader(),
+          documents: { store },
+          now: () => clock,
+        });
+        expect(swept.problems).toEqual([
+          { captureId: photo.captureId, code: 'not_sent', errorClass: 'TypeError', status: null },
+        ]);
+        await as(who, (s) => discardBillPhoto(s, photo.captureId));
+      }
+      expect((await as(hr, (s) => readerSettings(s, KEY))).problem).toBeNull();
     });
 
     it('does not send a bill stopped while the one before it was being read', async () => {
@@ -766,6 +793,40 @@ describe.skipIf(!gate.available)('bill photos (database)', () => {
         .from(billCaptures)
         .where(eq(billCaptures.id, waiting.captureId));
       expect(kept).toMatchObject({ locationState: 'recorded', lat: 18.5211 });
+    });
+
+    it('removes the file of a bill finished after its time ran out', async () => {
+      const claim = (await as(asha, (s) => createClaim(s, { purpose: 'Demo slow line' }))).id;
+      const file = Buffer.from('%PDF-1.4 an invented bill, finished late');
+      const { billId, ticket } = await as(asha, (s) =>
+        requestBillPhoto(
+          s,
+          claim,
+          { fileName: 'bill.pdf', mediaType: 'application/pdf', sizeBytes: file.length },
+          deps(),
+        ),
+      );
+      const intentRow = async () =>
+        (
+          await db()
+            .select()
+            .from(documentUploadIntents)
+            .where(eq(documentUploadIntents.id, ticket.intentId))
+        )[0]!;
+      const { storageKey } = await intentRow();
+      await storage.store.put(storageKey, file, { contentType: 'application/pdf' });
+      const late = { store: storage.store, now: () => new Date(Date.now() + 3_600_000) };
+      const done = await as(asha, (s) =>
+        completeBillPhoto(
+          s,
+          { claimId: claim, billId, intentId: ticket.intentId, position: REFUSED },
+          late,
+          KEY,
+        ),
+      );
+      expect(done).toEqual({ rejected: 'errors.documents.intentExpired' });
+      expect(await storage.store.get(storageKey)).toBeNull();
+      expect((await intentRow()).status).toBe('expired');
     });
 
     it('lets no other route finish an upload of a bill, even for the employee’s own', async () => {

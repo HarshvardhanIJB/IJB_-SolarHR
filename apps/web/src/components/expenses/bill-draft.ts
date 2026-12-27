@@ -56,3 +56,14 @@ export const draftFromPhoto = (offered: Readonly<Record<string, string>>): BillD
   igst: paiseOrNull(offered.igstPaise),
   cess: paiseOrNull(offered.cessPaise),
 });
+
+/**
+ * What the form of a saved line opens with. What was just typed comes first: the line's file may
+ * have failed with the connection, and the screen may not hold the saved line yet. Null: neither is
+ * here, and no form may open, since saving a blank one would wipe the line.
+ */
+export const savedLineDraft = (
+  billId: string,
+  typed: { billId: string; draft: BillDraft } | null,
+  held: BillDraft | null,
+): BillDraft | null => (typed?.billId === billId ? typed.draft : held);

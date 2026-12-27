@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { and, asc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
+  auditLog,
   rulePacks,
   rulePins,
   ruleFieldProvenance,
@@ -487,6 +488,33 @@ export class DbRuleRepository implements RuleRepository {
     const versions = await this.getVersions(pin.versionIds);
     return RuleBook.create({ packs, versions }).pinned(pin);
   }
+}
+
+/**
+ * Whether this person created the version or saved it while it was a draft. Every save is audited;
+ * approval also writes the row, as `approved`, which is not authorship.
+ */
+export async function isAuthor(
+  s: ScopedSession,
+  row: VersionRow,
+  userId: string,
+): Promise<boolean> {
+  if (row.createdBy === userId) return true;
+  const [save] = await s.tx
+    .select({ id: auditLog.id })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.orgId, s.actor.orgId),
+        eq(auditLog.entityType, 'rules.version'),
+        eq(auditLog.entityId, row.id),
+        eq(auditLog.actorUserId, userId),
+        inArray(auditLog.action, ['create', 'update']),
+        sql`${auditLog.after}->>'status' = 'draft'`,
+      ),
+    )
+    .limit(1);
+  return !!save;
 }
 
 function summary(row: VersionRow) {
