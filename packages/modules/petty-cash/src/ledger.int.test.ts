@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, asc, desc, eq, sql } from '@solarhr/db/orm';
 import {
+  billReads,
+  billCaptures,
   approvalRequests,
   documentUploadIntents,
   locations,
@@ -25,10 +27,13 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { completeUpload } from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import {
   addBill,
+  storedUpload,
   completeBillUpload as completeClaimBill,
+  getClaim,
   createClaim,
   requestBillUpload as requestClaimBill,
   submitClaim,
@@ -61,6 +66,7 @@ import {
   startHandover,
   type DraftInput,
 } from './index';
+import { vouchersForClaim } from './duplicate';
 import { overlap, personOf, seedPettyCashForTest, someCategory } from './testing';
 
 /*
@@ -166,7 +172,8 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
   });
   const draft = (over: Partial<DraftInput> = {}, actor = custodian) =>
     as(actor, (s) => saveDraft(s, payment(over)));
-  const post = (draftId: string, actor = custodian) => as(actor, (s) => postDraft(s, draftId));
+  const post = (draftId: string, actor = custodian, duplicateReason?: string) =>
+    as(actor, (s) => postDraft(s, draftId, { duplicateReason }));
   const pay = async (over: Partial<DraftInput> = {}, actor = custodian) => {
     const made = await draft(over, actor);
     const result = await post(made.id, actor);
@@ -708,7 +715,9 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     );
     const ticket = await as(custodian, (s) => requestClaimBill(s, bill.id, file, deps()));
     await upload(ticket);
-    await as(custodian, (s) => completeClaimBill(s, bill.id, ticket.intentId, deps()));
+    storedUpload(
+      await as(custodian, (s) => completeClaimBill(s, bill.id, ticket.intentId, deps())),
+    );
     const submitted = await as(custodian, (s) => submitClaim(s, claim.id));
 
     // The same number and amount, typed differently.
@@ -722,7 +731,12 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
       },
       farhan,
     );
-    const asked = await post(typed.id, farhan);
+    // A bill that looks already paid goes nowhere without a reason.
+    expect(await post(typed.id, farhan)).toMatchObject({
+      status: 'needs_reason',
+      flags: [{ source: 'expense', match: 'number', ref: submitted.claim.serial }],
+    });
+    const asked = await post(typed.id, farhan, 'A second box of the same bolts.');
     expect(asked).toMatchObject({
       status: 'sent_for_approval',
       reasons: ['duplicate_bill'],
@@ -732,6 +746,36 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     const posted = await post(typed.id, farhan);
     expect(posted.status).toBe('posted');
     expect(posted.flags).toHaveLength(1);
+
+    // And the other way round: a claim for a bill the cash box paid says so.
+    const later = await as(custodian, (s) => createClaim(s, { purpose: 'Demo bolts again' }));
+    const paid = await as(custodian, (s) =>
+      addBill(s, later.id, {
+        billDate: D4,
+        categoryCode: category,
+        vendor: 'Demo Fasteners',
+        billNumber: 'DF/77',
+        description: 'Bolts',
+        amountPaise: 15_000n,
+      }),
+    );
+    const seen = await as(custodian, (s) => getClaim(s, later.id));
+    expect(seen.bills.find((b) => b.id === paid.id)!.duplicates).toContainEqual(
+      expect.objectContaining({ source: 'voucher', match: 'details' }),
+    );
+    // The voucher's number is told to one who may see its float, and to nobody else.
+    const boltsFor = (actor: Actor) =>
+      as(actor, (s) =>
+        vouchersForClaim(s, {
+          sha256: null,
+          vendor: 'Demo Fasteners',
+          billNumber: 'DF/77',
+          billDate: D4,
+          amountPaise: 15_000n,
+        }),
+      );
+    expect(await boltsFor(accounts)).toMatchObject([{ mayName: true }]);
+    expect(await boltsFor(outsider)).toMatchObject([{ mayName: false }]);
 
     // The same file on a voucher: matched by what is in it.
     const photo = await draft(
@@ -745,12 +789,50 @@ describe.skipIf(!gate.available)('petty cash ledger', () => {
     );
     const intent = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));
     await upload(intent);
-    await as(farhan, (s) => completeBillUpload(s, photo.id, intent.intentId, deps()));
+    // Only petty cash finishes a petty cash bill: the generic document route is refused.
+    expect(
+      await refusal(() => as(farhan, (s) => completeUpload(s, intent.intentId, deps()))),
+    ).toMatch(/moduleOnly/);
+    storedUpload(await as(farhan, (s) => completeBillUpload(s, photo.id, intent.intentId, deps())));
+    // A save is a confirmation of a reading only when its values were taken.
+    const [capture] = await db()
+      .select()
+      .from(billCaptures)
+      .where(eq(billCaptures.ownerId, photo.id));
+    await db()
+      .insert(billReads)
+      .values({
+        orgId: t.orgId,
+        captureId: capture!.id,
+        state: 'done',
+        proposed: { vendor: { value: 'Demo Read', confidence: 0.99 } },
+        requestedBy: farhan.userId!,
+      });
+    const confirmedAt = async () =>
+      (await db().select().from(billReads).where(eq(billReads.captureId, capture!.id)))[0]!
+        .confirmedAt;
+    const resave = (fromReading: boolean) =>
+      draft(
+        {
+          floatId: secondFloatId,
+          draftId: photo.id,
+          txnDate: D4,
+          party: 'Somebody Else',
+          amountPaise: 9_900n,
+          fromReading,
+        },
+        farhan,
+      );
+    await resave(false);
+    expect(await confirmedAt()).toBeNull();
+    await resave(true);
+    expect(await confirmedAt()).not.toBeNull();
     // A better photo replaces it.
     const again = await as(farhan, (s) => requestBillUpload(s, photo.id, file, deps()));
     await upload(again);
-    await as(farhan, (s) => completeBillUpload(s, photo.id, again.intentId, deps()));
-    expect(await post(photo.id, farhan)).toMatchObject({
+    storedUpload(await as(farhan, (s) => completeBillUpload(s, photo.id, again.intentId, deps())));
+    expect((await post(photo.id, farhan)).status).toBe('needs_reason');
+    expect(await post(photo.id, farhan, 'The shop gave one receipt for two.')).toMatchObject({
       status: 'sent_for_approval',
       flags: [{ source: 'expense', match: 'file' }],
     });

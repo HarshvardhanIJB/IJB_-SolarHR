@@ -14,3 +14,4 @@ export {
 export { ageBucket } from './pure/ageing';
 export { nextStepOf, EDITABLE, IN_PROGRESS } from './pure/states';
 export { countLines, isOverLimit, needsFile } from './pure/limits';
+export { offered, OFFER_CONFIDENCE } from './pure/reading';
