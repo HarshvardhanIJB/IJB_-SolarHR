@@ -28,6 +28,8 @@ export interface OvertimeDayInput {
   dayType: 'working' | 'weekly_off' | 'holiday';
   expectedMinutes: number;
   workedMinutes: number;
+  /** Where overtime rests on an approval: the minutes approved, beyond which nothing counts. */
+  approvedMinutes?: number | undefined;
 }
 
 export interface OvertimeDay {
@@ -68,9 +70,14 @@ export function computeOvertime(
       day.dayType === 'working' && day.expectedMinutes > 0
         ? Math.max(0, day.workedMinutes - day.expectedMinutes)
         : 0;
+    // The record still shows all of it: only what counts stops at the approval.
+    const countable = Math.min(over, day.approvedMinutes ?? over);
     let count = 0;
-    if (policy.eligible && over > 0 && over >= policy.minMinutes) {
-      count = roundMinutes(over, policy.roundingMinutes, policy.roundingMode);
+    if (policy.eligible && countable > 0 && countable >= policy.minMinutes) {
+      count = Math.min(
+        roundMinutes(countable, policy.roundingMinutes, policy.roundingMode),
+        day.approvedMinutes ?? Number.MAX_SAFE_INTEGER,
+      );
     }
     raw += over;
     counted += count;

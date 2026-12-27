@@ -693,3 +693,42 @@ export async function balancesOverview(
     rows: [...rows.values()].sort((a, b) => a.personName.localeCompare(b.personName)),
   };
 }
+
+/** What is left of a person's comp off, credit by credit, with the day each was earned. */
+export interface UnusedCompOff {
+  leaveTypeId: string;
+  /** The day worked, where the credit came from a claim; else the day it took effect. */
+  earnedOn: string;
+  remainingMilli: number;
+}
+
+/** Needs `leave.balance.read` for the person. */
+export async function unusedCompOff(
+  s: ScopedSession,
+  input: { personId: string; asOf: string },
+): Promise<UnusedCompOff[]> {
+  await requireVisiblePerson(s, input.personId, p['leave.balance.read']);
+  const t = trustedSession(s);
+  const types = (await listLeaveTypes(t, { asOf: input.asOf })).filter(
+    (x) => x.category === 'comp_off',
+  );
+  if (types.length === 0) return [];
+  const all = await ledgerLines(t, input.personId);
+  const out: UnusedCompOff[] = [];
+  for (const type of types) {
+    const mine = all.filter((x) => x.row.leaveTypeId === type.id);
+    for (const left of creditRemainders(mine.map((x) => x.line))) {
+      const row = mine.find((x) => x.row.id === left.id)!.row;
+      const worked =
+        row.sourceType === 'comp_off'
+          ? (row.explanation as { params?: { workDate?: unknown } }[] | null)?.[0]?.params?.workDate
+          : undefined;
+      out.push({
+        leaveTypeId: type.id,
+        earnedOn: typeof worked === 'string' ? worked : row.effectiveOn,
+        remainingMilli: left.remainingMilli,
+      });
+    }
+  }
+  return out;
+}

@@ -12,6 +12,8 @@ import {
   approveRequest,
   overtimeDefaultOn,
   proposeOvertimeDefault,
+  resubmitRequest,
+  sendBackRequest,
   withScope,
   type Actor,
 } from '@solarhr/core';
@@ -28,7 +30,11 @@ import {
 } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
-import { overtimeClassesOn, proposeOvertimeClass } from '@solarhr/module-people';
+import {
+  overtimeClassesOn,
+  overtimeClassFacts,
+  proposeOvertimeClass,
+} from '@solarhr/module-people';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   computePeriodOvertime,
@@ -182,7 +188,7 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
 
   it('counts an approval only when it came before the work', async () => {
     const counting = await as(hr, (s) =>
-      countingDutyRequests(s.tx, t.orgId, [fx.persons.asha], TEST_PERIOD.from, TEST_PERIOD.to),
+      countingDutyRequests(s, [fx.persons.asha], TEST_PERIOD.from, TEST_PERIOD.to),
     );
     expect([...counting.keys()]).toEqual([`${fx.persons.asha}|${PRIOR}|overtime`]);
   });
@@ -273,9 +279,9 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     expect(waiting[0]!.status).toBe('pending');
     await approve(hr, late.id);
     const counting = await as(hr, (s) =>
-      countingDutyRequests(s.tx, t.orgId, [fx.persons.asha], '2026-10-20', '2026-10-20'),
+      countingDutyRequests(s, [fx.persons.asha], '2026-10-20', '2026-10-20'),
     );
-    expect(counting.get(`${fx.persons.asha}|2026-10-20|overtime`)).toBe(late.id);
+    expect(counting.get(`${fx.persons.asha}|2026-10-20|overtime`)?.id).toBe(late.id);
   });
 
   it('changes a class only from a period untouched for the person, with a second user', async () => {
@@ -304,6 +310,32 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
       )?.overtimeClass;
     expect(await on(TEST_PERIOD.from)).toBe('eligible');
     expect(await on('2026-11-26')).toBe('exempt');
+  });
+
+  it('shows the approver the change, and keeps a proposal sent back open to approval', async () => {
+    const proposed = await as(hr, (s) =>
+      proposeOvertimeClass(s, {
+        personId: fx.persons.bala,
+        overtimeClass: 'eligible',
+        reason: 'Back on the tools.',
+      }),
+    );
+    expect(await as(admin, (s) => overtimeClassFacts(s, proposed.id))).toMatchObject({
+      from: 'exempt',
+      to: 'eligible',
+      reason: 'Back on the tools.',
+    });
+    const request = await approvalOf(proposed.id);
+    await as(admin, (s) =>
+      sendBackRequest(s, request!, { comment: 'Say which site.' }, { now: NOW }),
+    );
+    await as(hr, (s) => resubmitRequest(s, request!, {}, { now: NOW }));
+    await approve(admin, proposed.id);
+    const [row] = await t.client.db
+      .select()
+      .from(personOvertimeClasses)
+      .where(eq(personOvertimeClasses.id, proposed.id));
+    expect(row!.status).toBe('approved');
   });
 
   it('gives no default class until the company chooses one, then only from that day', async () => {

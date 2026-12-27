@@ -569,8 +569,8 @@ async function offDayBasis(
   const orgId = s.actor.orgId;
   const classed = (await overtimeClassesOn(s.tx, orgId, [personId], date)).get(personId);
   if (!classed) return { policy, dutyRequestId: null };
-  const approvals = await countingDutyRequests(s.tx, orgId, [personId], date, date);
-  const dutyRequestId = approvals.get(`${personId}|${date}|off_day`);
+  const approvals = await countingDutyRequests(s, [personId], date, date);
+  const dutyRequestId = approvals.get(`${personId}|${date}|off_day`)?.id;
   if (!dutyRequestId) return null;
   return {
     policy: classed.overtimeClass === 'exempt' ? { ...policy, outcome: 'comp_off' } : policy,

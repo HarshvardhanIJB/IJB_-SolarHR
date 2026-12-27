@@ -7,4 +7,4 @@ export * from './service';
 export * from './lists';
 export * from './payer';
 export * from './claims';
-export { settlementLeave, type LeaveBalanceAtExit } from './encashable';
+export { exemptCompOff, settlementLeave, type LeaveBalanceAtExit } from './encashable';

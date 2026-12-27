@@ -10,7 +10,7 @@ Confidence: **primary confirmed** = read in a gazette, Act or government page; *
 
 ## Open questions for the consultant
 
-1. Who is a “worker” under OSH Code s.2(1)(zzl): the pack holds ₹18,000 a month for supervisors. Has a central notification changed it, and which of the company’s roles are managerial or administrative in fact?
+1. Who is a “worker” under OSH Code s.2(1)(zzl): the pack holds ₹18,000 a month for supervisors. Has a central notification changed it, and which of the company’s roles are managerial or administrative in fact? The check list compares the wages definition’s `code_wages` with it: confirm that is the “wages” of s.2(1)(zzj).
 2. Delhi labour welfare fund: open the Delhi Labour Welfare Board page cited for it and check the contribution provisions; the page’s title lists other subjects first.
 3. Which states and local bodies do the company’s offices and sites fall under? Only MH, GJ, RJ, KA, TN and DL are seeded; Tamil Nadu professional tax is seeded with Greater Chennai Corporation rates.
 4. For office staff, does each state’s Shops and Establishments Act or the OSH Code (with state rules) govern working hours, overtime and leave, and from when? All six states are seeded as old Act (state S&E values are assumed, not checked).

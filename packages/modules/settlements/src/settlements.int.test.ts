@@ -8,6 +8,7 @@ import {
   employments,
   orgs,
   people,
+  personOvertimeClasses,
   settlementRecoveries,
   settlements,
 } from '@solarhr/db';
@@ -293,6 +294,14 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     );
     expect(result!.encashment.find((e) => e.code === 'EL')?.days).toBe('6');
     expect(result!.items.some((i) => i.group === 'encashment')).toBe(true);
+    // Chetan has no overtime class: nothing is held back, and nothing says it is.
+    expect(
+      await db()
+        .select()
+        .from(personOvertimeClasses)
+        .where(eq(personOvertimeClasses.personId, chetanId)),
+    ).toEqual([]);
+    expect(fresh.warnings).not.toContain('COMP_OFF_EXEMPT_NOT_PAID');
     // A recovery typed by payroll recomputes it too.
     await as(st, st.preparer, (s) =>
       addRecovery(s, {

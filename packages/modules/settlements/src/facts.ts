@@ -9,7 +9,7 @@ import {
 import type { ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { holidaysFor } from '@solarhr/module-attendance';
-import { balancesFor } from '@solarhr/module-leave';
+import { balancesFor, unusedCompOff, type BalanceView } from '@solarhr/module-leave';
 import { overtimeClassesOn } from '@solarhr/module-people';
 import {
   heldPayOf,
@@ -36,6 +36,7 @@ import { claimRows, lockDueRows, lockForSettlement, releaseSettlementClaims } fr
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
 import {
   accountingYearOf,
+  exemptCompOff,
   settlementLeave,
   monthStart,
   workingDaysAfter,
@@ -179,6 +180,38 @@ const milliText = (milli: number): string => {
   return `${neg ? '-' : ''}${whole}${frac ? `.${frac}` : ''}`;
 };
 
+/** `exemptCompOff` for each comp off balance, from the person's credits and classes. */
+async function compOffEarnedExempt(
+  d: ScopedSession,
+  personId: string,
+  lwd: string,
+  balances: readonly BalanceView[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  const held = balances.filter((b) => b.category === 'comp_off' && b.balanceMilli > 0);
+  if (held.length === 0) return out;
+  const unused = await unusedCompOff(d, { personId, asOf: lwd });
+  const isExempt = async (date: string) => {
+    const classes = await overtimeClassesOn(d.tx, d.actor.orgId, [personId], date);
+    return classes.get(personId)?.overtimeClass === 'exempt';
+  };
+  const exemptOn = new Set<string>();
+  for (const date of new Set(unused.map((u) => u.earnedOn)))
+    if (await isExempt(date)) exemptOn.add(date);
+  const exemptAtExit = await isExempt(lwd);
+  for (const balance of held)
+    out.set(
+      balance.leaveTypeId,
+      exemptCompOff({
+        balanceMilli: balance.balanceMilli,
+        credits: unused.filter((u) => u.leaveTypeId === balance.leaveTypeId),
+        exemptOn,
+        exemptAtExit,
+      }),
+    );
+  return out;
+}
+
 /** The monthly minimum wage for the bonus ceiling; a missing order is a warning, never a silent zero. */
 export function minimumWageOf(
   book: RuleBook,
@@ -265,11 +298,12 @@ export async function gatherFacts(
 
   // Leave balances on the last working day.
   const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });
-  const classes = await overtimeClassesOn(d.tx, d.actor.orgId, [row.personId], lwd);
+  const exempt = await compOffEarnedExempt(d, row.personId, lwd, balances);
   const exit = settlementLeave({
-    balances: balances.filter((b) => b.tracked),
+    balances: balances
+      .filter((b) => b.tracked)
+      .map((b) => ({ ...b, exemptMilli: exempt.get(b.leaveTypeId) ?? 0 })),
     listed: policy.encashable,
-    overtimeClass: classes.get(row.personId)?.overtimeClass ?? null,
   });
   warnings.push(...exit.warnings);
   const leave: SettlementLeave[] = exit.lines.map((b) => ({
@@ -277,7 +311,12 @@ export async function gatherFacts(
     label: b.name,
     balanceDays: milliText(b.balanceMilli > 0 ? b.balanceMilli : 0),
     encashable: b.encashable,
-    capDays: policy.capDays,
+    capDays:
+      b.payableMilli === null
+        ? policy.capDays
+        : policy.capDays !== null && Number(policy.capDays) * 1000 < b.payableMilli
+          ? policy.capDays
+          : milliText(b.payableMilli),
   }));
 
   // Pay held in earlier months and not released yet.

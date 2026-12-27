@@ -138,7 +138,9 @@ export function ExtraWorkPage() {
                     {formatDay(work.date, locale)} · {t(work.kind)} · {formatMinutes(work.minutes)}
                   </span>
                 </span>
-                <Badge tone="warning">{t('notApproved')}</Badge>
+                <Badge tone="warning">
+                  {t(work.beyondApproved ? 'beyondApproved' : 'notApproved')}
+                </Badge>
               </li>
             ))}
           </ul>

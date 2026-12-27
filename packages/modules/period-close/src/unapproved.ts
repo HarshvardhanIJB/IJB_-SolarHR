@@ -24,6 +24,8 @@ export interface UnapprovedWork {
   date: string;
   kind: 'overtime' | 'off_day';
   minutes: number;
+  /** The day was approved for fewer minutes than were worked over: these are the rest. */
+  beyondApproved: boolean;
 }
 
 export interface UnapprovedWorkList {
@@ -84,7 +86,7 @@ export async function unapprovedWork(
   const truncated = found.length > limit;
   if (records.length === 0) return none;
   const ids = [...new Set(records.map((r) => r.personId))];
-  const approvals = await countingDutyRequests(t.tx, orgId, ids, input.from, input.to);
+  const approvals = await countingDutyRequests(t, ids, input.from, input.to);
   const classesOn = new Map<string, Awaited<ReturnType<typeof overtimeClassesOn>>>();
   const classOn = async (personId: string, date: string) => {
     let day = classesOn.get(date);
@@ -102,14 +104,25 @@ export async function unapprovedWork(
     if (!held) continue;
     const off = r.dayType !== 'working';
     if (!off && held !== 'eligible') continue;
-    const minutes = off ? r.workedMinutes : r.workedMinutes - r.expectedMinutes;
+    const kind = off ? 'off_day' : 'overtime';
+    const approved = approvals.get(`${r.personId}|${r.workDate}|${kind}`);
+    // Off-day duty approved is banded by the hours worked; overtime stops at the minutes approved.
+    if (approved && off) continue;
+    const minutes = off
+      ? r.workedMinutes
+      : r.workedMinutes - r.expectedMinutes - (approved?.minutes ?? 0);
     const least = off
       ? (readGradePolicy(attendance, r.gradeCode, r.workDate)?.holidayWork.minMinutes ?? 1)
       : (readOvertimePolicy(overtime, r.gradeCode, r.workDate)?.minMinutes ?? 1);
-    if (minutes < Math.max(1, least)) continue;
-    const kind = off ? 'off_day' : 'overtime';
-    if (approvals.has(`${r.personId}|${r.workDate}|${kind}`)) continue;
-    listed.push({ personId: r.personId, date: r.workDate, kind, minutes });
+    // Past an approval any minute is unapproved; with none, the policy's minimum applies.
+    if (minutes < (approved ? 1 : Math.max(1, least))) continue;
+    listed.push({
+      personId: r.personId,
+      date: r.workDate,
+      kind,
+      minutes,
+      beyondApproved: Boolean(approved),
+    });
   }
   if (listed.length === 0) return { items: [], truncated };
   const names = new Map(

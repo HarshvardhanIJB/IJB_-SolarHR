@@ -39,7 +39,9 @@ describe.skipIf(!gate.available)('overtime exemption check (database)', () => {
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedCompensationForTest(t);
-    // NEHA on ₹1,80,000 a year (invented): Sameer's pay row under another employment and amount.
+    // NEHA on ₹2,52,000 a year (invented), Sameer's pay row under another employment and amount:
+    // ₹21,000 a month in all, over the threshold, but under it in wages once the allowances the
+    // Codes leave out are taken off.
     const [theirs] = await t.client.db
       .select()
       .from(payAssignments)
@@ -53,7 +55,7 @@ describe.skipIf(!gate.available)('overtime exemption check (database)', () => {
       ...theirs!,
       id: undefined,
       employmentId: t.id(`employment:${NEHA}`),
-      annualPayEnc: await getFieldCipher().encrypt('18000000', {
+      annualPayEnc: await getFieldCipher().encrypt('25200000', {
         orgId: t.orgId,
         purpose: PAY_PURPOSE,
       }),
@@ -88,8 +90,15 @@ describe.skipIf(!gate.available)('overtime exemption check (database)', () => {
     ]);
   });
 
-  it('is for those who may read pay', async () => {
+  it('is for those who both read pay and propose classes', async () => {
     await expect(as('employee', (s) => exemptionChecks(s))).rejects.toThrow(AccessDeniedError);
+    // Payroll reads pay and proposes nothing.
+    await expect(as('payroll', (s) => exemptionChecks(s))).rejects.toThrow(AccessDeniedError);
+    const executive = await (
+      await createCompStaff(t, { name: 'Esha Demo-Executive', roleKey: 'hr_executive' })
+    ).actor();
+    const seen = await withScope(t.client.db, executive, (s) => exemptionChecks(s));
+    expect(seen.people).toHaveLength(1);
   });
 
   it('names an exempt person with no pay on record instead of passing them over', async () => {
@@ -119,7 +128,9 @@ describe.skipIf(!gate.available)('overtime exemption check (database)', () => {
       decidedBy: t.userId('admin'),
     });
     const result = await as('hradmin', (s) => exemptionChecks(s));
-    expect(result.noPay.map((p) => p.personId)).toEqual([unpaid!.personId]);
+    expect(result.notChecked.map((p) => [p.personId, p.why])).toEqual([
+      [unpaid!.personId, 'no_pay'],
+    ]);
     expect(result.outsideScope).toBe(0);
   });
 
@@ -134,13 +145,13 @@ describe.skipIf(!gate.available)('overtime exemption check (database)', () => {
       const actor = await (
         await createCompStaff(t, {
           name: `Deepa Demo-Scoped ${i}`,
-          roleKey: 'payroll',
+          roleKey: 'hr_executive',
           scope: { department: code },
         })
       ).actor();
       const result = await withScope(t.client.db, actor, (s) => exemptionChecks(s));
       // Three are exempt: each is listed, listed as unpaid, above the wage (Sameer) or counted.
-      const seen = result.people.length + result.noPay.length;
+      const seen = result.people.length + result.notChecked.length;
       expect(seen + result.outsideScope).toBeLessThanOrEqual(3);
       expect(seen + result.outsideScope).toBeGreaterThanOrEqual(2);
       outside = Math.max(outside, result.outsideScope);

@@ -771,6 +771,7 @@
     "notApproved": "Not approved",
     "waitingHr": "Waiting for HR",
     "approvedTooLate": "Approved after the work began: does not count. Ask again.",
-    "unapprovedTruncated": "Only the newest days are listed. Older ones are left out."
+    "unapprovedTruncated": "Only the newest days are listed. Older ones are left out.",
+    "beyondApproved": "Beyond the approved hours"
   }
 }

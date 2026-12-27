@@ -293,6 +293,35 @@ async function settle(
     });
 }
 
+/** What an approver needs to see before deciding a class. */
+export interface OvertimeClassFacts {
+  from: OvertimeClass | null;
+  to: OvertimeClass;
+  effectiveFrom: string;
+  reason: string;
+}
+
+/** For a reader of the person's record (`people.profile.read`); null when there is no such proposal. */
+export async function overtimeClassFacts(
+  s: ScopedSession,
+  id: string,
+): Promise<OvertimeClassFacts | null> {
+  const orgId = s.actor.orgId;
+  const [row] = await s.tx
+    .select()
+    .from(personOvertimeClasses)
+    .where(and(eq(personOvertimeClasses.orgId, orgId), eq(personOvertimeClasses.id, id)));
+  if (!row) return null;
+  await personFor(s, row.personId, p['people.profile.read']);
+  const held = await overtimeClassesOn(s.tx, orgId, [row.personId], row.effectiveFrom);
+  return {
+    from: held.get(row.personId)?.overtimeClass ?? null,
+    to: row.overtimeClass as OvertimeClass,
+    effectiveFrom: row.effectiveFrom,
+    reason: row.reason,
+  };
+}
+
 let registered = false;
 
 export function registerOvertimeClassApproval(): void {
@@ -303,8 +332,8 @@ export function registerOvertimeClassApproval(): void {
     subject: 'person',
     readPermission: p['people.employment.manage'],
     onApproved: (c) => settle(c, 'approved'),
+    // Sent back, the record stays pending: it is sent again, or withdrawn and proposed afresh.
     onRejected: (c) => settle(c, 'rejected'),
-    onSentBack: (c) => settle(c, 'rejected'),
     onWithdrawn: (c) => settle(c, 'withdrawn'),
   });
 }

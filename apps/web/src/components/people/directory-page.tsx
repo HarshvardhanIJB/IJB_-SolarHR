@@ -27,6 +27,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../org/no-access';
 import { useCan, useErrorText, useLookups, type DirectoryRow } from './hooks';
+import { mayCheckExemptions } from './overtime-check-page';
 import { PeopleSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
 import { RowLink } from '../org/row-link';
@@ -253,6 +254,11 @@ export function DirectoryPage() {
             {can('people.employment.manage') && withoutCode > 0 && (
               <Button leading={<Hash />} loading={issue.isPending} onClick={() => issue.mutate()}>
                 {t('issueCodes', { count: withoutCode })}
+              </Button>
+            )}
+            {mayCheckExemptions(can) && (
+              <Button asChild>
+                <Link href="/staff/people/overtime-check">{t('overtimeCheck')}</Link>
               </Button>
             )}
             {can('people.import.manage') && (

@@ -1057,7 +1057,27 @@
         "wfh": "The day counts as work from home",
         "on_duty": "The day counts as on duty"
       },
-      "dayType": "Kind of day"
+      "dayType": "Kind of day",
+      "duty": "Extra work",
+      "dutyKind": {
+        "overtime": "Overtime on a working day",
+        "off_day": "Work on a weekly off or holiday"
+      },
+      "plannedHours": "Hours planned",
+      "late": "Timing",
+      "lateness": {
+        "asked": "Asked after the work began",
+        "approved": "Asked in time, approved by the manager after the work began",
+        "would_be": "The work has begun: approving now also sends it to HR"
+      },
+      "classFrom": "Class now",
+      "classTo": "Proposed class",
+      "effectiveFrom": "From",
+      "overtimeClass": {
+        "eligible": "Eligible for overtime",
+        "exempt": "Exempt: comp off only",
+        "none": "No class set"
+      }
     }
   }
 }

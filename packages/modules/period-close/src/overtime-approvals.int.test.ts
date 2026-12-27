@@ -4,12 +4,16 @@ import {
   approvalRequests,
   attendanceDutyRequests,
   attendanceHolidayClaims,
+  attendancePunches,
   companyChangeRequests,
   periodCloseOvertime,
   personOvertimeClasses,
+  roleAssignments,
+  roles,
 } from '@solarhr/db';
 import {
   approveRequest,
+  loadActor,
   resubmitRequest,
   sendBackRequest,
   withScope,
@@ -22,6 +26,7 @@ import {
 } from '@solarhr/core/testing';
 import {
   countingDutyRequests,
+  dutyRequestFacts,
   myDutyRequests,
   recomputeForPeople,
   registerPeriodLock,
@@ -98,11 +103,12 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
     workDate: string,
     kind: 'overtime' | 'off_day',
     when: Date,
+    plannedMinutes = 120,
   ) =>
     as(staff[who], (s) =>
       requestDuty(
         s,
-        { workDate, kind, plannedMinutes: 120, reason: 'Inverter commissioning.' },
+        { workDate, kind, plannedMinutes, reason: 'Inverter commissioning.' },
         { now: when },
       ),
     );
@@ -124,7 +130,7 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
         ),
       );
   const counted = async (personId: string, date: string) =>
-    (await as(hr, (s) => countingDutyRequests(s.tx, t.orgId, [personId], date, date))).size;
+    (await as(hr, (s) => countingDutyRequests(s, [personId], date, date))).size;
   /** An approved request written as history, decided at an instant of the test's choosing. */
   const approvedRow = (
     personId: string,
@@ -203,7 +209,7 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
       .set({ status: 'approved', decidedAt: at('2026-09-01', '12:00'), decidedBy: hr.userId })
       .where(eq(companyChangeRequests.id, chosen!.id));
 
-    const LONG = ['2026-10-13', '2026-10-20', '2026-10-22'];
+    const LONG = ['2026-10-13', '2026-10-20', '2026-10-21', '2026-10-22'];
     for (const date of workingDays(TEST_PERIOD.from, TEST_PERIOD.to)) {
       await day('asha', date, '09:00', LONG.includes(date) ? '19:15' : '18:00');
       await day('bala', date, '09:00', '18:00');
@@ -264,12 +270,13 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
   it('sends an approval given after the work began on to HR, and says approved only then', async () => {
     const asked = await ask('asha', '2026-10-20', 'overtime', at('2026-10-19', '18:00'));
     expect(asked.late).toBe(false);
-    await approve(lead, asked.id, at('2026-10-20', '12:00'));
+    // Overtime starts when the shift ends: a yes late that evening comes after it.
+    await approve(lead, asked.id, at('2026-10-20', '23:00'));
     expect(await requestRow(asked.id)).toMatchObject({ status: 'pending', late: true });
     const mine = await as(staff.asha, (s) => myDutyRequests(s));
     expect(mine.find((r) => r.id === asked.id)).toMatchObject({ waitingFor: 'hr' });
     expect(await counted(fx.persons.asha, '2026-10-20')).toBe(0);
-    await approve(hr, asked.id, at('2026-10-20', '15:00'));
+    await approve(hr, asked.id, at('2026-10-20', '23:30'));
     expect((await requestRow(asked.id)).status).toBe('approved');
     expect(await counted(fx.persons.asha, '2026-10-20')).toBe(1);
   });
@@ -279,6 +286,40 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
     await approve(lead, asked.id, at('2026-10-21', '18:00'));
     expect(await requestRow(asked.id)).toMatchObject({ status: 'approved', late: false });
     expect(await counted(fx.persons.asha, '2026-10-22')).toBe(1);
+  });
+
+  it('counts a yes given during the day, before the overtime starts', async () => {
+    const asked = await ask('asha', '2026-10-15', 'overtime', at('2026-10-15', '08:00'));
+    expect(asked.late).toBe(false);
+    // Punched in at nine; approved at eleven, hours before the shift ends.
+    const facts = await as(lead, (s) =>
+      dutyRequestFacts(s, asked.id, { now: at('2026-10-15', '11:00') }),
+    );
+    expect(facts).toMatchObject({
+      workDate: '2026-10-15',
+      duty: 'overtime',
+      plannedMinutes: 120,
+      reason: 'Inverter commissioning.',
+      lateness: null,
+    });
+    expect(await as(staff.bala, (s) => dutyRequestFacts(s, asked.id))).toBeNull();
+    await approve(lead, asked.id, at('2026-10-15', '11:00'));
+    expect(await requestRow(asked.id)).toMatchObject({ status: 'approved', late: false });
+    expect(await counted(fx.persons.asha, '2026-10-15')).toBe(1);
+  });
+
+  it('does not take a check-out from the night before as the start of an off day', async () => {
+    await t.client.db.insert(attendancePunches).values({
+      orgId: t.orgId,
+      personId: fx.persons.asha,
+      punchedAt: at('2026-10-11', '05:00'),
+      direction: 'out',
+      kind: 'office',
+      source: 'system',
+      idempotencyKey: 'night-out',
+    });
+    await approvedRow(fx.persons.asha, '2026-10-11', 'off_day', at('2026-10-11', '08:00'));
+    expect(await counted(fx.persons.asha, '2026-10-11')).toBe(1);
   });
 
   it('works overtime out again when an approval arrives after it was worked out', async () => {
@@ -299,6 +340,25 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
     expect(
       checks.checks.find((c) => c.key === 'overtime_pending')?.items.map((i) => i.personId),
     ).toContain(fx.persons.asha);
+  });
+
+  it('counts overtime up to the minutes approved, and lists the rest as unapproved', async () => {
+    const asked = await ask('asha', '2026-10-21', 'overtime', at('2026-10-22', '09:00'), 30);
+    await approve(lead, asked.id, at('2026-10-27', '12:00'));
+    await approve(hr, asked.id, at('2026-10-27', '13:00'));
+    const [row] = await t.client.db
+      .select()
+      .from(periodCloseOvertime)
+      .where(eq(periodCloseOvertime.personId, fx.persons.asha));
+    expect(row!.countedMinutes).toBe(255);
+    expect(row!.days.find((d) => d.date === '2026-10-21')).toMatchObject({
+      rawMinutes: 75,
+      countedMinutes: 30,
+    });
+    const listed = await as(hr, (s) => unapprovedWork(s, { from: '2026-10-21', to: '2026-10-21' }));
+    expect(listed.items.filter((i) => i.personId === fx.persons.asha)).toMatchObject([
+      { kind: 'overtime', minutes: 45, beyondApproved: true },
+    ]);
   });
 
   it('classes a mid-period joiner the same for overtime, the close and comp off', async () => {
@@ -391,5 +451,46 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
     );
     expect(cut.truncated).toBe(true);
     expect(cut.items.every((i) => i.date === all.items[0]!.date)).toBe(true);
+  });
+
+  it('keeps a request as it was asked and decided, whatever the app tries', async () => {
+    const [done] = await t.client.db
+      .select()
+      .from(attendanceDutyRequests)
+      .where(eq(attendanceDutyRequests.status, 'approved'))
+      .limit(1);
+    const mine = eq(attendanceDutyRequests.id, done!.id);
+    await expect(
+      as(hr, (s) => s.tx.update(attendanceDutyRequests).set({ plannedMinutes: 600 }).where(mine)),
+    ).rejects.toThrow();
+    await expect(as(hr, (s) => s.tx.delete(attendanceDutyRequests).where(mine))).rejects.toThrow();
+    await expect(
+      as(hr, (s) =>
+        s.tx.insert(attendanceDutyRequests).values({ ...done!, id: undefined, kind: 'off_day' }),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('takes two different people to pass a late request', async () => {
+    // The manager is also an HR administrator.
+    const [role] = await t.client.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(and(eq(roles.orgId, t.orgId), eq(roles.key, 'hr_admin')));
+    await t.client.db.insert(roleAssignments).values({
+      orgId: t.orgId,
+      userId: lead.userId!,
+      roleId: role!.id,
+      scopeType: 'all',
+      effectiveFrom: '2026-01-01',
+    });
+    const both = await loadActor(t.client.db, { orgId: t.orgId, userId: lead.userId! });
+    const asked = await ask('bala', '2026-09-27', 'overtime', at('2026-10-26', '09:00'));
+    expect(asked.late).toBe(true);
+    await approve(both, asked.id, at('2026-10-26', '10:00'));
+    await expect(approve(both, asked.id, at('2026-10-26', '10:05'))).rejects.toThrow(
+      'errors.approvals.alreadyApproved',
+    );
+    expect((await requestRow(asked.id)).status).toBe('pending');
   });
 });

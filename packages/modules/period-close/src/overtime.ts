@@ -160,13 +160,7 @@ async function workOutOvertime(
   const classes = await overtimeClassesOn(t.tx, s.actor.orgId, ids, period.fromDate, {
     periodTo: period.toDate,
   });
-  const approvals = await countingDutyRequests(
-    t.tx,
-    s.actor.orgId,
-    ids,
-    period.fromDate,
-    period.toDate,
-  );
+  const approvals = await countingDutyRequests(t, ids, period.fromDate, period.toDate);
   const existing = await t.tx
     .select()
     .from(periodCloseOvertime)
@@ -190,7 +184,7 @@ async function workOutOvertime(
     let yearStartMonth: number | null = null;
     for (const r of recs) {
       const policy = readOvertimePolicy(book, r.gradeCode, r.workDate);
-      const approved = approvals.has(`${person.personId}|${r.workDate}|overtime`);
+      const approved = approvals.get(`${person.personId}|${r.workDate}|overtime`);
       const effective =
         classed === null
           ? (policy ?? NO_POLICY)
@@ -208,6 +202,7 @@ async function workOutOvertime(
             dayType: r.dayType as 'working' | 'weekly_off' | 'holiday',
             expectedMinutes: r.expectedMinutes,
             workedMinutes: r.workedMinutes,
+            approvedMinutes: classed === null ? undefined : approved?.minutes,
           },
         ],
         effective,
@@ -566,7 +561,7 @@ export async function approvedWithoutPolicy(
 ): Promise<{ personId: string; date: string }[]> {
   const orgId = t.actor.orgId;
   const ids = [...records.keys()];
-  const approvals = await countingDutyRequests(t.tx, orgId, ids, period.fromDate, period.toDate);
+  const approvals = await countingDutyRequests(t, ids, period.fromDate, period.toDate);
   if (approvals.size === 0) return [];
   const classes = await overtimeClassesOn(t.tx, orgId, ids, period.fromDate, {
     periodTo: period.toDate,

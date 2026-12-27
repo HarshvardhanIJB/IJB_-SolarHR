@@ -58,6 +58,7 @@ import {
   submitCalendar,
   syncCompOffCredits,
   trustedSession,
+  unusedCompOff,
 } from './index';
 import { grantRole, seedLeaveForTest } from './testing';
 import { helpers, ist, pin } from './test-support';
@@ -164,6 +165,10 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
         expiresOn: '2027-01-11',
         sourceType: 'comp_off',
       });
+      // The credit is known by the day worked, not the day it was granted.
+      expect(
+        await h.as(kavita, (s) => unusedCompOff(s, { personId: sameerId, asOf: '2026-11-13' })),
+      ).toEqual([expect.objectContaining({ earnedOn: '2026-11-11', remainingMilli: 1000 })]);
       expect(credit!.versionIds).toEqual(['leave_policy:demo:1']);
       expect(await h.balanceOf(sameerId, 'CO')).toBe(1000);
       const balances = await h.as(sameer, (s) =>
