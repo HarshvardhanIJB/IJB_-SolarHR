@@ -292,15 +292,26 @@ function CycleDialog({
           <Field label={t('startDayLabel')} hint={t('startDayHint')}>
             <Input
               inputMode="numeric"
+              autoComplete="off"
               value={startDay}
               onChange={(e) => setStartDay(e.target.value)}
             />
           </Field>
           <Field label={t('cutOffLabel')} hint={t('cutOffHint')}>
-            <Input inputMode="numeric" value={cutOff} onChange={(e) => setCutOff(e.target.value)} />
+            <Input
+              inputMode="numeric"
+              autoComplete="off"
+              value={cutOff}
+              onChange={(e) => setCutOff(e.target.value)}
+            />
           </Field>
           <Field label={t('remindersLabel')} hint={t('remindersHint')}>
-            <Input value={reminders} onChange={(e) => setReminders(e.target.value)} />
+            <Input
+              value={reminders}
+              onChange={(e) => setReminders(e.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+            />
           </Field>
         </div>
       </DialogContent>

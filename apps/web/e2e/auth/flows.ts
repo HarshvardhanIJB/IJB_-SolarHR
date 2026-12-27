@@ -4,6 +4,13 @@ import { hydrated } from './fixtures';
 import { latestOtp, otpCount } from './otp';
 import { totpCode } from './totp';
 
+/**
+ * The first arrival at /staff after a sign-in (and at the sign-in screen after a sign-out) can be the
+ * first time the development server compiles that screen, which takes far longer than the default 15 s
+ * on a loaded machine. Same allowance as `open()` in the real-site specs; the assertion itself is unchanged.
+ */
+const FIRST_NAVIGATION = { timeout: 90_000 };
+
 export const IPHONE_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 
@@ -30,7 +37,7 @@ export async function signInStaff(
 
 /** Runs the whole two-step set-up wizard on /staff/setup-two-factor; returns what was shown. */
 export async function enrolTotp(page: Page, staff: Pick<TestStaff, 'password'>) {
-  await expect(page).toHaveURL(/\/staff\/setup-two-factor/);
+  await expect(page).toHaveURL(/\/staff\/setup-two-factor/, FIRST_NAVIGATION);
   await hydrated(page);
   await page.getByLabel('Password').fill(staff.password);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -50,14 +57,14 @@ export async function enrolTotp(page: Page, staff: Pick<TestStaff, 'password'>) 
 export async function finishEnrolment(page: Page) {
   await page.getByRole('checkbox', { name: /saved my backup codes/ }).check();
   await page.getByRole('button', { name: 'Done' }).click();
-  await expect(page).toHaveURL(/\/staff$/);
+  await expect(page).toHaveURL(/\/staff$/, FIRST_NAVIGATION);
 }
 
 export async function signOutStaff(page: Page) {
   await hydrated(page);
   await page.getByRole('button', { name: /Account menu for/ }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
-  await expect(page).toHaveURL(/\/staff\/sign-in/);
+  await expect(page).toHaveURL(/\/staff\/sign-in/, FIRST_NAVIGATION);
 }
 
 /**

@@ -60,6 +60,14 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
     }
   };
 
+  const removeLast = () => {
+    if (!props.multiple || props.disabled || field?.disabled) return false;
+    const last = selectedOptions.at(-1);
+    if (!last) return false;
+    toggle(last.value);
+    return true;
+  };
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild disabled={disabled ?? field?.disabled}>
@@ -95,10 +103,17 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
                   className="inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
                 >
                   {o.label}
+                  {/* Not a tab stop. Keys remove picks from the open list: Enter on a picked
+                      option, or Backspace in the empty search box for the last one. */}
                   <span
                     role="button"
                     tabIndex={-1}
                     aria-label={t('removeItem', { item: o.label })}
+                    // A screen reader activates with a click and no pointer.
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (e.detail === 0) toggle(o.value);
+                    }}
                     onPointerDown={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -119,8 +134,13 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
           <div className="border-b border-border px-3">
             <Command.Input
               autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Backspace' && e.currentTarget.value === '' && removeLast()) {
+                  e.preventDefault();
+                }
+              }}
               placeholder={searchPlaceholder ?? t('search')}
-              className="h-10 w-full bg-transparent text-body outline-none placeholder:text-text-3"
+              className="h-10 w-full bg-transparent text-body outline-none placeholder:text-text-2"
             />
           </div>
           <Command.List className="min-h-0 overflow-y-auto p-1">

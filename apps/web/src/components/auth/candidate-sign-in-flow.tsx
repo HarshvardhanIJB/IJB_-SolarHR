@@ -3,7 +3,7 @@
 import { Button, Field, Input, toast } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { authClient } from '../../lib/auth-client';
 import { goTo } from '../../lib/navigation';
 import { authErrorKey, type AuthErrorKey } from '../../lib/auth-errors';
@@ -14,6 +14,7 @@ import { AuthError } from './auth-error';
 import { AuthFrame } from './auth-frame';
 import { OtpInput } from './otp-input';
 import { useCountdown } from './use-countdown';
+import { useFinePointerFocus } from './use-fine-pointer-focus';
 
 const RESEND_SECONDS = 30;
 type Status = 'idle' | 'verifying' | 'expired' | 'exhausted';
@@ -37,6 +38,12 @@ export function CandidateSignInFlow({ next }: { next: string | null }) {
   const [code, setCode] = useState('');
   const [demoCode, setDemoCode] = useState<string | null>(null);
   const { remaining, restart } = useCountdown(RESEND_SECONDS, false);
+  const newCodeRef = useRef<HTMLButtonElement>(null);
+  useFinePointerFocus(phoneRef, phone ? 'code' : 'phone');
+  // The boxes lock when the code expires or runs out of tries: move on to the one thing left to do.
+  useEffect(() => {
+    if (status === 'expired' || status === 'exhausted') newCodeRef.current?.focus();
+  }, [status]);
 
   async function sendCode(target: string, resend: boolean) {
     setPending(true);
@@ -127,7 +134,6 @@ export function CandidateSignInFlow({ next }: { next: string | null }) {
               inputMode="tel"
               autoComplete="tel"
               placeholder={t('phonePlaceholder')}
-              autoFocus
               value={phoneInput}
               onChange={(event) => setPhoneInput(event.target.value)}
               leading={
@@ -197,12 +203,13 @@ export function CandidateSignInFlow({ next }: { next: string | null }) {
           label={t('codeLabel')}
           autoFocus
           invalid={serverError === 'invalidCode'}
-          disabled={pending || locked}
+          disabled={locked}
+          busy={pending}
           onChange={setCode}
           onComplete={(value) => void verify(value)}
         />
         {locked ? (
-          <Button type="submit" variant="primary" size="lg" loading={pending}>
+          <Button ref={newCodeRef} type="submit" variant="primary" size="lg" loading={pending}>
             {t('resend')}
           </Button>
         ) : (

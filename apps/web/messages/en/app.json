@@ -14,9 +14,18 @@
     "welcome": "People operations for a solar EPC company. Choose how you would like to continue.",
     "waysIn": "Ways in",
     "staffSignIn": "Staff sign in",
-    "demoHint": "This is a demo site: on the next screen you can also choose one of the demo people to sign in as.",
+    "demoHint": "This is a demo site: after “Staff sign in” you can also choose one of the demo people to sign in as.",
     "candidateSignIn": "Applying for a job? Sign in with your phone",
     "openPositions": "See open positions",
     "showcase": "Design showcase"
+  },
+  "loading": "Loading…",
+  "problem": {
+    "errorTitle": "Something went wrong",
+    "errorBody": "This page could not be shown. Try again, and if it keeps happening, tell your administrator.",
+    "retry": "Try again",
+    "notFoundTitle": "Page not found",
+    "notFoundBody": "The address may be wrong, or the link may have expired.",
+    "backToStart": "Back to start"
   }
 }

@@ -14,6 +14,7 @@ import {
   Textarea,
   WizardPage,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { ArrowLeft, ArrowRight, Check, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -37,6 +38,7 @@ import {
 } from './photo-bills';
 import type { BillPosition } from './position';
 import { saveBillAndFile } from './save-bill';
+import { useAsk } from '../use-ask';
 
 const STEPS = ['details', 'bills', 'review'] as const;
 
@@ -70,6 +72,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const [editing, setEditing] = useState<BillView | 'new' | null>(null);
   /** The photo whose line is being written. */
   const [checking, setChecking] = useState<PendingPhoto | null>(null);
+  const removing = useAsk<string>();
   const [uploading, setUploading] = useState(false);
   /** A line that was saved while its file did not go up: the form is on it and says so. */
   const [unattached, setUnattached] = useState<{ billId: string; why: string } | null>(null);
@@ -235,6 +238,26 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
   const detailsReady = purpose.trim().length >= 3 && (!emergency || note.trim().length >= 5);
   const purposeValue = data && !purpose ? data.claim.purpose : purpose;
   const noteValue = data && !note ? (data.claim.emergencyNote ?? '') : note;
+  // What keeps the step's main button off, said in words under the step.
+  const why =
+    step === 0
+      ? detailsReady || (data && purposeValue.trim().length >= 3)
+        ? null
+        : purposeValue.trim().length < 3
+          ? t('need.purpose')
+          : t('need.note')
+      : bills.length === 0
+        ? t('need.bill')
+        : step === 1
+          ? editing !== null || checking !== null
+            ? t('need.openBill')
+            : null
+          : (check.data?.blocked ?? 0) > 0
+            ? t('need.blocked')
+            : (check.data?.needingReason ?? 0) > 0
+              ? t('need.duplicate')
+              : null;
+  const describedBy = why ? 'why-blocked' : undefined;
 
   return (
     <WizardPage
@@ -303,6 +326,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               variant="primary"
               trailing={<ArrowRight />}
               disabled={!detailsReady && !(data && purposeValue.trim().length >= 3)}
+              aria-describedby={describedBy}
               loading={create.isPending || update.isPending}
               onClick={() => {
                 if (claimId) {
@@ -329,6 +353,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               variant="primary"
               trailing={<ArrowRight />}
               disabled={bills.length === 0 || editing !== null || checking !== null}
+              aria-describedby={describedBy}
               onClick={() => go(2)}
             >
               {t('review')}
@@ -344,6 +369,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                 (check.data?.blocked ?? 0) > 0 ||
                 (check.data?.needingReason ?? 0) > 0
               }
+              aria-describedby={describedBy}
               loading={submit.isPending}
               onClick={() => submit.mutate({ id: claimId! })}
             >
@@ -460,7 +486,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                       variant="destructive"
                       leading={<Trash2 />}
                       loading={removeBill.isPending && removeBill.variables?.billId === bill.id}
-                      onClick={() => removeBill.mutate({ billId: bill.id })}
+                      onClick={() => removing.ask(bill.id)}
                     >
                       {t('remove')}
                     </Button>
@@ -602,6 +628,20 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
           </p>
         </div>
       )}
+      {why && (
+        <p id="why-blocked" className="mt-4 text-callout text-text-2" data-testid="why-blocked">
+          {why}
+        </p>
+      )}
+      <ConfirmDialog
+        open={removing.asked !== null}
+        onOpenChange={removing.onOpenChange}
+        title={t('removeTitle')}
+        description={t('removeText')}
+        confirmLabel={t('remove')}
+        destructive
+        onConfirm={() => removeBill.mutate({ billId: removing.asked! })}
+      />
     </WizardPage>
   );
 }

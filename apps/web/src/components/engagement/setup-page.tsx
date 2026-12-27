@@ -144,7 +144,12 @@ function NamedDialog({
       >
         <div className="flex flex-col gap-4">
           <Field label={t('name')} required>
-            <Input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
+            <Input
+              autoComplete="off"
+              value={name}
+              maxLength={60}
+              onChange={(e) => setName(e.target.value)}
+            />
           </Field>
           <Field label={t('description')}>
             <Input

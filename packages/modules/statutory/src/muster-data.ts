@@ -106,6 +106,9 @@ export async function musterData(
   const { fromDate: from, toDate: to } = period;
   const dates = eachDate(from, to);
   const closed = period.status === 'closed';
+  // A closed cycle's leave is as it was recorded up to its close, as its paid days are: what is
+  // recorded later, even if dated in the cycle, does not restate the sheet.
+  const recordedUpTo = closed ? (period.closedAt ?? undefined) : undefined;
 
   const state = await loadPeriodState(t, period, at);
   const seen = state.people.filter((x) => input.visible.has(x.personId));
@@ -121,7 +124,7 @@ export async function musterData(
   // speak of the same codes. The attendance screens write each day with its own date's.
   const codes = (await codeSetOn(t, to))?.codes ?? [...DEFAULT_DAY_CODES];
 
-  const taken = ids.length ? await leaveTaken(t, { from, to, personIds: ids }) : null;
+  const taken = ids.length ? await leaveTaken(t, { from, to, personIds: ids, recordedUpTo }) : null;
   const types = await listLeaveTypes(t, { asOf: to, includeInactive: true });
   const category = new Map(types.map((x) => [x.id, x.category]));
   const leaveOn = new Map<string, LeaveDayDetail[]>();
@@ -246,7 +249,7 @@ export async function musterData(
   const unpaidTypes = new Set(types.filter((x) => x.category === 'unpaid').map((x) => x.code));
   const statements =
     ids.length && input.layout.columns.some((c) => BALANCE_SOURCES.has(c.source))
-      ? await periodBalances(t, { personIds: ids, from, to })
+      ? await periodBalances(t, { personIds: ids, from, to, recordedUpTo })
       : [];
   const balances = new Map<string, Balances>(ids.map((id) => [id, emptyBalances()]));
   for (const row of statements) {
@@ -285,6 +288,7 @@ export async function musterData(
             inArray(attendanceLateDecisions.personId, ids),
             gte(leaveLedgerEntries.effectiveOn, from),
             lte(leaveLedgerEntries.effectiveOn, to),
+            recordedUpTo ? lte(leaveLedgerEntries.createdAt, recordedUpTo) : undefined,
           ),
         )
     : [];
@@ -357,6 +361,15 @@ export async function musterData(
     for (const d of taken?.days ?? [])
       if (d.personId === id && !d.paid) unpaid += d.milliDays / 1000;
     const balance = balances.get(id) ?? emptyBalances();
+    // Approved leave dated outside the employment has no cell on the grid, so it is not "used":
+    // what it took from a balance shows as an other change, and the sheet says so.
+    let outsideEmployment = 0;
+    for (const d of taken?.days ?? []) {
+      if (d.personId !== id || employedOn(d.date) || !(d.typeCode in balance.opening)) continue;
+      outsideEmployment += d.milliDays;
+      balance.taken[d.typeCode] = balance.taken[d.typeCode]! - d.milliDays;
+      balance.other[d.typeCode] = balance.other[d.typeCode]! - d.milliDays;
+    }
 
     const notes: Record<string, string> = {};
     for (const n of noteRows) {
@@ -386,6 +399,7 @@ export async function musterData(
       payableDays: figure ? figure.milli.paidDays / 1000 : 0,
       ...balance,
       encashed: input.encashmentFor?.has(id) ? balance.encashed : null,
+      outsideEmployment,
       notes,
     });
   }

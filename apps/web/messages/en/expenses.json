@@ -206,7 +206,17 @@
     "summaryNeedingFile": "Bills needing a file",
     "addPhotoBill": "Add a bill from its photo",
     "typeBill": "Type a bill",
-    "fileNotAttached": "The line is saved, but the file is not attached. Choose the file again."
+    "fileNotAttached": "The line is saved, but the file is not attached. Choose the file again.",
+    "removeTitle": "Remove this bill?",
+    "removeText": "The bill and its file are removed from this claim.",
+    "need": {
+      "purpose": "Say what the claim is for (at least 3 letters) to continue.",
+      "note": "Say what happened (at least 5 letters) to continue.",
+      "bill": "Add at least one bill to continue.",
+      "openBill": "Save or close the open bill to continue.",
+      "blocked": "Go back and fix the lines that cannot be submitted.",
+      "duplicate": "Go back and say why a bill that looks already paid goes on."
+    }
   },
   "me": {
     "title": "My claims",

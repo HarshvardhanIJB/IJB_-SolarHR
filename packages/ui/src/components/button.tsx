@@ -5,6 +5,7 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { Tooltip } from './tooltip';
 import { Kbd } from './kbd';
+import { useUiT } from '../i18n/use-ui-t';
 
 export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'link';
 export type ButtonSize = 'sm' | 'md' | 'lg';
@@ -55,6 +56,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     children,
     disabled,
     type,
+    onClick,
     ...rest
   },
   ref,
@@ -62,7 +64,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   const classes = cn(base, sizes[size], variants[variant], className);
   if (asChild) {
     return (
-      <Slot.Root ref={ref} className={classes} {...rest}>
+      <Slot.Root ref={ref} className={classes} onClick={onClick} {...rest}>
         {children}
       </Slot.Root>
     );
@@ -76,16 +78,37 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       aria-busy={loading || undefined}
       aria-disabled={loading || undefined}
       {...rest}
+      // `pointer-events-none` only stops a mouse. Enter and Space still click, so the click is
+      // refused here; preventDefault also stops a submit button from sending the form again.
+      onClick={(e) => {
+        if (loading) {
+          e.preventDefault();
+          e.stopPropagation();
+          return;
+        }
+        onClick?.(e);
+      }}
     >
       <span className={cn('inline-flex items-center gap-2', loading && 'opacity-0')}>
         {leading}
         {children}
         {trailing}
       </span>
-      {loading && <ActivityDots className="absolute inset-0 m-auto" />}
+      {loading && (
+        <>
+          <ActivityDots className="absolute inset-0 m-auto" />
+          <LoadingText />
+        </>
+      )}
     </button>
   );
 });
+
+/** The words behind the dots. A component of its own, so only a loading button needs translations. */
+function LoadingText() {
+  const t = useUiT();
+  return <span className="sr-only">{t('working')}</span>;
+}
 
 /** Three softly pulsing dots: activity inside a control, where a skeleton cannot fit. */
 export function ActivityDots({ className }: { className?: string | undefined }) {

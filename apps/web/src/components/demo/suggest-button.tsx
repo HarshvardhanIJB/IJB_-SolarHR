@@ -63,7 +63,7 @@ export function SuggestButton() {
     <>
       <div
         data-sh-chrome
-        className="fixed bottom-20 right-4 z-30 md:bottom-6 md:right-6 print:hidden"
+        className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-30 md:bottom-6 md:right-6 print:hidden"
       >
         <Button
           variant="secondary"

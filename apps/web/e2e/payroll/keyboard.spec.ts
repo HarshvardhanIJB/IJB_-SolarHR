@@ -23,6 +23,15 @@ async function press(page: Page, id: string, key = 'Enter') {
   await page.keyboard.press(key);
 }
 
+/** The confirmation starts on "Not yet": Tab to its action and press it. */
+async function confirmByKeyboard(page: Page, name: string) {
+  const dialog = page.getByRole('alertdialog');
+  await expect(dialog.getByRole('button', { name: 'Not yet' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name })).toBeFocused();
+  await page.keyboard.press('Enter');
+}
+
 test('the verifier, the approver, the preparer and the payer take a run through by keyboard', async ({
   browser,
   baseURL,
@@ -49,11 +58,13 @@ test('the verifier, the approver, the preparer and the payer take a run through 
   }).toPass({ timeout: 15_000 });
   await expect(ver.page.getByTestId('send-back')).toBeFocused();
   await press(ver.page, 'verify');
+  await confirmByKeyboard(ver.page, 'Pass to approval');
   await expect(ver.page.getByTestId('run-status')).toHaveText('With the approver');
 
   // Approve.
   await open(appr.page, `/staff/payroll/runs/${supp()}`);
   await press(appr.page, 'approve');
+  await confirmByKeyboard(appr.page, 'Approve');
   await expect(appr.page.getByTestId('run-status')).toHaveText('Approved');
 
   // Lock: hold Space on the lock button.

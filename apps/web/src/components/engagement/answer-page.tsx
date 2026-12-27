@@ -17,7 +17,7 @@ import {
 } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useErrorText, type SurveyForm } from './hooks';
@@ -64,6 +64,11 @@ function Flow({ form }: { form: SurveyForm }) {
   const [step, setStep] = useState(-1);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [sent, setSent] = useState(false);
+  // Each new question takes focus, so keyboard and screen-reader users land on it.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (step >= 0) heading.current?.focus();
+  }, [step]);
   const submit = trpc.engagement.surveys.submit.useMutation({
     onSuccess: () => {
       setSent(true);
@@ -101,6 +106,24 @@ function Flow({ form }: { form: SurveyForm }) {
   const set = (next: Answer) => setAnswers((a) => ({ ...a, [question.id]: next }));
   const scale = (from: number, to: number) =>
     Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const points = question.kind === 'scale' ? scale(1, 5) : scale(0, 10);
+  /** One tab stop for the scale; the arrows move and choose, as in a radio group. */
+  const onScaleKey = (event: KeyboardEvent<HTMLElement>, index: number) => {
+    const end = points.length - 1;
+    let next: number;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown')
+      next = index === end ? 0 : index + 1;
+    else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
+      next = index === 0 ? end : index - 1;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = end;
+    else return;
+    event.preventDefault();
+    set(points[next]!);
+    const radios =
+      event.currentTarget.parentElement?.querySelectorAll<HTMLElement>('[role="radio"]');
+    radios?.item(next).focus();
+  };
 
   return (
     <Card data-testid="question">
@@ -108,10 +131,15 @@ function Flow({ form }: { form: SurveyForm }) {
         value={Math.round((100 * (step + 1)) / form.questions.length)}
         label={t('progress', { current: step + 1, total: form.questions.length })}
       />
-      <p className="mt-3 text-callout text-text-2">
+      <p className="mt-3 text-callout text-text-2" aria-hidden="true">
         {t('progress', { current: step + 1, total: form.questions.length })}
       </p>
-      <h2 className="mb-4 mt-1 text-title-2" id={`q-${question.id}`}>
+      <h2
+        ref={heading}
+        tabIndex={-1}
+        className="mb-4 mt-1 rounded-control text-title-2 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+        id={`q-${question.id}`}
+      >
         {question.prompt}
       </h2>
       {(question.kind === 'scale' || question.kind === 'nps') && (
@@ -121,11 +149,13 @@ function Flow({ form }: { form: SurveyForm }) {
               question.kind === 'scale' ? 'grid grid-cols-5 gap-2' : 'grid grid-cols-6 gap-2'
             }
           >
-            {(question.kind === 'scale' ? scale(1, 5) : scale(0, 10)).map((n) => (
+            {points.map((n, index) => (
               <Button
                 key={n}
                 role="radio"
                 aria-checked={value === n}
+                tabIndex={(typeof value === 'number' ? value === n : index === 0) ? 0 : -1}
+                onKeyDown={(e) => onScaleKey(e, index)}
                 variant={value === n ? 'primary' : 'secondary'}
                 size="lg"
                 className="px-0"

@@ -1,12 +1,25 @@
 'use client';
 
-import { Banner, Button, Card, CardHeader, Page, PageHeader, toast } from '@solarhr/ui';
+import {
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  ConfirmDialog,
+  Page,
+  PageHeader,
+  toast,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { downloadBase64, readFileBase64 } from '../imports/import-wizard';
+import { useAsk } from '../payroll-run/use-ask';
 import { useOpeningError, type OpeningUpload } from './hooks';
+
+/** The most problems the server returns or keeps: a list this long may have been cut. */
+const ISSUE_CAP = 200;
 
 /** Bringing figures in: the template, the dry run with its row-by-row report, then send. */
 export function BringPage() {
@@ -45,6 +58,7 @@ export function BringPage() {
     },
     onError: failed,
   });
+  const dropping = useAsk<true>();
   const clean = result?.status === 'dry_run_clean';
   return (
     <Page width="reading">
@@ -104,6 +118,14 @@ export function BringPage() {
                         : t('fileIssue', { message: issue.message })}
                     </li>
                   ))}
+                  {result.errors.length > 40 && (
+                    <li>
+                      {t(result.errors.length >= ISSUE_CAP ? 'moreAtLeast' : 'more', {
+                        count: result.errors.length - 40,
+                      })}
+                      {result.annotatedBase64 ? ` ${t('moreInFile')}` : ''}
+                    </li>
+                  )}
                 </ul>
               )}
               {result.warnings.length > 0 && (
@@ -117,6 +139,13 @@ export function BringPage() {
                           : t('fileIssue', { message: issue.message })}
                       </li>
                     ))}
+                    {result.warnings.length > 20 && (
+                      <li>
+                        {t(result.warnings.length >= ISSUE_CAP ? 'moreAtLeast' : 'more', {
+                          count: result.warnings.length - 20,
+                        })}
+                      </li>
+                    )}
                   </ul>
                 </div>
               )}
@@ -145,12 +174,19 @@ export function BringPage() {
               >
                 {t('send')}
               </Button>
-              <Button
-                loading={discard.isPending}
-                onClick={() => discard.mutate({ batchId: result.batchId })}
-              >
+              <Button loading={discard.isPending} onClick={() => dropping.ask(true)}>
                 {t('drop')}
               </Button>
+              <ConfirmDialog
+                open={dropping.asked !== null}
+                onOpenChange={dropping.onOpenChange}
+                title={t('dropTitle')}
+                description={t('dropText')}
+                confirmLabel={t('drop')}
+                cancelLabel={t('keep')}
+                destructive
+                onConfirm={() => discard.mutate({ batchId: result.batchId })}
+              />
             </div>
           </Card>
         )}

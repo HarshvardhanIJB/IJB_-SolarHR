@@ -34,7 +34,7 @@ import {
   type OfferVersion,
   type OfferView,
 } from './hooks';
-import { ReasonDialog } from './reason-dialog';
+import { ReasonDialog } from '../org/reason-dialog';
 import { RevealDialog } from './reveal-dialog';
 import { WordingReview } from './wording-review';
 import { addDays } from '@solarhr/module-offers/client';
@@ -671,6 +671,8 @@ export function OfferRecord({
         onOpenChange={(open) => !open && setDialog(null)}
       />
       <ReasonDialog
+        min={10}
+        maxLength={300}
         open={dialog === 'withdraw'}
         onOpenChange={(open) => !open && setDialog(null)}
         title={offer.can.requestWithdrawal ? t('requestWithdrawal') : t('withdraw')}

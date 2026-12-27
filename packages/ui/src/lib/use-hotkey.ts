@@ -7,6 +7,8 @@ export interface HotkeyOptions {
   allowInInputs?: boolean;
   enabled?: boolean;
   preventDefault?: boolean;
+  /** Fire plain-key shortcuts while focus is in a dialog. Default false. */
+  allowInDialogs?: boolean;
 }
 
 const isMac = () =>
@@ -42,13 +44,22 @@ function isTypingTarget(el: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+function isInDialog(el: EventTarget | null): boolean {
+  return el instanceof Element && !!el.closest('[role="dialog"], [role="alertdialog"]');
+}
+
 /** Register a global keyboard shortcut. Sequences ("g h") are supported with a 900 ms window. */
 export function useHotkey(
   combo: string | string[],
   handler: (e: KeyboardEvent, combo: string) => void,
   options: HotkeyOptions = {},
 ): void {
-  const { allowInInputs = false, enabled = true, preventDefault = true } = options;
+  const {
+    allowInInputs = false,
+    enabled = true,
+    preventDefault = true,
+    allowInDialogs = false,
+  } = options;
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
   const combos = Array.isArray(combo) ? combo : [combo];
@@ -61,6 +72,9 @@ export function useHotkey(
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (!allowInInputs && isTypingTarget(e.target)) return;
+      // A letter pressed in a dialog must not act on the page behind it.
+      const plain = !e.metaKey && !e.ctrlKey && !e.altKey && e.key !== 'Escape';
+      if (!allowInDialogs && plain && isInDialog(e.target)) return;
       for (const c of key.split('|')) {
         const steps = c.split(' ');
         if (steps.length === 1) {
@@ -93,12 +107,17 @@ export function useHotkey(
       window.removeEventListener('keydown', onKey);
       clearTimeout(timer);
     };
-  }, [key, allowInInputs, enabled, preventDefault]);
+  }, [key, allowInInputs, enabled, preventDefault, allowInDialogs]);
+}
+
+/** The keys of a shortcut, in the order shown: "mod+k" and the sequence "g h" are two each. */
+export function hotkeyParts(combo: string): string[] {
+  return combo.split(/[+ ]/).filter(Boolean);
 }
 
 /** Render a shortcut for display: "mod+k" → "⌘K" on macOS, "Ctrl K" elsewhere. */
 export function formatHotkey(combo: string, mac = isMac()): string[] {
-  return combo.split('+').map((p) => {
+  return hotkeyParts(combo).map((p) => {
     const k = p.toLowerCase();
     if (k === 'mod') return mac ? '⌘' : 'Ctrl';
     if (k === 'shift') return mac ? '⇧' : 'Shift';

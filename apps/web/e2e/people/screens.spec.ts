@@ -63,7 +63,7 @@ const screens: Screen[] = [
     path: () => '/staff/people',
     prepare: async (page) => {
       await page.getByRole('radio', { name: 'Cards' }).click();
-      await expect(page.getByRole('button', { name: /Sameer Demo-Patil/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /Sameer Demo-Patil/ })).toBeVisible();
     },
   },
   {

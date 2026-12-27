@@ -146,7 +146,12 @@ export function DocumentUpload({
         </Field>
       )}
       <Field label={t('title')} optionalLabel={t('optional')} hint={t('titleHint')}>
-        <Input value={title} onChange={(event) => setTitle(event.target.value)} maxLength={200} />
+        <Input
+          autoComplete="off"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          maxLength={200}
+        />
       </Field>
       {type?.expires && (
         <Field

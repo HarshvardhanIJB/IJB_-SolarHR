@@ -11,10 +11,13 @@ import {
   Skeleton,
   formatMoney,
   toast,
+  Field,
+  FileUploader,
+  Input,
 } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
@@ -88,6 +91,7 @@ function StepCard({ step, number }: { step: Step; number: number }) {
   const [failure, setFailure] = useState<string | null>(null);
   const [review, setReview] = useState<RouterOutputs['goLive']['rows'] | null>(null);
   const [reason, setReason] = useState('');
+  const sending = useRef(false);
   const template = trpc.goLive.template.useMutation({
     onSuccess: (r) => downloadBase64(r.fileName, r.contentBase64),
     onError: (e) => setFailure(errorText(e)),
@@ -211,29 +215,44 @@ function StepCard({ step, number }: { step: Step; number: number }) {
               >
                 {t('row.template')}
               </Button>
-              <label className="text-callout">
-                <span className="sr-only">
-                  {t('row.fileLabel', { step: t(`steps.${step.key}.title`) })}
-                </span>
-                <input
-                  type="file"
+              <div
+                role="group"
+                aria-label={t('row.fileLabel', { step: t(`steps.${step.key}.title`) })}
+                className="w-full"
+                data-testid={`file-${step.key}`}
+              >
+                <FileUploader
+                  compact
                   accept=".xlsx"
-                  data-testid={`file-${step.key}`}
-                  aria-label={t('row.fileLabel', { step: t(`steps.${step.key}.title`) })}
+                  title={t('row.fileLabel', { step: t(`steps.${step.key}.title`) })}
+                  hint={t('row.fileHint')}
                   disabled={upload.isPending}
-                  onChange={async (event) => {
-                    const file = event.target.files?.[0];
-                    if (!file) return;
+                  onFiles={async ([file]) => {
+                    // The uploader's `disabled` stops the pointer only, so keys are stopped here.
+                    if (!file || sending.current) return;
+                    // A dropped file is not held to `accept`.
+                    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+                      setFailure(t('row.fileHint'));
+                      return;
+                    }
+                    sending.current = true;
                     setFailure(null);
-                    upload.mutate({
-                      specKey: step.specKey as 'leave.opening',
-                      fileName: file.name,
-                      contentBase64: await readFileBase64(file),
-                    });
-                    event.target.value = '';
+                    try {
+                      upload.mutate(
+                        {
+                          specKey: step.specKey as 'leave.opening',
+                          fileName: file.name,
+                          contentBase64: await readFileBase64(file),
+                        },
+                        { onSettled: () => (sending.current = false) },
+                      );
+                    } catch (error) {
+                      sending.current = false;
+                      throw error;
+                    }
                   }}
                 />
-              </label>
+              </div>
             </>
           )}
           {canUpload && step.key === 'leave' && (
@@ -246,15 +265,15 @@ function StepCard({ step, number }: { step: Step; number: number }) {
             </Button>
           )}
           {waiting && step.key === 'pay' && (
-            <label className="flex flex-col text-callout">
-              <span>{t('row.reasonLabel')}</span>
-              <input
+            <Field label={t('row.reasonLabel')}>
+              <Input
                 data-testid="reveal-reason"
-                className="h-9 rounded-control border border-border bg-surface px-3"
+                name="reveal-reason"
+                autoComplete="off"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
               />
-            </label>
+            </Field>
           )}
           {waiting && (
             <Button
@@ -266,7 +285,9 @@ function StepCard({ step, number }: { step: Step; number: number }) {
             </Button>
           )}
         </div>
-        {upload.isPending && <p className="mt-3 text-callout text-text-2">{t('row.checking')}</p>}
+        <p role="status" className="mt-3 text-callout text-text-2 empty:hidden">
+          {upload.isPending ? t('row.checking') : null}
+        </p>
         {failure && (
           <p role="alert" className="mt-3 text-callout text-negative">
             {failure}
