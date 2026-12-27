@@ -119,6 +119,8 @@ export interface OfferView {
   didNotJoin: { on: string; reason: string | null; byName: string | null } | null;
   /** A revision that no longer holds its seat: what the candidate had was open until this date. */
   seatReleased: { openUntil: string } | null;
+  /** The candidate tried to accept the copy that is out and could not: HR has something to put right. */
+  acceptRefused: { at: string; reason: 'seat_filled' | 'seat_taken' } | null;
   /** The latest longer validity asked for, if any. */
   extension: { toDate: string; status: string; reason: string } | null;
   versions: VersionView[];
@@ -456,6 +458,8 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
     hold?.kind === 'hold_lapsed' && REVISION_ROUND.includes(state)
       ? versions.find((x) => x.id === hold.versionId)
       : undefined;
+  const attempt =
+    state === 'sent' ? events.find((e) => ['sent', 'accept_refused'].includes(e.kind)) : undefined;
 
   return {
     id: offer.id,
@@ -482,6 +486,13 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
         }
       : null,
     seatReleased: had ? { openUntil: validUntilOf(had) } : null,
+    acceptRefused:
+      attempt?.kind === 'accept_refused'
+        ? {
+            at: attempt.createdAt.toISOString(),
+            reason: attempt.detail['reason'] === 'seat_taken' ? 'seat_taken' : 'seat_filled',
+          }
+        : null,
     extension: extension
       ? { toDate: extension.toDate, status: extension.status, reason: extension.reason }
       : null,

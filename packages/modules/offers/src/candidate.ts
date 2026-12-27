@@ -310,6 +310,51 @@ async function candidateInfo(s: ScopedSession, offer: OfferRow) {
   return { candidateName: row?.name ?? '', openingTitle: row?.title ?? '' };
 }
 
+/** Why a candidate's yes could not be taken. */
+export type RefusedYes = 'seat_filled' | 'seat_taken';
+
+/**
+ * The candidate said yes and was told to contact HR, so HR hears of it: on the offer's history, in
+ * the audit trail and as a notice. Once for each sending, however often the button is pressed.
+ */
+async function recordRefusedYes(
+  s: ScopedSession,
+  offer: OfferRow,
+  version: VersionRow,
+  reason: RefusedYes,
+): Promise<void> {
+  const [last] = await s.tx
+    .select({ kind: offerEvents.kind })
+    .from(offerEvents)
+    .where(
+      and(eq(offerEvents.offerId, offer.id), inArray(offerEvents.kind, ['sent', 'accept_refused'])),
+    )
+    .orderBy(desc(offerEvents.createdAt))
+    .limit(1);
+  if (last?.kind === 'accept_refused') return;
+  await addEvent(s, {
+    offerId: offer.id,
+    versionId: version.id,
+    kind: 'accept_refused',
+    actorKind: 'candidate',
+    detail: { reason },
+  });
+  await s.audit({
+    action: 'offers.offer.accept_refused',
+    entityType: AUDIT.offer,
+    entityId: offer.id,
+    metadata: { versionNo: version.versionNo, reason },
+  });
+  const info = await candidateInfo(s, offer);
+  await notifyQuietly(
+    trustedSession(s),
+    events.responded,
+    await hrRecipients(s, offer, version),
+    { ...info, answer: 'tried to accept, and the seat is not free. Open the offer' },
+    `/staff/hiring/offers/${offer.applicationId}`,
+  );
+}
+
 /**
  * Accepts the offer with a signature. The candidate is the signer (core's e-sign takes the signer
  * from the session, never from the request); on completion the offer becomes `accepted` and the
@@ -325,7 +370,7 @@ export async function acceptOffer(
   const parsed = acceptInput.safeParse(raw);
   if (!parsed.success) throw new ValidationError('errors.offers.invalidResponse');
   const input = parsed.data;
-  return withScope(db, actor, async (s) => {
+  const done = await withScope(db, actor, async (s) => {
     const offer = await myOfferRow(s, userId, input.offerId, true);
     if (offer.state !== 'sent') throw new ConflictError('errors.offers.notOpen');
     const version = await currentVersion(s, offer, { lock: true });
@@ -335,11 +380,19 @@ export async function acceptOffer(
     // A second yes for one seat (two offers out, from before sending refused it) and a yes for a seat
     // somebody will still be in are both refused. The candidate is not told why.
     await lockSeat(s, offer.positionId);
-    if (
-      (await otherOfferOnSeat(s, offer, ['accepted', 'withdrawal_pending'])) ||
-      (await seatFilled(s, offer.positionId, version.joiningDate, today))
-    )
-      throw new ConflictError('errors.offers.notAvailable');
+    const refused: RefusedYes | null = (await otherOfferOnSeat(s, offer, [
+      'accepted',
+      'withdrawal_pending',
+    ]))
+      ? 'seat_taken'
+      : (await seatFilled(s, offer.positionId, version.joiningDate, today))
+        ? 'seat_filled'
+        : null;
+    if (refused) {
+      // Returned, not thrown: a throw here would take the record for HR back with it.
+      await recordRefusedYes(s, offer, version, refused);
+      return null;
+    }
     if (version.extensionNo > 0 && !input.letterRef)
       throw new ConflictError('errors.offers.letterUnread');
     if (input.letterRef && input.letterRef !== version.signingRequestId)
@@ -406,6 +459,8 @@ export async function acceptOffer(
     await runOfferAcceptedHooks(trustedSession(s), accepted, version);
     return { offerId: offer.id, signedAt: now.toISOString() };
   });
+  if (!done) throw new ConflictError('errors.offers.notAvailable');
+  return done;
 }
 
 async function reply(

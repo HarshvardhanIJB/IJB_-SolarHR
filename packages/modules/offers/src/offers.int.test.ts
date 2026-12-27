@@ -57,6 +57,7 @@ import {
   offerTermsFor,
   processAppointmentLetter,
   recordDidNotJoin,
+  undoDidNotJoin,
   registerOfferAcceptedHook,
   requestExtension,
   requestOfferRevision,
@@ -793,6 +794,9 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       q(`update offers set state = $2 where id = $1`, [third, state]);
     await setThird('accepted');
     expect(await codeOf(accept())).toBe('errors.offers.notAvailable');
+    expect((await as(maker, (s) => getOfferById(s, second))).acceptRefused).toMatchObject({
+      reason: 'seat_taken',
+    });
     await setThird('approved');
     await accept();
     expect(await codeOf(send(third))).toBe('errors.offers.seatTaken.accepted');
@@ -1809,15 +1813,49 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       expect(await codeOf(send(b))).toBe(held);
       await revise('revised-a');
       expect(await codeOf(send(b))).toBe(held);
-      const { approvalRequestId } = await as(maker, (s) =>
-        submitProposal(s, apps['revised-a']!.id),
+      const submit = () => as(maker, (s) => submitProposal(s, apps['revised-a']!.id));
+      // Rejected is still on its way back: HR revises it again.
+      const turnedDown = await submit();
+      await as(approver, (s) =>
+        rejectRequest(s, turnedDown.approvalRequestId, { comment: 'Not at this figure.' }),
       );
+      const [rejected] = await q<{ state: string }>(`select state from offers where id = $1`, [a]);
+      expect(rejected!.state).toBe('rejected');
+      expect(await codeOf(send(b))).toBe(held);
+      await revise('revised-a');
+      const { approvalRequestId } = await submit();
       expect(await codeOf(send(b))).toBe(held);
       await approveFully(approvalRequestId);
       expect(await codeOf(send(b))).toBe(held);
       expect((await runLetterSweep(t.client.db, { renderer, ...deps() })).failed).toBe(0);
       await send(a);
       expect(await codeOf(send(b))).toBe('errors.offers.seatTaken.sent');
+    });
+
+    it('refuses to undo "did not join" against a revision still in draft', async () => {
+      const { a, b } = await pair('undone');
+      await send(b);
+      await acceptOffer(
+        t.client.db,
+        await asCandidate('undone-b'),
+        { offerId: b, method: 'typed', typedName: 'Mohan Demo-Waiting', consentAccepted: true },
+        deps(),
+      );
+      const appId = apps['undone-b']!.id;
+      await as(maker, (s) => recordDidNotJoin(s, appId, { reason: 'Did not report on the day.' }));
+      // The seat is free again: the other goes out, and its candidate asks for a change.
+      await send(a);
+      await askForRevision('undone-a', a);
+      await revise('undone-a');
+      const undo = () =>
+        as('hradmin', (s) =>
+          undoDidNotJoin(s, appId, { reason: 'Marked in error.', reopened: [] }),
+        );
+      expect(await codeOf(undo())).toBe(held);
+      await as(maker, (s) => withdrawOffer(s, a, { reason: 'The seat is taken after all.' }));
+      await undo();
+      const [back] = await q<{ state: string }>(`select state from offers where id = $1`, [b]);
+      expect(back!.state).toBe('accepted');
     });
 
     it('frees the seat when HR withdraws the revision', async () => {
@@ -1883,10 +1921,26 @@ describe.skipIf(!gate.available)('offers (database)', () => {
           },
           deps(),
         );
+      // The leaver stays after all: the candidate is turned away, and HR hears of it once.
       await lastDay(null);
       expect(await codeOf(accept())).toBe('errors.offers.notAvailable');
+      expect(await codeOf(accept())).toBe('errors.offers.notAvailable');
+      const view = () => as(maker, (s) => getOfferById(s, offer));
+      expect((await view()).acceptRefused).toMatchObject({ reason: 'seat_filled' });
+      expect(
+        await q(`select 1 from offer_events where offer_id = $1 and kind = 'accept_refused'`, [
+          offer,
+        ]),
+      ).toHaveLength(1);
+      expect(
+        await q(
+          `select 1 from audit_log where action = 'offers.offer.accept_refused' and entity_id = $1`,
+          [offer],
+        ),
+      ).toHaveLength(1);
       await lastDay(addDays(JOIN, -1));
       await accept();
+      expect((await view()).acceptRefused).toBeNull();
     });
   });
 });

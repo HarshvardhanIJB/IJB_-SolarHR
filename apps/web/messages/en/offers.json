@@ -351,6 +351,11 @@
     "requestWithdrawalConfirm": "Send for approval",
     "withdrawn": "Offer withdrawn",
     "withdrawalAsked": "Withdrawal sent for approval",
+    "acceptRefusedTitle": "The candidate tried to accept on {date} and could not",
+    "acceptRefused": {
+      "seat_filled": "Someone holds this seat on the joining date in this offer. If they are leaving, record their last day and ask the candidate to accept again. If they are staying, withdraw this offer.",
+      "seat_taken": "Another offer for this seat has been accepted. Withdraw this one."
+    },
     "withdrawalPendingTitle": "Withdrawal waiting for approval",
     "withdrawalPendingBody": "The candidate's acceptance stands until the withdrawal is approved.",
     "returnedTitle": "Sent back for changes",
@@ -423,6 +428,7 @@
     "link_copied": "Link copied",
     "viewed": "Opened by the candidate",
     "accepted": "Accepted and signed",
+    "accept_refused": "The candidate tried to accept and could not",
     "declined": "Declined",
     "revision_requested": "Candidate asked for a revision",
     "hold_lapsed": "The seat is no longer held for this revision",

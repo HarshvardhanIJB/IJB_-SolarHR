@@ -251,6 +251,14 @@ export function OfferRecord({
       data-state={offer.state}
     >
       <div className="flex min-w-0 flex-col gap-6">
+        {offer.acceptRefused && (
+          <Banner
+            tone="negative"
+            title={t('acceptRefusedTitle', { date: formatDate(offer.acceptRefused.at) })}
+          >
+            {t(`acceptRefused.${offer.acceptRefused.reason}`)}
+          </Banner>
+        )}
         {offer.state === 'withdrawal_pending' && (
           <Banner tone="warning" title={t('withdrawalPendingTitle')}>
             {t('withdrawalPendingBody')}
