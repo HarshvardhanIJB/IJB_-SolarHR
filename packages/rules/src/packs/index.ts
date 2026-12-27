@@ -32,6 +32,7 @@ import { regimeSelectorVersions } from './regimes';
 import type { Seeded } from './seed';
 import { separationTaxPack, separationTaxVersions } from './separation-tax';
 import { wagePaymentPack, wagePaymentVersions } from './wage-payment';
+import { workerProtectionPack, workerProtectionVersions } from './worker-protection';
 import {
   wagesDefinitionPack,
   wagesDefinitionPackBeforeWp37,
@@ -63,8 +64,8 @@ export { CODE_TEXT_PACKS, REGIME_AWARE_PACKS, STATE_GOVERNED_PACKS } from './reg
 export { ENGINE_GAPS, OPEN_QUESTIONS, renderSignoff, payrollBlockers } from './signoff';
 
 /**
- * The seventeen statutory packs, in catalogue order (WP-37 added `separation_tax`, WP-39
- * `after_exit_payments`).
+ * The eighteen statutory packs, in catalogue order (WP-37 added `separation_tax`, WP-39
+ * `after_exit_payments`, the overtime classes `worker_protection`).
  */
 export const STATUTORY_PACKS: readonly PackDefinition[] = [
   wagesDefinitionPack,
@@ -84,6 +85,7 @@ export const STATUTORY_PACKS: readonly PackDefinition[] = [
   wagePaymentPack,
   separationTaxPack,
   afterExitPaymentsPack,
+  workerProtectionPack,
 ];
 
 export const STATUTORY_SEEDS: readonly Seeded[] = [
@@ -104,6 +106,7 @@ export const STATUTORY_SEEDS: readonly Seeded[] = [
   ...wagePaymentVersions,
   ...separationTaxVersions,
   ...afterExitPaymentsVersions,
+  ...workerProtectionVersions,
   ...regimeSelectorVersions,
 ];
 

@@ -41,6 +41,8 @@ export const OFFICIAL_HOSTS: Readonly<Record<string, string>> = {
   // The Government of India's file store for government websites. The files cited sit in the
   // folders of Maharashtra's Law and Judiciary Department and of the Union Law Ministry.
   'cdnbbsr.s3waas.gov.in': 'Government websites’ file store (S3WaaS), Government of India',
+  'dgfasli.gov.in':
+    'Directorate General Factory Advice Service and Labour Institutes, Government of India',
   'labour.delhi.gov.in': 'Labour Department, Government of NCT of Delhi',
   'dlwb.delhi.gov.in': 'Delhi Labour Welfare Board',
   'pdunass.epfo.gov.in': 'EPFO’s national training academy',
@@ -72,6 +74,17 @@ const summary = (...args: Parameters<typeof doc>): Doc => ({
 const at = (d: Doc, section: string): SourceRef => ({ ...d, section });
 
 // ------------------------------------------------------------------ documents
+
+/** The OSH Code as the factory advice directorate publishes it (read for `worker_protection`). */
+const OSH_CODE_DGFASLI = doc(
+  'osh_code_dgfasli',
+  'Parliament of India',
+  'Occupational Safety, Health and Working Conditions Code, 2020 (DGFASLI copy)',
+  '37 of 2020',
+  '2020-09-28',
+  'https://dgfasli.gov.in/public/Admin/Cms/AllPdf/650059fbb8f1a9.98699174.pdf',
+  '2026-12-27',
+);
 
 const MOLE = 'Ministry of Labour and Employment';
 const PARLIAMENT = 'Parliament of India';
@@ -940,6 +953,7 @@ const HOURS = (state: string) => `working_hours.IN-${state}.old_act.2025-04-01`;
 const LEAVE = (state: string) => `leave_statutory.IN-${state}.old_act.2025-04-01`;
 const HOURS_CODE = 'working_hours.IN.new_code.2025-11-21';
 const LEAVE_CODE = 'leave_statutory.IN.new_code.2025-11-21';
+const WORKER_PROTECTION = 'worker_protection.IN.2025-11-21';
 const CENTRAL_RULE =
   'Central sphere only: from the Central Rules; a State makes its own rules for a private establishment.';
 const MH_UNRESOLVED =
@@ -949,6 +963,18 @@ const FROM_DEC_2025 = 'from 16 Dec 2025 (Gujarat Act 1 of 2026)';
 const HOURS_FINDINGS: Finding[] = [
   ok(HOURS_CODE, 'daily_hours', [at(OSH_CODE, 's.25(1)(a)')]),
   ok(HOURS_CODE, 'overtime_multiplier', [at(OSH_CODE, 's.27')]),
+  ok(
+    WORKER_PROTECTION,
+    'supervisory_wage_threshold',
+    [at(OSH_CODE_DGFASLI, 's.2(1)(zzl)(iv)')],
+    'The Act allows the central government to notify another amount; to confirm whether it has.',
+  ),
+  ok(
+    WORKER_PROTECTION,
+    'rest_day_following_months',
+    [at(OSH_CODE_DGFASLI, 's.26(3)')],
+    'The Central Rules, 2026 (r.68, read in summary only) add a limit of two a week and a notice; to confirm.',
+  ),
   unsettled(HOURS_CODE, 'weekly_hours', [at(OSH_RULES, 'r.69(1)(b)')], CENTRAL_RULE),
   unsettled(HOURS_CODE, 'overtime_day_divisor', [at(OSH_RULES, 'r.69(3)')], CENTRAL_RULE),
   unsettled(
