@@ -1708,11 +1708,14 @@ describe.skipIf(!gate.available)('company muster, late arrivals, correction wind
       const bala = sheet.people.find((p) => p.personId === fx.persons.bala)!;
       expect(bala.lastDay).toBe('2026-11-11');
       expect(bala.days[sheet.dates.indexOf('2026-11-12')]).toBeNull();
-      // Only the late arrivals' half day is used; the day after leaving shows as an other change.
-      expect(bala.taken['CL']).toBe(500);
-      expect(bala.other['CL']).toBe(-1000);
+      // Used: the two late half days dated in this cycle (September's arrivals, and July's, which an
+      // earlier test also gave back the same day). Other changes: the day after leaving, less that
+      // half day given back.
+      expect(bala.taken['CL']).toBe(1000);
+      expect(bala.other['CL']).toBe(-500);
       addsUp(sheet);
-      usedIsShown(sheet, { [fx.persons.bala]: { CL: 500 } });
+      // The lead's August deduction was approved on the same day, so it is in this cycle too.
+      usedIsShown(sheet, { [fx.persons.bala]: { CL: 1000 }, [fx.persons.lead]: { CL: 500 } });
       // And the sheet itself says why, so that HR acts on it.
       const view = await as(hr, async (s) =>
         previewMuster(
