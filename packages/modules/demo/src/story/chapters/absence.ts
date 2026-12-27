@@ -243,7 +243,8 @@ async function story(ctx: StoryContext, tally: Tally): Promise<void> {
 
 export const absenceChapter: Chapter = {
   key: 'absence',
-  statementBudget: 250,
+  // 256 counted on GitHub once owed months read the service chain and the brought-in figures.
+  statementBudget: 290,
   dependsOn: ['people', 'time'],
   order: ['absence cases opened', 'absence notices delivered'],
   async run(ctx, tally) {
