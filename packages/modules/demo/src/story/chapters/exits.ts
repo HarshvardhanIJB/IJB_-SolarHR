@@ -876,7 +876,7 @@ async function computeLeaverDrafts(ctx: StoryContext, tally: Tally) {
 
 export const exitsLateChapter: Chapter = {
   key: 'exitsLate',
-  statementBudget: 240,
+  statementBudget: 630,
   dependsOn: ['exits', 'pay'],
   order: ['settlements computed again', 'late recoveries recorded'],
   async run(ctx, tally) {
