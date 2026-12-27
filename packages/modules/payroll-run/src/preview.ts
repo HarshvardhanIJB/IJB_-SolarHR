@@ -87,6 +87,8 @@ export interface PersonPayPreview {
   sources: RowExtras['sources'];
   /** Keyed hash of everything the input was built from (no amounts): equal hash, equal input. */
   signature: string;
+  /** The signature without the declared tax set-up. */
+  openSignature?: string;
   policyVersionIds: string[];
   /**
    * The caller may not read this person's tax declaration: the pay is worked on the default regime
@@ -316,7 +318,7 @@ export async function previewPersonPay(
       oneOffEarnings: [...built.oneOffEarnings, ...priced.map((x) => x.earning)],
     };
   }
-  const signature = keyedHash(s.actor.orgId, {
+  const facts = {
     comp: { scope: comp.scope, salary: comp.salary, statutory: comp.statutory },
     member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
     attendance: {
@@ -334,7 +336,10 @@ export async function previewPersonPay(
     ...(leftOut.length > 0 ? { leftOut } : {}),
     tax,
     policy: env.policy.versionIds,
-  });
+  };
+  const signature = keyedHash(s.actor.orgId, facts);
+  // Without the declared tax set-up, which not everyone who checks a figure may read.
+  const openSignature = keyedHash(s.actor.orgId, { ...facts, tax: undefined });
   return {
     input: built,
     problems: [],
@@ -347,6 +352,7 @@ export async function previewPersonPay(
     },
     sources: outside ? oneOffs.sources.filter((x) => !isRecurringSource(x.key)) : oneOffs.sources,
     signature,
+    openSignature,
     policyVersionIds: [...env.policy.versionIds],
     ...(leftOut.length > 0 ? { leftOut } : {}),
     ...(withheld ? { declarationWithheld: true as const } : {}),

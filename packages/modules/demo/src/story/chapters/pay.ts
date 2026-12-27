@@ -654,7 +654,8 @@ async function advance(
 
 export const payChapter: Chapter = {
   key: 'pay',
-  statementBudget: 13_710,
+  // 13,810 once final settlements are gathered again at verify and approve (stale figures refused).
+  statementBudget: 15_200,
   dependsOn: ['people', 'time'],
   order: ['runs paid', 'runs locked', 'runs made', 'runs kept'],
   run: payMonths,

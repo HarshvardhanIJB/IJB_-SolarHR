@@ -59,6 +59,18 @@ describe('settlement stages', () => {
     ]);
     expect(staleReasons(null, fp)).toEqual([]);
   });
+  it('compares pay without the declared tax set-up only for who may not read it', () => {
+    const base = { v: 1 as const, leave: 'b', policy: 'c', held: 'd', bonus: 'e' };
+    const stored = { ...base, pay: 'a', payOpen: 'o' };
+    const unread = { ...base, pay: 'x', payOpen: 'o', declarationUnread: true };
+    expect(staleReasons(stored, unread)).toEqual([]);
+    expect(staleReasons(stored, { ...unread, payOpen: 'p' })).toEqual(['pay_changed']);
+    expect(staleReasons(stored, { ...unread, declarationUnread: undefined })).toEqual([
+      'pay_changed',
+    ]);
+    // Figures from before the second hash existed: refused, and recomputed once.
+    expect(staleReasons({ ...base, pay: 'a' }, unread)).toEqual(['pay_changed']);
+  });
   it('says of every stale reason whether it stops verification and approval', () => {
     // All of them, so a new one is a decision made here and not a default.
     expect(STALE_STOPS_APPROVAL).toEqual({

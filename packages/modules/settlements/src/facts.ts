@@ -563,7 +563,8 @@ export async function gatherFacts(
   const t = trustedSession(s);
   // Computing: every row this compute may take or give up, locked at once in id order.
   if (options.claim) await lockForSettlement(t, { settlementId: row.id, personId: row.personId });
-  const blocked = problems.length > 0;
+  // A read for a checker who may not open the declaration still sees the claims as they stand.
+  const blocked = problems.some((p) => options.claim || p !== 'DECLARATION_WITHHELD');
   const due = blocked
     ? []
     : await lockDueRows(t, { personIds: [row.personId], lock: !!options.claim });
@@ -676,6 +677,18 @@ export async function gatherFacts(
       ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
       ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.days, o.unknown]) } : {}),
     }),
+    // The same without the declared tax set-up, for a checker who may not read it.
+    payOpen: keyedHash(orgId, {
+      preview: preview.openSignature ?? preview.signature,
+      problems: problems.filter(
+        (p) => p !== 'ASSET_RECOVERY_TWICE' && p !== 'DECLARATION_WITHHELD',
+      ),
+      serviceFrom,
+      gratuityPaid,
+      ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
+      ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.days, o.unknown]) } : {}),
+    }),
+    ...(preview.declarationWithheld ? { declarationUnread: true } : {}),
     leave: keyedHash(orgId, leave),
     policy: keyedHash(orgId, {
       policy: policy.versionIds,

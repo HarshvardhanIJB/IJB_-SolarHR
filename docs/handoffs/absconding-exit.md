@@ -13,6 +13,9 @@ Ravi earns ₹30,000, works 1–10 November 2026, then stops; 30 days' notice; o
   Sent from his own sign-in on 16 November for 16 December instead, only days attended or on leave are notice: never coming, he loses the pay and the ₹30,000 too. The settlement counts again the days that were to come at approval; its approver recovers or waives the extra.
 - **Abandoned:** as resigned by default. If the pack waives notice: days worked: he owes back ₹3,000; left out: he is paid ₹10,000. Both come to ₹10,000.
 
+## Known limits
+- A verifier or approver may not read a tax declaration, so their stale check (every settlement) leaves the declared tax set-up out: a declaration or earlier-employer figure changed between send and approval is caught only at send. Older figures of a person with a declaration are refused once: send back, recompute.
+
 ## Open
 - **Owner's lawyer** (default): (1) notices enough, or a domestic enquiry? (2) gratuity on abandonment (paid); (3) settlement deadline (employer-ended, from approval); (4) may worked days be held or left out, how long? (5) reply time (from posting); (6) notice on abandonment (as resignation).
 
