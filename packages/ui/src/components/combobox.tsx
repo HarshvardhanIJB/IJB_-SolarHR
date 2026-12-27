@@ -116,12 +116,24 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
             data-invalid={field?.invalid ?? false}
             className={cn(controlClass, ring, 'relative', className)}
           >
-            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+            {/* A disabled field is exempt from the contrast rule, as its button was: the chips say so. */}
+            <span
+              aria-disabled={isDisabled || undefined}
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
+            >
               {empty}
               {selectedOptions.map((o, i) => (
                 <span
                   key={o.value}
-                  className="pointer-events-none relative z-10 inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
+                  onClick={(e) => {
+                    // The label and the padding of a chip open the list like the rest of the field.
+                    if (
+                      e.target === e.currentTarget ||
+                      (e.target as HTMLElement).id.startsWith(chipId)
+                    )
+                      trigger.current?.click();
+                  }}
+                  className="relative z-10 inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
                 >
                   <span id={`${chipId}-${i}`}>{o.label}</span>
                   {/* Not a tab stop. Keys remove picks from the open list: Enter on a picked
@@ -138,7 +150,7 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
                       if (e.detail === 0) trigger.current?.focus();
                       toggle(o.value);
                     }}
-                    className="pointer-events-auto grid size-4 place-items-center rounded-full text-text-2 hover:bg-hover"
+                    className="grid size-4 place-items-center rounded-full text-text-2 hover:bg-hover"
                   >
                     <X aria-hidden="true" className="size-3" />
                   </button>
