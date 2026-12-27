@@ -7,6 +7,7 @@ import {
   type Executor,
 } from '@solarhr/db';
 import {
+  AccessDeniedError,
   ConflictError,
   defineApprovalEntity,
   NotFoundError,
@@ -167,11 +168,11 @@ export async function getOvertimeClass(
       and(eq(personOvertimeClasses.orgId, orgId), eq(personOvertimeClasses.personId, personId)),
     )
     .orderBy(desc(personOvertimeClasses.createdAt));
-  // Not covered by the grant that manages employment: the person is read, not proposed for.
+  // No grant that manages employment, or none covering this person: read, not proposed for.
   const mayPropose = await personFor(s, personId, p['people.employment.manage']).then(
     () => true,
     (error: unknown) => {
-      if (error instanceof NotFoundError) return false;
+      if (error instanceof NotFoundError || error instanceof AccessDeniedError) return false;
       throw error;
     },
   );

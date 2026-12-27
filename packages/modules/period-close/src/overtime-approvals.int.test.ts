@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
 import {
+  approvalAssignments,
   approvalRequests,
   attendanceDutyRequests,
   attendanceHolidayClaims,
@@ -488,8 +489,21 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
     const asked = await ask('bala', '2026-09-27', 'overtime', at('2026-10-26', '09:00'));
     expect(asked.late).toBe(true);
     await approve(both, asked.id, at('2026-10-26', '10:00'));
+    // The HR step is waiting, with HR administrators on it and not the one who already said yes.
+    const request = await approvalOf(asked.id);
+    const assigned = await t.client.db
+      .select({ approverId: approvalAssignments.approverId })
+      .from(approvalAssignments)
+      .where(
+        and(
+          eq(approvalAssignments.requestId, request.id),
+          eq(approvalAssignments.status, 'pending'),
+        ),
+      );
+    expect(assigned.map((x) => x.approverId)).toContain(hr.userId);
+    expect(assigned.map((x) => x.approverId)).not.toContain(lead.userId);
     await expect(approve(both, asked.id, at('2026-10-26', '10:05'))).rejects.toThrow(
-      'errors.approvals.alreadyApproved',
+      'errors.approvals.notAnApprover',
     );
     expect((await requestRow(asked.id)).status).toBe('pending');
   });
