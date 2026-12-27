@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
-import { orgs, ruleFieldProvenance, ruleVersions } from '@solarhr/db';
+import { orgs, roleAssignments, roles, ruleFieldProvenance, ruleVersions } from '@solarhr/db';
 import { createTestDatabase } from '@solarhr/db/testing';
 import {
   AccessDeniedError,
@@ -34,6 +34,7 @@ import {
   payrollBlockers,
   recordPin,
   reopenField,
+  type RuleRefusedError,
   ruleRepository,
   saveDraft,
   seedStatutoryRules,
@@ -45,6 +46,7 @@ import {
   uploadTableDraft,
   verifyField,
   whatChangedSince,
+  withdrawDraft,
   type VersionSummary,
 } from './index';
 
@@ -227,9 +229,9 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
     expect(lwfNow.find((b) => b.packKey === 'lwf')!.status).toBe('unverified');
   });
 
-  it('nobody verifies a value they entered, or a version they created or moved', async () => {
+  it('nobody who ever saved a version approves or verifies it, whoever saved after them', async () => {
     const lwf = await inForce('lwf', GJ, '2026-06-15');
-    // A enters a value, B moves the version.
+    // A enters a value, B moves the version, A saves last.
     const draft = await as('hradmin', (s) =>
       createDraft(s, {
         mode: 'new_effective',
@@ -243,35 +245,62 @@ describe.skipIf(!gate.available)('rules studio (database)', () => {
     );
     const moved = await as('admin', (s) => saveDraft(s, draft.id, { effectiveFrom: '2029-05-01' }));
     expect(moved.ok).toBe(true);
-    // A saves last, so the version's columns no longer name B: the audit trail still does.
     await as('hradmin', (s) => saveDraft(s, draft.id, { changeNote: 'Test, moved' }));
     await as('hradmin', (s) => submitDraft(s, draft.id));
-    await decide(draft.id, 'admin');
 
-    const version = await as('admin', (s) => getVersionDetail(s, draft.id));
-    // The move kept the value's author.
-    expect(version.fields.find((f) => f.field === 'employee_amount')!.enteredByName).toBe(
-      'Kavita Demo-Rao',
-    );
-    const code = async (who: string, field: string) =>
-      (
-        (await as(who, (s) =>
-          errorOf(verifyField(s, { versionId: draft.id, field, note: 'checked' })),
-        )) as AccessDeniedError | undefined
-      )?.code;
-    expect(await code('hradmin', 'employee_amount')).toBe('errors.rules.cannotVerifyOwn');
-    expect(await code('admin', 'employee_amount')).toBe('errors.rules.cannotVerifyOwnVersion');
-    expect(await code('hradmin', 'applies')).toBe('errors.rules.cannotVerifyOwnVersion');
-    expect(await code('admin', 'applies')).toBe('errors.rules.cannotVerifyOwnVersion');
+    // B saved it once, so cannot decide it, though the version's columns no longer name them.
+    const pending = await as('admin', (s) => getVersionDetail(s, draft.id));
+    const refused = await as('admin', (s) => errorOf(approveRequest(s, pending.request!.id)));
+    expect((refused as RuleRefusedError).code).toBe('errors.rules.approverIsMaker');
 
-    // A third person with the same rights, who touched neither.
-    const third = { ...(await t.actor('hradmin')), userId: t.userId('director') };
-    const queue = await withScope(t.client.db, third, (s) => signoffQueue(s, draft.id));
-    expect(queue.queue.every((f) => f.canVerify)).toBe(true);
-    const done = await withScope(t.client.db, third, (s) =>
-      verifyField(s, { versionId: draft.id, field: 'employee_amount', note: 'checked' }),
-    );
-    expect(done.field.verification).toBe('verified');
+    // A third person: the director, an HR administrator for the length of this test.
+    await as('hradmin', (s) => withdrawDraft(s, draft.id));
+    const [role] = await t.client.db
+      .select({ id: roles.id })
+      .from(roles)
+      .where(and(eq(roles.orgId, t.orgId), eq(roles.key, 'hr_admin')));
+    const [granted] = await t.client.db
+      .insert(roleAssignments)
+      .values({
+        orgId: t.orgId,
+        userId: t.userId('director'),
+        roleId: role!.id,
+        scopeType: 'all',
+        effectiveFrom: '2020-01-01',
+      })
+      .returning({ id: roleAssignments.id });
+    try {
+      await as('hradmin', (s) => submitDraft(s, draft.id));
+      await decide(draft.id, 'director');
+
+      const version = await as('admin', (s) => getVersionDetail(s, draft.id));
+      expect(version.status).toBe('approved');
+      // The move kept the value's author.
+      expect(version.fields.find((f) => f.field === 'employee_amount')!.enteredByName).toBe(
+        'Kavita Demo-Rao',
+      );
+      const verify = (field: string) => (s: ScopedSession) =>
+        verifyField(s, { versionId: draft.id, field, note: 'checked' });
+      const code = async (who: string, field: string) =>
+        ((await as(who, (s) => errorOf(verify(field)(s)))) as AccessDeniedError | undefined)?.code;
+      expect(await code('hradmin', 'employee_amount')).toBe('errors.rules.cannotVerifyOwn');
+      expect(await code('admin', 'employee_amount')).toBe('errors.rules.cannotVerifyOwnVersion');
+      expect(await code('hradmin', 'applies')).toBe('errors.rules.cannotVerifyOwnVersion');
+      expect(await code('admin', 'applies')).toBe('errors.rules.cannotVerifyOwnVersion');
+      // The system is nobody's second person.
+      const system = await withScope(t.client.db, systemActor(t.orgId), (s) =>
+        errorOf(verify('applies')(s)),
+      );
+      expect((system as AccessDeniedError).code).toBe('errors.rules.verifyNeedsPerson');
+
+      // The director approved it and saved nothing, so may verify it.
+      const queue = await as('director', (s) => signoffQueue(s, draft.id));
+      expect(queue.queue.every((f) => f.canVerify)).toBe(true);
+      const done = await as('director', verify('employee_amount'));
+      expect(done.field.verification).toBe('verified');
+    } finally {
+      await t.client.db.delete(roleAssignments).where(eq(roleAssignments.id, granted!.id));
+    }
   });
 
   it('takes back the confirmation a verification gave when it is withdrawn', async () => {
