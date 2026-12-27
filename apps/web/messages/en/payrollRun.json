@@ -268,8 +268,8 @@
         "text": "Someone else approves or refuses the choice on the absence case before this run goes on."
       },
       "absence_owed": {
-        "title": "Back from an absence: days still unpaid",
-        "text": "These people were left out of a month's run and have since returned. Pay the month in a supplementary run."
+        "title": "After an absence: months still unpaid",
+        "text": "These people were left out of a month's run while away. Pay each month by a supplementary run of it. That run takes in everyone not paid for the month, so leave the others out by hand."
       },
       "absence_days_undecided": {
         "title": "Absent days not yet recorded",
