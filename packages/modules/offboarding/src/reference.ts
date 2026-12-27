@@ -110,7 +110,7 @@ const NOTICES = {
     body: `
 <p class="subject">Final notice about your absence (notice {{noticeNumber}})</p>
 <p>Dear {{employeeName}} ({{employeeCode}}),</p>
-<p>You have been absent since <strong>{{absentFrom}}</strong> and we have written to you before ({{earlierNotices}}).</p>
+<p>You have been absent since <strong>{{absentFrom}}</strong> without leave. Earlier notices: {{earlierNotices}}.</p>
 <p>Please report to work, or write to us with your reason, within <strong>{{replyDays}} days</strong> of the day this notice is posted or handed to you. If we do not hear from you, the company may treat you as having left the service without notice and end your employment from the last day you attended, <strong>{{lastAttendedOn}}</strong>. Your dues will be settled as company policy and the law require.</p>
 <p>For the company, Human Resources</p>`,
   },
