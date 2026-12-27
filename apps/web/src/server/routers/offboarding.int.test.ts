@@ -314,14 +314,15 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
       [t.orgId, personId, today],
     );
     real.noticeId = await insert(
-      `insert into absence_notices (org_id, case_id, person_id, step, template)
-       values ($1, $2, $3, 1, 'final')`,
-      [t.orgId, real.absenceId, personId],
+      `insert into absence_notices (org_id, case_id, person_id, step, template, made_on)
+       values ($1, $2, $3, 1, 'final', $4)`,
+      [t.orgId, real.absenceId, personId, today],
     );
     real.dispatchId = await insert(
       `insert into absence_dispatches
-         (org_id, case_id, notice_id, person_id, channel, sent_on, address_enc)
-       values ($1, $2, $3, $4, 'registered_post', $5, 'x')`,
+         (org_id, case_id, notice_id, person_id, channel, sent_on, address_enc,
+          tracking_number, proof_document_id)
+       values ($1, $2, $3, $4, 'registered_post', $5, 'x', 'RX1', gen_random_uuid())`,
       [t.orgId, real.absenceId, real.noticeId, personId, today],
     );
     real.choiceId = await insert(

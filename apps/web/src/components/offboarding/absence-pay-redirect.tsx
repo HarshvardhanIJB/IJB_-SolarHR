@@ -12,7 +12,7 @@ export function AbsencePayRedirect({ choiceId }: { choiceId: string }) {
   const router = useRouter();
   const errorText = useExitError();
   const query = trpc.offboarding.absence.caseOfPay.useQuery({ choiceId }, { retry: false });
-  const caseId = query.data?.caseId;
+  const caseId = query.data;
   useEffect(() => {
     if (caseId) router.replace(`/staff/people/exits/absence/${caseId}`);
   }, [caseId, router]);
