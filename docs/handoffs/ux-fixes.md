@@ -18,3 +18,5 @@ Pictures to regenerate with the owner (23 tests differ; from local runs, not upd
 Some may come from main's attendance changes, not from this branch.
 
 Left open: unsaved-changes guard exists in `packages/ui` but no screen uses it yet; table rows as links need a `DataTable` `rowHref`; the portal's sign-out skips the guard; a server-side version check on verify/approve; the org skip-link cause was not found by reading (the shell now resets the Tab start on every palette, shortcut or shell-link page change, and the spec passes).
+
+Harness: the `real` browser group runs on `next dev`, so the first arrival at /staff after a sign-in compiles the whole staff layout and can exceed the default 15 s on a loaded runner (one `goals real` failure on be4a8e10 read like that). `e2e/auth/flows.ts` now gives the three first-navigation URL checks 90 s (assertions unchanged, nothing else loosened). The group stays exposed to cold compiles as the app grows: a point for the CI session's built-app work.
