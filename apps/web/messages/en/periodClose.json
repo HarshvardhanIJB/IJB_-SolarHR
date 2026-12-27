@@ -239,13 +239,17 @@
         "title": "Joined or left inside the period",
         "text": "For information. Payable days count only the days employed."
       },
-      "overtime_no_policy": {
-        "title": "Approved overtime with no policy for the grade",
-        "text": "Eligible people whose approved hours counted nothing. Add the overtime policy for the grade and work overtime out again."
-      },
       "duty_waiting": {
         "title": "Extra-work requests not yet decided",
-        "text": "They cannot be approved once the month is closed. Each must be approved or turned down first; one that was sent back is asked again or withdrawn by the person."
+        "text": "They cannot be approved once the month is closed. Each must be approved or turned down first; HR can close one that was sent back, on the Extra work page."
+      },
+      "claim_missing": {
+        "title": "Approved off-day work with no comp off claim",
+        "text": "The claim could not be raised, and would be lost once the month is used. Check the holiday-work approval route and the person’s sign-in."
+      },
+      "approved_uncounted": {
+        "title": "Approved extra work that gave nothing",
+        "text": "For you to check before closing."
       }
     },
     "itemKind": {
@@ -256,7 +260,17 @@
       "holiday_work": "Holiday work waiting",
       "missing_punch": "Punch missing",
       "joined": "Joined",
-      "left": "Left"
+      "left": "Left",
+      "duty_pending": "Waiting",
+      "duty_sent_back": "Sent back",
+      "one_approver": "Approved by one person only, and it was late",
+      "no_claim": "No holiday-work claim could be raised",
+      "not_worked": "No work recorded that day",
+      "not_worked_over": "Not worked over the shift",
+      "below_minimum": "Under the grade’s minimum",
+      "not_payable": "The grade’s policy gives nothing for it",
+      "no_policy": "No policy for the grade",
+      "exempt": "Exempt: overtime is not counted"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",
@@ -432,8 +446,17 @@
       "sendBackTitle": "Send this overtime back?",
       "sendBackBody": "Say what should be checked."
     },
-    "noPolicyTitle": "Approved overtime that counted nothing",
-    "noPolicyText": "Eligible, approved, and no overtime policy for the grade: {names}. Add the policy, then work overtime out again."
+    "uncountedTitle": "Approved extra work that gave nothing",
+    "uncounted": {
+      "one_approver": "Approved by one person only, and it was late",
+      "no_claim": "No holiday-work claim could be raised",
+      "not_worked": "No work recorded that day",
+      "not_worked_over": "Not worked over the shift",
+      "below_minimum": "Under the grade’s minimum",
+      "not_payable": "The grade’s policy gives nothing for it",
+      "no_policy": "No policy for the grade",
+      "exempt": "Exempt: overtime is not counted"
+    }
   },
   "closedMark": {
     "label": "Closed"

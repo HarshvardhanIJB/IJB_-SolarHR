@@ -147,7 +147,7 @@ export function OvertimeSettingPage() {
             {mayCheckExemptions(can) ? (
               <Link
                 href="/staff/people/overtime-check"
-                className="text-callout text-accent underline"
+                className="text-callout text-accent-ink underline underline-offset-4"
               >
                 {t('openCheck')}
               </Link>

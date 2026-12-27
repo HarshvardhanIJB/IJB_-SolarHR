@@ -47,6 +47,8 @@ import {
   MAX_LOCATION_RETENTION_DAYS,
   PRESENCE_KINDS,
   REGULARISATION_KINDS,
+  closeSentBackDuty,
+  sentBackDutyRequests,
   ROSTER_TARGETS,
   dutyRequestSchema,
   myDutyRequests,
@@ -399,6 +401,15 @@ const duty = router({
   minimum: punchProcedure
     .input(z.object({ date: z.iso.date() }))
     .query(({ ctx, input }) => ctx.scope((s) => myOvertimeMinimum(s, input))),
+  /** Sent-back requests HR may close, and closing one with its reason. */
+  sentBack: permissionProcedure('attendance.duty.close').query(({ ctx }) =>
+    ctx.scope((s) => sentBackDutyRequests(s)),
+  ),
+  closeSentBack: permissionProcedure('attendance.duty.close')
+    .input(z.object({ id: z.uuid(), reason: z.string().trim().min(3).max(500) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => closeSentBackDuty(s, input, { now: serverNow() })),
+    ),
   mine: punchProcedure.query(({ ctx }) => ctx.scope((s) => myDutyRequests(s))),
   request: punchProcedure
     .input(dutyRequestSchema)

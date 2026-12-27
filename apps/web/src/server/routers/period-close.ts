@@ -11,7 +11,7 @@ import {
   listOvertime,
   myTeam,
   overtimeStatus,
-  overtimeWithoutPolicy,
+  overtimeUncounted,
   payableDays,
   periodCloseToday,
   periodEntities,
@@ -189,12 +189,10 @@ const overtime = router({
         .default({}),
     )
     .query(({ ctx, input }) => ctx.scope((s) => listOvertime(s, input))),
-  /** Approved work of eligible people that counted nothing: their grade has no overtime policy. */
-  withoutPolicy: permissionProcedure('period.overtime.compute')
+  /** Approved extra work for days now past that gave nothing, with why. */
+  uncounted: permissionProcedure('period.overtime.compute')
     .input(z.object({ periodId: id }))
-    .query(({ ctx, input }) =>
-      ctx.scope((s) => overtimeWithoutPolicy(s, input, { now: serverNow() })),
-    ),
+    .query(({ ctx, input }) => ctx.scope((s) => overtimeUncounted(s, input, { now: serverNow() }))),
   status: overtimeRead
     .input(z.object({ periodId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => overtimeStatus(s, input))),

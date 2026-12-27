@@ -56,7 +56,7 @@ export {
   computePeriodOvertime,
   listOvertime,
   overtimeStatus,
-  overtimeWithoutPolicy,
+  overtimeUncounted,
   myOvertimeMinimum,
   type OvertimeRow,
   type OvertimeRunSummary,

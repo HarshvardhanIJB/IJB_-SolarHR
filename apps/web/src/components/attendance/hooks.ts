@@ -63,6 +63,7 @@ export function useAccess() {
     return {
       ready: me.isSuccess,
       punch: has('attendance.punch.self'),
+      dutyClose: has('attendance.duty.close'),
       record: has('attendance.record.read'),
       team: wide('attendance.record.read'),
       regularisations: has('attendance.regularisation.read'),

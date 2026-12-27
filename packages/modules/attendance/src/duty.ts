@@ -15,9 +15,12 @@ import {
   businessDate,
   ConflictError,
   defineApprovalEntity,
+  NotFoundError,
   submitForApproval,
   ValidationError,
   withdrawRequest,
+  withdrawRequestAsSystem,
+  notify,
   type ApprovalOutcomeContext,
   type ScopedSession,
 } from '@solarhr/core';
@@ -27,7 +30,8 @@ import { personCondition } from '@solarhr/module-people';
 import { AUDIT, DUTY_REQUEST_ENTITY } from './constants';
 import { attendancePermissions as p } from './permissions';
 import { now as clockNow } from './clock';
-import { loadDirectory, recomputeDays } from './compute';
+import { loadDirectory, recomputeDays, trustedSession } from './compute';
+import { attendanceEvents } from './events';
 import { ownPerson } from './person';
 import { dutyWasApproved, isPeriodLocked } from './seams';
 
@@ -502,7 +506,7 @@ async function settle(
     .update(attendanceDutyRequests)
     .set({
       status,
-      // When the approver decided, which is what "approved before the work" is judged by.
+      // When the approver decided, for the record.
       ...(status === 'sent_back' ? {} : { decidedAt: c.request.decidedAt ?? clockNow() }),
       updatedBy: c.session.actor.userId,
     })
@@ -510,8 +514,114 @@ async function settle(
       and(
         eq(attendanceDutyRequests.orgId, c.session.actor.orgId),
         eq(attendanceDutyRequests.id, c.request.entityId),
+        // One HR has closed as turned down stays so when its approval is closed with it.
+        inArray(attendanceDutyRequests.status, ['pending', 'sent_back']),
       ),
     );
+}
+
+/** A sent-back request HR may close: nobody but its maker could otherwise clear it. */
+export interface SentBackDutyRequest {
+  id: string;
+  name: string;
+  workDate: string;
+  kind: DutyKind;
+  reason: string;
+}
+
+/** Sent-back requests in the reader's scope. Needs `attendance.duty.close`. */
+export async function sentBackDutyRequests(s: ScopedSession): Promise<SentBackDutyRequest[]> {
+  const inScope = await personCondition(s, p['attendance.duty.close']);
+  const rows = await s.tx
+    .select({
+      id: attendanceDutyRequests.id,
+      name: people.fullName,
+      workDate: attendanceDutyRequests.workDate,
+      kind: attendanceDutyRequests.kind,
+      reason: attendanceDutyRequests.reason,
+    })
+    .from(attendanceDutyRequests)
+    .innerJoin(people, eq(people.id, attendanceDutyRequests.personId))
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, s.actor.orgId),
+        eq(attendanceDutyRequests.status, 'sent_back'),
+        inScope,
+      ),
+    )
+    .orderBy(asc(attendanceDutyRequests.workDate), asc(people.fullName));
+  return rows.map((r) => ({ ...r, kind: r.kind as DutyKind }));
+}
+
+/**
+ * HR closes a sent-back request as turned down, saying why: the request no longer holds the month's
+ * close, its approval is closed as HR's doing, the trail keeps the reason and the person is told.
+ * Never one's own. Needs `attendance.duty.close` for the person.
+ */
+export async function closeSentBackDuty(
+  s: ScopedSession,
+  input: { id: string; reason: string },
+  options: { now?: Date } = {},
+): Promise<void> {
+  const inScope = await personCondition(s, p['attendance.duty.close']);
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 500)
+    throw new ValidationError('errors.attendance.closeReason');
+  const orgId = s.actor.orgId;
+  const [found] = await s.tx
+    .select({ request: attendanceDutyRequests, userId: people.userId })
+    .from(attendanceDutyRequests)
+    .innerJoin(people, eq(people.id, attendanceDutyRequests.personId))
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, orgId),
+        eq(attendanceDutyRequests.id, input.id),
+        inScope,
+      ),
+    );
+  if (!found) throw new NotFoundError();
+  const row = found.request;
+  if (!s.actor.userId || found.userId === s.actor.userId || row.createdBy === s.actor.userId)
+    throw new AccessDeniedError();
+  if (row.status !== 'sent_back') throw new ConflictError('errors.attendance.dutyNotSentBack');
+  const at = options.now ?? clockNow();
+  const system = trustedSession(s);
+  await system.tx
+    .update(attendanceDutyRequests)
+    .set({ status: 'rejected', decidedAt: at, updatedBy: s.actor.userId })
+    .where(eq(attendanceDutyRequests.id, row.id));
+  const [approval] = await s.tx
+    .select({ id: approvalRequests.id })
+    .from(approvalRequests)
+    .where(
+      and(
+        eq(approvalRequests.orgId, orgId),
+        eq(approvalRequests.entityType, DUTY_REQUEST_ENTITY),
+        eq(approvalRequests.entityId, row.id),
+      ),
+    );
+  if (approval)
+    await withdrawRequestAsSystem(
+      system,
+      approval.id,
+      { comment: reason, causedBy: { entityType: AUDIT.duty, entityId: row.id }, closedBy: 'hr' },
+      { now: at },
+    );
+  await s.audit({
+    action: 'attendance.duty.close_sent_back',
+    entityType: AUDIT.duty,
+    entityId: row.id,
+    before: { status: 'sent_back' },
+    after: { status: 'rejected', reason },
+    metadata: { personId: row.personId },
+  });
+  if (row.createdBy)
+    await notify(system, {
+      event: attendanceEvents.dutyClosed,
+      recipients: [row.createdBy],
+      vars: { date: row.workDate, reason },
+      link: { path: '/staff/attendance/extra-work' },
+    });
 }
 
 /**
@@ -549,6 +659,8 @@ export function registerDutyApproval(): void {
     entityType: DUTY_REQUEST_ENTITY,
     subject: 'person',
     readPermission: p['attendance.holiday_work.read'],
+    // HR closes a sent-back one through `closeSentBackDuty`.
+    systemWithdrawable: true,
     beforeApprove: beforeDutyApproval,
     onApproved: onDutyApproved,
     // Sent again after it was sent back: it is waiting once more.

@@ -52,7 +52,7 @@ import {
   unapprovedWork,
 } from './index';
 import { registerPeriodCloseLock } from './lock';
-import { approvedWithoutPolicy } from './overtime';
+import { approvedUncounted } from './overtime';
 import { periodRow } from './periods';
 import { buildSnapshotFigures } from './snapshot';
 import { loadPeriodState } from './state';
@@ -416,13 +416,16 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
       gradeCode: 'L7',
     } as DailyRecord;
     const found = await as(hr, (s) =>
-      approvedWithoutPolicy(
+      approvedUncounted(
         trustedSession(s),
         { fromDate: '2026-02-26', toDate: '2026-03-25' },
         new Map([[fx.persons.asha, [record]]]),
+        '2026-10-28',
       ),
     );
-    expect(found).toEqual([{ personId: fx.persons.asha, date: '2026-03-10' }]);
+    expect(found).toEqual([
+      { personId: fx.persons.asha, date: '2026-03-10', kind: 'overtime', reason: 'no_policy' },
+    ]);
   });
 
   it('counts a punch before half past five in the morning on the first day asked about', async () => {

@@ -20,6 +20,8 @@ export const attendancePermissions = definePermissions({
   'attendance.location.view':
     'See where people punched and checked in, in scope (every view of someone else is audited)',
   'attendance.selfie.view': 'View punch selfies in scope (every view is audited)',
+  'attendance.duty.close':
+    'Close an extra-work request that was sent back and not asked again, in scope',
   'attendance.record.recompute': 'Recompute attendance days after an input changed',
   'attendance.policy.read': 'View the attendance policy by grade',
   'attendance.code.manage': 'Set the codes and names that attendance days are shown with',

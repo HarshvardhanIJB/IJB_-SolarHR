@@ -126,6 +126,7 @@ export function ExtraWorkPage() {
           </form>
         </Card>
       )}
+      {access.dutyClose && <SentBack />}
       {clock.failed && <LoadError query={clock} title={errorText(clock.error)} />}
       {unapproved.isLoadingError && (
         <LoadError query={unapproved} title={errorText(unapproved.error)} />
@@ -203,5 +204,59 @@ function RequestState({
     <Badge tone={request.status === 'approved' ? 'positive' : 'neutral'}>
       {t(`status.${request.status as 'pending'}`)}
     </Badge>
+  );
+}
+
+/** For HR: requests sent back and never asked again, each closed with its reason. */
+function SentBack() {
+  const t = useTranslations('attendance.extraWork');
+  const locale = useLocale();
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const list = trpc.attendance.duty.sentBack.useQuery(undefined, { retry: false });
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const close = trpc.attendance.duty.closeSentBack.useMutation({
+    onSuccess: () => {
+      toast({ title: t('closed'), tone: 'positive' });
+      void utils.attendance.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  if (list.isError) return <LoadError query={list} title={errorText(list.error)} />;
+  if (!list.data || list.data.length === 0) return null;
+  return (
+    <Card className="mt-6">
+      <CardHeader title={t('sentBackTitle')} subtitle={t('sentBackNote')} />
+      <ul className="flex flex-col divide-y divide-border" data-testid="sent-back">
+        {list.data.map((request) => {
+          const reason = reasons[request.id] ?? '';
+          return (
+            <li key={request.id} className="flex flex-col gap-2 py-3">
+              <span className="block text-body">{request.name}</span>
+              <span className="block text-callout text-text-2">
+                {formatDay(request.workDate, locale)} · {t(request.kind)} · {request.reason}
+              </span>
+              <Field label={t('closeReason')}>
+                <Input
+                  aria-label={t('closeReason')}
+                  value={reason}
+                  maxLength={500}
+                  onChange={(e) => setReasons({ ...reasons, [request.id]: e.target.value })}
+                />
+              </Field>
+              <div>
+                <Button
+                  disabled={reason.trim().length < 3}
+                  loading={close.isPending}
+                  onClick={() => close.mutate({ id: request.id, reason: reason.trim() })}
+                >
+                  {t('closeRequest')}
+                </Button>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
   );
 }

@@ -35,6 +35,9 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     }),
   'attendance.me.checkIn': (c) =>
     c.attendance.me.checkIn({ idempotencyKey: 'router-check-1', place: 'Router test' }),
+  'attendance.duty.sentBack': (c) => c.attendance.duty.sentBack(),
+  'attendance.duty.closeSentBack': (c) =>
+    c.attendance.duty.closeSentBack({ id: ID, reason: 'Router test reason' }),
   'attendance.duty.mine': (c) => c.attendance.duty.mine(),
   'attendance.duty.minimum': (c) => c.attendance.duty.minimum({ date: DAY }),
   'attendance.duty.request': (c) =>
@@ -210,6 +213,8 @@ describe.skipIf(!gate.available)('attendance router permissions (database)', () 
       'attendance.claims.export',
       'attendance.recompute.run',
       'attendance.selfie.view',
+      'attendance.duty.sentBack',
+      'attendance.duty.closeSentBack',
     ]) {
       expect(await code(calls[path]!(manager)), path).toBe('FORBIDDEN');
     }

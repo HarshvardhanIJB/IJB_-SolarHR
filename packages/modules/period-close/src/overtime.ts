@@ -4,6 +4,8 @@ import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, ne, gte, lte } from '@solarhr/db/orm';
 import {
   approvalRequests,
+  attendanceDutyRequests,
+  attendanceHolidayClaims,
   people,
   periodCloseOvertime,
   periodCloseOvertimeRuns,
@@ -17,7 +19,11 @@ import {
   submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
-import { loadDirectory } from '@solarhr/module-attendance';
+import {
+  loadDirectory,
+  policyBook as attendanceBook,
+  readGradePolicy,
+} from '@solarhr/module-attendance';
 import { personCondition } from '@solarhr/module-people';
 import { AUDIT, OVERTIME_ENTITY } from './constants';
 import { lockFor } from './locks';
@@ -551,47 +557,139 @@ export async function reworkOvertimeFor(
     await workOutOvertime(s, { periodId: period.id, personIds: [input.personId] }, options);
 }
 
+/** Why approved extra work gave nothing. */
+export type UncountedReason =
+  | 'one_approver'
+  | 'no_claim'
+  | 'not_worked'
+  | 'not_worked_over'
+  | 'below_minimum'
+  | 'not_payable'
+  | 'no_policy'
+  | 'exempt';
+
+export interface Uncounted {
+  personId: string;
+  date: string;
+  kind: 'overtime' | 'off_day';
+  reason: UncountedReason;
+}
+
 /**
- * Days an eligible person had approved and worked over for which their grade has no overtime policy,
- * so nothing was counted. Shown on the overtime screen and in the close checks.
+ * Approved requests for days now past that gave nothing: an off day with no holiday-work claim, or
+ * overtime that counted no minutes. Whatever the cause, including one found only after the approval
+ * (the claim route missing on the night it would have been raised), it is listed with the reason.
  */
-export async function approvedWithoutPolicy(
+export async function approvedUncounted(
   t: ScopedSession,
   period: { fromDate: string; toDate: string },
   records: Awaited<ReturnType<typeof loadRecords>>,
-): Promise<{ personId: string; date: string }[]> {
+  today: string,
+): Promise<Uncounted[]> {
   const orgId = t.actor.orgId;
   const ids = [...records.keys()];
-  const approvals = await countingDutyRequests(t, ids, period.fromDate, period.toDate);
-  if (approvals.size === 0) return [];
+  if (ids.length === 0) return [];
+  const approved = (
+    await t.tx
+      .select({
+        id: attendanceDutyRequests.id,
+        personId: attendanceDutyRequests.personId,
+        date: attendanceDutyRequests.workDate,
+        kind: attendanceDutyRequests.kind,
+      })
+      .from(attendanceDutyRequests)
+      .where(
+        and(
+          eq(attendanceDutyRequests.orgId, orgId),
+          inArray(attendanceDutyRequests.personId, ids),
+          eq(attendanceDutyRequests.status, 'approved'),
+          gte(attendanceDutyRequests.workDate, period.fromDate),
+          lte(attendanceDutyRequests.workDate, period.toDate),
+        ),
+      )
+      .orderBy(attendanceDutyRequests.workDate)
+  ).filter((r) => r.date < today);
+  if (approved.length === 0) return [];
+  const counting = await countingDutyRequests(t, ids, period.fromDate, period.toDate);
+  const claimed = new Set(
+    (
+      await t.tx
+        .select({
+          personId: attendanceHolidayClaims.personId,
+          date: attendanceHolidayClaims.workDate,
+        })
+        .from(attendanceHolidayClaims)
+        .where(
+          and(
+            eq(attendanceHolidayClaims.orgId, orgId),
+            inArray(attendanceHolidayClaims.personId, ids),
+            gte(attendanceHolidayClaims.workDate, period.fromDate),
+            lte(attendanceHolidayClaims.workDate, period.toDate),
+          ),
+        )
+    ).map((c) => `${c.personId}|${c.date}`),
+  );
   const classes = await overtimeClassesOn(t.tx, orgId, ids, period.fromDate, {
     periodTo: period.toDate,
   });
-  const book = await policyBook(t);
-  const found: { personId: string; date: string }[] = [];
-  for (const [personId, days] of records) {
-    if (classes.get(personId)?.overtimeClass !== 'eligible') continue;
-    for (const day of days) {
-      if (!approvals.has(`${personId}|${day.workDate}|overtime`)) continue;
-      if (day.dayType !== 'working' || day.workedMinutes <= day.expectedMinutes) continue;
-      if (!readOvertimePolicy(book, day.gradeCode, day.workDate))
-        found.push({ personId, date: day.workDate });
-    }
+  const overtimeBook = await policyBook(t);
+  const gradeBook = await attendanceBook(t);
+  const found: Uncounted[] = [];
+  for (const request of approved) {
+    const kind = request.kind as Uncounted['kind'];
+    const key = `${request.personId}|${request.date}`;
+    const day = records.get(request.personId)?.find((r) => r.workDate === request.date);
+    const classed = classes.get(request.personId)?.overtimeClass ?? null;
+    const approval = counting.get(`${key}|${kind}`);
+    const because = (): UncountedReason | null => {
+      if (approval?.id !== request.id) return 'one_approver';
+      if (kind === 'off_day') {
+        if (claimed.has(key)) return null;
+        if (!day || day.dayType === 'working' || day.workedMinutes === 0) return 'not_worked';
+        const grade = readGradePolicy(gradeBook, day.gradeCode, day.workDate)?.holidayWork;
+        if (!grade) return 'no_policy';
+        // An exempt person earns comp off whatever the grade says.
+        if (grade.outcome === 'none' && classed !== 'exempt') return 'not_payable';
+        return day.workedMinutes < grade.minMinutes ? 'below_minimum' : 'no_claim';
+      }
+      if (!day || day.dayType !== 'working' || day.workedMinutes === 0) return 'not_worked';
+      if (classed === 'exempt') return 'exempt';
+      const policy = readOvertimePolicy(overtimeBook, day.gradeCode, day.workDate);
+      if (!policy) return 'no_policy';
+      if (day.workedMinutes <= day.expectedMinutes) return 'not_worked_over';
+      if (!classed && !policy.eligible) return 'not_payable';
+      const counted = computeOvertime(
+        [
+          {
+            date: day.workDate,
+            dayType: 'working',
+            expectedMinutes: day.expectedMinutes,
+            workedMinutes: day.workedMinutes,
+            approvedMinutes: classed ? approval.minutes : undefined,
+          },
+        ],
+        { ...policy, eligible: true },
+      ).countedMinutes;
+      return counted > 0 ? null : 'below_minimum';
+    };
+    const reason = because();
+    if (reason) found.push({ personId: request.personId, date: request.date, kind, reason });
   }
   return found;
 }
 
-/** `approvedWithoutPolicy` for the overtime screen: the people the reader works out overtime for. */
-export async function overtimeWithoutPolicy(
+/** `approvedUncounted` for the overtime screen: the people the reader works out overtime for. */
+export async function overtimeUncounted(
   s: ScopedSession,
   input: { periodId: string },
   options: Opts = {},
-): Promise<{ personId: string; name: string; date: string }[]> {
+): Promise<(Uncounted & { name: string })[]> {
   require_(s, p['period.overtime.compute']);
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
   const period = await periodRow(s, input.periodId);
-  const { people: periodPeople } = await loadPeriodPeople(t, period, await orgDate(s, at));
+  const today = await orgDate(s, at);
+  const { people: periodPeople } = await loadPeriodPeople(t, period, today);
   const allowed = new Set(
     (
       await s.tx
@@ -601,8 +699,8 @@ export async function overtimeWithoutPolicy(
     ).map((r) => r.id),
   );
   const ids = periodPeople.map((x) => x.personId).filter((id) => allowed.has(id));
-  const records = await loadRecords(t, period, ids, await orgDate(s, at), at);
-  const found = await approvedWithoutPolicy(t, period, records);
+  const records = await loadRecords(t, period, ids, today, at);
+  const found = await approvedUncounted(t, period, records, today);
   if (found.length === 0) return [];
   const names = await namesOf(
     t,

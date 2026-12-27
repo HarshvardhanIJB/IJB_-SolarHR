@@ -3,7 +3,7 @@ import { attendanceDutyRequests, periodCloseOvertime } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
-import { approvedWithoutPolicy } from './overtime';
+import { approvedUncounted } from './overtime';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
@@ -30,7 +30,8 @@ export type CheckKey =
   | 'absences_unresolved'
   | 'requests_pending'
   | 'overtime_pending'
-  | 'overtime_no_policy'
+  | 'claim_missing'
+  | 'approved_uncounted'
   | 'duty_waiting'
   | 'missing_punches'
   | 'joined_or_left';
@@ -72,8 +73,8 @@ export function evaluateChecks(
   state: PeriodState,
   issues: readonly Issue[],
   pendingOvertime: readonly { personId: string }[],
-  unpriced: readonly { personId: string; date: string }[] = [],
-  waiting: readonly { personId: string; date: string; id: string }[] = [],
+  uncounted: readonly { personId: string; date: string; reason: string }[] = [],
+  waiting: readonly { personId: string; date: string; id: string; status: string }[] = [],
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -140,20 +141,22 @@ export function evaluateChecks(
       personId: w.personId,
       personName: name(w.personId),
       date: w.date,
-      kind: 'extra_work',
+      kind: w.status === 'sent_back' ? 'duty_sent_back' : 'duty_pending',
       refId: w.id,
     })),
   );
-  add(
-    'overtime_no_policy',
-    false,
-    unpriced.map((o) => ({
-      personId: o.personId,
-      personName: name(o.personId),
-      date: o.date,
-      kind: 'overtime',
-    })),
-  );
+  const gaveNothing = (missing: boolean) =>
+    uncounted
+      .filter((u) => (u.reason === 'no_claim') === missing)
+      .map((u) => ({
+        personId: u.personId,
+        personName: name(u.personId),
+        date: u.date,
+        kind: u.reason,
+      }));
+  // Comp off with no claim would be lost once the month is used; the rest is for HR to see.
+  add('claim_missing', true, gaveNothing(true));
+  add('approved_uncounted', false, gaveNothing(false));
   add('missing_punches', false, of(['missing_punch']));
   add(
     'joined_or_left',
@@ -200,6 +203,7 @@ async function waitingDutyOf(t: ScopedSession, state: PeriodState) {
       personId: attendanceDutyRequests.personId,
       date: attendanceDutyRequests.workDate,
       id: attendanceDutyRequests.id,
+      status: attendanceDutyRequests.status,
     })
     .from(attendanceDutyRequests)
     .where(
@@ -242,7 +246,7 @@ export async function runChecks(
     state,
     issues,
     await pendingOvertimeOf(t, state.period.id),
-    await approvedWithoutPolicy(t, state.period, state.records),
+    await approvedUncounted(t, state.period, state.records, state.today),
     await waitingDutyOf(t, state),
   );
   return withCloseItems(t, state, own, reader);

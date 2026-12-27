@@ -97,7 +97,10 @@ function OvertimeDefaultNotice() {
       tone="warning"
       title={t('title')}
       action={
-        <Link href="/staff/settings/overtime" className="text-callout text-accent underline">
+        <Link
+          href="/staff/settings/overtime"
+          className="text-callout text-accent-ink underline underline-offset-4"
+        >
           {t(setting.data.pending ? 'waiting' : 'choose')}
         </Link>
       }
