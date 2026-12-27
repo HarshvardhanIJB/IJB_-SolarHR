@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, isNull, lt, notExists, or } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lt, notExists, or, sql } from '@solarhr/db/orm';
 import {
   billCaptures,
   billReaderRequests,
@@ -26,6 +26,7 @@ import { readerConfigFrom, type ReaderConfig } from './reader';
 import {
   abandonOpenReads,
   FAILING_STREAK,
+  NOT_SENT,
   problemFrom,
   readerAvailability,
   type ReaderAvailability,
@@ -96,18 +97,27 @@ export async function readerSettings(
     )
     .orderBy(desc(billReaderRequests.createdAt))
     .limit(1);
-  // Only reads that were sent: a skipped or stopped one says nothing about the provider.
-  const latest = await s.tx
-    .select({ state: billReads.state, errorCode: billReads.errorCode })
-    .from(billReads)
-    .where(
-      and(
-        eq(billReads.orgId, s.actor.orgId),
-        inArray(billReads.state, ['done', 'failed', 'timed_out']),
-      ),
-    )
-    .orderBy(desc(billReads.finishedAt), desc(billReads.requestedAt))
-    .limit(FAILING_STREAK);
+  const canManage = hasPermission(s.actor, p['expenses.reader.manage']);
+  // What is wrong with reading is for whoever can put it right. Only reads that were sent count: a
+  // skipped, stopped or unsent one says nothing about the provider.
+  const latest = canManage
+    ? await s.tx
+        .select({
+          state: billReads.state,
+          errorCode: billReads.errorCode,
+          requestedBy: billReads.requestedBy,
+        })
+        .from(billReads)
+        .where(
+          and(
+            eq(billReads.orgId, s.actor.orgId),
+            inArray(billReads.state, ['done', 'failed', 'timed_out']),
+            sql`${billReads.errorCode} is distinct from ${NOT_SENT}`,
+          ),
+        )
+        .orderBy(desc(billReads.finishedAt), desc(billReads.requestedAt))
+        .limit(FAILING_STREAK)
+    : [];
   return {
     enabled: row?.enabled ?? false,
     availability: await readerAvailability(s.tx, s.actor.orgId, config),
@@ -115,7 +125,7 @@ export async function readerSettings(
     statement: READER_STATEMENT,
     problem: problemFrom(latest),
     retentionDays: row?.coordinateRetentionDays ?? null,
-    canManage: hasPermission(s.actor, p['expenses.reader.manage']),
+    canManage,
     pending: open
       ? {
           requestId: open.request.id,

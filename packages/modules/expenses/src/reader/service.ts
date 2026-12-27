@@ -144,6 +144,8 @@ export const isSetupProblem = (code: string | null): code is SetupProblem =>
 
 /** The provider answered and it was the bill that would not read. */
 const BILL_FAILURES = ['unreadable', 'declined', 'nothing_usable', 'too_large', 'unsupported_type'];
+/** The bill never left: the file or the database failed here, which says nothing of the provider. */
+export const NOT_SENT = 'not_sent';
 /** So many reads in a row without an answer are no longer about the bills. */
 export const FAILING_STREAK = 5;
 export type ReaderProblem = SetupProblem | 'reader_failing';
@@ -151,17 +153,20 @@ export type ReaderProblem = SetupProblem | 'reader_failing';
 /**
  * What HR is told is wrong with reading, from how the latest reads ended, newest first: a refused
  * key or model until the provider answers again, or a run of reads none of which it answered (a
- * wrong model or setting that only shows as a 400, or an outage).
+ * wrong model or setting that only shows as a 400, or an outage). The run counts only when it
+ * spans two people: one person's five bad pictures look the same. Reads never sent are left out
+ * by the caller.
  */
 export function problemFrom(
-  latest: readonly { state: ReadState; errorCode: string | null }[],
+  latest: readonly { state: ReadState; errorCode: string | null; requestedBy: string }[],
 ): ReaderProblem | null {
   const recent = latest.slice(0, FAILING_STREAK);
   for (const read of recent) {
     if (read.state === 'done' || BILL_FAILURES.includes(read.errorCode ?? '')) return null;
     if (isSetupProblem(read.errorCode)) return read.errorCode;
   }
-  return recent.length === FAILING_STREAK ? 'reader_failing' : null;
+  const people = new Set(recent.map((read) => read.requestedBy));
+  return recent.length === FAILING_STREAK && people.size > 1 ? 'reader_failing' : null;
 }
 
 /** `asked`: the bill had been handed to the reader, so a status is the provider's answer. */
@@ -172,8 +177,9 @@ function problemOf(captureId: string, error: unknown, asked: boolean): ReadProbl
   }
   const given = (error as { status?: unknown } | null)?.status;
   const status = asked && typeof given === 'number' ? given : null;
-  const code =
-    status === 401 || status === 403
+  const code = !asked
+    ? NOT_SENT
+    : status === 401 || status === 403
       ? 'reader_auth'
       : status === 404
         ? 'reader_config'
