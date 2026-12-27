@@ -1163,18 +1163,20 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     expect(await owedNamed()).toEqual([]);
     await choice('approved');
     // A day nothing is known of is said as unknown, never counted as nothing.
-    await db()
+    const [gone] = await db()
       .delete(attendanceDailyRecords)
       .where(
         and(
           eq(attendanceDailyRecords.personId, person('head')),
           eq(attendanceDailyRecords.workDate, '2026-12-02'),
         ),
-      );
+      )
+      .returning();
     expect(await owedNamed()).toEqual([
       'December 2026: not known (1 days with no attendance record)',
     ]);
-    await recorded('head', '2026-12-02', '2026-12-02');
+    // Put back as it was: the period is closed, so nothing would work the day out again.
+    await db().insert(attendanceDailyRecords).values(gone!);
   });
 
   it('holds the settlement until a pay run has paid the months left out', async () => {
