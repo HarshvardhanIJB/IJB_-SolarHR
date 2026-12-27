@@ -269,7 +269,7 @@
       },
       "month_already_paid": {
         "title": "Already paid for this month",
-        "text": "Another locked run of this month has paid these people. Leave them out of this run, or the month is paid twice."
+        "text": "Another locked run of this month has paid these people. Leave them out of this run, or the month is paid twice. If held pay was chosen for one of them here, take that off first."
       },
       "absence_owed": {
         "title": "After an absence: months still unpaid",

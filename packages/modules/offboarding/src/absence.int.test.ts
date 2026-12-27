@@ -522,9 +522,10 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-10' }),
     );
     ashaRun = run.id;
+    // What holds the run; the warning of months left unpaid (this story ran no September) is not it.
     const absenceChecks = async () =>
       (await as(st.preparer, (s) => runChecks(s, { runId: run.id }))).checks
-        .filter((c) => c.key.startsWith('absence_'))
+        .filter((c) => c.key.startsWith('absence_') && c.key !== 'absence_owed')
         .map((c) => [c.key, c.severity, c.items.length]);
     expect(await absenceChecks()).toEqual([['absence_pay_choice', 'blocking', 1]]);
     // Held pay would block the settlement later: the hold is lifted first.
@@ -1202,7 +1203,8 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
         and(eq(payrollRunPeople.runId, januaryRun), eq(payrollRunPeople.personId, person('head'))),
       )
       .returning();
-    expect(await owedNamed()).toEqual([owed]);
+    // With no row, January's run does not pay them either.
+    expect(await owedNamed()).toEqual([owed, 'January 2027: 4 days worked or on leave, not paid']);
     await db().insert(payrollRunPeople).values(mine!);
     // Owed whatever the case ended as, not only after a return.
     await force(`update absence_cases set stage = 'superseded' where id = $1`, [headCase]);

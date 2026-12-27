@@ -24,6 +24,8 @@ import {
   runPeopleLocked,
   selectRelease,
   type LockedPerson,
+  runChecks,
+  unselectRelease,
 } from '@solarhr/module-payroll-run';
 import type { BonusUnpaidRow } from './unpaid';
 import { startClaimsStory, type Kit, type TeamKey } from './claims-kit';
@@ -646,8 +648,29 @@ async function runStory(
       for (const h of releasable)
         await attempt(() => prep((x) => selectRelease(x, { runId, holdId: h.id })));
     }
-    for (const run of await liveRuns(['draft']))
+    for (const run of await liveRuns(['draft'])) {
       await attempt(() => k.approveThrough(run.id), `approve ${run.kind}`);
+      // A run holding someone another locked run has since paid is refused: they are left out, as
+      // its check says, with any held pay chosen for them taken off first.
+      const { checks } = await prep((x) => runChecks(x, { runId: run.id }));
+      const twice = checks.find((c) => c.key === 'month_already_paid')?.items ?? [];
+      const ids = twice
+        .map((i) => i.personId!)
+        .sort((a, b) => (keyOf.get(a)! < keyOf.get(b)! ? -1 : 1));
+      for (const personId of ids) {
+        await attempt(
+          () => prep((x) => unselectRelease(x, { runId: run.id, personId })),
+          'take off held pay',
+        );
+        await attempt(
+          () =>
+            prep((x) =>
+              excludePerson(x, { runId: run.id, personId, reason: 'Paid by another run.' }),
+            ),
+          'leave out the paid',
+        );
+      }
+    }
     // A refused lock is followed by what its message says (review 7): the run goes back, and when
     // it refused `releaseHeldPay` the held pay is chosen for release in that same run; every other
     // refusal is cleared by the steps above in the next round (holds lifted, settlements approved,

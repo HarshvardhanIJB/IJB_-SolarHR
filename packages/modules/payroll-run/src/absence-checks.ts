@@ -228,11 +228,12 @@ export async function owedOfCases(
     const job = jobs.get(c.employmentId);
     if (!job) continue;
     const until = c.closedOn ?? now;
-    for (let month = monthOf(c.absentFrom); month <= until;) {
+    // Pay months are named by their first day.
+    for (let month = `${monthOf(c.absentFrom)}-01`; month <= until;) {
       const end = payPeriodOf(monthOf(month)).to;
       const next = addDays(end, 1);
       const key = `${c.employmentId}|${month}`;
-      if (job.to && month >= monthOf(job.to)) break;
+      if (job.to && month >= `${monthOf(job.to)}-01`) break;
       if (!paid.has(key) && !seen.has(key)) {
         seen.add(key);
         const cycle = await monthWindow(s, c, month);

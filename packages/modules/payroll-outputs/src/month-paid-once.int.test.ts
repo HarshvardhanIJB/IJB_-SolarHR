@@ -18,6 +18,7 @@ import {
   verifyRun,
 } from '@solarhr/module-payroll-run';
 import {
+  addBank,
   as,
   closeAttendancePeriod,
   pinClocks,
@@ -60,9 +61,12 @@ describe.skipIf(!gate.available)('one month, two runs (database)', () => {
     await seedPayrollOutputsForTest(t);
     st = await startStory(t, { prefix: 'TWO' });
     const { team } = st;
+    // The story leaves Dev without a bank account on purpose; here the runs must go through.
+    await addBank(st, 'dev', 7, 4242);
     await closeAttendancePeriod(st.t, team, {
       from: '2026-07-26',
       to: '2026-08-25',
+      holidays: ['2026-08-15'],
       now: st.clock,
     });
     // August's run goes without Bala.
