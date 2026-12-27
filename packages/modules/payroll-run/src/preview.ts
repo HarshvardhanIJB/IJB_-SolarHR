@@ -122,6 +122,8 @@ export async function previewPersonPay(
      * paid no salary again (the month is already paid).
      */
     mode?: 'full' | 'one_off';
+    /** The result is compared and never shown (see `DeclarationQuery.unseen`). */
+    unseen?: boolean;
   },
 ): Promise<PersonPayPreview> {
   require_(s, p['payroll.result.read']);
@@ -222,6 +224,7 @@ export async function previewPersonPay(
     declaredBy: input.declaredBy,
     ifWithheld: 'default',
     openingRegime: appliedRegime(before),
+    unseen: input.unseen,
   });
   const taxMonths = (await taxMonthFactsOf(s, run, env.taxYear, [member.personId])).get(
     member.personId,

@@ -155,7 +155,7 @@ export async function syncRunPeople(s: ScopedSession, run: RunRow): Promise<numb
 }
 
 /**
- * The people of a run whom another locked run of the month has already paid in full. A run takes in
+ * The people of a run for whom another locked run of the month already holds a full row. A run takes in
  * whoever no locked run had paid then, so two drafts for one month can both hold a person, and a
  * full row pays the whole month again.
  */
@@ -166,16 +166,17 @@ export async function paidElsewhere(
 ): Promise<string[]> {
   const full = rows.filter((r) => r.mode === 'full' && r.state !== 'excluded');
   if (full.length === 0) return [];
+  // By person: a seat move between two runs of a month changes the employment row, not who is paid.
   const paid = await s.tx
-    .select({ employmentId: payrollRunPeople.employmentId })
+    .select({ personId: payrollRunPeople.personId })
     .from(payrollRunPeople)
     .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
     .where(
       and(
         eq(payrollRunPeople.orgId, s.actor.orgId),
         inArray(
-          payrollRunPeople.employmentId,
-          full.map((r) => r.employmentId),
+          payrollRunPeople.personId,
+          full.map((r) => r.personId),
         ),
         ne(payrollRuns.id, run.id),
         eq(payrollRuns.legalEntityId, run.legalEntityId),
@@ -185,8 +186,8 @@ export async function paidElsewhere(
         ne(payrollRunPeople.state, 'excluded'),
       ),
     );
-  const done = new Set(paid.map((r) => r.employmentId));
-  return full.filter((r) => done.has(r.employmentId)).map((r) => r.personId);
+  const done = new Set(paid.map((r) => r.personId));
+  return full.filter((r) => done.has(r.personId)).map((r) => r.personId);
 }
 
 export async function trustedInsert(

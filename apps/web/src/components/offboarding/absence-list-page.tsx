@@ -100,15 +100,17 @@ export function AbsenceListPage() {
 export function OwedMonths({
   owed,
 }: {
-  owed: readonly { month: string; days: number; unknown: number }[];
+  owed: readonly { month: string; state: string; days: number; unknown: number }[];
 }) {
   const t = useNs('offboarding.absenceList');
   if (owed.length === 0) return null;
   const months = owed.map((o) => {
     const month = monthName.format(new Date(`${o.month}-01T00:00:00Z`));
+    if (o.state === 'not_run') return t('owedNotRun', { month });
+    if (o.state === 'owed') return t('owedDays', { month, days: o.days });
     return o.unknown > 0
       ? t('owedUnknown', { month, days: o.unknown })
-      : t('owedDays', { month, days: o.days });
+      : t('owedNoRecord', { month });
   });
   return (
     <p className="text-callout text-warning-ink" data-testid="owed-months">

@@ -26,7 +26,12 @@ import {
 } from '@solarhr/core';
 import { employmentFactsList, gradePolicyFor } from '@solarhr/module-compensation';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
-import { monthCanBeRun, ISSUE_WORDS, owedAfterAbsence } from '@solarhr/module-payroll-run';
+import {
+  monthCanBeRun,
+  ISSUE_WORDS,
+  owedAfterAbsence,
+  type OwedState,
+} from '@solarhr/module-payroll-run';
 import {
   SEPARATION_REASONS,
   computeSettlement,
@@ -605,12 +610,22 @@ export async function staleOf(s: ScopedSession, row: SettlementRow): Promise<Sta
     // A savepoint: a database error rolls back to here and leaves the page's transaction usable.
     return await s.tx.transaction(async (inner) => {
       const t = trustedSession(new ScopedSession(inner, s.actor, getFieldCipher()));
-      const current = await gatherFacts(t, row, await rulesBook(t));
+      const current = await gatherFacts(t, row, await rulesBook(t), { recount: true });
       return staleReasons(row.fingerprint as unknown as SettlementFingerprint, current.fingerprint);
     });
   } catch (error) {
-    const { name, code } = error as { name?: string; code?: string };
-    console.error('[settlements] figures could not be checked', row.id, name, code ?? '');
+    // A database error arrives wrapped: its SQLSTATE is on the cause. Never the message.
+    const { name, code, cause } = error as {
+      name?: string;
+      code?: string;
+      cause?: { code?: string };
+    };
+    console.error(
+      '[settlements] figures could not be checked',
+      row.id,
+      name,
+      code ?? cause?.code ?? '',
+    );
     throw new ConflictError('errors.settlements.notChecked');
   }
 }
@@ -1409,7 +1424,7 @@ export interface SettlementView extends SettlementListRow {
   /** The calculation's own reasons, in words, where it is blocked. */
   engineReasons: string[];
   /** Months left out of a pay run while they were away and not yet paid by one. */
-  owedMonths: { month: string; days: number; unknown: number }[];
+  owedMonths: { month: string; state: OwedState; days: number; unknown: number }[];
   trail: { action: string; at: string; actor: string | null; comment: string | null }[];
   /** Notice days counted served at approval and found absent since, and what was decided. */
   noticeExtra: {
@@ -1567,7 +1582,12 @@ export async function getSettlement(
           .map((code) => ISSUE_WORDS[code] ?? code),
       ),
     ],
-    owedMonths: owed.map((o) => ({ month: o.month, days: o.days, unknown: o.unknown })),
+    owedMonths: owed.map((o) => ({
+      month: o.month,
+      state: o.state,
+      days: o.days,
+      unknown: o.unknown,
+    })),
     blocks,
     actors: {
       openedBy: users.get(row.openedBy) ?? null,

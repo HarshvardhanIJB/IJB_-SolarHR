@@ -33,6 +33,7 @@ const SOURCES: [file: string, declaration: string | null][] = [
   ['cases.ts', 'const settle ='],
   ['absence/outcomes.ts', 'async function returnApproved'],
   ['absence/pay.ts', 'async function approved'],
+  ['absence/pay.ts', 'function refuseSettledMonth'],
   ['absence/outcomes.ts', 'async function requireDaysDecided'],
   ['absence/shared.ts', 'export async function requireKnownDays'],
   ['absence/shared.ts', 'export async function countedServed'],

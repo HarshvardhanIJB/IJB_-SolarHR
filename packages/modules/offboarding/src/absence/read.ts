@@ -17,7 +17,7 @@ import {
 } from '@solarhr/db';
 import { AccessDeniedError, NotFoundError, type ScopedSession } from '@solarhr/core';
 import { requestDownload, type DocumentDeps } from '@solarhr/core/documents';
-import { owedOfCases, type OwedMonth } from '@solarhr/module-settlements';
+import { owedOfCases, type OwedMonth, type OwedState } from '@solarhr/module-settlements';
 import { ABSENCE_ADDRESS_SEAL, ABSENCE_REPLY_SEAL } from '../constants';
 import { can, myPersonId, orgToday, requireUser, trustedSession, unsealJson } from '../context';
 import { caseRow, liveCaseOf } from '../load';
@@ -56,13 +56,17 @@ export interface AbsenceListRow {
 export interface OwedMonthView {
   /** `YYYY-MM`. */
   month: string;
+  /** Its run not yet locked; locked without them with days to pay; or what is due is not known. */
+  state: OwedState;
+  /** Paid days by the month's close record. */
   days: number;
-  /** Working days with no attendance record: what is owed is not known. */
+  /** Days with no attendance record. */
   unknown: number;
 }
 
 const owedView = (o: OwedMonth): OwedMonthView => ({
   month: o.month.slice(0, 7),
+  state: o.state,
   days: o.days,
   unknown: o.unknown,
 });

@@ -20,6 +20,17 @@ describe('notice served during an absence', () => {
     });
   });
 
+  it('counts a day worked from home or on duty as attended, as attendance does', () => {
+    const days = week('pppppooaaaaaoo').map((d, i) => ({
+      ...d,
+      status: d.status !== 'present' ? d.status : i < 3 ? 'work_from_home' : 'on_duty',
+    }));
+    expect(noticeDaysServed({ ...range, today: '2027-03-15', days })).toMatchObject({
+      served: 7,
+      absent: 7,
+    });
+  });
+
   it('counts approved leave, and a day off at the start before days worked', () => {
     const days = week('oppppooaaaaaoo');
     const served = noticeDaysServed({

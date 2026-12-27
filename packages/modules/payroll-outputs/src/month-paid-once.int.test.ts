@@ -107,6 +107,21 @@ describe.skipIf(!gate.available)('one month, two runs (database)', () => {
   it('refuses the second lock that would pay the month again, naming who', async () => {
     const [first, second] = runs as [string, string];
     await expect(lock(second)).resolves.toMatchObject({ status: 'locked' });
+    // A seat move between the two drafts gives the first run's row another employment: it is the
+    // person who must not be paid twice.
+    const client = await t.client.pool.connect();
+    try {
+      await client.query('begin');
+      await client.query('set local session_replication_role = replica');
+      await client.query(
+        `update payroll_run_people set employment_id = gen_random_uuid()
+          where run_id = $1 and person_id = $2`,
+        [first, st.team.fx.persons.bala],
+      );
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
     await expect(lock(first)).rejects.toMatchObject({
       code: 'errors.payrollRun.monthAlreadyPaid',
       paidNames: [st.team.fx.names.bala],

@@ -20,7 +20,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { storeDocument, type DocumentDeps } from '@solarhr/core/documents';
-import { dailyRecords } from '@solarhr/module-attendance';
+import { dailyRecords, isAttended } from '@solarhr/module-attendance';
 import { lossOfPay, unrecordedDays } from '@solarhr/module-leave';
 import { attendedNotice } from '@solarhr/module-settlements';
 import { ABSENCE_AUDIT, ABSENCE_DOCUMENT_TYPE } from '../constants';
@@ -183,8 +183,6 @@ export const uploader = (s: ScopedSession): ScopedSession =>
 /** How far back attendance is read for a run of absences. */
 export const LOOKBACK_DAYS = 120;
 
-const ATTENDED: readonly string[] = ['present', 'half_day', 'on_duty'];
-
 /**
  * Refused when the person has been seen since the absence began: a day attended, a punch, or
  * approved leave. Their services are not ended for abandonment then, whatever the notices say.
@@ -203,7 +201,7 @@ export async function requireStillAway(
     from: absentFrom < addDays(today, -365) ? addDays(today, -365) : absentFrom,
     to: today,
   });
-  if (records.some((r) => ATTENDED.includes(r.status)))
+  if (records.some((r) => isAttended(r.status)))
     throw new ConflictError('errors.offboarding.cameBack');
   const [org] = await t.tx
     .select({ timezone: orgs.timezone })
@@ -279,7 +277,7 @@ export async function spellDays(
           : status === undefined || status === 'weekly_off' || status === 'holiday'
             ? ('off' as const)
             : ('other' as const);
-    days.push({ date, mark, attended: !!status && ATTENDED.includes(status) });
+    days.push({ date, mark, attended: !!status && isAttended(status) });
   }
   return days;
 }

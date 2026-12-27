@@ -7,6 +7,8 @@
  * dates as ISO text.
  */
 
+import { isAttended } from '@solarhr/module-attendance/client';
+
 export interface ServedDay {
   date: string;
   status: string;
@@ -22,7 +24,6 @@ export interface NoticeServed {
   unknown: string[];
 }
 
-const WORKED: readonly string[] = ['present', 'half_day', 'on_duty', 'on_leave'];
 const OFF: readonly string[] = ['weekly_off', 'holiday'];
 
 const next = (date: string): string =>
@@ -48,7 +49,8 @@ export function noticeDaysServed(input: {
   const worked = (date: string): boolean | null => {
     if (onLeave(date)) return true;
     const recorded = status.get(date);
-    return recorded === undefined ? null : WORKED.includes(recorded);
+    // Attendance's own word for having come, and approved leave as it records it.
+    return recorded === undefined ? null : isAttended(recorded) || recorded === 'on_leave';
   };
   let served = 0;
   let absent = 0;

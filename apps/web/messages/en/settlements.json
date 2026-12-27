@@ -118,8 +118,10 @@
     "noticeWaivedBy": "Notice days waived by {name}: {reason}",
     "issuesTitle": "The calculation flagged",
     "owedTitle": "Still unpaid from the absence",
-    "owedMonth": "{month}: {days, plural, one {# day} other {# days}} worked, left out of the pay run. Pay it by a supplementary run of that month.",
-    "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record. Record them, then pay the month by a supplementary run."
+    "owedMonth": "{month}: its pay run was locked without them, and {days, plural, one {# day is} other {# days are}} to be paid. Pay it by a supplementary run of that month.",
+    "owedNotRun": "{month}: the month's pay run has still to be locked.",
+    "owedNoRecord": "{month}: the closed attendance has no figure for them, so what is due cannot be told.",
+    "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record, so what is due cannot be told. Record them."
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input of the final month changed.",
@@ -153,8 +155,9 @@
     "FACTS_FAILED": "The facts could not be gathered.",
     "other": "A fact the settlement needs is missing.",
     "ASSET_RECOVERY_TWICE": "The person has an asset clearance and an asset recovery is also typed here. Remove the typed one, or settle the item through the asset clearance: the settlement cannot go on with both.",
-    "LEFT_OUT_OWED": "Months left out of the pay run while they were away are still unpaid. Pay each by a supplementary run of that month, then compute again.",
-    "LEFT_OUT_UNKNOWN": "A month left out of the pay run has working days with no attendance record. Record them, pay the month by a supplementary run, then compute again."
+    "LEFT_OUT_OWED": "A month's pay run was locked without them while they were away and it is still unpaid. Pay each by a supplementary run of that month, then compute again.",
+    "LEFT_OUT_NOT_RUN": "An earlier month of the absence has not had its pay run locked yet. Lock it, then compute again.",
+    "LEFT_OUT_UNKNOWN": "What is due for an earlier month of the absence cannot be told: days have no attendance record, or the closed attendance has no figure. Put the record right, then compute again."
   },
   "actions": {
     "recompute": "Compute again",

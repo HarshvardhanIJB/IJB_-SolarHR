@@ -39,6 +39,7 @@ const SOURCES: [file: string, declaration: string | null][] = [
   ['settlements/src/gates.ts', 'export async function refuseBlocked'],
   ['settlements/src/settlements.ts', 'export async function refuseNoticeRunning'],
   ['settlements/src/settlements.ts', 'export async function refuseStale'],
+  ['settlements/src/settlements.ts', 'export async function staleOf'],
   ['settlements/src/pure/states.ts', 'export function refuseActor'],
   ['settlements/src/bonus.ts', 'export function registerBonusApproval'],
 ];

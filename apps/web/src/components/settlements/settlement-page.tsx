@@ -259,9 +259,13 @@ function Notices({ view }: { view: SettlementView }) {
             <ul className="list-disc pl-5">
               {view.owedMonths.map((o) => (
                 <li key={o.month}>
-                  {o.unknown > 0
-                    ? t('owedUnknown', { month: month(o.month), count: o.unknown })
-                    : t('owedMonth', { month: month(o.month), days: o.days })}
+                  {o.state === 'not_run'
+                    ? t('owedNotRun', { month: month(o.month) })
+                    : o.state === 'owed'
+                      ? t('owedMonth', { month: month(o.month), days: o.days })
+                      : o.unknown > 0
+                        ? t('owedUnknown', { month: month(o.month), count: o.unknown })
+                        : t('owedNoRecord', { month: month(o.month) })}
                 </li>
               ))}
             </ul>

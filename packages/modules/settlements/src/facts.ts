@@ -368,8 +368,11 @@ export async function gatherFacts(
   s: ScopedSession,
   row: SettlementRow,
   book: RuleBook,
-  /** `claim`: computing (takes and releases bonus claims); otherwise a read that writes nothing. */
-  options: { claim?: boolean } = {},
+  /**
+   * `claim`: computing (takes and releases bonus claims); otherwise a read that writes nothing.
+   * `recount`: the facts are only compared with those already kept, so nothing is revealed.
+   */
+  options: { claim?: boolean; recount?: boolean } = {},
 ): Promise<Gathered> {
   const d = delegated(s, READ_GRANTS);
   const lwd = row.lastWorkingDay;
@@ -431,6 +434,7 @@ export async function gatherFacts(
         month: lwd.slice(0, 7),
         personId: row.personId,
         skipSources: [SETTLEMENT_SOURCE, BONUS_SOURCE],
+        ...(options.recount ? { unseen: true } : {}),
         // Already paid: a supplementary run pays the settlement's items and no salary again.
         ...(leavingPaid ? { mode: 'one_off' as const } : {}),
       })
@@ -513,14 +517,15 @@ export async function gatherFacts(
     .filter((h) => !h.releasedInRunId && h.periodFrom < monthStart(lwd))
     .map((h) => ({ periodFrom: h.periodFrom, net: h.net, rowId: h.rowId, runId: h.runId }));
 
-  // Months their absence case left out of a run are paid by a run of that month, never here: until
-  // one has, the settlement waits.
+  // Months of an absence before the leaving one are paid by a run of that month, never here: until
+  // each is paid, or has nothing to pay, the settlement waits.
   const owed = await owedAfterAbsence(trustedSession(s), {
     employmentId: row.employmentId,
     before: monthStart(lwd),
   });
-  if (owed.some((o) => o.unknown > 0)) problems.push('LEFT_OUT_UNKNOWN');
-  if (owed.some((o) => o.days > 0)) problems.push('LEFT_OUT_OWED');
+  if (owed.some((o) => o.state === 'not_run')) problems.push('LEFT_OUT_NOT_RUN');
+  if (owed.some((o) => o.state === 'unknown')) problems.push('LEFT_OUT_UNKNOWN');
+  if (owed.some((o) => o.state === 'owed')) problems.push('LEFT_OUT_OWED');
 
   // Bonus wages of the accounting year so far (the final month is added by the calculation).
   let bonusMonths: BonusMonth[] | null = null;
@@ -675,7 +680,7 @@ export async function gatherFacts(
       serviceFrom,
       gratuityPaid,
       ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
-      ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.days, o.unknown]) } : {}),
+      ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.state, o.days, o.unknown]) } : {}),
     }),
     // The same without the declared tax set-up, for a checker who may not read it.
     payOpen: keyedHash(orgId, {
@@ -686,7 +691,7 @@ export async function gatherFacts(
       serviceFrom,
       gratuityPaid,
       ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
-      ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.days, o.unknown]) } : {}),
+      ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.state, o.days, o.unknown]) } : {}),
     }),
     ...(preview.declarationWithheld ? { declarationUnread: true } : {}),
     leave: keyedHash(orgId, leave),

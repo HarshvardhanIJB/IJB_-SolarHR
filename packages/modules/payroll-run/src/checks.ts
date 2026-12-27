@@ -72,7 +72,7 @@ export type CheckKey =
   | AbsenceCheckKey
   // Another locked run of the month has already paid them.
   | 'month_already_paid'
-  // After an absence: months of it that no locked run has paid.
+  // After an absence: months of it nothing has paid yet.
   | 'absence_owed';
 
 export type CheckLink =
@@ -228,9 +228,13 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
           o.personId,
           names,
           `${monthWords.format(new Date(`${o.month}T00:00:00Z`))}: ${
-            o.unknown > 0
-              ? `not known (${o.unknown} days with no attendance record)`
-              : `${o.days} days worked or on leave, not paid`
+            o.state === 'not_run'
+              ? 'its pay run has still to be locked'
+              : o.state === 'owed'
+                ? `${o.days} paid days, not paid: left out of the locked run`
+                : o.unknown > 0
+                  ? `not known (${o.unknown} days with no attendance record)`
+                  : 'not known (no close record for the person)'
           }`,
         ),
       ),

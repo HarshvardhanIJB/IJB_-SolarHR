@@ -575,6 +575,8 @@ export async function taxFactsOf(
      * where the person has chosen nothing.
      */
     openingRegime?: 'new' | 'old' | undefined;
+    /** Nothing read here is shown to anyone (see `DeclarationQuery.unseen`). */
+    unseen?: boolean | undefined;
   } = {},
 ): Promise<TaxFacts & { withheld?: true }> {
   const person = {
@@ -591,6 +593,7 @@ export async function taxFactsOf(
           taxYear: { start: env.taxYear.start, end: env.taxYear.end, label: env.taxYear.label },
           payDate: run.payDate,
           ...(policyMonth !== undefined ? { policyProofsFromMonth: policyMonth } : {}),
+          ...(options.unseen ? { unseen: true } : {}),
         })
       : null;
   if (yearly === 'withheld') {
@@ -614,6 +617,7 @@ export async function taxFactsOf(
     };
   const read = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
     reason: 'Tax set-up for a payroll run',
+    ...(options.unseen ? { unseen: true } : {}),
   });
   const declaration = read && declaredForYear(read.taxYear, env.taxYear) ? read : null;
   return {

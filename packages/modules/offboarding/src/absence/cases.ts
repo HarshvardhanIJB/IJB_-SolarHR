@@ -20,6 +20,7 @@ import {
   absenceResource,
   LOOKBACK_DAYS,
   personLogin,
+  requireKnownDays,
   spellDays,
   UnknownDaysError,
 } from './shared';
@@ -70,6 +71,8 @@ export async function openAbsenceCase(
     throw new ValidationError('errors.offboarding.notAbsentLongEnough');
   }
   if (!spell.lastAttendedOn) throw new ValidationError('errors.offboarding.noAttendedDay');
+  // A passed day with no record is not a day away: none may sit inside the run a case is opened on.
+  await requireKnownDays(s, input.personId, spell.absentFrom, addDays(today, -1));
 
   let row;
   try {

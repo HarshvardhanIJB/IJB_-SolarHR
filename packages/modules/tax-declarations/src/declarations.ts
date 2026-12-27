@@ -94,6 +94,7 @@ export async function startingDeclaration(
   s: ScopedSession,
   personId: string,
   rules: Pick<TaxYearRules, 'start' | 'end' | 'heads'>,
+  options: { unseen?: boolean } = {},
 ): Promise<InForce | null> {
   // The year first, without any amount: a declaration of another year is not opened (or audited).
   const year = (
@@ -103,7 +104,10 @@ export async function startingDeclaration(
   const joining = await joiningTaxDeclaration(
     delegated(s, ['onboarding.case.read', 'sensitive.salary.reveal']),
     personId,
-    { reason: 'Joining declaration read as the starting tax declaration' },
+    {
+      reason: 'Joining declaration read as the starting tax declaration',
+      ...(options.unseen ? { unseen: true } : {}),
+    },
   );
   if (!joining) return null;
   const { onboardingHeads } = await readSettings(s);
@@ -146,11 +150,12 @@ export async function inForceOf(
   personId: string,
   rules: Pick<TaxYearRules, 'label' | 'start' | 'end' | 'heads'>,
   versions?: readonly VersionFacts[],
+  options: { unseen?: boolean } = {},
 ): Promise<InForce | null> {
   const rows = versions ?? (await versionsOf(s, [personId], rules.label)).get(personId) ?? [];
   const submitted = rows.filter((r) => r.status === 'submitted');
   const latest = submitted.at(-1);
-  if (!latest) return startingDeclaration(s, personId, rules);
+  if (!latest) return startingDeclaration(s, personId, rules, options);
   return {
     versionId: latest.id,
     versionNo: latest.versionNo,

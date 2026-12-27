@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, desc, eq } from '@solarhr/db/orm';
+import { and, desc, eq, sql } from '@solarhr/db/orm';
 import {
   absenceCases,
   absenceDispatches,
@@ -15,6 +15,7 @@ import {
   people,
   settlements,
   payrollRunPeople,
+  employments,
 } from '@solarhr/db';
 import {
   approveRequest,
@@ -215,8 +216,12 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
   }
 
   /** The person is marked present on a day, as if they had turned up; the returned call undoes it. */
-  async function seen(key: 'asha', date: string): Promise<() => Promise<void>> {
-    const mark = (status: 'present' | 'absent') =>
+  async function seen(
+    key: 'asha',
+    date: string,
+    markedAs: 'present' | 'work_from_home' = 'present',
+  ): Promise<() => Promise<void>> {
+    const mark = (status: 'present' | 'work_from_home' | 'absent') =>
       db()
         .update(attendanceDailyRecords)
         .set({ status })
@@ -226,7 +231,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
             eq(attendanceDailyRecords.workDate, date),
           ),
         );
-    await mark('present');
+    await mark(markedAs);
     return async () => {
       await mark('absent');
     };
@@ -269,6 +274,16 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
   let balaCase = '';
   it('opens a case only for a person absent long enough, once, and never for oneself', async () => {
     await attendance('bala', '2026-08-26', '2026-09-15', '2026-09-04');
+    // The last day attended was worked from home: it counts as attendance does count it.
+    await db()
+      .update(attendanceDailyRecords)
+      .set({ status: 'work_from_home' })
+      .where(
+        and(
+          eq(attendanceDailyRecords.personId, person('bala')),
+          eq(attendanceDailyRecords.workDate, '2026-09-04'),
+        ),
+      );
     today('2026-09-09');
     expect(await refusal(as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') })))).toBe(
       'errors.offboarding.notAbsentLongEnough',
@@ -297,6 +312,13 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       .update(people)
       .set({ userId: before!.userId })
       .where(eq(people.id, person('bala')));
+    // Two working days have passed with no record (the daily job stood still): no case is opened
+    // over them, though the list shows the person as of the last record.
+    today('2026-09-18');
+    expect(await refusal(as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') })))).toBe(
+      'errors.offboarding.daysUnknown',
+    );
+    today('2026-09-16');
     balaCase = (await as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') }))).id;
     expect(await refusal(as(hrExec, (s) => openAbsenceCase(s, { personId: person('bala') })))).toBe(
       'errors.offboarding.absenceOpen',
@@ -864,7 +886,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       await refusal(decide({ action: 'approve', release: 'waiver', releaseReason: 'Let it go.' })),
     ).toBe('errors.offboarding.absenceRelease');
     // Turning up between the proposal and the approval stops it too.
-    const gone = await seen('asha', '2026-11-20');
+    const gone = await seen('asha', '2026-11-20', 'work_from_home');
     expect(await refusal(decide({ action: 'approve' }))).toBe('errors.offboarding.cameBack');
     await gone();
     await decide({ action: 'approve' });
@@ -1047,7 +1069,15 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       personId: person('chetan'),
     });
     const caseId = (await as(hrExec, (s) => openAbsenceCase(s, { personId: person('chetan') }))).id;
-    const theirs = await as(login, (s) => resign(s, { note: 'Going home.' }));
+    // Leaving at the year end, so that December is the settlement's to pay and not a month whose
+    // pay run it waits for.
+    const theirs = await as(login, (s) =>
+      resign(s, {
+        note: 'Going home.',
+        lastDay: '2026-12-31',
+        releaseReason: 'Asked for this day.',
+      }),
+    );
     await as(hrExec, (s) => proposeAbsenceExit(s, { caseId, outcome: 'resigned' }));
     const shown = await as(st.approver, (s) => getExit(s, theirs.id));
     const served = shown.absence!.attended!.served;
@@ -1218,6 +1248,14 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     await as(st.preparer, (s) =>
       excludePerson(s, { runId: run.id, personId: person('head'), reason: 'Away without notice.' }),
     );
+    // Chetan's December is their leaving month: the settlement pays it.
+    await as(st.preparer, (s) =>
+      excludePerson(s, {
+        runId: run.id,
+        personId: person('chetan'),
+        reason: 'Paid by the final settlement.',
+      }),
+    );
     await lock(run.id);
 
     // Left out of December's locked run, it cannot now be asked to be paid as days worked: that is
@@ -1264,10 +1302,77 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2027-01' }),
     );
     januaryRun = next.id;
-    // Both the month and the attendance period its run reads: 26 and 27 November from the period,
-    // and 28 to 31 December from the month, which the period stops short of.
-    const owed = 'December 2026: 6 days worked or on leave, not paid';
+    // December's run was locked without them, and the close record gives them paid days.
+    const owed = expect.stringMatching(
+      /^December 2026: \d+(\.5)? paid days, not paid: left out of the locked run$/,
+    );
     expect(await owedNamed()).toEqual([owed]);
+    // Nothing to pay is the close record's to say: no paid day, and nothing is owed.
+    const paidDays = async (milli: number) =>
+      force(
+        `update period_close_snapshot_people set paid_days_milli = $1
+          where person_id = $2 and period_id = (select attendance_period_id from payroll_runs where id = $3)`,
+        [milli, person('head'), run.id],
+      );
+    const [was] = (
+      await db().execute<{ milli: number }>(
+        sql`select s.paid_days_milli as milli from period_close_snapshot_people s
+            join payroll_runs r on r.attendance_period_id = s.period_id
+            where r.id = ${run.id}::uuid and s.person_id = ${person('head')}::uuid
+            order by s.created_at desc limit 1`,
+      )
+    ).rows;
+    await paidDays(0);
+    expect(await owedNamed()).toEqual([]);
+    await paidDays(Number(was!.milli));
+    // With no figure for them in the close record, what is due cannot be told.
+    const moveRecord = (from: string, to: string) =>
+      force(
+        `update period_close_snapshot_people set person_id = $1
+          where person_id = $2 and period_id = (select attendance_period_id from payroll_runs where id = $3)`,
+        [to, from, run.id],
+      );
+    const nobody = '00000000-0000-4000-8000-00000000abcd';
+    await moveRecord(person('head'), nobody);
+    expect(await owedNamed()).toEqual([
+      'December 2026: not known (no close record for the person)',
+    ]);
+    await moveRecord(nobody, person('head'));
+
+    // The span starts at the month last attended: a month paid by no run is named even where the
+    // absence itself began in the next one.
+    const fresh = () => as(hrExec, (s) => getAbsenceCase(s, headCase));
+    const months = async () => (await fresh()).owed.map((o) => [o.month, o.state]);
+    await attendedUntil('2026-09-30', '2026-10-01');
+    expect(await months()).toContainEqual(['2026-09', 'not_run']);
+    await attendedUntil(dates!.lastAttendedOn, dates!.absentFrom);
+
+    // A seat move closes the employment row and carries on in another: no month is lost by it.
+    const [job] = await db()
+      .select()
+      .from(employments)
+      .where(eq(employments.id, dates!.employmentId));
+    // The old row ends first: a person holds one open employment at a time.
+    await force(`update employments set end_date = '2026-11-30' where id = $1`, [job!.id]);
+    await force(
+      `insert into employments (org_id, person_id, position_id, start_date, source)
+       select org_id, person_id, position_id, '2026-12-01', 'test-move' from employments where id = $1`,
+      [job!.id],
+    );
+    await force(
+      `update employments set continued_by_employment_id =
+         (select id from employments where person_id = $2 and source = 'test-move') where id = $1`,
+      [job!.id, person('head')],
+    );
+    expect(await months()).toContainEqual(['2026-12', 'owed']);
+    await force(
+      `update employments set end_date = $2, continued_by_employment_id = null where id = $1`,
+      [job!.id, job!.endDate],
+    );
+    await force(`delete from employments where person_id = $1 and source = 'test-move'`, [
+      person('head'),
+    ]);
+
     // A leaver is in no later run's rows: the run of their pay group names the month all the same.
     const [mine] = await db()
       .delete(payrollRunPeople)
@@ -1275,8 +1380,8 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
         and(eq(payrollRunPeople.runId, januaryRun), eq(payrollRunPeople.personId, person('head'))),
       )
       .returning();
-    // With no row, January's run does not pay them either.
-    expect(await owedNamed()).toEqual([owed, 'January 2027: 4 days worked or on leave, not paid']);
+    // With no row, January's run does not pay them either, and it is still to be locked.
+    expect(await owedNamed()).toEqual([owed, 'January 2027: its pay run has still to be locked']);
     await db().insert(payrollRunPeople).values(mine!);
     // Owed whatever the case ended as, not only after a return.
     await force(`update absence_cases set stage = 'superseded' where id = $1`, [headCase]);
@@ -1335,7 +1440,18 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     };
     const held = await compute();
     expect(held.problems).toContain('LEFT_OUT_OWED');
-    expect(held.owedMonths).toEqual([{ month: '2026-12-01', days: 6, unknown: 0 }]);
+    expect(held.owedMonths).toEqual([
+      { month: '2026-12-01', state: 'owed', days: expect.any(Number), unknown: 0 },
+    ]);
+    // The leaving month is the settlement's once there is one; cancelled, it is named again.
+    const named = async () =>
+      (await as(hrExec, (s) => getAbsenceCase(s, headCase))).owed.map((o) => o.month);
+    expect(await named()).not.toContain('2027-01');
+    const stood = async (status: string) =>
+      force(`update settlements set status = $1 where id = $2`, [status, id]);
+    await stood('cancelled');
+    expect(await named()).toContain('2027-01');
+    await stood('draft');
     expect(held.resultStatus).toBe('blocked');
 
     // A supplementary run of that month pays it, and only then do both let go.
