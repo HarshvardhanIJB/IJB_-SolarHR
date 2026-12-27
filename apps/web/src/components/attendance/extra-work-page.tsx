@@ -224,10 +224,12 @@ function SentBack() {
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  if (list.isError) return <LoadError query={list} title={errorText(list.error)} />;
-  if (!list.data || list.data.length === 0) return null;
+  // A failed refresh is said above what is already loaded, which stays.
+  const error = list.isError && <LoadError query={list} title={errorText(list.error)} />;
+  if (!list.data || list.data.length === 0) return <>{error}</>;
   return (
     <Card className="mt-6">
+      {error}
       <CardHeader title={t('sentBackTitle')} subtitle={t('sentBackNote')} />
       <ul className="flex flex-col divide-y divide-border" data-testid="sent-back">
         {list.data.map((request) => {
