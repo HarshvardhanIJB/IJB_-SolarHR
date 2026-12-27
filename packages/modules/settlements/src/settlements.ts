@@ -82,6 +82,7 @@ import {
   trackerOrder,
   refuseActor,
   stageIndex,
+  STALE_STOPS_APPROVAL,
   staleReasons,
   type DeadlineState,
   type SettlementFingerprint,
@@ -1198,7 +1199,8 @@ export async function sendBackSettlement(
 
 /** Figures are not passed on once the facts behind them have moved: send back and compute again. */
 export async function refuseStale(s: ScopedSession, row: SettlementRow): Promise<void> {
-  if ((await staleOf(s, row)).length > 0) throw new ConflictError('errors.settlements.stale');
+  if ((await staleOf(s, row)).some((reason) => STALE_STOPS_APPROVAL[reason]))
+    throw new ConflictError('errors.settlements.stale');
 }
 
 /**
@@ -1446,7 +1448,8 @@ export async function getSettlement(
       ? can(s, p['settlements.settlement.prepare'])
       : can(s, p['settlements.settlement.verify']) || can(s, p['settlements.settlement.approve'])
   )
-    ? await staleOf(s, row)
+    ? // Past draft, only what would stop it is a warning.
+      (await staleOf(s, row)).filter((r) => status === 'draft' || STALE_STOPS_APPROVAL[r])
     : [];
   const owed = ['draft', 'verifying', 'verified'].includes(status)
     ? await owedAfterAbsence(t, {

@@ -12,6 +12,7 @@ import {
   refuseActor,
   unpaidNext,
   rupees,
+  STALE_STOPS_APPROVAL,
   staleReasons,
   statementBody,
   weekday,
@@ -57,6 +58,17 @@ describe('settlement stages', () => {
       'held_changed',
     ]);
     expect(staleReasons(null, fp)).toEqual([]);
+  });
+  it('says of every stale reason whether it stops verification and approval', () => {
+    // All of them, so a new one is a decision made here and not a default.
+    expect(STALE_STOPS_APPROVAL).toEqual({
+      pay_changed: true,
+      leave_changed: true,
+      policy_changed: true,
+      held_changed: true,
+      bonus_changed: true,
+      assets_changed: false,
+    });
   });
   it('is stale when the asset register’s approved recoveries change (WP-54)', () => {
     const fp = { v: 1 as const, pay: 'a', leave: 'b', policy: 'c', held: 'd', bonus: 'e' };

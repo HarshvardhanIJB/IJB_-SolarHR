@@ -121,6 +121,21 @@ export type StaleReason =
   | 'bonus_changed'
   | 'assets_changed';
 
+/**
+ * Whether figures that are stale for a reason are stopped at verification and approval. Keyed by
+ * the reasons, so one cannot be added without choosing. (Sending a draft refuses every reason.)
+ */
+export const STALE_STOPS_APPROVAL: Readonly<Record<StaleReason, boolean>> = {
+  pay_changed: true,
+  leave_changed: true,
+  policy_changed: true,
+  held_changed: true,
+  bonus_changed: true,
+  // An asset recovery approved after the figures were sent does not stop them: the late-recovery
+  // record takes it from the paid settlement (WP-54).
+  assets_changed: false,
+};
+
 export interface SettlementFingerprint {
   v: 1;
   pay: string;

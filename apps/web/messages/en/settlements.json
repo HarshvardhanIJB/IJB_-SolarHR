@@ -144,6 +144,7 @@
     "OPENING_PAY_MISSING": "Pay and tax of earlier months of this tax year have not been brought in, so the tax cannot be worked out. Ask payroll to add them under Opening pay.",
     "OPENING_PAY_WITHHELD": "You may not read the pay brought in for earlier months, so the tax cannot be worked out. Ask payroll to work out this settlement.",
     "NOTICE_DAYS_UNKNOWN": "A working day of the notice period has no attendance record. Record attendance for it, then compute again.",
+    "ENGINE_BLOCKED": "The calculation could not finish. The reasons are listed with what it flagged.",
     "ABSENCE_TERMS_MISSING": "The absence case behind this exit is not on record, so how notice and gratuity are treated cannot be known.",
     "FINAL_MONTH_LOCKED": "The leaving month was already paid in full by a locked payroll run: this settlement cannot be paid through payroll.",
     "POLICY_MISSING": "No settlement policy is in force on the last working day.",
