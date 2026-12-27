@@ -594,5 +594,25 @@
       "body": "Aadhaar, PAN, UAN, ESIC number and salary bank account.",
       "note": "Every value becomes a pending request, never a current value. A second person approves each one."
     }
+  },
+  "overtimeClass": {
+    "title": "Overtime class",
+    "decides": "Set on what the person actually does and is paid. A title or grade alone does not decide it.",
+    "none": "No class set: attendance and pay treat them as before.",
+    "eligible": "Eligible for overtime",
+    "exempt": "Exempt: comp off only",
+    "fromDefault": "the default for new joiners",
+    "from": "from {date}",
+    "status": {
+      "pending": "waiting for approval",
+      "approved": "approved",
+      "rejected": "turned down",
+      "withdrawn": "withdrawn"
+    },
+    "choose": "Class",
+    "start": "From the period starting",
+    "reason": "Why (duties and wages checked)",
+    "propose": "Propose",
+    "sent": "Sent for approval"
   }
 }

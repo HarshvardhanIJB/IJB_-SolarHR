@@ -23,6 +23,7 @@ import { LoadError } from '../load-error';
 import { useFormState } from './form';
 import { useErrorText, useLooseT, type Profile, type TimelineEntry } from './hooks';
 import { EditSheet } from './edit-sheet';
+import { OvertimeClassCard } from './overtime-class-card';
 import { ExitSummary } from '../offboarding/exit-summary';
 
 const TYPES = ['permanent', 'fixed_term', 'probation', 'intern', 'consultant'] as const;
@@ -155,6 +156,7 @@ export function JobTab({ personId, profile }: { personId: string; profile: Profi
           />
         )}
       </Card>
+      {full ? <OvertimeClassCard personId={personId} /> : null}
       {full ? <TimelineCard personId={personId} /> : null}
     </div>
   );
