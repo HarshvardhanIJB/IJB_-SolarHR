@@ -96,6 +96,9 @@ export function useClock() {
     now: query.data?.now ?? null,
     timeZone: query.data?.timeZone ?? 'Asia/Kolkata',
     ready: query.isSuccess,
+    /** The clock could not be read at all, so nothing that needs today's date can be. */
+    failed: query.isLoadingError,
+    error: query.error,
     refetch: query.refetch,
   };
 }

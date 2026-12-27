@@ -238,6 +238,10 @@
       "joined_or_left": {
         "title": "Joined or left inside the period",
         "text": "For information. Payable days count only the days employed."
+      },
+      "overtime_no_policy": {
+        "title": "Approved overtime with no policy for the grade",
+        "text": "Eligible people whose approved hours counted nothing. Add the overtime policy for the grade and work overtime out again."
       }
     },
     "itemKind": {
@@ -423,7 +427,9 @@
       "rejectBody": "It will not count for pay. You may say why.",
       "sendBackTitle": "Send this overtime back?",
       "sendBackBody": "Say what should be checked."
-    }
+    },
+    "noPolicyTitle": "Approved overtime that counted nothing",
+    "noPolicyText": "Eligible, approved, and no overtime policy for the grade: {names}. Add the policy, then work overtime out again."
   },
   "closedMark": {
     "label": "Closed"

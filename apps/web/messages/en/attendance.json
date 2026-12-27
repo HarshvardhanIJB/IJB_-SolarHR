@@ -81,7 +81,8 @@
     "retentionPending": "A shorter period is already waiting for approval.",
     "badDutyRequest": "Give the day, the hours planned and why.",
     "noSeat": "There is no seat on that day, so no approval can be asked.",
-    "dutyAlreadyAsked": "Approval for that day has already been asked."
+    "dutyAlreadyAsked": "Approval for that day has already been asked.",
+    "dutyPeriodClosed": "That month is closed. It must be reopened before this can be approved."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -762,11 +763,14 @@
       "pending": "Waiting",
       "approved": "Approved",
       "rejected": "Turned down",
-      "sent_back": "Sent back",
+      "sent_back": "Sent back: ask again",
       "withdrawn": "Withdrawn"
     },
     "unapprovedTitle": "Worked without approval",
     "unapprovedNote": "The last 60 days. It earns neither overtime nor comp off.",
-    "notApproved": "Not approved"
+    "notApproved": "Not approved",
+    "waitingHr": "Waiting for HR",
+    "approvedTooLate": "Approved after the work began: does not count. Ask again.",
+    "unapprovedTruncated": "Only the newest days are listed. Older ones are left out."
   }
 }

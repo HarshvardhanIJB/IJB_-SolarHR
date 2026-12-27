@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, inArray } from '@solarhr/db/orm';
 import {
   attendanceHolidayClaims,
   auditLog,
@@ -11,6 +11,9 @@ import {
   leaveLedgerEntries,
   leaveLossOfPay,
   notifications,
+  roleAssignments,
+  roles,
+  users,
 } from '@solarhr/db';
 import type { Actor } from '@solarhr/core';
 import { createTemplate, dryRunImport, runImport } from '@solarhr/core/excel';
@@ -272,11 +275,53 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
       // No due date set: nothing is overdue.
       expect(await remind()).toBe(0);
       await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: 7 }));
+      // With nobody in HR to tell, nothing is counted as told.
+      const hrAdmins = async (status: 'active' | 'disabled') => {
+        const held = await t.client.db
+          .select({ id: roleAssignments.userId })
+          .from(roleAssignments)
+          .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+          .where(and(eq(roles.orgId, t.orgId), eq(roles.key, 'hr_admin')));
+        await t.client.db
+          .update(users)
+          .set({ status })
+          .where(
+            inArray(
+              users.id,
+              held.map((x) => x.id),
+            ),
+          );
+      };
+      await hrAdmins('disabled');
+      expect(await remind()).toBe(0);
+      expect(await reported()).toHaveLength(0);
+      await hrAdmins('active');
       expect(await remind()).toBeGreaterThanOrEqual(1);
       expect(await reported()).toHaveLength(1);
       expect(await remind()).toBe(0);
       const sent = await t.client.db.select().from(notifications);
       expect(sent.some((n) => n.eventKey === 'leave.comp_off.overdue')).toBe(true);
+
+      // Approved, and too long ago for the nightly credit ever to reach it.
+      const [old] = await t.client.db
+        .insert(attendanceHolidayClaims)
+        .values({
+          orgId: t.orgId,
+          personId: sameerId,
+          workDate: '2026-05-03',
+          dayKind: 'weekly_off',
+          workedMinutes: 480,
+          outcome: 'comp_off',
+          status: 'approved',
+          decidedAt: ist('2026-05-04', '10:00'),
+        })
+        .returning({ id: attendanceHolidayClaims.id });
+      expect(await remind()).toBeGreaterThanOrEqual(1);
+      const [why] = await t.client.db
+        .select({ after: auditLog.after })
+        .from(auditLog)
+        .where(and(eq(auditLog.action, 'leave.comp_off.overdue'), eq(auditLog.entityId, old!.id)));
+      expect(why!.after).toMatchObject({ reason: 'too_old' });
       await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: null }));
     });
   });

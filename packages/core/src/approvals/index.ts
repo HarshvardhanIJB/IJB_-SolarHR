@@ -73,6 +73,7 @@ export {
   type ApprovalEntityDeclaration,
   type ApprovalEntityDef,
   type ApprovalOutcomeContext,
+  type ApprovalBeforeHandler,
   type ApprovalOutcomeHandler,
   type ApprovalRequestRow,
   type ApprovalSubjectKind,

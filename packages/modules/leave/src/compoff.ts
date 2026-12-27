@@ -49,6 +49,9 @@ export interface CompOffSyncSummary {
   skipped: number;
 }
 
+/** How far back the nightly job looks for approved claims to credit. */
+export const COMP_OFF_LOOKBACK_DAYS = 120;
+
 export async function syncCompOffCredits(
   s: ScopedSession,
   input: { from: string; to: string },
@@ -284,9 +287,89 @@ export async function runCompOffExpiry(
   return summary;
 }
 
+/** Why a claim past its due date has not been credited. */
+export type CompOffBlock =
+  'not_approved' | 'no_leave_type' | 'no_policy' | 'below_band' | 'too_old' | 'not_credited';
+
+const BLOCK_WORDS: Record<CompOffBlock, string> = {
+  not_approved: 'waiting for approval',
+  no_leave_type: 'no compensatory-off leave type',
+  no_policy: 'no leave policy for the grade',
+  below_band: 'too few hours for any credit',
+  too_old: 'approved too late for the nightly credit',
+  not_credited: 'approved and not credited yet',
+};
+
+/** Which of the overdue claims cannot be, or were not, credited, and why. */
+async function blocksOf(
+  t: ScopedSession,
+  claims: Awaited<ReturnType<typeof holidayWorkClaims>>,
+  today: string,
+): Promise<Map<string, CompOffBlock>> {
+  const out = new Map<string, CompOffBlock>();
+  for (const claim of claims) if (claim.status === 'pending') out.set(claim.id, 'not_approved');
+  const approved = claims.filter((c) => c.status === 'approved');
+  if (approved.length === 0) return out;
+  const credited = new Set(
+    (
+      await t.tx
+        .select({ id: leaveLedgerEntries.sourceId })
+        .from(leaveLedgerEntries)
+        .where(
+          and(
+            eq(leaveLedgerEntries.orgId, t.actor.orgId),
+            eq(leaveLedgerEntries.sourceType, 'comp_off'),
+            inArray(
+              leaveLedgerEntries.sourceId,
+              approved.map((c) => c.id),
+            ),
+          ),
+        )
+    ).map((r) => r.id),
+  );
+  const owed = approved.filter((c) => !credited.has(c.id));
+  if (owed.length === 0) return out;
+  const type = (await listLeaveTypes(t, { asOf: today })).find(
+    (x) => x.category === 'comp_off' && x.version,
+  );
+  if (!type) {
+    for (const claim of owed) out.set(claim.id, 'no_leave_type');
+    return out;
+  }
+  const rules = readTypeRules(type.version!.rules).compOff;
+  const book = await policyBook(t);
+  const dates = owed.map((c) => c.workDate).sort();
+  const directory = await loadDirectory(
+    t,
+    [...new Set(owed.map((c) => c.personId))],
+    dates[0]!,
+    dates[dates.length - 1]!,
+  );
+  for (const claim of owed) {
+    const policy = readLeavePolicy(book, {
+      gradeCode: directory.seatOf(claim.personId, claim.workDate)?.gradeCode ?? null,
+      typeCode: type.code,
+      date: claim.workDate,
+    });
+    out.set(
+      claim.id,
+      !policy
+        ? 'no_policy'
+        : rules && compOffMilli(claim.workedMinutes, rules.bands) === 0
+          ? 'below_band'
+          : claim.workDate < addDays(today, -COMP_OFF_LOOKBACK_DAYS)
+            ? 'too_old'
+            : 'not_credited',
+    );
+  }
+  return out;
+}
+
 /**
- * Tells HR of comp off not credited by its due date (the company's setting): claims for comp off still
- * waiting that many days after the work. Each claim is reported once. Returns how many were new.
+ * Tells HR of comp off not credited by its due date (the company's setting): claims for comp off that
+ * many days past the day worked that are still waiting for approval, or approved and not credited.
+ * Each claim is reported once for each reason, and counted as reported only when HR was told.
+ * Returns how many were.
  */
 export async function remindOverdueCompOff(
   s: ScopedSession,
@@ -298,41 +381,56 @@ export async function remindOverdueCompOff(
   if (compOffCreditDays === null) return 0;
   const today = await orgToday(s, options.now ?? clockNow());
   const due = addDays(today, -compOffCreditDays - 1);
-  const waiting = (
-    await holidayWorkClaims(t, { from: addDays(due, -120), to: due, status: ['pending'] })
+  // As far back as a claims query may span.
+  const claims = (
+    await holidayWorkClaims(t, {
+      from: addDays(today, -365),
+      to: due,
+      status: ['pending', 'approved'],
+    })
   ).filter((c) => c.outcome === 'comp_off');
-  if (waiting.length === 0) return 0;
+  if (claims.length === 0) return 0;
+  const blocks = await blocksOf(t, claims, today);
+  if (blocks.size === 0) return 0;
   const told = new Set(
     (
       await t.tx
-        .select({ id: auditLog.entityId })
+        .select({ id: auditLog.entityId, after: auditLog.after })
         .from(auditLog)
         .where(
           and(
             eq(auditLog.orgId, s.actor.orgId),
             eq(auditLog.action, 'leave.comp_off.overdue'),
-            inArray(
-              auditLog.entityId,
-              waiting.map((c) => c.id),
-            ),
+            inArray(auditLog.entityId, [...blocks.keys()]),
           ),
         )
-    ).map((r) => r.id),
+    ).map((r) => `${r.id}|${String((r.after as { reason?: unknown } | null)?.reason)}`),
   );
-  const fresh = waiting.filter((c) => !told.has(c.id));
+  const fresh = claims.filter((c) => {
+    const block = blocks.get(c.id);
+    return block !== undefined && !told.has(`${c.id}|${block}`);
+  });
   if (fresh.length === 0) return 0;
+  const counts = new Map<CompOffBlock, number>();
+  for (const claim of fresh)
+    counts.set(blocks.get(claim.id)!, (counts.get(blocks.get(claim.id)!) ?? 0) + 1);
+  const sent = await notifyHr(t, {
+    event: leaveEvents.compOffOverdue,
+    vars: {
+      count: String(fresh.length),
+      detail: [...counts].map(([block, n]) => `${n} ${BLOCK_WORDS[block]}`).join(', '),
+    },
+    path: '/staff/attendance/holiday-work',
+    today,
+  });
+  // Nobody to tell: left unrecorded, so it is raised again until someone is.
+  if (!sent) return 0;
   for (const claim of fresh)
     await t.audit({
       action: 'leave.comp_off.overdue',
       entityType: 'attendance.holiday_work',
       entityId: claim.id,
-      after: { workDate: claim.workDate },
+      after: { workDate: claim.workDate, reason: blocks.get(claim.id)! },
     });
-  await notifyHr(t, {
-    event: leaveEvents.compOffOverdue,
-    vars: { count: String(fresh.length) },
-    path: '/staff/attendance/holiday-work',
-    today,
-  });
   return fresh.length;
 }

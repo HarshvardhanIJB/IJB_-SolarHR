@@ -62,6 +62,10 @@ export function OvertimePage() {
     { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
     { enabled: period !== null && access.overtime, retry: false },
   );
+  const unpriced = trpc.periodClose.overtime.withoutPolicy.useQuery(
+    { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
+    { enabled: period !== null && access.overtimeCompute, retry: false },
+  );
   const attendance = useAttendanceAccess();
   const compute = trpc.periodClose.overtime.compute.useMutation({
     onSuccess: (r) => {
@@ -130,6 +134,16 @@ export function OvertimePage() {
                 {t('noShiftLink')}
               </Link>
             )}
+          </Banner>
+        </div>
+      )}
+      {unpriced.isError && <LoadError query={unpriced} title={errorText(unpriced.error)} />}
+      {unpriced.data && unpriced.data.length > 0 && (
+        <div className="mb-4" data-testid="overtime-no-policy">
+          <Banner tone="warning" title={t('noPolicyTitle')}>
+            {t('noPolicyText', {
+              names: [...new Set(unpriced.data.map((u) => u.name))].join(', '),
+            })}
           </Banner>
         </div>
       )}

@@ -55,19 +55,27 @@ export interface ClassOn {
   source: 'record' | 'default';
 }
 
-/** Each person's class on a date; a person without one is left out. */
+/**
+ * The class of people on a date: their approved record in force then, or else the company's default on
+ * the day they joined. Someone with neither is absent from the map. For an attendance period give its
+ * first day and `periodTo`: a person who joins inside it is classed as of their joining day, so the
+ * period's overtime, its close and each day's holiday work all see the same class.
+ */
 export async function overtimeClassesOn(
   ex: Executor,
   orgId: string,
   personIds: readonly string[],
   date: string,
+  options: { periodTo?: string } = {},
 ): Promise<Map<string, ClassOn>> {
   const out = new Map<string, ClassOn>();
   if (personIds.length === 0) return out;
+  const last = options.periodTo ?? date;
   const rows = await ex
     .select({
       personId: personOvertimeClasses.personId,
       overtimeClass: personOvertimeClasses.overtimeClass,
+      effectiveFrom: personOvertimeClasses.effectiveFrom,
     })
     .from(personOvertimeClasses)
     .where(
@@ -75,21 +83,13 @@ export async function overtimeClassesOn(
         eq(personOvertimeClasses.orgId, orgId),
         inArray(personOvertimeClasses.personId, [...personIds]),
         eq(personOvertimeClasses.status, 'approved'),
-        lte(personOvertimeClasses.effectiveFrom, date),
+        lte(personOvertimeClasses.effectiveFrom, last),
       ),
     )
     .orderBy(desc(personOvertimeClasses.decidedAt), desc(personOvertimeClasses.id));
-  for (const row of rows)
-    if (!out.has(row.personId))
-      out.set(row.personId, {
-        overtimeClass: row.overtimeClass as OvertimeClass,
-        source: 'record',
-      });
-  const rest = personIds.filter((id) => !out.has(id));
-  if (rest.length === 0) return out;
-  // While the company has chosen no default, nobody's joining date matters.
+  // While the company has chosen no default, nobody's joining date matters for one.
   const defaultOn = await overtimeDefaults(ex, orgId);
-  if (!defaultOn) return out;
+  if (rows.length === 0 && !defaultOn) return out;
   const jobs = await ex
     .select({
       personId: employments.personId,
@@ -98,7 +98,7 @@ export async function overtimeClassesOn(
     })
     .from(employments)
     .leftJoin(employmentDetails, eq(employmentDetails.employmentId, employments.id))
-    .where(and(eq(employments.orgId, orgId), inArray(employments.personId, rest)));
+    .where(and(eq(employments.orgId, orgId), inArray(employments.personId, [...personIds])));
   // The first day they joined: a later seat move does not make them a new joiner.
   const joinedOn = new Map<string, string>();
   for (const job of jobs) {
@@ -106,8 +106,19 @@ export async function overtimeClassesOn(
     const known = joinedOn.get(job.personId);
     if (!known || day < known) joinedOn.set(job.personId, day);
   }
+  const asOf = (personId: string) => {
+    const joined = joinedOn.get(personId);
+    return joined && joined > date && joined <= last ? joined : date;
+  };
+  for (const row of rows)
+    if (!out.has(row.personId) && row.effectiveFrom <= asOf(row.personId))
+      out.set(row.personId, {
+        overtimeClass: row.overtimeClass as OvertimeClass,
+        source: 'record',
+      });
+  if (!defaultOn) return out;
   for (const [personId, day] of joinedOn) {
-    if (day > date) continue;
+    if (out.has(personId) || day > asOf(personId)) continue;
     const value = defaultOn(day);
     if (value) out.set(personId, { overtimeClass: value, source: 'default' });
   }
@@ -126,6 +137,8 @@ async function personFor(s: ScopedSession, personId: string, permission: string)
 
 export interface OvertimeClassView {
   current: ClassOn | null;
+  /** Whether the reader may propose a change for this person. */
+  canPropose: boolean;
   /** The dates a change may start from and the one offered first; empty for those who only read. */
   starts: string[];
   next: string | null;
@@ -154,13 +167,18 @@ export async function getOvertimeClass(
       and(eq(personOvertimeClasses.orgId, orgId), eq(personOvertimeClasses.personId, personId)),
     )
     .orderBy(desc(personOvertimeClasses.createdAt));
+  // Not covered by the grant that manages employment: the person is read, not proposed for.
   const mayPropose = await personFor(s, personId, p['people.employment.manage']).then(
     () => true,
-    () => false,
+    (error: unknown) => {
+      if (error instanceof NotFoundError) return false;
+      throw error;
+    },
   );
   const { options, next } = mayPropose ? await startsFor(s, personId) : { options: [], next: null };
   return {
     current,
+    canPropose: mayPropose,
     starts: options,
     next,
     history: rows.map((r) => ({

@@ -37,7 +37,7 @@ export function OvertimeSettingPage() {
   const tc = useTranslations('company.common');
   const errorText = useCompanyErrorText();
   const utils = trpc.useUtils();
-  const { can } = useCan();
+  const { can, ready } = useCan();
   const setting = trpc.company.overtimeDefault.get.useQuery(undefined, { retry: false });
   const changes = trpc.company.overtimeDefault.changes.useQuery(undefined, { retry: false });
   const propose = trpc.company.overtimeDefault.propose.useMutation();
@@ -78,6 +78,11 @@ export function OvertimeSettingPage() {
       <CompanySectionNav />
       {sent && <SentBanner onDismiss={() => setSent(false)} />}
       <NoApproverNotice />
+      {changes.isError && (
+        <LoadError query={{ refetch: changes.refetch }} title={t('changesFailed')}>
+          {errorText(changes.error)}
+        </LoadError>
+      )}
       <PendingChanges
         changes={changes.data ?? []}
         onDecided={() => void utils.company.invalidate()}
@@ -139,29 +144,73 @@ export function OvertimeSettingPage() {
               </form>
             )}
           </Card>
-          {check.data && (
-            <Card>
-              <CardHeader title={t('checkTitle')} subtitle={t('checkNote')} />
-              {!check.data.knownThreshold ? (
-                <p className="text-callout text-text-2">{t('noThreshold')}</p>
-              ) : check.data.people.length === 0 ? (
-                <p className="text-callout text-text-2">{t('nobodyToCheck')}</p>
-              ) : (
-                <ul className="flex flex-col divide-y divide-border" data-testid="overtime-check">
-                  {check.data.people.map((person) => (
-                    <li key={person.personId} className="py-2">
-                      <span className="block text-body">{person.name}</span>
-                      <span className="block text-callout text-text-2">
-                        {person.title} · {person.gradeCode}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          )}
+          <Card>
+            <CardHeader title={t('checkTitle')} subtitle={t('checkNote')} />
+            {ready && !can('compensation.pay.read') && (
+              <p className="text-callout text-text-2" data-testid="overtime-check-hidden">
+                {t('noPayAccess')}
+              </p>
+            )}
+            {check.isError && (
+              <LoadError query={{ refetch: check.refetch }} title={t('checkFailed')}>
+                {errorText(check.error)}
+              </LoadError>
+            )}
+            {check.isLoading && <Skeleton className="h-16" />}
+            {check.data && <ExemptionList data={check.data} />}
+          </Card>
         </div>
       ) : null}
     </Page>
+  );
+}
+
+/** Who to check, and who could not be: "nobody" is only said when everybody was looked at. */
+function ExemptionList({
+  data,
+}: {
+  data: {
+    knownThreshold: boolean;
+    people: { personId: string; name: string; title: string; gradeCode: string }[];
+    noPay: { personId: string; name: string; title: string; gradeCode: string }[];
+    outsideScope: number;
+  };
+}) {
+  const t = useTranslations('company.overtime');
+  if (!data.knownThreshold) return <p className="text-callout text-text-2">{t('noThreshold')}</p>;
+  const list = (people: typeof data.people, testId: string) => (
+    <ul className="flex flex-col divide-y divide-border" data-testid={testId}>
+      {people.map((person) => (
+        <li key={person.personId} className="py-2">
+          <span className="block text-body">{person.name}</span>
+          <span className="block text-callout text-text-2">
+            {person.title} · {person.gradeCode}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+  const unchecked = data.noPay.length + data.outsideScope;
+  return (
+    <div className="flex flex-col gap-3">
+      {data.people.length > 0 ? (
+        list(data.people, 'overtime-check')
+      ) : (
+        <p className="text-callout text-text-2">
+          {t(unchecked > 0 ? 'nobodyAmongChecked' : 'nobodyToCheck')}
+        </p>
+      )}
+      {data.noPay.length > 0 && (
+        <>
+          <p className="text-callout">{t('noPayOnRecord')}</p>
+          {list(data.noPay, 'overtime-check-no-pay')}
+        </>
+      )}
+      {data.outsideScope > 0 && (
+        <p className="text-callout" data-testid="overtime-check-outside">
+          {t('outsideScope', { count: data.outsideScope })}
+        </p>
+      )}
+    </div>
   );
 }

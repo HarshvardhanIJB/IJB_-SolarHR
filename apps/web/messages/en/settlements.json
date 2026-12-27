@@ -602,6 +602,7 @@
   "warning": {
     "MINIMUM_WAGE_UNKNOWN": "A minimum wage should count in the bonus ceiling but no current order is in the rules: the bonus uses the calculation ceiling alone. Enter the order in the rules studio.",
     "MONTHLY_DEDUCTIONS_LEFT_OUT": "Loan instalments or premiums were not taken, because the leaving month was brought in. Open the figures to see them by name and amount. Add as a recovery whatever the earlier payroll tool did not take.",
+    "COMP_OFF_EXEMPT_NOT_PAID": "Compensatory days are left unpaid: this person is exempt from overtime, and their comp off is never turned into money.",
     "other": "Something needs a look."
   }
 }

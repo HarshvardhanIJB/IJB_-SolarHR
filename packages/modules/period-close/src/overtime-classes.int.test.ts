@@ -4,6 +4,7 @@ import {
   approvalRequests,
   attendanceDutyRequests,
   attendanceHolidayClaims,
+  companyChangeRequests,
   periodCloseOvertime,
   personOvertimeClasses,
 } from '@solarhr/db';
@@ -222,8 +223,9 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     // Asha's Sunday, the long day approved only the next morning, and the holiday both worked.
     // Bala's longer working day earns an exempt person nothing either way, and bala's Sunday was
     // approved.
+    expect(found.truncated).toBe(false);
     expect(
-      found
+      found.items
         .filter((w) => w.personId === fx.persons.asha || w.personId === fx.persons.bala)
         .map((w) => [w.name, w.date, w.kind]),
     ).toEqual([
@@ -308,10 +310,21 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     const on = (date: string) => as(hr, (s) => overtimeDefaultOn(s.tx, t.orgId, date));
     expect(await on('2026-10-28')).toBeNull();
     const proposed = await as(hr, (s) => proposeOvertimeDefault(s, { value: 'exempt' }));
+    // Proposed some weeks ago and only approved now: it applies from the approval, not back to then.
+    await t.client.db
+      .update(companyChangeRequests)
+      .set({ effectiveOn: '2026-09-01' })
+      .where(
+        and(
+          eq(companyChangeRequests.subject, 'setting'),
+          eq(companyChangeRequests.status, 'pending'),
+        ),
+      );
     await as(admin, (s) =>
       approveRequest(s, proposed.approvalRequestId, { comment: null }, { now: NOW }),
     );
     expect(await on('2099-01-01')).toBe('exempt');
     expect(await on('2020-01-01')).toBeNull();
+    expect(await on('2026-09-15')).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from '@solarhr/db/orm';
-import { payAssignments, personOvertimeClasses } from '@solarhr/db';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { and, eq, isNull, notInArray } from '@solarhr/db/orm';
+import { departments, employments, payAssignments, personOvertimeClasses } from '@solarhr/db';
+import { RulesError } from '@solarhr/rules';
 import { AccessDeniedError, getFieldCipher, withScope } from '@solarhr/core';
 import {
   createSeededTestDatabase,
@@ -11,9 +12,17 @@ import { registerOrgModule } from '@solarhr/module-org';
 import { registerPeopleModule } from '@solarhr/module-people';
 import { PAY_PURPOSE } from './assignments';
 import { exemptionChecks, registerCompensationModule } from './index';
-import { seedCompensationForTest } from './testing';
+import type * as Policy from './policy';
+import { policyBook } from './policy';
+import { createCompStaff, seedCompensationForTest } from './testing';
 
 /* HR's check list: two people classed exempt, one on a wage under the supervisory wage. */
+
+// The rule book as it is, unless a test makes reading it fail.
+vi.mock('./policy', async (importOriginal) => {
+  const real = await importOriginal<typeof Policy>();
+  return { ...real, policyBook: vi.fn(real.policyBook) };
+});
 
 registerOrgModule();
 registerPeopleModule();
@@ -81,5 +90,77 @@ describe.skipIf(!gate.available)('overtime exemption check (database)', () => {
 
   it('is for those who may read pay', async () => {
     await expect(as('employee', (s) => exemptionChecks(s))).rejects.toThrow(AccessDeniedError);
+  });
+
+  it('names an exempt person with no pay on record instead of passing them over', async () => {
+    const paid = await t.client.db.select({ id: payAssignments.employmentId }).from(payAssignments);
+    const [unpaid] = await t.client.db
+      .select({ personId: employments.personId })
+      .from(employments)
+      .where(
+        and(
+          eq(employments.orgId, t.orgId),
+          isNull(employments.endDate),
+          notInArray(
+            employments.id,
+            paid.map((p) => p.id),
+          ),
+        ),
+      )
+      .limit(1);
+    await t.client.db.insert(personOvertimeClasses).values({
+      orgId: t.orgId,
+      personId: unpaid!.personId,
+      overtimeClass: 'exempt',
+      effectiveFrom: '2026-01-01',
+      reason: 'Duties checked.',
+      status: 'approved',
+      decidedAt: new Date('2026-01-01T00:00:00Z'),
+      decidedBy: t.userId('admin'),
+    });
+    const result = await as('hradmin', (s) => exemptionChecks(s));
+    expect(result.noPay.map((p) => p.personId)).toEqual([unpaid!.personId]);
+    expect(result.outsideScope).toBe(0);
+  });
+
+  it('counts, without naming, the exempt people a reader may not see the pay of', async () => {
+    const codes = await t.client.db
+      .select({ code: departments.code })
+      .from(departments)
+      .where(eq(departments.orgId, t.orgId))
+      .limit(3);
+    let outside = 0;
+    for (const [i, { code }] of codes.entries()) {
+      const actor = await (
+        await createCompStaff(t, {
+          name: `Deepa Demo-Scoped ${i}`,
+          roleKey: 'payroll',
+          scope: { department: code },
+        })
+      ).actor();
+      const result = await withScope(t.client.db, actor, (s) => exemptionChecks(s));
+      // Three are exempt: each is listed, listed as unpaid, above the wage (Sameer) or counted.
+      const seen = result.people.length + result.noPay.length;
+      expect(seen + result.outsideScope).toBeLessThanOrEqual(3);
+      expect(seen + result.outsideScope).toBeGreaterThanOrEqual(2);
+      outside = Math.max(outside, result.outsideScope);
+    }
+    expect(outside).toBeGreaterThan(0);
+  });
+
+  it('says the limit is not in the rules only for that, and fails loudly on anything else', async () => {
+    vi.mocked(policyBook).mockResolvedValueOnce({
+      resolve: () => {
+        throw new RulesError('NO_RULE', 'No rule in force.');
+      },
+    } as never);
+    expect(await as('hradmin', (s) => exemptionChecks(s))).toMatchObject({
+      knownThreshold: false,
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.mocked(policyBook).mockRejectedValueOnce(new Error('connection lost'));
+    await expect(as('hradmin', (s) => exemptionChecks(s))).rejects.toThrow('connection lost');
+    expect(logged).toHaveBeenCalledWith(expect.stringContaining(`org=${t.orgId}`));
+    logged.mockRestore();
   });
 });

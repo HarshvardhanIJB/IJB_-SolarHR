@@ -154,9 +154,12 @@ async function workOutOvertime(
   ).length;
   const book = await policyBook(s);
   const directory = await loadDirectory(t, ids, period.fromDate, period.toDate);
-  // A person's class on the period's first day decides: exempt earns no overtime; eligible earns it
-  // only on days approved beforehand. Unclassed people are counted by their grade's policy, as before.
-  const classes = await overtimeClassesOn(t.tx, s.actor.orgId, ids, period.fromDate);
+  // A person's class on the period's first day (a joiner's, on their joining day) decides: exempt
+  // earns no overtime; eligible earns it only on days approved beforehand. Unclassed people are
+  // counted by their grade's policy, as before.
+  const classes = await overtimeClassesOn(t.tx, s.actor.orgId, ids, period.fromDate, {
+    periodTo: period.toDate,
+  });
   const approvals = await countingDutyRequests(
     t.tx,
     s.actor.orgId,
@@ -525,4 +528,91 @@ export function registerOvertimeApproval(): void {
     onSentBack: async () => undefined,
     onWithdrawn: ({ trusted, request }) => settle(trusted, request.entityId, 'withdrawn'),
   });
+}
+
+/**
+ * An approval for extra work arrived for a day: in an open period whose overtime has been worked out,
+ * the person's is worked out again, so hours approved late are neither missed nor left undecided.
+ */
+export async function reworkOvertimeFor(
+  s: ScopedSession,
+  input: { personId: string; date: string },
+  options: { now: Date },
+): Promise<void> {
+  const periods = await s.tx
+    .selectDistinct({ id: periodClosePeriods.id })
+    .from(periodClosePeriods)
+    .innerJoin(periodCloseOvertimeRuns, eq(periodCloseOvertimeRuns.periodId, periodClosePeriods.id))
+    .where(
+      and(
+        eq(periodClosePeriods.orgId, s.actor.orgId),
+        ne(periodClosePeriods.status, 'closed'),
+        lte(periodClosePeriods.fromDate, input.date),
+        gte(periodClosePeriods.toDate, input.date),
+      ),
+    );
+  for (const period of periods)
+    await workOutOvertime(s, { periodId: period.id, personIds: [input.personId] }, options);
+}
+
+/**
+ * Days an eligible person had approved and worked over for which their grade has no overtime policy,
+ * so nothing was counted. Shown on the overtime screen and in the close checks.
+ */
+export async function approvedWithoutPolicy(
+  t: ScopedSession,
+  period: { fromDate: string; toDate: string },
+  records: Awaited<ReturnType<typeof loadRecords>>,
+): Promise<{ personId: string; date: string }[]> {
+  const orgId = t.actor.orgId;
+  const ids = [...records.keys()];
+  const approvals = await countingDutyRequests(t.tx, orgId, ids, period.fromDate, period.toDate);
+  if (approvals.size === 0) return [];
+  const classes = await overtimeClassesOn(t.tx, orgId, ids, period.fromDate, {
+    periodTo: period.toDate,
+  });
+  const book = await policyBook(t);
+  const found: { personId: string; date: string }[] = [];
+  for (const [personId, days] of records) {
+    if (classes.get(personId)?.overtimeClass !== 'eligible') continue;
+    for (const day of days) {
+      if (!approvals.has(`${personId}|${day.workDate}|overtime`)) continue;
+      if (day.dayType !== 'working' || day.workedMinutes <= day.expectedMinutes) continue;
+      if (!readOvertimePolicy(book, day.gradeCode, day.workDate))
+        found.push({ personId, date: day.workDate });
+    }
+  }
+  return found;
+}
+
+/** `approvedWithoutPolicy` for the overtime screen: the people the reader works out overtime for. */
+export async function overtimeWithoutPolicy(
+  s: ScopedSession,
+  input: { periodId: string },
+  options: Opts = {},
+): Promise<{ personId: string; name: string; date: string }[]> {
+  require_(s, p['period.overtime.compute']);
+  const at = options.now ?? clockNow();
+  const t = trustedSession(s);
+  const period = await periodRow(s, input.periodId);
+  const { people: periodPeople } = await loadPeriodPeople(t, period, await orgDate(s, at));
+  const allowed = new Set(
+    (
+      await s.tx
+        .select({ id: people.id })
+        .from(people)
+        .where(await personCondition(s, p['period.overtime.compute']))
+    ).map((r) => r.id),
+  );
+  const ids = periodPeople.map((x) => x.personId).filter((id) => allowed.has(id));
+  const records = await loadRecords(t, period, ids, await orgDate(s, at), at);
+  const found = await approvedWithoutPolicy(t, period, records);
+  if (found.length === 0) return [];
+  const names = await namesOf(
+    t,
+    found.map((f) => f.personId),
+  );
+  return found
+    .map((f) => ({ ...f, name: names.get(f.personId) ?? '' }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.date.localeCompare(b.date));
 }

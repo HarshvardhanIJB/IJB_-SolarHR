@@ -204,7 +204,9 @@ export async function buildSnapshotFigures(
       ),
     );
   const claims = await exportHolidayWorkClaims(t, { from: period.fromDate, to: period.toDate });
-  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate);
+  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate, {
+    periodTo: period.toDate,
+  });
   const working = await workingDayFlags(t, state);
   const overtimeOf = new Map(overtime.map((o) => [o.personId, o]));
   const carried = await carriedElsewhere(t, period.id, ids);

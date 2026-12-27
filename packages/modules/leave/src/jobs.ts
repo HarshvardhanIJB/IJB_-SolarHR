@@ -3,7 +3,12 @@ import { orgs, type Database } from '@solarhr/db';
 import { businessDate, systemActor, withScope, type ScopedSession } from '@solarhr/core';
 import { orgTimeZone } from '@solarhr/module-attendance';
 import { runAccrual } from './accrual';
-import { remindOverdueCompOff, runCompOffExpiry, syncCompOffCredits } from './compoff';
+import {
+  COMP_OFF_LOOKBACK_DAYS,
+  remindOverdueCompOff,
+  runCompOffExpiry,
+  syncCompOffCredits,
+} from './compoff';
 import { addDays } from './pure';
 
 /*
@@ -67,7 +72,17 @@ export async function runAccrualJob(
   return result;
 }
 
-/** Credits approved holiday-work claims as compensatory days off, then warns about and expires unused ones. */
+/** A failure by the organisation and the error's code: never its message, which may name people. */
+function logFailure(what: string, orgId: string, error: unknown): void {
+  const code = (error as { code?: unknown } | null)?.code;
+  const kind = typeof code === 'string' ? code : error instanceof Error ? error.name : 'unknown';
+  console.error(`[leave] ${what} failed org=${orgId} error=${kind}`);
+}
+
+/**
+ * Credits approved holiday-work claims as compensatory days off, then warns about and expires unused
+ * ones. HR's reminder of overdue ones runs apart, so that its failing undoes no credit.
+ */
 export async function runCompOffJob(
   db: Database,
   options: { now: Date; lookbackDays?: number },
@@ -80,17 +95,27 @@ export async function runCompOffJob(
         const today = businessDate(await orgTimeZone(s), options.now);
         const synced = await syncCompOffCredits(
           s,
-          { from: addDays(today, -(options.lookbackDays ?? 120)), to: today },
+          { from: addDays(today, -(options.lookbackDays ?? COMP_OFF_LOOKBACK_DAYS)), to: today },
           { now: options.now },
         );
+        if (synced.skipped > 0)
+          console.warn(`[leave] comp off not credited org=${org.id} claims=${synced.skipped}`);
         const expiry = await runCompOffExpiry(s, { now: options.now });
-        result.noticesSent += await remindOverdueCompOff(s, { now: options.now });
         result.credited += synced.credited;
         result.expired += expiry.expired;
         result.noticesSent += expiry.noticesSent;
       });
-    } catch {
+    } catch (error) {
       result.errors += 1;
+      logFailure('comp off credits', org.id, error);
+    }
+    try {
+      result.noticesSent += await withScope(db, systemActor(org.id), (s) =>
+        remindOverdueCompOff(s, { now: options.now }),
+      );
+    } catch (error) {
+      result.errors += 1;
+      logFailure('comp off reminder', org.id, error);
     }
   }
   return result;

@@ -613,6 +613,7 @@
     "start": "From the period starting",
     "reason": "Why (duties and wages checked)",
     "propose": "Propose",
-    "sent": "Sent for approval"
+    "sent": "Sent for approval",
+    "noStart": "No change can be proposed: there is no attendance period it could start from. Set up attendance periods first."
   }
 }

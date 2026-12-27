@@ -498,12 +498,18 @@
     "notChosen": "Not chosen yet. Until it is, nobody is classed by default, and attendance and pay behave as before.",
     "eligible": "Eligible for overtime",
     "exempt": "Exempt: comp off only",
-    "choose": "Class for people joining from today",
+    "choose": "Class for people joining from the day it is approved",
     "reason": "Reason (optional)",
     "propose": "Propose",
     "checkTitle": "To check: exempt at or under the supervisory wage",
     "checkNote": "The law treats a supervisor on this wage as a worker. Their exemption can only rest on their work being mainly managerial or administrative: check that it is.",
     "noThreshold": "The wage limit is not in the rules for today, so nobody can be listed.",
-    "nobodyToCheck": "Nobody is classed exempt at or under the wage."
+    "nobodyToCheck": "Nobody is classed exempt at or under the wage.",
+    "changesFailed": "Proposals waiting for approval could not be loaded.",
+    "checkFailed": "The list to check could not be loaded.",
+    "noPayAccess": "You cannot see pay, so this check is not shown.",
+    "nobodyAmongChecked": "Nobody among those checked is at or under the wage.",
+    "noPayOnRecord": "Exempt with no pay on record, so not checked:",
+    "outsideScope": "{count, plural, one {# exempt person is outside the pay you can see and was not checked.} other {# exempt people are outside the pay you can see and were not checked.}}"
   }
 }

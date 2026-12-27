@@ -204,7 +204,8 @@
     "offboarding_releaseReasonNeeded": "Give the reason for the release.",
     "offboarding_releaseNotNeeded": "The notice is served in full: no release is needed.",
     "offboarding_lastDayBeforeNotice": "The last working day is before the notice starts.",
-    "offboarding_settlementFailed": "The final settlement could not be opened. The exit is approved; HR opens the settlement again from the exit once the cause is fixed."
+    "offboarding_settlementFailed": "The final settlement could not be opened. The exit is approved; HR opens the settlement again from the exit once the cause is fixed.",
+    "attendance_dutyPeriodClosed": "That month is closed. It must be reopened before this can be approved."
   },
   "me": {
     "greeting": "Hello, {name}",

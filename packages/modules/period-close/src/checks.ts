@@ -3,6 +3,7 @@ import { periodCloseOvertime } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
+import { approvedWithoutPolicy } from './overtime';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
@@ -29,6 +30,7 @@ export type CheckKey =
   | 'absences_unresolved'
   | 'requests_pending'
   | 'overtime_pending'
+  | 'overtime_no_policy'
   | 'missing_punches'
   | 'joined_or_left';
 
@@ -69,6 +71,7 @@ export function evaluateChecks(
   state: PeriodState,
   issues: readonly Issue[],
   pendingOvertime: readonly { personId: string }[],
+  unpriced: readonly { personId: string; date: string }[] = [],
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -124,6 +127,16 @@ export function evaluateChecks(
       personId: o.personId,
       personName: name(o.personId),
       date: null,
+      kind: 'overtime',
+    })),
+  );
+  add(
+    'overtime_no_policy',
+    false,
+    unpriced.map((o) => ({
+      personId: o.personId,
+      personName: name(o.personId),
+      date: o.date,
       kind: 'overtime',
     })),
   );
@@ -188,7 +201,12 @@ export async function runChecks(
     state,
     state.people.map((x) => x.personId),
   );
-  const own = evaluateChecks(state, issues, await pendingOvertimeOf(t, state.period.id));
+  const own = evaluateChecks(
+    state,
+    issues,
+    await pendingOvertimeOf(t, state.period.id),
+    await approvedWithoutPolicy(t, state.period, state.records),
+  );
   return withCloseItems(t, state, own, reader);
 }
 

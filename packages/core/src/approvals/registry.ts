@@ -52,6 +52,15 @@ export interface ApprovalOutcomeContext {
 export type ApprovalOutcomeHandler = (context: ApprovalOutcomeContext) => Promise<void>;
 
 /**
+ * Runs before an approval is recorded. It may return facts learned only now (`at` is when the
+ * decision is being made): they are kept on the request, and a later step of the workflow whose
+ * conditions they now meet is added to this round. A step is only ever added, never dropped.
+ */
+export type ApprovalBeforeHandler = (
+  context: ApprovalOutcomeContext & { at: Date },
+) => Promise<void | { facts: ApprovalFacts }>;
+
+/**
  * Who a request of this type is about, as `facts.subjectId` (a person id, or a user id). The
  * engine never lets the subject's user approve it (see subject.ts).
  * - `person`: every request is about one person; submitting without a subject is refused.
@@ -108,7 +117,7 @@ export interface ApprovalEntityDef {
    * the person deciding. Throwing refuses that approval. For a condition of the module's own on
    * what an approver must have done first.
    */
-  beforeApprove?: ApprovalOutcomeHandler;
+  beforeApprove?: ApprovalBeforeHandler;
   onApproved?: ApprovalOutcomeHandler;
   onRejected?: ApprovalOutcomeHandler;
   onSentBack?: ApprovalOutcomeHandler;

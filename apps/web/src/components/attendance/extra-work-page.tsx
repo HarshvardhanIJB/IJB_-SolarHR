@@ -19,6 +19,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { extraWorkState } from './extra-work-state';
 import { formatDay, formatMinutes, useAccess, useClock, useErrorText } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -63,59 +64,70 @@ export function ExtraWorkPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <AttendanceSectionNav />
-      <Card>
-        <CardHeader title={t('askTitle')} subtitle={t('askNote')} />
-        <form
-          className="flex flex-col gap-4"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ready)
-              ask.mutate({ workDate, kind, plannedMinutes: minutes, reason: reason.trim() });
-          }}
-        >
-          <Field label={t('kind')}>
-            <Select
-              aria-label={t('kind')}
-              value={kind}
-              onValueChange={(v) => setKind(v as Kind)}
-              options={(['off_day', 'overtime'] as const).map((v) => ({ value: v, label: t(v) }))}
-            />
-          </Field>
-          <Field label={t('date')}>
-            <DatePicker value={workDate} onValueChange={setWorkDate} />
-          </Field>
-          <Field label={t('hours')}>
-            <Input
-              inputMode="decimal"
-              value={hours}
-              onChange={(e) => setHours(e.target.value.replace(/[^0-9.]/g, ''))}
-              aria-label={t('hours')}
-            />
-          </Field>
-          <Field label={t('reason')}>
-            <Input
-              value={reason}
-              maxLength={1000}
-              onChange={(e) => setReason(e.target.value)}
-              aria-label={t('reason')}
-            />
-          </Field>
-          <div>
-            <Button variant="primary" type="submit" disabled={!ready} loading={ask.isPending}>
-              {t('ask')}
-            </Button>
-          </div>
-        </form>
-      </Card>
+      {access.punch && (
+        <Card>
+          <CardHeader title={t('askTitle')} subtitle={t('askNote')} />
+          <form
+            className="flex flex-col gap-4"
+            noValidate
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (ready)
+                ask.mutate({ workDate, kind, plannedMinutes: minutes, reason: reason.trim() });
+            }}
+          >
+            <Field label={t('kind')}>
+              <Select
+                aria-label={t('kind')}
+                value={kind}
+                onValueChange={(v) => setKind(v as Kind)}
+                options={(['off_day', 'overtime'] as const).map((v) => ({ value: v, label: t(v) }))}
+              />
+            </Field>
+            <Field label={t('date')}>
+              <DatePicker value={workDate} onValueChange={setWorkDate} />
+            </Field>
+            <Field label={t('hours')}>
+              <Input
+                inputMode="decimal"
+                value={hours}
+                onChange={(e) => setHours(e.target.value.replace(/[^0-9.]/g, ''))}
+                aria-label={t('hours')}
+              />
+            </Field>
+            <Field label={t('reason')}>
+              <Input
+                value={reason}
+                maxLength={1000}
+                onChange={(e) => setReason(e.target.value)}
+                aria-label={t('reason')}
+              />
+            </Field>
+            <div>
+              <Button variant="primary" type="submit" disabled={!ready} loading={ask.isPending}>
+                {t('ask')}
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
+      {clock.failed && <LoadError query={clock} title={errorText(clock.error)} />}
       {unapproved.isLoadingError && (
         <LoadError query={unapproved} title={errorText(unapproved.error)} />
       )}
-      {unapproved.data && unapproved.data.length > 0 && (
+      {access.record && !clock.failed && unapproved.isPending && (
+        <Skeleton className="mt-6 h-24" rounded="card" />
+      )}
+      {unapproved.data && unapproved.data.items.length + Number(unapproved.data.truncated) > 0 && (
         <Card className="mt-6">
           <CardHeader title={t('unapprovedTitle')} subtitle={t('unapprovedNote')} />
+          {unapproved.data.truncated && (
+            <p className="mb-2 text-callout text-text-2" data-testid="unapproved-truncated">
+              {t('unapprovedTruncated')}
+            </p>
+          )}
           <ul className="flex flex-col divide-y divide-border" data-testid="unapproved-work">
-            {unapproved.data.map((work) => (
+            {unapproved.data.items.map((work) => (
               <li
                 key={`${work.personId}:${work.date}:${work.kind}`}
                 className="flex flex-wrap items-center gap-2 py-3"
@@ -149,14 +161,29 @@ export function ExtraWorkPage() {
                   <span className="block text-callout text-text-2">{request.reason}</span>
                 </span>
                 {request.late && <Badge tone="warning">{t('late')}</Badge>}
-                <Badge tone={request.status === 'approved' ? 'positive' : 'neutral'}>
-                  {t(`status.${request.status as 'pending'}`)}
-                </Badge>
+                <RequestState request={request} />
               </li>
             ))}
           </ul>
         )}
       </div>
     </Page>
+  );
+}
+
+/** Where a request stands. "Approved" is said only of one the work can rest on. */
+function RequestState({
+  request,
+}: {
+  request: { status: string; waitingFor: 'manager' | 'hr' | null; counts: boolean };
+}) {
+  const t = useTranslations('attendance.extraWork');
+  const state = extraWorkState(request);
+  if (state === 'approvedTooLate') return <Badge tone="warning">{t('approvedTooLate')}</Badge>;
+  if (state === 'waitingHr') return <Badge tone="neutral">{t('waitingHr')}</Badge>;
+  return (
+    <Badge tone={request.status === 'approved' ? 'positive' : 'neutral'}>
+      {t(`status.${request.status as 'pending'}`)}
+    </Badge>
   );
 }

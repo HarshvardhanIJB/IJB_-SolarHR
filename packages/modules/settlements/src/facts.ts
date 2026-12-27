@@ -36,7 +36,7 @@ import { claimRows, lockDueRows, lockForSettlement, releaseSettlementClaims } fr
 import { readSettlementPolicy, type SettlementPolicySettings } from './policy';
 import {
   accountingYearOf,
-  encashableLeave,
+  settlementLeave,
   monthStart,
   workingDaysAfter,
   type SettlementFingerprint,
@@ -266,20 +266,19 @@ export async function gatherFacts(
   // Leave balances on the last working day.
   const balances = await balancesFor(d, { personId: row.personId, asOf: lwd });
   const classes = await overtimeClassesOn(d.tx, d.actor.orgId, [row.personId], lwd);
-  const overtimeClass = classes.get(row.personId)?.overtimeClass ?? null;
-  const leave: SettlementLeave[] = balances
-    .filter((b) => b.tracked)
-    .map((b) => ({
-      code: b.code,
-      label: b.name,
-      balanceDays: milliText(b.balanceMilli > 0 ? b.balanceMilli : 0),
-      encashable: encashableLeave({
-        listed: policy.encashable.has(b.code.toUpperCase()),
-        category: b.category,
-        overtimeClass,
-      }),
-      capDays: policy.capDays,
-    }));
+  const exit = settlementLeave({
+    balances: balances.filter((b) => b.tracked),
+    listed: policy.encashable,
+    overtimeClass: classes.get(row.personId)?.overtimeClass ?? null,
+  });
+  warnings.push(...exit.warnings);
+  const leave: SettlementLeave[] = exit.lines.map((b) => ({
+    code: b.code,
+    label: b.name,
+    balanceDays: milliText(b.balanceMilli > 0 ? b.balanceMilli : 0),
+    encashable: b.encashable,
+    capDays: policy.capDays,
+  }));
 
   // Pay held in earlier months and not released yet.
   const heldRows = await heldPayOf(d, { personId: row.personId });

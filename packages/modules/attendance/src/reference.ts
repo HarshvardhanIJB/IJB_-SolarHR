@@ -51,7 +51,7 @@ const DUTY_STEPS = [
     escalateTo: { kind: 'role' as const, ref: 'hr_admin' },
   },
   {
-    name: 'HR (asked after the work began)',
+    name: 'HR (asked or approved after the work began)',
     approver: { kind: 'role' as const, ref: 'hr_admin' },
     conditions: [{ fact: 'late', op: 'eq' as const, value: true }],
     slaHours: 48,

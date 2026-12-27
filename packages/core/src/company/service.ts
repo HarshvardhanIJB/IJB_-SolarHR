@@ -1059,6 +1059,9 @@ async function applyChange(
       decidedBy: session.actor.userId,
       // A setting's value holds nothing sealed and is its history: it stays on the request.
       payload: change.subject === 'setting' ? payload : {},
+      // And it applies from the day it is approved, never back to the day it was asked: what joiners
+      // in between were computed and paid stays as it was.
+      ...(change.subject === 'setting' && from < today ? { effectiveOn: today } : {}),
     })
     .where(eq(companyChangeRequests.id, change.id));
   await tx.execute(sql`select set_config('solarhr.company_change', ${change.id}, true)`);
@@ -1215,7 +1218,10 @@ async function applyChange(
     // Nothing to write: the approved request is the setting's history.
     entityType = 'core.org';
     entityId = orgId;
-    summary = { overtimeDefaultClass: payload['overtimeDefaultClass'], from: change.effectiveOn };
+    summary = {
+        overtimeDefaultClass: payload['overtimeDefaultClass'],
+        from: from < today ? today : from,
+      };
   } else if (change.subject === 'document_type') {
     entityType = 'documents.document_type';
     const written = await applyDocumentTypeChange(trusted, change, payload);

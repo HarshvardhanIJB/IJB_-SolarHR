@@ -66,6 +66,9 @@ export function OvertimeClassCard({ personId }: { personId: string }) {
           ))}
         </ul>
       )}
+      {data.canPropose && !pending && data.starts.length === 0 && (
+        <p className="text-callout text-text-2">{t('noStart')}</p>
+      )}
       {start && !pending && (
         <form
           className="flex flex-col gap-4"
