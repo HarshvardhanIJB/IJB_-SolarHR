@@ -362,10 +362,23 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
         .insert(attendanceHolidayClaims)
         .values([0, 1, 2].map((n) => claim(sameerId, day(150 + n), 'comp_off')))
         .returning({ id: attendanceHolidayClaims.id });
+      // Older than the two years the reminder reads.
+      const [ancient] = await t.client.db
+        .insert(attendanceHolidayClaims)
+        .values(claim(sameerId, '2024-05-05', 'comp_off'))
+        .returning({ id: attendanceHolidayClaims.id });
       await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: 7 }));
       await h.as(kavita, (s) =>
         remindOverdueCompOff(s, { now: ist('2026-11-13', '10:00'), pageSize: 2 }),
       );
+      expect(
+        await t.client.db
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(
+            and(eq(auditLog.action, 'leave.comp_off.overdue'), eq(auditLog.entityId, ancient!.id)),
+          ),
+      ).toEqual([]);
       const reported = await t.client.db
         .select({ id: auditLog.entityId })
         .from(auditLog)

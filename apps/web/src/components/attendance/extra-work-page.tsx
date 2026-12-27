@@ -155,7 +155,9 @@ export function ExtraWorkPage() {
                   </span>
                 </span>
                 <Badge tone="warning">
-                  {t(work.beyondApproved ? 'beyondApproved' : 'notApproved')}
+                  {work.why
+                    ? t(`unapprovedWhy.${work.why}`)
+                    : t(work.beyondApproved ? 'beyondApproved' : 'notApproved')}
                 </Badge>
               </li>
             ))}

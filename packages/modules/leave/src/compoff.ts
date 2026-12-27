@@ -1,4 +1,16 @@
-import { and, asc, eq, gt, inArray, isNotNull, lte, notExists, or, sql } from '@solarhr/db/orm';
+import {
+  and,
+  asc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNotNull,
+  lte,
+  notExists,
+  or,
+  sql,
+} from '@solarhr/db/orm';
 import {
   attendanceHolidayClaims,
   auditLog,
@@ -306,6 +318,12 @@ const BLOCK_WORDS: Record<CompOffBlock, string> = {
   not_credited: 'approved and not credited yet',
 };
 
+/**
+ * How far back the nightly reminder looks for uncredited claims. Housekeeping, so that it does not
+ * read all history every night: not a statutory value. Older claims are not reminded.
+ */
+export const REMINDER_LOOKBACK_DAYS = 2 * 365;
+
 /** A claim for comp off with no credit in the ledger. */
 interface Uncredited {
   id: string;
@@ -321,6 +339,7 @@ interface Uncredited {
  */
 async function uncreditedClaims(
   t: ScopedSession,
+  from: string,
   due: string,
   pageSize: number,
 ): Promise<Uncredited[]> {
@@ -341,6 +360,7 @@ async function uncreditedClaims(
           eq(attendanceHolidayClaims.orgId, t.actor.orgId),
           eq(attendanceHolidayClaims.outcome, 'comp_off'),
           inArray(attendanceHolidayClaims.status, ['pending', 'approved']),
+          gte(attendanceHolidayClaims.workDate, from),
           lte(attendanceHolidayClaims.workDate, due),
           notExists(
             t.tx
@@ -434,7 +454,12 @@ export async function remindOverdueCompOff(
   if (compOffCreditDays === null) return 0;
   const today = await orgToday(s, options.now ?? clockNow());
   const due = addDays(today, -compOffCreditDays - 1);
-  const claims = await uncreditedClaims(t, due, options.pageSize ?? 500);
+  const claims = await uncreditedClaims(
+    t,
+    addDays(today, -REMINDER_LOOKBACK_DAYS),
+    due,
+    options.pageSize ?? 500,
+  );
   if (claims.length === 0) return 0;
   const blocks = await blocksOf(t, claims, today);
   if (blocks.size === 0) return 0;

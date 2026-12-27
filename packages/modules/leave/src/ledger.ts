@@ -694,10 +694,10 @@ export async function balancesOverview(
   };
 }
 
-/** What is left of a person's comp off, credit by credit, with the day each was earned. */
+/** What is left of a person's comp off that was earned by working a day: credit by credit. */
 export interface UnusedCompOff {
   leaveTypeId: string;
-  /** The day worked, where the credit came from a claim; else the day it took effect. */
+  /** The day worked (from the claim behind the credit). */
   earnedOn: string;
   remainingMilli: number;
 }
@@ -736,11 +736,9 @@ export async function unusedCompOff(
         row.sourceType === 'comp_off'
           ? (row.explanation as { params?: { workDate?: unknown } }[] | null)?.[0]?.params?.workDate
           : undefined;
-      out.push({
-        leaveTypeId: type.id,
-        earnedOn: typeof worked === 'string' ? worked : row.effectiveOn,
-        remainingMilli: left.remainingMilli,
-      });
+      // A balance brought in or added by HR has no day worked behind it, and is not listed.
+      if (typeof worked !== 'string') continue;
+      out.push({ leaveTypeId: type.id, earnedOn: worked, remainingMilli: left.remainingMilli });
     }
   }
   return out;

@@ -456,6 +456,32 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
         .where(eq(attendanceShiftVersions.id, shift.id));
   });
 
+  it('takes a yes given on the day back once a check-in recorded later shows the work had begun', async () => {
+    // Asked at eight with no check-in yet, approved at seven that evening.
+    const asked = await ask('asha', '2026-10-25', 'off_day', at('2026-10-25', '08:00'));
+    await approve(lead, asked.id, at('2026-10-25', '19:00'));
+    expect(await requestRow(asked.id)).toMatchObject({ status: 'approved', late: false });
+    expect(await counted(fx.persons.asha, '2026-10-25')).toBe(1);
+    // A correction then records that the day was worked from nine to five.
+    await day('asha', '2026-10-25', '09:00', '17:00');
+    expect(await counted(fx.persons.asha, '2026-10-25')).toBe(0);
+    await as(hr, (s) =>
+      recomputeForPeople(
+        s,
+        { personIds: [fx.persons.asha], from: '2026-10-25', to: '2026-10-25' },
+        { now: NOW },
+      ),
+    );
+    expect(await claimsOf(fx.persons.asha, '2026-10-25')).toEqual([]);
+    const listed = await as(hr, (s) => unapprovedWork(s, { from: '2026-10-25', to: '2026-10-25' }));
+    expect(listed.items.filter((w) => w.personId === fx.persons.asha)).toMatchObject([
+      { why: 'began_first' },
+    ]);
+    const again = await ask('asha', '2026-10-25', 'off_day', at('2026-10-26', '09:00'));
+    expect(again.late).toBe(true);
+    expect((await requestRow(asked.id)).status).toBe('withdrawn');
+  });
+
   it('lets someone ask again after a request is sent back', async () => {
     const first = await ask('bala', '2026-10-18', 'off_day', at('2026-10-16', '12:00'));
     await sendBack(first.id, at('2026-10-16', '15:00'));
@@ -560,7 +586,7 @@ describe.skipIf(!gate.available)('approval before extra work (database)', () => 
 
   it('refuses a yes that would leave nothing to show for the day', async () => {
     // No attendance policy for the grade that far back: the day cannot be worked out.
-    const early = await ask('bala', '2026-03-08', 'off_day', at('2026-10-26', '09:00'));
+    const early = await ask('asha', '2026-03-08', 'off_day', at('2026-10-26', '09:00'));
     await approve(lead, early.id, at('2026-10-26', '10:00'));
     await expect(approve(hr, early.id, at('2026-10-26', '11:00'))).rejects.toThrow(
       'errors.attendance.dutyDayNotWorkedOut',

@@ -20,8 +20,8 @@ import { compOffEarnedExempt } from './facts';
 import { settlementLeave } from './pure';
 
 /*
- * Which comp off days a settlement holds back, read from a real ledger: each unused credit goes by
- * the class on the day it was earned. One person is exempt until 31 May 2026 and eligible from then;
+ * Which comp off days a settlement holds back, read from a real ledger: a credit for a day worked
+ * goes by the class on that day, everything else by the class on the last working day. One person is exempt until 31 May 2026 and eligible from then;
  * another never has a class. Invented entries.
  */
 
@@ -125,11 +125,13 @@ describe.skipIf(!gate.available)('comp off held back from a settlement (database
   }, 240_000);
   afterAll(() => t?.drop());
 
-  it('holds back the days earned while exempt, whatever the class on leaving', async () => {
+  it('goes by the day worked for a claim’s credit, and by the class on leaving for the rest', async () => {
+    // Eligible on the last working day: the two days worked while exempt are held back; the balance
+    // brought in has no day worked behind it and is theirs.
     expect((await held(classed)).exempt).toBe(2000);
-    // Exempt again by the time they leave: the day brought in while eligible is still theirs.
+    // Exempt again by the time they leave: the balance brought in is held back too.
     await classFrom('exempt', '2026-10-01');
-    expect((await held(classed)).exempt).toBe(2000);
+    expect((await held(classed)).exempt).toBe(2500);
   });
 
   it('holds nothing back from someone with no class, and the settlement lines follow the policy', async () => {

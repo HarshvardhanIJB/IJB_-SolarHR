@@ -26,7 +26,7 @@ import {
 } from '@solarhr/core';
 import { z } from 'zod';
 import { addDays, shiftSpan } from './engine';
-import { personCondition } from '@solarhr/module-people';
+import { overtimeClassesOn, personCondition } from '@solarhr/module-people';
 import { AUDIT, DUTY_REQUEST_ENTITY } from './constants';
 import { attendancePermissions as p } from './permissions';
 import { now as clockNow } from './clock';
@@ -184,9 +184,11 @@ async function approvedByTwo(
 
 /**
  * The approvals a day's extra work can rest on, keyed `person|date|kind`: approved before the work
- * began, or late and passed by two different people. Whether it was late was settled when it was
- * decided, and is not worked out again; the workflow as it is now is not relied on for the second
- * person.
+ * began, or late and passed by two different people. Where the start was known at the decision,
+ * whether it was late was settled then and is not worked out again. Where none was known and the
+ * decision fell on or after the day, a check-in recorded since (a late sync, a regularisation) that
+ * shows the work had begun takes the approval's effect away. The workflow as it is now is not relied
+ * on for the second person.
  */
 export async function countingDutyRequests(
   s: ScopedSession,
@@ -214,15 +216,31 @@ export async function countingDutyRequests(
     orgId,
     rows.filter((r) => r.late).map((r) => r.id),
   );
-  for (const row of rows)
-    if (!row.late || two.has(row.id))
+  const zone = await timeZoneOf(s.tx, orgId);
+  // Decided on the day or after it with no start known then: the check-ins are looked at again.
+  const unknown = rows.filter(
+    (r) => !r.late && !r.workStartAt && businessDate(zone, r.decidedAt!) >= r.workDate,
+  );
+  // As off-day keys, so that the first check-in answers and never a shift rostered since.
+  const checkedIn = await workStarts(
+    s,
+    unknown.map((r) => ({ ...r, kind: 'off_day' })),
+    zone,
+  );
+  for (const row of rows) {
+    const found = unknown.includes(row)
+      ? checkedIn.get(keyOf({ ...row, kind: 'off_day' }))
+      : undefined;
+    const beganFirst = found !== undefined && row.decidedAt!.getTime() >= found.getTime();
+    if (row.late ? two.has(row.id) : !beganFirst)
       out.set(keyOf(row), { id: row.id, minutes: row.plannedMinutes });
+  }
   return out;
 }
 
 /**
  * A request that can lead nowhere must not stop a new one: one sent back (it is asked again, not
- * resubmitted), and one approved late that two different people did not pass, so counts for nothing.
+ * resubmitted), and one approved that counts for nothing.
  */
 async function setAsideForAskingAgain(
   s: ScopedSession,
@@ -294,6 +312,10 @@ export async function requestDuty(
     input.workDate,
   );
   if (!seat) throw new ConflictError('errors.attendance.noSeat');
+  // Extra work needs approval only of those with a class: for the rest a request would change
+  // nothing and yet hold the month's close.
+  const classes = await overtimeClassesOn(s.tx, orgId, [personId], input.workDate);
+  if (!classes.has(personId)) throw new ConflictError('errors.attendance.dutyNoClass');
   // Nobody is left waiting on a request that could never be passed.
   if (await isPeriodLocked(s, { personId, date: input.workDate }))
     throw new ConflictError('errors.attendance.dutyPeriodClosed');

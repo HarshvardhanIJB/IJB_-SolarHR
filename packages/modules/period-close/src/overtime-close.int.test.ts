@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { and, desc, eq } from '@solarhr/db/orm';
 import {
   approvalRequests,
@@ -6,8 +6,11 @@ import {
   attendanceDutyRequests,
   attendanceHolidayClaims,
   auditLog,
+  employments,
   notifications,
+  people,
   personOvertimeClasses,
+  users,
 } from '@solarhr/db';
 import { approveRequest, sendBackRequest, withScope, type Actor } from '@solarhr/core';
 import {
@@ -46,8 +49,9 @@ import {
 } from './testing';
 
 /*
- * What holds a month's close over extra work, and how it is cleared: a request sent back and left, and
- * approved off-day work whose comp off claim could not be raised. asha is exempt; everyone on the
+ * What holds a month's close over extra work, and how it is cleared: a request sent back and left (by
+ * bala, who then leaves the company), and approved off-day work whose comp off claim could not be
+ * raised. asha and bala are exempt; everyone on the
  * team works every working day, so nothing else is in the way. The tests run in order and the last
  * closes the month.
  */
@@ -63,6 +67,7 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
   let admin: Actor;
   let lead: Actor;
   let asha: Actor;
+  let bala: Actor;
   let periodId: string;
 
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
@@ -128,19 +133,26 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
       personId: fx.persons.asha,
       roleKey: 'employee',
     });
+    bala = await addEmployeeLogin(t, {
+      name: fx.names.bala,
+      personId: fx.persons.bala,
+      roleKey: 'employee',
+    });
     hr = await t.actor('hradmin');
     admin = await t.actor('admin');
-    await t.client.db.insert(personOvertimeClasses).values({
-      orgId: t.orgId,
-      personId: fx.persons.asha,
-      overtimeClass: 'exempt',
-      effectiveFrom: TEST_PERIOD.from,
-      reason: 'Duties checked.',
-      status: 'approved',
-      decidedAt: at('2026-09-20', '12:00'),
-      decidedBy: hr.userId,
-      createdBy: admin.userId,
-    });
+    await t.client.db.insert(personOvertimeClasses).values(
+      [fx.persons.asha, fx.persons.bala].map((personId) => ({
+        orgId: t.orgId,
+        personId,
+        overtimeClass: 'exempt' as const,
+        effectiveFrom: TEST_PERIOD.from,
+        reason: 'Duties checked.',
+        status: 'approved' as const,
+        decidedAt: at('2026-09-20', '12:00'),
+        decidedBy: hr.userId,
+        createdBy: admin.userId,
+      })),
+    );
     for (const [key, personId] of Object.entries(fx.persons))
       for (const date of workingDays(TEST_PERIOD.from, TEST_PERIOD.to))
         if (key !== 'chetan' || date >= '2026-10-12')
@@ -158,16 +170,34 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
   });
 
   it('lets HR, and nobody else, close a request sent back and left', async () => {
-    const asked = await ask('2026-10-04', 'off_day', at('2026-10-05', '09:00'));
+    const asked = await as(bala, (s) =>
+      requestDuty(
+        s,
+        {
+          workDate: '2026-10-04',
+          kind: 'off_day',
+          plannedMinutes: 120,
+          reason: 'Inverter commissioning.',
+        },
+        { now: at('2026-10-05', '09:00') },
+      ),
+    );
     const request = await approvalOf(asked.id);
     await as(lead, (s) =>
       sendBackRequest(s, request.id, { comment: 'Say which block.' }, { now: NOW }),
     );
     expect((await check('duty_waiting'))?.items.map((i) => [i.personId, i.kind])).toContainEqual([
-      fx.persons.asha,
+      fx.persons.bala,
       'duty_sent_back',
     ]);
     expect((await as(hr, (s) => sentBackDutyRequests(s))).map((r) => r.id)).toContain(asked.id);
+    // bala leaves and the sign-in is gone: nobody can ask again or withdraw.
+    await t.client.db
+      .update(employments)
+      .set({ endDate: '2026-10-15' })
+      .where(eq(employments.personId, fx.persons.bala));
+    await t.client.db.update(users).set({ status: 'disabled' }).where(eq(users.id, bala.userId!));
+    await t.client.db.update(people).set({ userId: null }).where(eq(people.id, fx.persons.bala));
     const close = (actor: Actor, reason: string) =>
       as(actor, (s) => closeSentBackDuty(s, { id: asked.id, reason }, { now: NOW }));
     await expect(close(lead, 'Not asked again.')).rejects.toThrow('errors.core.accessDenied');
@@ -183,13 +213,24 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
     expect((await approvalOf(asked.id)).status).toBe('withdrawn');
     const audit = await t.client.db.select().from(auditLog).where(eq(auditLog.entityId, asked.id));
     expect(audit.map((a) => a.action)).toContain('attendance.duty.close_sent_back');
+    expect(await check('duty_waiting')).toBeUndefined();
+    await expect(close(hr, 'Again.')).rejects.toThrow('errors.attendance.dutyNotSentBack');
+  });
+
+  it('tells the maker, where there is still someone to tell', async () => {
+    const asked = await ask('2026-10-18', 'off_day', at('2026-10-19', '09:00'));
+    const request = await approvalOf(asked.id);
+    await as(lead, (s) =>
+      sendBackRequest(s, request.id, { comment: 'Say which block.' }, { now: NOW }),
+    );
+    await as(hr, (s) =>
+      closeSentBackDuty(s, { id: asked.id, reason: 'Not asked again.' }, { now: NOW }),
+    );
     const told = await t.client.db
       .select()
       .from(notifications)
       .where(eq(notifications.userId, asha.userId!));
     expect(told.map((n) => n.eventKey)).toContain('attendance.duty.closed');
-    expect(await check('duty_waiting')).toBeUndefined();
-    await expect(close(hr, 'Again.')).rejects.toThrow('errors.attendance.dutyNotSentBack');
   });
 
   it('holds the close over approved off-day work whose claim could not be raised', async () => {
@@ -202,7 +243,13 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
       .set({ effectiveTo: new Date('2024-04-02T00:00:00Z') })
       .where(routes);
     await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, '2026-10-11', '09:00', '15:30');
+    // The check-out and nightly paths drop the recompute's summary: it is logged all the same.
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     await recompute();
+    expect(warned).toHaveBeenCalledWith(
+      `[attendance] holiday-work claim not raised org=${t.orgId} days=1`,
+    );
+    warned.mockRestore();
     expect(await claimOf('2026-10-11')).toBeUndefined();
     const missing = await check('claim_missing');
     expect(missing?.blocking).toBe(true);

@@ -563,6 +563,11 @@ export async function recomputeDays(
       }
     }
   }
+  // Said here for every path: a check-out, a correction and the nightly run drop the summary.
+  if (summary.unraised > 0)
+    console.warn(
+      `[attendance] holiday-work claim not raised org=${orgId} days=${summary.unraised}`,
+    );
   return summary;
 }
 

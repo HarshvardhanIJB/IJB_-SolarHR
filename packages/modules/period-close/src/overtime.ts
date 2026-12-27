@@ -560,6 +560,7 @@ export async function reworkOvertimeFor(
 /** Why approved extra work gave nothing. */
 export type UncountedReason =
   | 'one_approver'
+  | 'began_first'
   | 'no_claim'
   | 'not_worked'
   | 'not_worked_over'
@@ -596,6 +597,7 @@ export async function approvedUncounted(
         personId: attendanceDutyRequests.personId,
         date: attendanceDutyRequests.workDate,
         kind: attendanceDutyRequests.kind,
+        late: attendanceDutyRequests.late,
       })
       .from(attendanceDutyRequests)
       .where(
@@ -642,7 +644,7 @@ export async function approvedUncounted(
     const classed = classes.get(request.personId)?.overtimeClass ?? null;
     const approval = counting.get(`${key}|${kind}`);
     const because = (): UncountedReason | null => {
-      if (approval?.id !== request.id) return 'one_approver';
+      if (approval?.id !== request.id) return request.late ? 'one_approver' : 'began_first';
       if (kind === 'off_day') {
         if (claimed.has(key)) return null;
         if (!day || day.dayType === 'working' || day.workedMinutes === 0) return 'not_worked';

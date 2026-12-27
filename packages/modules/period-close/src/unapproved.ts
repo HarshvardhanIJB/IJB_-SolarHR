@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, gte, inArray, lte, ne, or } from '@solarhr/db/orm';
-import { attendanceDailyRecords, employments, people } from '@solarhr/db';
+import { attendanceDailyRecords, attendanceDutyRequests, employments, people } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import {
   countingDutyRequests,
@@ -26,6 +26,8 @@ export interface UnapprovedWork {
   minutes: number;
   /** The day was approved for fewer minutes than were worked over: these are the rest. */
   beyondApproved: boolean;
+  /** Why an approval that exists gives nothing: given after the work began, or by one person. */
+  why: 'began_first' | 'one_approver' | null;
 }
 
 export interface UnapprovedWorkList {
@@ -87,6 +89,30 @@ export async function unapprovedWork(
   if (records.length === 0) return none;
   const ids = [...new Set(records.map((r) => r.personId))];
   const approvals = await countingDutyRequests(t, ids, input.from, input.to);
+  const given = new Map(
+    (
+      await t.tx
+        .select({
+          personId: attendanceDutyRequests.personId,
+          date: attendanceDutyRequests.workDate,
+          kind: attendanceDutyRequests.kind,
+          late: attendanceDutyRequests.late,
+        })
+        .from(attendanceDutyRequests)
+        .where(
+          and(
+            eq(attendanceDutyRequests.orgId, orgId),
+            inArray(attendanceDutyRequests.personId, ids),
+            eq(attendanceDutyRequests.status, 'approved'),
+            gte(attendanceDutyRequests.workDate, input.from),
+            lte(attendanceDutyRequests.workDate, input.to),
+          ),
+        )
+    ).map((r) => [
+      `${r.personId}|${r.date}|${r.kind}`,
+      r.late ? ('one_approver' as const) : ('began_first' as const),
+    ]),
+  );
   const classesOn = new Map<string, Awaited<ReturnType<typeof overtimeClassesOn>>>();
   const classOn = async (personId: string, date: string) => {
     let day = classesOn.get(date);
@@ -122,6 +148,7 @@ export async function unapprovedWork(
       kind,
       minutes,
       beyondApproved: Boolean(approved),
+      why: approved ? null : (given.get(`${r.personId}|${r.workDate}|${kind}`) ?? null),
     });
   }
   if (listed.length === 0) return { items: [], truncated };

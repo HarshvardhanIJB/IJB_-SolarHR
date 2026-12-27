@@ -86,7 +86,8 @@
     "dutyDayNotWorkedOut": "The day could not be worked out (no seat or no attendance policy for the grade), so this cannot be approved yet.",
     "dutyNoClaim": "The comp off claim for this day could not be raised (the holiday-work approval route is missing), so this cannot be approved yet.",
     "closeReason": "Say why, in 3 to 500 characters.",
-    "dutyNotSentBack": "Only a request that has been sent back can be closed this way."
+    "dutyNotSentBack": "Only a request that has been sent back can be closed this way.",
+    "dutyNoClass": "You have no overtime class for that day, so extra work is not asked for here. Ask HR."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -776,12 +777,16 @@
     "waitingHr": "Waiting for HR",
     "unapprovedTruncated": "Only the newest days are listed. Older ones are left out.",
     "beyondApproved": "Beyond the approved hours",
-    "approvedNotCounting": "Approved, but not by two people as late work needs: does not count. Ask again.",
+    "approvedNotCounting": "Approved, but it does not count: the work had begun, or it was late and two people did not pass it. Ask again.",
     "underMinimum": "Overtime counts only on a day you work at least {minutes} minutes over. Then it counts up to the hours you ask for here.",
     "sentBackTitle": "Sent back and not asked again",
     "sentBackNote": "Each holds the month’s close until it is asked again, withdrawn, or closed here as turned down. The person is told your reason.",
     "closeReason": "Why it is being closed",
     "closeRequest": "Close as turned down",
-    "closed": "Closed, and the person has been told"
+    "closed": "Closed, and the person has been told",
+    "unapprovedWhy": {
+      "began_first": "Approved after the work began",
+      "one_approver": "Approved by one person only"
+    }
   }
 }

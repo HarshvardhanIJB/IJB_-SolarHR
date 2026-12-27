@@ -270,7 +270,8 @@
       "below_minimum": "Under the grade’s minimum",
       "not_payable": "The grade’s policy gives nothing for it",
       "no_policy": "No policy for the grade",
-      "exempt": "Exempt: overtime is not counted"
+      "exempt": "Exempt: overtime is not counted",
+      "began_first": "Approved after the work began"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",
@@ -455,7 +456,8 @@
       "below_minimum": "Under the grade’s minimum",
       "not_payable": "The grade’s policy gives nothing for it",
       "no_policy": "No policy for the grade",
-      "exempt": "Exempt: overtime is not counted"
+      "exempt": "Exempt: overtime is not counted",
+      "began_first": "Approved after the work began"
     }
   },
   "closedMark": {

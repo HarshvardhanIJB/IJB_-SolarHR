@@ -13,7 +13,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { recomputeForPeople, setClockOverride } from '@solarhr/module-attendance';
+import { recomputeForPeople, requestDuty, setClockOverride } from '@solarhr/module-attendance';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { getOvertimeClass, overtimeClassesOn } from '@solarhr/module-people';
@@ -158,6 +158,18 @@ describe.skipIf(!gate.available)('people with no overtime class (database)', () 
     expect(built.overtimeMinutes).toBe(75);
     const paid = (await claim()).outcome !== 'comp_off';
     expect(built.holidayWork.length).toBe(paid ? 1 : 0);
+  });
+
+  it('takes no request for extra work from someone with no class, and says to ask HR', async () => {
+    await expect(
+      as(asha, (s) =>
+        requestDuty(
+          s,
+          { workDate: SUNDAY, kind: 'off_day', plannedMinutes: 60, reason: 'Panel check.' },
+          { now: NOW },
+        ),
+      ),
+    ).rejects.toThrow('errors.attendance.dutyNoClass');
   });
 
   it('shows a person’s class only to them and to those who read whole records', async () => {
