@@ -51,3 +51,18 @@ export function currentPosition(
     );
   });
 }
+
+/**
+ * What to say after a punch or check-in that should have recorded a location: none was read, or the
+ * reading was too poor for the server to use. Null when there is nothing to say. A key of
+ * `attendance.punch`.
+ */
+export function unrecordedKey(
+  expected: boolean,
+  position: unknown,
+  locationStatus?: string,
+): 'noPosition' | 'weakPosition' | null {
+  if (!expected) return null;
+  if (!position) return 'noPosition';
+  return locationStatus === 'unavailable' ? 'weakPosition' : null;
+}
