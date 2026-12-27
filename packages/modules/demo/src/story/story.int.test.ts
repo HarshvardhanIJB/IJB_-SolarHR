@@ -610,6 +610,16 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
     });
   });
 
+  it('a leaver’s draft settlement is computed once the months before it are paid', async () => {
+    const drafts = await one<{ name: string; result: string }>(
+      `select p.full_name as name, s.result_status as result
+         from settlements s join people p on p.id = s.person_id
+        where s.status = 'draft' order by p.full_name`,
+    );
+    expect(drafts.map((d) => d.name)).toContain('Hetal Demo-Mehta');
+    expect(drafts.filter((d) => d.result !== 'ok')).toEqual([]);
+  });
+
   it('the late recovery from the stock check is recorded on the paid settlement and still due', async () => {
     const [leaver] = await one<{ id: string }>(
       `select s.id from settlements s join people p on p.id = s.person_id
