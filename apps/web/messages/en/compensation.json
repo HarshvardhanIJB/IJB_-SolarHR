@@ -317,7 +317,7 @@
     "discard": "Discard draft",
     "notFound": "That version could not be found.",
     "discardConfirmTitle": "Discard this draft?",
-    "keepDraft": "Keep it"
+    "keepDraft": "Keep draft"
   },
   "report": {
     "validTitle": "Valid",

@@ -53,7 +53,7 @@
     "listLabel": "Your nominated peers",
     "declinedReason": "Your manager declined: {reason}",
     "withdrawLabel": "Withdraw the nomination of {name}",
-    "withdraw": "Withdraw",
+    "withdraw": "Withdraw nomination",
     "short": "{count, plural, one {Nominate # more colleague to reach the minimum.} other {Nominate # more colleagues to reach the minimum.}}",
     "closed": "Nominations are closed.",
     "full": "You have nominated as many peers as the template allows ({max}).",

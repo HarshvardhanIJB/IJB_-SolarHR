@@ -132,7 +132,7 @@
     "openFile": "Open file",
     "attach": "Add file",
     "replaceFile": "Replace file",
-    "withdraw": "Withdraw",
+    "withdraw": "Withdraw entry",
     "attachTitle": "Add the certificate",
     "attachHint": "A photo or a PDF of the certificate. Whoever confirms it opens this file.",
     "attached": "File added",
@@ -299,11 +299,11 @@
     "counted": "Counted",
     "markClear": "Clear mark",
     "cancelTitle": "Cancel this session?",
-    "cancelText": "Everyone booked loses their seat and is told. This cannot be undone.",
-    "keepSession": "Keep the session",
+    "cancelText": "Everyone booked loses their seat and is notified. This cannot be undone.",
+    "keepSession": "Keep session",
     "withdrawTitle": "Cancel the booking of {name}?",
     "withdrawText": "The seat becomes free for someone else.",
-    "keepBooking": "Keep the booking"
+    "keepBooking": "Keep booking"
   },
   "tracking": {
     "title": "Training tracking",
@@ -404,7 +404,7 @@
     "edit": "Edit",
     "end": "End",
     "change": "Change",
-    "remove": "Remove",
+    "remove": "Remove content",
     "back": "Learning set-up",
     "choose": "Choose",
     "name": "Name",
@@ -490,6 +490,6 @@
     "isRight": "Choice {number} is right",
     "creditMonths": "Months an earlier session can still be counted, where no rule repeats it",
     "removeTitle": "Remove {title}?",
-    "removeText": "It is removed from the content of this training."
+    "removeText": "This removes it from the content of this training."
   }
 }

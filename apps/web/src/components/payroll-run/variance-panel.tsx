@@ -50,8 +50,26 @@ export function VariancePanel({ run }: { run: RunDetail }) {
   const [sort, setSort] = useState<'change' | 'name'>('change');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
   const lost = useLostRefusal(errorText);
+  // Each refusal is kept until that person is tried again: the mutation only remembers the last call.
+  const [refused, setRefused] = useState<ReadonlyMap<string, unknown>>(new Map());
+  const [bulkRefused, setBulkRefused] = useState<unknown>(null);
+  const forget = (personIds: string[]) =>
+    setRefused((old) => {
+      const next = new Map(old);
+      for (const id of personIds) next.delete(id);
+      return next;
+    });
   const mark = trpc.payrollRun.stages.markReviewed.useMutation({
-    onError: lost.onError,
+    onMutate: ({ personIds }) => {
+      forget(personIds);
+      if (personIds.length > 1) setBulkRefused(null);
+    },
+    onError: (error, { personIds }) => {
+      lost.onError(error);
+      const [only] = personIds;
+      if (personIds.length === 1 && only) setRefused((old) => new Map(old).set(only, error));
+      else setBulkRefused(error);
+    },
     onSuccess: () => {
       toast({ title: t('marked'), tone: 'positive' });
       void utils.payrollRun.invalidate();
@@ -148,8 +166,8 @@ export function VariancePanel({ run }: { run: RunDetail }) {
         )}
       </div>
       {canMark && data.unreviewed > 0 && <Banner tone="warning" title={t('mustReview')} />}
-      {mark.isError && mark.variables.personIds.length > 1 && (
-        <Banner tone="negative" title={errorText(mark.error)} />
+      {bulkRefused !== null && data.unreviewed > 0 && (
+        <Banner tone="negative" title={errorText(bulkRefused)} />
       )}
       <ConfirmDialog
         open={markAll.asked !== null}
@@ -242,13 +260,11 @@ export function VariancePanel({ run }: { run: RunDetail }) {
                 </Button>
               )}
             </span>
-            {mark.isError &&
-              mark.variables.personIds.length === 1 &&
-              mark.variables.personIds[0] === row.personId && (
-                <p role="alert" className="text-callout text-negative-ink sm:col-span-3">
-                  {errorText(mark.error)}
-                </p>
-              )}
+            {refused.has(row.personId) && !row.reviewed && (
+              <p role="alert" className="text-callout text-negative-ink sm:col-span-3">
+                {errorText(refused.get(row.personId))}
+              </p>
+            )}
           </li>
         ))}
       </ol>
