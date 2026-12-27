@@ -19,10 +19,14 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
-import { formatDay, useErrorText } from './hooks';
+import { formatDay, formatMinutes, useAccess, useClock, useErrorText } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
 type Kind = 'overtime' | 'off_day';
+
+/** The date so many days before a date (both YYYY-MM-DD). */
+const daysBefore = (date: string, days: number) =>
+  new Date(Date.parse(`${date}T00:00:00Z`) - days * 86_400_000).toISOString().slice(0, 10);
 
 /**
  * Asking before extra work: overtime on a working day, or duty on a weekly off or holiday. The
@@ -34,6 +38,12 @@ export function ExtraWorkPage() {
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const mine = trpc.attendance.duty.mine.useQuery(undefined, { retry: false });
+  const clock = useClock();
+  const access = useAccess();
+  const unapproved = trpc.attendance.duty.unapproved.useQuery(
+    { from: clock.today ? daysBefore(clock.today, 60) : '', to: clock.today ?? '' },
+    { enabled: Boolean(clock.today) && access.record, retry: false },
+  );
   const [workDate, setWorkDate] = useState<string | null>(null);
   const [kind, setKind] = useState<Kind>('off_day');
   const [hours, setHours] = useState('');
@@ -98,6 +108,30 @@ export function ExtraWorkPage() {
           </div>
         </form>
       </Card>
+      {unapproved.isLoadingError && (
+        <LoadError query={unapproved} title={errorText(unapproved.error)} />
+      )}
+      {unapproved.data && unapproved.data.length > 0 && (
+        <Card className="mt-6">
+          <CardHeader title={t('unapprovedTitle')} subtitle={t('unapprovedNote')} />
+          <ul className="flex flex-col divide-y divide-border" data-testid="unapproved-work">
+            {unapproved.data.map((work) => (
+              <li
+                key={`${work.personId}:${work.date}:${work.kind}`}
+                className="flex flex-wrap items-center gap-2 py-3"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block text-body">{work.name}</span>
+                  <span className="block text-callout text-text-2">
+                    {formatDay(work.date, locale)} · {t(work.kind)} · {formatMinutes(work.minutes)}
+                  </span>
+                </span>
+                <Badge tone="warning">{t('notApproved')}</Badge>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       <div className="mt-6">
         {mine.isLoadingError && <LoadError query={mine} title={errorText(mine.error)} />}
         {mine.isLoading && <Skeleton className="h-32" rounded="card" />}

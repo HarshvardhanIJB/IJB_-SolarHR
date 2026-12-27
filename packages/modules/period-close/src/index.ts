@@ -113,3 +113,4 @@ export { registerPeriodCloseModule };
 export { actorPerson, today as periodCloseToday, trustedSession } from './context';
 
 registerPeriodCloseModule();
+export { unapprovedWork, type UnapprovedWork } from './unapproved';

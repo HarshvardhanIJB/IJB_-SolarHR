@@ -764,6 +764,9 @@
       "rejected": "Turned down",
       "sent_back": "Sent back",
       "withdrawn": "Withdrawn"
-    }
+    },
+    "unapprovedTitle": "Worked without approval",
+    "unapprovedNote": "The last 60 days. It earns neither overtime nor comp off.",
+    "notApproved": "Not approved"
   }
 }

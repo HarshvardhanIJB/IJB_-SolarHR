@@ -35,6 +35,7 @@ import {
   periodsFor,
   previewPayableDays,
   setPeriodCloseClockOverride,
+  unapprovedWork,
 } from './index';
 import {
   addEmployeeLogin,
@@ -210,6 +211,22 @@ describe.skipIf(!gate.available)('overtime classes (database)', () => {
     ]);
     // Exempt: nothing is recorded, approval or not.
     expect(rows.find((r) => r.personId === fx.persons.bala)).toBeUndefined();
+  });
+
+  it('shows the work nobody approved beforehand', async () => {
+    const found = await as(hr, (s) =>
+      unapprovedWork(s, { from: TEST_PERIOD.from, to: TEST_PERIOD.to }),
+    );
+    // Asha's Sunday, and the long day approved only the next morning. Bala's longer working day earns
+    // an exempt person nothing either way, and bala's Sunday was approved.
+    expect(
+      found
+        .filter((w) => w.personId === fx.persons.asha || w.personId === fx.persons.bala)
+        .map((w) => [w.name, w.date, w.kind]),
+    ).toEqual([
+      [fx.names.asha, SUNDAY_UNASKED, 'off_day'],
+      [fx.names.asha, AFTER, 'overtime'],
+    ]);
   });
 
   it('hands pay no money for an exempt person, whatever was recorded for them', async () => {

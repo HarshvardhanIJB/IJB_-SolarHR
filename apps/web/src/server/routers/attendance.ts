@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { unapprovedWork } from '@solarhr/module-period-close';
 import { z } from 'zod';
 import { businessDate, ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
 import { grades } from '@solarhr/db';
@@ -390,6 +391,10 @@ const clockRoute = readProcedure.query(({ ctx }) =>
 
 /** Approval asked before extra work: your own requests, and asking. */
 const duty = router({
+  /** Extra work in the reader's attendance scope that nobody approved beforehand. */
+  unapproved: permissionProcedure('attendance.record.read')
+    .input(z.object({ from: z.iso.date(), to: z.iso.date() }))
+    .query(({ ctx, input }) => ctx.scope((s) => unapprovedWork(s, input))),
   mine: authedProcedure.query(({ ctx }) => ctx.scope((s) => myDutyRequests(s))),
   request: punchProcedure
     .input(dutyRequestSchema)
