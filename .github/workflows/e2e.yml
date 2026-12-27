@@ -389,6 +389,11 @@ jobs:
     defaults:
       run:
         shell: bash
+    env:
+      # `next build` type checks the app in a process of its own, which reached Node's default heap limit
+      # (about 4 GB on this runner) in December 2026 and failed the build. 8 GB of the runner's 15 GB, as
+      # in the Check workflow's build job: docs/handoffs/ci-heap.md.
+      NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
