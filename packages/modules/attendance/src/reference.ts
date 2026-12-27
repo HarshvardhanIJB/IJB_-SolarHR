@@ -14,6 +14,7 @@ import { packsReference } from '@solarhr/module-rules';
 import {
   CHECK_IN_PHOTO_DOCUMENT_TYPE,
   CHECK_IN_PHOTO_SEALED,
+  DUTY_REQUEST_ENTITY,
   HOLIDAY_WORK_ENTITY,
   LOCATION_RETENTION_ENTITY,
   REGULARISATION_ENTITY,
@@ -40,9 +41,33 @@ const WORKFLOWS = [
   { entityType: HOLIDAY_WORK_ENTITY, name: 'Holiday work claim (reporting manager)' },
 ];
 
+/** Approval before extra work: the manager, and HR as well for one raised after the work began. */
+const DUTY_STEPS = [
+  {
+    name: 'Reporting manager',
+    approver: { kind: 'resolver' as const, ref: 'reporting_manager' },
+    slaHours: 24,
+    escalateAfterHours: 24,
+    escalateTo: { kind: 'role' as const, ref: 'hr_admin' },
+  },
+  {
+    name: 'HR (asked after the work began)',
+    approver: { kind: 'role' as const, ref: 'hr_admin' },
+    conditions: [{ fact: 'late', op: 'eq' as const, value: true }],
+    slaHours: 48,
+  },
+];
+
 /** Returns how many role permissions were added. */
 export async function applyAttendanceReference(ctx: ReferenceContext): Promise<number> {
   const permissions = await grantOnce(ctx, 'attendance', ROLE_GRANTS);
+  await workflowOnce(ctx, 'attendance', `attendance:workflow:${DUTY_REQUEST_ENTITY}:v1`, {
+    entityType: DUTY_REQUEST_ENTITY,
+    name: 'Approval before extra work',
+    effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+    fallbackRoleKey: 'hr_admin',
+    steps: DUTY_STEPS,
+  });
   for (const workflow of WORKFLOWS) {
     await workflowOnce(ctx, 'attendance', `attendance:workflow:${workflow.entityType}:v1`, {
       entityType: workflow.entityType,

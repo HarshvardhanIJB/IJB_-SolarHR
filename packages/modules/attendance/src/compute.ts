@@ -1,3 +1,5 @@
+import type { HolidayWorkPolicy } from './policy';
+import { overtimeClassesOn } from '@solarhr/module-people';
 import { createHash } from 'node:crypto';
 import { and, asc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import {
@@ -35,6 +37,7 @@ import { now as clockNow } from './clock';
 import { policyBook, readGradePolicy, readStatutoryLimits, type GradePolicy } from './policy';
 import { holidaysFor, isPeriodLocked, leaveFor } from './seams';
 import { raiseHolidayClaim } from './holiday-work';
+import { countingDutyRequests } from './duty';
 
 /*
  * Turning stored inputs into stored daily records. `recomputeDays` loads everything the day
@@ -531,22 +534,48 @@ export async function recomputeDays(
         }
       }
       if (result.offDayWork && !result.flags.includes('in_progress')) {
-        await raiseHolidayClaim(s, {
-          personId,
-          date,
-          dayKind: result.offDayWork.kind,
-          holidayLabel: result.holidayLabel,
-          workedMinutes: result.offDayWork.workedMinutes,
-          gradeCode: seat.gradeCode,
-          legalEntityId: seat.legalEntityId,
-          departmentId: seat.departmentId,
-          policy: policy.holidayWork,
-          at,
-        });
+        const basis = await offDayBasis(s, personId, date, policy.holidayWork);
+        if (basis)
+          await raiseHolidayClaim(s, {
+            personId,
+            date,
+            dayKind: result.offDayWork.kind,
+            holidayLabel: result.holidayLabel,
+            workedMinutes: result.offDayWork.workedMinutes,
+            gradeCode: seat.gradeCode,
+            legalEntityId: seat.legalEntityId,
+            departmentId: seat.departmentId,
+            policy: basis.policy,
+            dutyRequestId: basis.dutyRequestId,
+            at,
+          });
       }
     }
   }
   return summary;
+}
+
+/**
+ * What a worked weekly off or holiday can give a person. Unclassed: what their grade's policy says,
+ * as before. Classed: nothing without a prior approval; an exempt person gets comp off and never pay,
+ * whatever the grade says; an eligible person what the grade says.
+ */
+async function offDayBasis(
+  s: ScopedSession,
+  personId: string,
+  date: string,
+  policy: HolidayWorkPolicy,
+): Promise<{ policy: HolidayWorkPolicy; dutyRequestId: string | null } | null> {
+  const orgId = s.actor.orgId;
+  const classed = (await overtimeClassesOn(s.tx, orgId, [personId], date)).get(personId);
+  if (!classed) return { policy, dutyRequestId: null };
+  const approvals = await countingDutyRequests(s.tx, orgId, [personId], date, date);
+  const dutyRequestId = approvals.get(`${personId}|${date}|off_day`);
+  if (!dutyRequestId) return null;
+  return {
+    policy: classed.overtimeClass === 'exempt' ? { ...policy, outcome: 'comp_off' } : policy,
+    dutyRequestId,
+  };
 }
 
 async function writeRecord(

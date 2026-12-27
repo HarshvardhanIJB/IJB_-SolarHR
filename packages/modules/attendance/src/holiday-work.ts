@@ -35,6 +35,8 @@ export interface RaiseClaimInput {
   legalEntityId: string | null;
   departmentId: string;
   policy: HolidayWorkPolicy;
+  /** The approval beforehand the duty rests on; null where none is asked for. */
+  dutyRequestId?: string | null;
   at: Date;
 }
 
@@ -114,6 +116,7 @@ export async function raiseHolidayClaim(
     legalEntityId: input.legalEntityId,
     departmentId: input.departmentId,
     status: 'pending',
+    dutyRequestId: input.dutyRequestId ?? null,
     createdBy: person.userId,
     updatedBy: person.userId,
   });

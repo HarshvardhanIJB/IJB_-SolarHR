@@ -14,6 +14,7 @@ export const GRADE_DIMENSION = 'grade';
 /** Approval entity types. */
 export const REGULARISATION_ENTITY = 'attendance.regularisation';
 export const HOLIDAY_WORK_ENTITY = 'attendance.holiday_work';
+export const DUTY_REQUEST_ENTITY = 'attendance.duty_request';
 
 /** Audit entity types. */
 export const AUDIT = {
@@ -25,6 +26,7 @@ export const AUDIT = {
   location: 'attendance.location',
   regularisation: 'attendance.regularisation',
   claim: 'attendance.holiday_work',
+  duty: 'attendance.duty_request',
   selfie: 'attendance.selfie',
   codeSet: 'attendance.code_set',
   late: 'attendance.late_deduction',

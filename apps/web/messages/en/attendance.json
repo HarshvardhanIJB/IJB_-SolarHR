@@ -77,7 +77,10 @@
     "badPhoto": "That photo could not be read. Try again.",
     "noticeOutdated": "This notice has been updated. Reload the page to read the new one.",
     "checkInChanged": "Your first check-in was already saved, without your change. Press Check in again to record this as another.",
-    "retentionPending": "A shorter period is already waiting for approval."
+    "retentionPending": "A shorter period is already waiting for approval.",
+    "badDutyRequest": "Give the day, the hours planned and why.",
+    "noSeat": "There is no seat on that day, so no approval can be asked.",
+    "dutyAlreadyAsked": "Approval for that day has already been asked."
   },
   "punch": {
     "titleIn": "Ready to start?",
