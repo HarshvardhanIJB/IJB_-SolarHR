@@ -128,6 +128,7 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'go-live': (c) => c.goLive.checklist(),
   backup: (c) => c.backup.status(),
   'company-setup': (c) => c.company.entities.changes(),
+  vault: (c) => c.vault.overview({ days: 60 }),
   access: (c) => c.access.people.list(),
   roles: (c) => c.access.roles.list(),
   'my-access': (c) => c.access.mine(),

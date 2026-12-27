@@ -41,6 +41,7 @@ const nextConfig: NextConfig = {
     '@solarhr/module-settlements',
     '@solarhr/module-statutory',
     '@solarhr/module-travel',
+    '@solarhr/module-vault',
     '@solarhr/module-timesheets',
     '@solarhr/module-payroll-run',
     '@solarhr/module-helpdesk',
