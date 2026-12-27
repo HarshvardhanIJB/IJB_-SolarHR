@@ -46,6 +46,7 @@ import {
   repliesOf,
   requireStillAway,
   updateAbsence,
+  UnknownDaysError,
 } from './shared';
 
 /*
@@ -112,8 +113,8 @@ async function requireDaysDecided(
 ): Promise<void> {
   const to = addDays(returnedOn, -1);
   const days = await absentDays(s, row.personId, row.absentFrom, to);
-  if (days.some((d) => d.state === 'unknown'))
-    throw new ConflictError('errors.offboarding.daysUnknown');
+  const unknown = days.flatMap((d) => (d.state === 'unknown' ? [d.date] : []));
+  if (unknown.length > 0) throw new UnknownDaysError('errors.offboarding.daysUnknown', unknown);
   if (days.some((d) => d.state === 'undecided'))
     throw new ConflictError('errors.offboarding.daysUndecided');
   const asked = await leaveAsked(s, row.personId, row.absentFrom, to);

@@ -77,7 +77,7 @@ import {
   withdrawChange,
   withdrawExit,
 } from '@solarhr/module-offboarding';
-import { authedProcedure, router } from '../trpc';
+import { authedProcedure, router, permissionProcedure } from '../trpc';
 
 /*
  * Offboarding (WP-54, OFF-01..06). The router only moves data: permission, scope, approval and
@@ -131,16 +131,18 @@ const absence = router({
   dispatch: authedProcedure
     .input(dispatchInput)
     .mutation(({ ctx, input }) => ctx.scope((s) => recordDispatch(s, input))),
-  retryNotice: authedProcedure
+  retryNotice: permissionProcedure('offboarding.absence.notice')
     .input(z.object({ noticeId: id }))
     .mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => retryNotice(s, input));
       return ok;
     }),
-  delivery: authedProcedure.input(deliveryInput).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => recordDelivery(s, input));
-    return ok;
-  }),
+  delivery: permissionProcedure('offboarding.absence.notice')
+    .input(deliveryInput)
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => recordDelivery(s, input));
+      return ok;
+    }),
   recordReply: authedProcedure.input(recordReplyInput).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => recordReply(s, input));
     return ok;
@@ -149,14 +151,18 @@ const absence = router({
     await ctx.scope((s) => proposeReturn(s, input));
     return ok;
   }),
-  withdrawReturn: authedProcedure.input(caseId).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => withdrawReturnProposal(s, input));
-    return ok;
-  }),
-  resubmitReturn: authedProcedure.input(resubmitReturnInput).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => resubmitReturn(s, input));
-    return ok;
-  }),
+  withdrawReturn: permissionProcedure('offboarding.absence.decide')
+    .input(caseId)
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => withdrawReturnProposal(s, input));
+      return ok;
+    }),
+  resubmitReturn: permissionProcedure('offboarding.absence.decide')
+    .input(resubmitReturnInput)
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => resubmitReturn(s, input));
+      return ok;
+    }),
   decideReturn: authedProcedure.input(decideReturnInput).mutation(async ({ ctx, input }) => {
     await ctx.scope((s) => decideReturn(s, input));
     return ok;
@@ -167,17 +173,19 @@ const absence = router({
   choosePay: authedProcedure
     .input(payChoiceInput)
     .mutation(({ ctx, input }) => ctx.scope((s) => chooseAbsencePay(s, input))),
-  decidePay: authedProcedure.input(decidePayInput).mutation(async ({ ctx, input }) => {
-    await ctx.scope((s) => decideAbsencePay(s, input));
-    return ok;
-  }),
-  withdrawPay: authedProcedure
+  decidePay: permissionProcedure('offboarding.absence.approve')
+    .input(decidePayInput)
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => decideAbsencePay(s, input));
+      return ok;
+    }),
+  withdrawPay: permissionProcedure('offboarding.absence.decide')
     .input(z.object({ choiceId: id }))
     .mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => withdrawAbsencePay(s, input));
       return ok;
     }),
-  caseOfPay: authedProcedure
+  caseOfPay: permissionProcedure('offboarding.absence.read')
     .input(z.object({ choiceId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => caseOfPayChoice(s, input.choiceId))),
   document: authedProcedure

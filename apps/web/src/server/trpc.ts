@@ -51,9 +51,23 @@ const t = initTRPC
   .meta<ProcedureMeta>()
   .create({
     errorFormatter({ shape: plain, error }) {
-      // A refused purge names the documents it keeps (ids only).
-      const kept = (error.cause as { documentIds?: readonly string[] } | undefined)?.documentIds;
-      const shape = kept ? { ...plain, data: { ...plain.data, documentIds: kept } } : plain;
+      // A refused purge names the documents it keeps (ids only); a refusal for want of attendance
+      // records names the days (dates only).
+      const cause = error.cause as
+        { documentIds?: readonly string[]; unknownDays?: readonly string[] } | undefined;
+      const kept = cause?.documentIds;
+      const days = cause?.unknownDays;
+      const shape =
+        kept || days
+          ? {
+              ...plain,
+              data: {
+                ...plain.data,
+                ...(kept ? { documentIds: kept } : {}),
+                ...(days ? { unknownDays: days } : {}),
+              },
+            }
+          : plain;
       // Never send database or library error text to clients in production.
       if (error.code === 'INTERNAL_SERVER_ERROR' && production()) {
         return { ...shape, message: 'errors.internal', data: { ...shape.data, stack: undefined } };

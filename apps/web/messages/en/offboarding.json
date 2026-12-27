@@ -528,9 +528,10 @@
     "proposeFromCase": "This exit came from an absence, so it cannot be resumed here. Withdraw this request, then propose it again from the absence case.",
     "noticeChanged": "The count of notice served has changed since this page was opened. Reload it and read it again.",
     "lastDayEarly": "The last working day cannot be before the last day the person attended.",
-    "daysUnknown": "Some working days have no attendance record, so nothing can be decided about them yet. They are listed on the absence case and on the exit.",
+    "daysUnknown": "Some working days have no attendance record, so nothing can be decided about them yet.",
     "noticeNotFailed": "This notice is not waiting to be tried again.",
-    "notYourRequest": "This is waiting for approval: only whoever asked can take it back."
+    "notYourRequest": "This is waiting for approval: only whoever asked can take it back.",
+    "unknownDays": "No record for: {days}."
   },
   "reopened": {
     "title": "Employment reopened",

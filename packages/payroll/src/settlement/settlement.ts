@@ -616,13 +616,15 @@ function settle(
       calc = computePeriod(book, m.input, engineIssues);
     } catch (error) {
       issues.push(
-        settlementIssue('ENGINE_BLOCKED', 'blocking', { codes: [`${month}: ${errorText(error)}`] }),
+        settlementIssue('ENGINE_BLOCKED', 'blocking', { codes: `${month}: ${errorText(error)}` }),
       );
       continue;
     }
     const blocking = engineIssues.filter((i) => i.severity === 'blocking').map((i) => i.code);
     if (blocking.length > 0)
-      issues.push(settlementIssue('ENGINE_BLOCKED', 'blocking', { codes: [...new Set(blocking)] }));
+      issues.push(
+        settlementIssue('ENGINE_BLOCKED', 'blocking', { codes: [...new Set(blocking)].join(',') }),
+      );
     leftOutBonus.push({
       periodFrom,
       bonusWage: calc.facts.wageBases?.['bonus_wage'] ?? 0n,

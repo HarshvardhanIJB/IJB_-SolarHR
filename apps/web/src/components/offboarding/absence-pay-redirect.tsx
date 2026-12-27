@@ -16,13 +16,15 @@ export function AbsencePayRedirect({ choiceId }: { choiceId: string }) {
   useEffect(() => {
     if (caseId) router.replace(`/staff/people/exits/absence/${caseId}`);
   }, [caseId, router]);
+  if (query.isLoadingError)
+    return (
+      <Page>
+        <LoadError query={query} title={errorText(query.error)} />
+      </Page>
+    );
   return (
     <Page>
-      {query.isError ? (
-        <LoadError query={query} title={errorText(query.error)} />
-      ) : (
-        <Skeleton className="h-48 w-full" rounded="card" />
-      )}
+      <Skeleton className="h-48 w-full" rounded="card" />
     </Page>
   );
 }

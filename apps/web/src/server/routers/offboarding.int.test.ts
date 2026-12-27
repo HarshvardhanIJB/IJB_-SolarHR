@@ -214,6 +214,22 @@ describe.skipIf(!gate.available)('offboarding router permissions (database)', ()
     expect(paths().sort()).toEqual(Object.keys(calls).sort());
   });
 
+  it('refuses on each of these absence routes a user who lacks the permission for its act', async () => {
+    // The HR executive may not approve; the director may not record or propose; a manager does
+    // not read cases. The ids lead nowhere: the refusal comes before anything is looked up.
+    const refused: [procedure: string, who: string][] = [
+      ['offboarding.absence.decidePay', 'hrexec'],
+      ['offboarding.absence.delivery', 'director'],
+      ['offboarding.absence.retryNotice', 'director'],
+      ['offboarding.absence.resubmitReturn', 'director'],
+      ['offboarding.absence.withdrawReturn', 'director'],
+      ['offboarding.absence.withdrawPay', 'director'],
+      ['offboarding.absence.caseOfPay', 'manager'],
+    ];
+    for (const [procedure, who] of refused)
+      expect(await code(calls[procedure]!(as(who), NOWHERE)), procedure).toBe('FORBIDDEN');
+  });
+
   it('refuses signed-out callers everywhere', async () => {
     const signedOut = createCaller(contextFor(null));
     for (const path of paths())

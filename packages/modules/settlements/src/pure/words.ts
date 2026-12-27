@@ -35,7 +35,7 @@ export function itemWords(item: ItemLike): string {
     case 'settlement.item.shortPaidBefore':
       return 'Owed from the month already paid';
     case 'settlement.item.leftOut':
-      return `Days worked in ${q['month'] ?? ''}, not paid before: ${WAGE[q['wage'] ?? ''] ?? 'allowances'}`;
+      return `Days worked, pay month ${q['month'] ?? ''}, not paid before: ${WAGE[q['wage'] ?? ''] ?? 'allowances'}`;
     case 'settlement.item.recovery':
       return `Recovery: ${q['what'] ?? ''}`;
     default:

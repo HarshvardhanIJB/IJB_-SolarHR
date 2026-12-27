@@ -276,9 +276,19 @@ export async function spellDays(
   }));
 }
 
+/** A refusal that carries the days nothing is on record for, so the screen refusing can say them. */
+export class UnknownDaysError extends ConflictError {
+  constructor(
+    code: string,
+    readonly unknownDays: readonly string[],
+  ) {
+    super(code);
+  }
+}
+
 /**
  * Refused while a passed working day of the range has no attendance record: nothing is decided on a
- * guess about whether they came. The case and the exit name the days.
+ * guess about whether they came. The refusal names the days.
  */
 export async function requireKnownDays(
   s: ScopedSession,
@@ -286,8 +296,8 @@ export async function requireKnownDays(
   from: string,
   to: string,
 ): Promise<void> {
-  if ((await unrecordedDays(trustedSession(s), personId, from, to)).length > 0)
-    throw new ConflictError('errors.offboarding.daysUnknown');
+  const days = await unrecordedDays(trustedSession(s), personId, from, to);
+  if (days.length > 0) throw new UnknownDaysError('errors.offboarding.daysUnknown', days);
 }
 
 /** The notice counted as served so far, where every passed day of the period says something. */
@@ -296,7 +306,8 @@ export async function countedServed(
   input: { personId: string; from: string; to: string },
 ): Promise<number> {
   const counted = await attendedNotice(s, input);
-  if (counted.unknown.length > 0) throw new ConflictError('errors.offboarding.daysUnknown');
+  if (counted.unknown.length > 0)
+    throw new UnknownDaysError('errors.offboarding.daysUnknown', counted.unknown);
   return counted.served;
 }
 

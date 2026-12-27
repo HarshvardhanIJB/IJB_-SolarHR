@@ -346,7 +346,7 @@
     "recovery": "Recovery: {what}",
     "paidAfterLeaving": "Already paid for days after leaving",
     "shortPaidBefore": "Owed from the month already paid",
-    "leftOut": "Days worked in {month}, not paid before: {wage, select, basic {basic pay} da {dearness allowance} hra {house rent allowance} other {allowances}}",
+    "leftOut": "Days worked, pay month {month}, not paid before: {wage, select, basic {basic pay} da {dearness allowance} hra {house rent allowance} other {allowances}}",
     "earlierBonus": "Statutory bonus {year} at {rate}%",
     "earlierExGratia": "Ex-gratia {year} (company policy)"
   },

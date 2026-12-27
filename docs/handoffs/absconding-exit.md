@@ -4,7 +4,7 @@
 **Data:** `absence_*` tables (guards hand-written), `exit_cases` and `settlements` notice columns, settlement reason `abandonment`. Pack `absence_policy` (days, notices, reply days, the lawyer's answers below), copied onto each case when it opens; a real site enters its own.
 **Notices:** only registered post (number + receipt scan) and by hand (witness) count. E-mail is queued, not delivered (no provider) and starts no reply clock.
 **Pay:** the run is blocked until "pay days worked" or "leave out" is approved per month; a case or choice changed after computing makes the run stale, and the lock asks again. Left-out days stay owed however the case ends: a run or the settlement pays them.
-**Unknown days:** a passed working day with no attendance record is neither absent nor attended; decisions wait for it. A half day attended counts as a whole day of notice.
+**Unknown days:** a passed working day with no attendance record is neither absent nor attended; decisions wait for it. A half day attended counts as a whole day of notice. TDS taken in a paid month is netted, not re-filed; HR cannot file within-rules leave for someone else.
 
 ## What each outcome does to pay (invented; before PF, ESI, PT and tax)
 Ravi earns ₹30,000, works 1–10 November 2026, then stops; 30 days' notice; only Sundays off. **Days worked** pays 13 days in November = ₹13,000 (10 worked + 3 Sundays after). **Leave out** pays ₹0 then.
@@ -13,8 +13,8 @@ Ravi earns ₹30,000, works 1–10 November 2026, then stops; 30 days' notice; o
   Sent from his own sign-in on 16 November for 16 December instead, only days attended or on leave are notice: never coming, he loses the pay and the ₹30,000 too. The settlement counts again the days that were to come at approval; its approver recovers or waives the extra.
 - **Abandoned:** as resigned by default. If the pack waives notice: days worked: he owes back ₹3,000; left out: he is paid ₹10,000. Both come to ₹10,000.
 
-## Open
-- Statutory deductions on left-out months are worked in the settlement's month, not their own. TDS taken in a paid month is netted, not re-filed. HR cannot file within-rules leave for someone else.
+## For the CA
+- A left-out month is paid in the settlement and its PF, ESI and PT are worked and filed with the settlement's month. Example: left out of November, ₹13,000 (basic ₹6,500) paid in a January settlement: the ₹780 PF goes in January's return, not November's, the wage ceiling applies to both months' basic together, and November's PT and ESI tests are not applied to it. Is that acceptable, or must it be filed for November?
 - **Owner's lawyer** (default): (1) notices enough, or a domestic enquiry? (2) gratuity on abandonment (paid); (3) settlement deadline (employer-ended, from approval); (4) may worked days be held or left out, how long? (5) reply time (from posting); (6) notice on abandonment (as resignation).
 
 ## Found, not mine

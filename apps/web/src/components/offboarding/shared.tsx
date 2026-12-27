@@ -37,6 +37,12 @@ export const deadlineTone = {
 
 export const day = (iso: string) => formatDate(iso, 'en-IN');
 
+/** The days a refusal says nothing is on record for, when it carries them. */
+const unknownDaysOf = (error: unknown): string[] | null =>
+  (error instanceof TRPCClientError &&
+    (error.data as { unknownDays?: string[] } | undefined)?.unknownDays) ||
+  null;
+
 /** A refusal from the server in words: offboarding's own, then the shared record errors. */
 export function useExitError() {
   const t = useNs('offboarding.errors');
@@ -45,7 +51,11 @@ export function useExitError() {
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : String(error);
       const code = /^errors\.offboarding\.(\w+)$/.exec(message)?.[1];
-      if (code && t.has(code)) return t(code);
+      const days = unknownDaysOf(error);
+      if (code && t.has(code))
+        return days
+          ? `${t(code)} ${t('unknownDays', { days: days.map(day).join(', ') })}`
+          : t(code);
       return fallback(error);
     },
     [t, fallback],
