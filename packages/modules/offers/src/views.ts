@@ -34,6 +34,7 @@ import {
 } from './permissions';
 import { offersResource, requirePermission, sessionToday, userNames } from './context';
 import { changeBasisPoints, openBreakdown, type StoredBreakdown } from './compute';
+import { REVISION_ROUND } from './seat';
 import {
   canTransition,
   EDITABLE_STATES,
@@ -116,6 +117,8 @@ export interface OfferView {
   respondedAt: string | null;
   withdrawReason: string | null;
   didNotJoin: { on: string; reason: string | null; byName: string | null } | null;
+  /** A revision that no longer holds its seat: what the candidate had was open until this date. */
+  seatReleased: { openUntil: string } | null;
   /** The latest longer validity asked for, if any. */
   extension: { toDate: string; status: string; reason: string } | null;
   versions: VersionView[];
@@ -445,6 +448,15 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
             }
           : null;
 
+  // The newest of what gives or takes a revision's hold on its seat (the events are newest first).
+  const hold = events.find((e) =>
+    ['sent', 'revision_requested', 'expired', 'hold_lapsed'].includes(e.kind),
+  );
+  const had =
+    hold?.kind === 'hold_lapsed' && REVISION_ROUND.includes(state)
+      ? versions.find((x) => x.id === hold.versionId)
+      : undefined;
+
   return {
     id: offer.id,
     applicationId: offer.applicationId,
@@ -469,6 +481,7 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
           byName: offer.didNotJoinBy ? (names.get(offer.didNotJoinBy) ?? null) : null,
         }
       : null,
+    seatReleased: had ? { openUntil: validUntilOf(had) } : null,
     extension: extension
       ? { toDate: extension.toDate, status: extension.status, reason: extension.reason }
       : null,

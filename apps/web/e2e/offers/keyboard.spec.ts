@@ -66,7 +66,9 @@ test('the builder can be filled, checked and submitted with the keyboard', async
   await page.keyboard.press('Enter');
   await expect(page.getByText('Draft saved')).toBeVisible();
   await tabTo(page, page.getByRole('tab', { name: 'Pay breakdown' }));
+  // The tabs move the focus on the next tick: a second arrow pressed before then repeats the first.
   await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Letter', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('tab', { name: 'Wording' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByTestId('wording-editor')).toBeVisible();

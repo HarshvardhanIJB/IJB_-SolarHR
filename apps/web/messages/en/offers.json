@@ -115,7 +115,11 @@
     "back": "All offers",
     "readFiguresFirst": "Read the typed figures and tick that you have, then approve.",
     "nothing": "There is no offer for this application yet.",
-    "needsPayReader": "This offer needs an approver who may read its pay figures: you cannot approve it."
+    "needsPayReader": "This offer needs an approver who may read its pay figures: you cannot approve it.",
+    "seatReleased": {
+      "title": "This revision no longer holds the seat",
+      "body": "What the candidate had was open until {date} and has lapsed. Another candidate's offer for this seat can now be sent; if one is, this revision cannot be."
+    }
   },
   "builder": {
     "notEligible": {

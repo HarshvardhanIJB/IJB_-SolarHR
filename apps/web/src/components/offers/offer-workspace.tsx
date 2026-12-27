@@ -1,6 +1,15 @@
 'use client';
 
-import { Avatar, Badge, Banner, DecisionBar, Page, PageHeader, Skeleton } from '@solarhr/ui';
+import {
+  Avatar,
+  Badge,
+  Banner,
+  DecisionBar,
+  Page,
+  PageHeader,
+  Skeleton,
+  formatDate,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -107,6 +116,12 @@ export function OfferWorkspace({ applicationId }: { applicationId: string }) {
         <div className="mb-6">
           <LoadError query={offer} />
         </div>
+      )}
+      {/* Said before a send is refused: the lapse happens on its own, in the worker’s sweep. */}
+      {o?.seatReleased && (
+        <Banner tone="warning" title={t('seatReleased.title')} className="mb-6">
+          {t('seatReleased.body', { date: formatDate(o.seatReleased.openUntil) })}
+        </Banner>
       )}
       {builder && (!o || o.can.edit) ? (
         <ProposalBuilder

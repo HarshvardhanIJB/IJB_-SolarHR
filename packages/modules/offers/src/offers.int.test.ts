@@ -1833,9 +1833,13 @@ describe.skipIf(!gate.available)('offers (database)', () => {
       await revise('lapsed-a', { validUntil: addDays(VALID, 5) });
       await runOfferSweep(t.client.db, { now: at(VALID) });
       expect(await codeOf(send(b))).toBe(held);
+      const seatReleased = async () => (await as(maker, (s) => getOfferById(s, a))).seatReleased;
+      expect(await seatReleased()).toBeNull();
       await runOfferSweep(t.client.db, { now: at(addDays(VALID, 2)) });
       const [first] = await q<{ state: string }>(`select state from offers where id = $1`, [a]);
       expect(first!.state).toBe('draft');
+      // The offer's screen says so, with the date the candidate's copy ran to.
+      expect(await seatReleased()).toEqual({ openUntil: VALID });
       await send(b);
     });
 
