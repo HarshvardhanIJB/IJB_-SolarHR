@@ -13,6 +13,7 @@ import {
 import {
   approveRun,
   createRun,
+  excludePerson,
   getVariance,
   listAdjustmentTypes,
   lockRun,
@@ -50,6 +51,7 @@ import { addDays, addMonths, lastDayOf } from '../clock';
 import { CAST, LEAVER_KEYS } from '../cast';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, timeline, type Timeline } from '../timeline';
+import { answerAbsence } from './absence';
 import { completeLateRecords } from './people';
 import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
@@ -236,15 +238,20 @@ async function decideWaiting(ctx: StoryContext, runId: string, at: Date): Promis
 
 /**
  * What would stop the run that the story did not make: people who cannot be paid yet (no pay, a
- * missing code, PAN or bank account). The story never leaves anyone out of a run; such a run waits.
+ * missing code, PAN or bank account). Such a run waits; the story leaves nobody out of one, except
+ * the person who stopped coming, whom the absence findings name (`answerAbsence`).
  */
-async function unpaidPeople(ctx: StoryContext, runId: string): Promise<string[]> {
+async function runFindings(ctx: StoryContext, runId: string) {
   const checks = await ctx.as(PREPARER, (s) => runChecks(s, { runId }));
   const names = new Set<string>();
+  const absent: { key: string; personId: string | null; personName: string }[] = [];
   for (const check of checks.checks)
     if (check.key === 'incomplete_people' || check.key === 'no_pay')
       for (const item of check.items) names.add(item.personName);
-  return [...names];
+    else if (check.key.startsWith('absence_') && check.severity === 'blocking')
+      for (const item of check.items)
+        absent.push({ key: check.key, personId: item.personId, personName: item.personName });
+  return { unpaid: [...names], absent };
 }
 
 /** The settlements of the story's own leavers (a visitor's settlement is theirs to take forward). */
@@ -418,10 +425,27 @@ async function advance(
     }
     if (kind === 'regular') {
       await completeLateRecords(ctx, tally);
-      const unpaid = await tally.timed('people checked', () => unpaidPeople(ctx, draft.id));
+      const { unpaid, absent } = await tally.timed('people checked', () =>
+        runFindings(ctx, draft.id),
+      );
       if (unpaid.length > 0) {
         tally.note(
           `the ${group.code} run of ${month} waits: ${unpaid.length} people cannot be paid yet (${unpaid.slice(0, 3).join(', ')}${unpaid.length > 3 ? ', …' : ''})`,
+        );
+        return 'waits';
+      }
+      const waiting = await answerAbsence(ctx, month, absent, at, (personId) =>
+        ctx.as(PREPARER, (s) =>
+          excludePerson(s, {
+            runId: draft.id,
+            personId,
+            reason: 'Absent without notice: paid later if they return.',
+          }),
+        ),
+      );
+      if (waiting) {
+        tally.note(
+          `the ${group.code} run of ${month} waits for HR: an absence case needs a decision`,
         );
         return 'waits';
       }

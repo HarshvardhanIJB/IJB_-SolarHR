@@ -1,5 +1,5 @@
-import { and, eq } from '@solarhr/db/orm';
-import { absenceCases } from '@solarhr/db';
+import { and, desc, eq } from '@solarhr/db/orm';
+import { absenceCases, absencePayChoices, people } from '@solarhr/db';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { simplePdf } from '@solarhr/module-joining';
 import {
@@ -21,7 +21,8 @@ import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
  * nothing for her from `ABSENT_DAYS` days before today, HR opens the case two weeks ago, the first
  * notice is delivered by hand, the second follows once her time to reply has passed and is still
  * running, and how this month is paid has been asked for by HR and approved by a second HR
- * administrator, so nothing is left waiting in anyone's inbox.
+ * administrator, so nothing is left waiting in anyone's inbox. On a later release the month's pay
+ * run goes on without her the same way (`answerAbsence`), and she stays absent in attendance.
  */
 
 /** Compliance officer: no other chapter gives her a part. */
@@ -30,6 +31,92 @@ export const ABSENT_DAYS = 24;
 const OPENED_DAYS_AGO = 14;
 const ADDRESS = '22 Demo Society, Invented Road, Pune 411004';
 const WITNESS = 'Pooja Demo-Nair';
+
+/** Her case in the story, the newest if a visitor has opened another. */
+async function storyCase(ctx: StoryContext) {
+  const [found] = await ctx.db
+    .select({
+      id: absenceCases.id,
+      stage: absenceCases.stage,
+      absentFrom: absenceCases.absentFrom,
+      outcomeOn: absenceCases.outcomeOn,
+    })
+    .from(absenceCases)
+    .innerJoin(people, eq(people.id, absenceCases.personId))
+    .where(and(eq(absenceCases.orgId, ctx.orgId), eq(people.fullName, STOPPED_COMING)))
+    .orderBy(desc(absenceCases.openedOn))
+    .limit(1);
+  return found;
+}
+
+/**
+ * Whether she was away on a day: from the first day of her case once there is one (a later release
+ * must not punch her in), else from `ABSENT_DAYS` before today; until the day she came back.
+ */
+export async function awayOn(ctx: StoryContext): Promise<(date: string) => boolean> {
+  const found = await storyCase(ctx);
+  const from = found?.absentFrom ?? addDays(ctx.today, -ABSENT_DAYS);
+  const back = found?.stage === 'returned' ? found.outcomeOn : null;
+  return (date) => date >= from && (!back || date < back);
+}
+
+/**
+ * What a pay run cannot go on with while an absence case is open. For the story's own case HR does
+ * what the case screen offers: a month with days worked is asked to be paid (the approval records
+ * the absent days as loss of pay, also those after the attendance cut-off), a month without any is
+ * asked to be left out and `leaveOut` takes her out of the run; a second HR administrator agrees
+ * each time. Anything else (a visitor's case, or a choice a visitor made) is HR's to decide: the
+ * answer is true and the run waits.
+ */
+export async function answerAbsence(
+  ctx: StoryContext,
+  month: string,
+  findings: readonly { key: string; personId: string | null; personName: string }[],
+  at: Date,
+  leaveOut: (personId: string) => Promise<void>,
+): Promise<boolean> {
+  for (const finding of findings) {
+    const found = finding.personName === STOPPED_COMING ? await storyCase(ctx) : undefined;
+    const out = finding.key === 'absence_leave_out';
+    const worked = finding.key === 'absence_pay_choice' || finding.key === 'absence_days_undecided';
+    if (!found || !finding.personId || !(out || worked)) return true;
+    const choice = out ? 'leave_out' : 'pay_worked';
+    const [agreed] = await ctx.db
+      .select({ choice: absencePayChoices.choice })
+      .from(absencePayChoices)
+      .where(
+        and(
+          eq(absencePayChoices.caseId, found.id),
+          eq(absencePayChoices.month, `${month}-01`),
+          eq(absencePayChoices.status, 'approved'),
+        ),
+      )
+      .limit(1);
+    // Asked again when days are still undecided: its approval records them.
+    if (!agreed || finding.key === 'absence_days_undecided') {
+      // HR answers today, not at the run's earlier time: attendance may show days past that one,
+      // and only days gone by can be recorded as loss of pay.
+      const now = ctx.clock.now;
+      ctx.clock.pin(now);
+      await atStoryTime(now, async () => {
+        const asked = await ctx.as(HR, (s) =>
+          chooseAbsencePay(s, {
+            caseId: found.id,
+            month,
+            choice,
+            reason: out
+              ? 'Still not heard from: nothing is paid for this month now.'
+              : 'Pay the days worked while we wait to hear from her.',
+          }),
+        );
+        await ctx.approveAll(ABSENCE_PAY_ENTITY, asked.id, [HR_CHECKER], now);
+      });
+      ctx.clock.pin(at);
+    }
+    if (out) await leaveOut(finding.personId);
+  }
+  return false;
+}
 
 const workingDayFrom = (date: string) => {
   let d = date;
@@ -114,24 +201,30 @@ async function story(ctx: StoryContext, tally: Tally): Promise<void> {
     const next = workingDayFrom(addDays(firstDue, 1));
     if (next <= ctx.today) await deliver(ctx, tally, caseId, next);
   }
-  const view = await ctx.as(HR, (s) => getAbsenceCase(s, caseId));
-  const month = view.payMonths.at(-1);
-  if (!month) return;
-  const choice = await ctx.as(HR, (s) =>
-    chooseAbsencePay(s, {
-      caseId,
-      month: month.month,
-      choice: month.workedDays ? 'pay_worked' : 'leave_out',
-      reason: month.workedDays
-        ? 'Pay the days worked while we wait to hear from her.'
-        : 'No day worked this month: pay later.',
-    }),
-  );
-  await ctx.approveAll(ABSENCE_PAY_ENTITY, choice.id, [HR_CHECKER], ctx.clock.now);
+  // At the story's own now, which a release on a fixed day does not share with the machine.
+  const now = ctx.clock.now;
+  ctx.clock.pin(now);
+  await atStoryTime(now, async () => {
+    const view = await ctx.as(HR, (s) => getAbsenceCase(s, caseId));
+    const month = view.payMonths.at(-1);
+    if (!month) return;
+    const choice = await ctx.as(HR, (s) =>
+      chooseAbsencePay(s, {
+        caseId,
+        month: month.month,
+        choice: month.workedDays ? 'pay_worked' : 'leave_out',
+        reason: month.workedDays
+          ? 'Pay the days worked while we wait to hear from her.'
+          : 'No day worked this month: pay later.',
+      }),
+    );
+    await ctx.approveAll(ABSENCE_PAY_ENTITY, choice.id, [HR_CHECKER], now);
+  });
 }
 
 export const absenceChapter: Chapter = {
   key: 'absence',
+  statementBudget: 250,
   dependsOn: ['people', 'time'],
   order: ['absence cases opened', 'absence notices delivered'],
   async run(ctx, tally) {
