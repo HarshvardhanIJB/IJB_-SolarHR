@@ -178,7 +178,12 @@ export async function commitBillPhoto(
     ...deps,
     completing: owner.ownerEntityType,
   });
-  if (result.status === 'rejected') return { rejected: result.code };
+  if (result.status === 'rejected') {
+    // The document store keeps the file of an upload that ran out of time, and the sweep looks at
+    // pending ones only. If it cannot be removed this throws, and the upload stays pending for it.
+    if (result.code === 'errors.documents.intentExpired') await store.delete(intent.storageKey);
+    return { rejected: result.code };
+  }
   const zone = await orgTimeZone(s);
   const [capture] = await s.tx
     .insert(billCaptures)

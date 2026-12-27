@@ -64,7 +64,8 @@ class Unreadable extends Error {}
 /** More than a real file holds: the file is refused, not read further. */
 class TooMuch extends Error {}
 
-export const MAX_CAMERA_BLOCKS = 16;
+/** A scanned PDF keeps a block a page, so this is pages; the entry limit bounds the work. */
+export const MAX_CAMERA_BLOCKS = 256;
 export const MAX_DIRECTORY_ENTRIES = 4096;
 export const MAX_XMP_PACKETS = 256;
 
@@ -79,6 +80,8 @@ export interface ScrubWork {
 interface Walk extends ScrubWork {
   /** Where the directories already read start. */
   seen: Set<number>;
+  /** Bytes of GPS values zeroed, over the whole file. */
+  zeroed: number;
 }
 
 function ascii(bytes: Uint8Array, from: number, length: number): string {
@@ -198,7 +201,8 @@ function scrubTiff(
       place = { lat: ref(1) === 'S' ? -lat : lat, lng: ref(3) === 'W' ? -lng : lng };
     }
     // Values laid over one another would have the same bytes zeroed thousands of times.
-    if (gps.reduce((sum, e) => sum + e.size, 0) > 2 * (end - start)) throw new TooMuch();
+    walk.zeroed += gps.reduce((sum, e) => sum + e.size, 0);
+    if (walk.zeroed > 2 * bytes.length) throw new TooMuch();
     for (const e of gps) bytes.fill(0, e.at, e.at + e.size);
     const table = start + gpsAt;
     bytes.fill(0, table, Math.min(table + 2 + gps.length * 12 + 4, end));
@@ -427,7 +431,7 @@ export function scrubPhotoLocation(
   const read = new Uint8Array(input);
   const facts: PhotoFacts = { place: null, takenAt: null };
   let orientation: number | null = null;
-  const walk: Walk = { blocks: 0, entries: 0, searched: 0, seen: new Set() };
+  const walk: Walk = { blocks: 0, entries: 0, searched: 0, zeroed: 0, seen: new Set() };
   const kind = kindOf(input);
   // A picture is rebuilt from the file as it came; anything else is stored as the copy.
   const rebuilt = kind !== 'other';
