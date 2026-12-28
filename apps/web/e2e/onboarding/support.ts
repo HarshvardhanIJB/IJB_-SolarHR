@@ -25,6 +25,7 @@ import {
   submitApplication,
   type SubmitApplicationInput,
 } from '@solarhr/module-recruitment';
+import { openingOnOwnSeat } from '@solarhr/module-recruitment/testing';
 import { salaryBandFor } from '@solarhr/module-compensation';
 import {
   BREAKDOWN_PURPOSE,
@@ -121,7 +122,7 @@ export async function restoreOnboardingData(): Promise<void> {
   const c = await database().pool.connect();
   try {
     await c.query('begin');
-    const apps = `select id from applications where phone = any($1) or opening_id in (select id from job_openings where slug = $2)`;
+    const apps = `select id from applications where phone = any($1) or opening_id in (select id from job_openings where slug like $2 || '%')`;
     const cases = `select id from onboarding_cases where application_id in (${apps})`;
     const persons = `select person_id from onboarding_cases where application_id in (${apps})`;
     const rows = (table: string) => `select id from ${table} where person_id in (${persons})`;
@@ -173,13 +174,14 @@ export async function restoreOnboardingData(): Promise<void> {
       [MY_PHONES],
     );
     await c.query(`delete from candidates where phone = any($1)`, [MY_PHONES]);
-    await c.query(`delete from job_openings where slug = $1`, [ONB_SLUG]);
-    await c.query(`delete from requisitions where number = $1`, [ONB_REQUISITION]);
+    // The opening and the copies made for each candidate's own seat (their names start alike).
+    await c.query(`delete from job_openings where slug like $1 || '%'`, [ONB_SLUG]);
+    await c.query(`delete from requisitions where number like $1 || '%'`, [ONB_REQUISITION]);
     await c.query(
-      `delete from position_versions where position_id in (select id from positions where code = $1)`,
+      `delete from position_versions where position_id in (select id from positions where code like $1 || '%')`,
       [ONB_SEAT],
     );
-    await c.query(`delete from positions where code = $1`, [ONB_SEAT]);
+    await c.query(`delete from positions where code like $1 || '%'`, [ONB_SEAT]);
     await c.query(`delete from notifications where event_key like 'onboarding.%'`);
     await c.query(
       `update onboarding_settings set to_follow_days = 30, due_days_before_joining = 3, reminder_days = '{7,3,1}', fy_start_month = 4, minor_age_years = 18 where org_id = (select id from orgs limit 1)`,
@@ -224,6 +226,7 @@ export async function createCandidateAccount(name: string, phone: string): Promi
 async function applyAs(
   name: string,
   phone: string,
+  slug: string,
 ): Promise<{ applicationId: string; userId: string }> {
   const { db } = database();
   const id = await orgId();
@@ -252,7 +255,7 @@ async function applyAs(
     return document.id;
   });
   const result = await submitApplication(db, actor, {
-    slug: ONB_SLUG,
+    slug,
     fullName: name,
     email: `cand-${phone}@example.test`,
     totalExperienceYears: 5,
@@ -273,7 +276,9 @@ export async function makeReadyCandidate(
   key: string,
 ): Promise<{ applicationId: string; userId: string }> {
   const person = CANDIDATES[key]!;
-  const made = await applyAs(person.name, person.phone);
+  // A seat of their own: an offer with one candidate holds it against the others.
+  const slug = await openingOnOwnSeat(database().pool, await orgId(), ONB_SLUG, key);
+  const made = await applyAs(person.name, person.phone, slug);
   const hr = await actorByEmail('hradmin@demo.solarhr.test');
   await query(
     `insert into hiring_decisions (org_id, application_id, candidate_id, department_id, legal_entity_id,

@@ -15,7 +15,7 @@ import {
   withScope,
   type ScopedSession,
 } from '@solarhr/core';
-import { dailyRecords, loadDirectory } from '@solarhr/module-attendance';
+import { dailyRecords, loadDirectory, isAttended } from '@solarhr/module-attendance';
 import { now as clockNow } from './clock';
 import { closeLeaversEncashments } from './encashment';
 import { accrualHeldForGoLive } from './jobs';
@@ -56,7 +56,6 @@ async function recordsOver(t: ScopedSession, personId: string, from: string, to:
 }
 
 /** What a day of a posting is worth towards a block, when attendance is counted. */
-const ATTENDED = new Set(['present', 'half_day', 'on_duty']);
 const AWAY = new Set(['absent', 'on_leave']);
 
 /**
@@ -108,7 +107,7 @@ export async function runRotationGrants(
       const dayAt = (date: string): RotationDay => {
         if (rule.count === 'calendar') return 'counts';
         const status = statuses!.get(date);
-        if (status && ATTENDED.has(status)) return 'counts';
+        if (status && isAttended(status)) return 'counts';
         return status && AWAY.has(status) ? 'breaks' : 'neutral';
       };
       // Read again for each posting: one entered twice over the same days earns them once.

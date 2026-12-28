@@ -21,9 +21,11 @@ import { MAX_RANGE_DAYS } from './constants';
 import { eachDate } from './engine';
 import { dayCodesFor, type DayCodes } from './codes';
 import { attendancePermissions as p } from './permissions';
+import { checkInsOn } from './punch';
 import { can, dayContext, ownPerson } from './person';
 import { correctionWindow, type CorrectionWindow } from './regularisation';
 import { recordsResource } from './resources';
+import { isAttended } from './pure/day-codes';
 
 export type DailyRecord = typeof attendanceDailyRecords.$inferSelect;
 
@@ -206,6 +208,19 @@ export interface DayDetail {
   regularisations: { id: string; kind: string; status: string; reason: string }[];
   claim: { id: string; status: string; outcome: string; dayKind: string } | null;
   canViewSelfie: boolean;
+  /** The viewer may open where this day's punches and check-ins were made. */
+  canViewLocations: boolean;
+  /**
+   * The person's own check-ins; empty for anyone else, who sees them (with where they were made)
+   * through the audited view of the day's locations.
+   */
+  checkIns: {
+    id: string;
+    at: string;
+    place: string | null;
+    note: string | null;
+    hasPhoto: boolean;
+  }[];
 }
 
 /** The record of one person and day with the punches that made it and the corrections around it. */
@@ -289,6 +304,16 @@ export async function dayDetail(
     .from(people)
     .where(and(eq(people.orgId, s.actor.orgId), eq(people.id, input.personId)));
   const mine = s.actor.userId !== null && subject?.userId === s.actor.userId;
+  let canViewLocations = mine;
+  if (!mine && can(s, p['attendance.location.view'])) {
+    const rows = await s.tx
+      .select({ id: people.id })
+      .from(people)
+      .where(
+        and(await personCondition(s, p['attendance.location.view']), eq(people.id, input.personId)),
+      );
+    canViewLocations = rows.length > 0;
+  }
   return {
     person: { id: person!.id, name: person!.name },
     record: record ?? null,
@@ -314,6 +339,8 @@ export async function dayDetail(
       ? { id: claim.id, status: claim.status, outcome: claim.outcome, dayKind: claim.dayKind }
       : null,
     canViewSelfie,
+    canViewLocations,
+    checkIns: mine ? await checkInsOn(s, input.personId, input.date) : [],
   };
 }
 
@@ -366,8 +393,6 @@ export interface TeamFilter {
   /** Only people with a late, absent or missing check-out day in the range. */
   onlyIssues?: boolean | undefined;
 }
-
-const IN_STATUSES = new Set(['present', 'work_from_home', 'on_duty', 'half_day']);
 
 /** People in the caller's team (or wider scope) by days, with who is in today. Excludes the caller. */
 export async function teamGrid(
@@ -439,7 +464,7 @@ export async function teamGrid(
     const cell = row.cells[today];
     if (!cell) tally.other += 1;
     else if (cell.flags.includes('not_in_yet')) tally.notIn += 1;
-    else if (IN_STATUSES.has(cell.status)) tally.present += 1;
+    else if (isAttended(cell.status)) tally.present += 1;
     else if (cell.status === 'on_leave') tally.onLeave += 1;
     else if (cell.status === 'weekly_off' || cell.status === 'holiday') tally.off += 1;
     else tally.other += 1;

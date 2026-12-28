@@ -3,6 +3,7 @@
 import { Badge, Card, CardHeader } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { ApprovalPanel } from '../org/approval-panel';
+import { WaitingPictures } from '../pay-documents/branding-card';
 import type { RouterOutputs } from '../org/hooks';
 import { useStateLabel } from './shared';
 
@@ -35,6 +36,7 @@ function useValueText() {
     if (field === 'stateCode') return stateLabel(value);
     if (field === 'placeKind') return tc(`kind.${value}` as never);
     if (field === 'allowedMediaTypes') return value;
+    if (field === 'overtimeDefaultClass') return t(`class.${value}` as never);
     if (value === 'true') return t('yes');
     if (value === 'false') return t('no');
     return value;
@@ -102,6 +104,10 @@ export function ChangeCard({ change, onDecided }: { change: Change; onDecided: (
         </p>
       )}
       <ChangePreview change={change} />
+      {change.targetId &&
+        change.preview.some((row) => row.field === 'logo' || row.field === 'letterhead') && (
+          <WaitingPictures entityId={change.targetId} />
+        )}
       {change.approvalRequestId && (
         <ApprovalPanel
           requestId={change.approvalRequestId}

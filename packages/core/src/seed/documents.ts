@@ -119,6 +119,14 @@ const types = [
     maxSizeBytes: 5 * MB,
     retentionDays: 2920,
   },
+  {
+    // A legal entity's logo and letterhead, proposed and approved on the company screen.
+    key: 'company_branding',
+    name: 'Company logo and letterhead',
+    allowedMediaTypes: IMAGES,
+    maxSizeBytes: 2 * MB,
+    retentionDays: 2920,
+  },
 ] as const;
 
 const offerFields: MergeField[] = [

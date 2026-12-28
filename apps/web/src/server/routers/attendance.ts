@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { myOvertimeMinimum, unapprovedWork } from '@solarhr/module-period-close';
 import { z } from 'zod';
 import { businessDate, ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
 import { grades } from '@solarhr/db';
 import { eq } from '@solarhr/db/orm';
 import {
+  acceptLocationNotice,
   assignRoster,
   dayDetail,
   endRoster,
@@ -14,7 +16,10 @@ import {
   listRegularisations,
   listRoster,
   listShifts,
+  locationRetention,
+  locationSites,
   myMonth,
+  noticePending,
   now,
   orgTimeZone,
   policyBook,
@@ -22,19 +27,32 @@ import {
   punchStatus,
   readPolicyMatrix,
   recomputeForPeople,
+  recordCheckIn,
   recordSelfieConsent,
   requestRegularisation,
   rosterTargets,
   saveBoundary,
+  saveLocationRetention,
   savePattern,
   saveShift,
   setClockOverride,
   setShiftActive,
   teamGrid,
+  viewCheckInPhoto,
+  viewDayLocations,
   viewSelfie,
+  viewSiteDay,
+  CHECK_IN_NOTE_MAX,
+  CHECK_IN_PLACE_MAX,
+  MAX_LOCATION_RETENTION_DAYS,
   PRESENCE_KINDS,
   REGULARISATION_KINDS,
+  closeSentBackDuty,
+  sentBackDutyRequests,
   ROSTER_TARGETS,
+  dutyRequestSchema,
+  myDutyRequests,
+  requestDuty,
 } from '@solarhr/module-attendance';
 import { permissionProcedure, router } from '../trpc';
 
@@ -71,6 +89,12 @@ if (process.env.ATTENDANCE_TEST_CLOCK_FILE && process.env.NODE_ENV !== 'producti
 }
 const serverNow = (): Date => now();
 
+const position = z.object({
+  lat: z.number().min(-90).max(90),
+  lng: z.number().min(-180).max(180),
+  accuracyM: z.number().min(0).max(100_000),
+});
+
 const punchProcedure = permissionProcedure('attendance.punch.self');
 const readProcedure = permissionProcedure('attendance.record.read');
 const rosterRead = permissionProcedure('attendance.roster.read');
@@ -86,13 +110,7 @@ const me = router({
         kind: z.enum(PRESENCE_KINDS).optional(),
         clientTime: z.string().max(40).nullish(),
         expect: z.enum(['in', 'out']).optional(),
-        position: z
-          .object({
-            lat: z.number().min(-90).max(90),
-            lng: z.number().min(-180).max(180),
-            accuracyM: z.number().min(0).max(100_000),
-          })
-          .nullish(),
+        position: position.nullish(),
         selfie: z
           .object({
             mediaType: z.enum(['image/jpeg', 'image/png']),
@@ -105,6 +123,28 @@ const me = router({
   consent: punchProcedure
     .input(z.object({ text: z.string().min(10).max(1000) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => recordSelfieConsent(s, input.text))),
+  acceptNotice: punchProcedure
+    .input(
+      z.object({
+        text: z.string().min(10).max(3000),
+        retentionDays: z.number().int(),
+        version: z.string().max(20),
+      }),
+    )
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => acceptLocationNotice(s, input, { now: serverNow() })),
+    ),
+  checkIn: punchProcedure
+    .input(
+      z.object({
+        idempotencyKey: z.string().min(8).max(128),
+        place: z.string().max(CHECK_IN_PLACE_MAX).nullish(),
+        note: z.string().max(CHECK_IN_NOTE_MAX).nullish(),
+        position: position.nullish(),
+        photo: z.object({ base64: z.string().max(3_000_000) }).nullish(),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => recordCheckIn(s, input, { now: serverNow() }))),
   month: readProcedure
     .input(z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }))
     .query(({ ctx, input }) => ctx.scope((s) => myMonth(s, input, { now: serverNow() }))),
@@ -268,6 +308,32 @@ const roster = router({
   }),
 });
 
+const locationViewer = permissionProcedure('attendance.location.view');
+
+/*
+ * Where people punched and checked in. The views are mutations on purpose: each one is audited, so
+ * it happens when someone asks to see it and is never refetched or prefetched.
+ */
+const places = router({
+  day: readProcedure
+    .input(z.object({ personId: id, date }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => viewDayLocations(s, input))),
+  site: locationViewer
+    .input(z.object({ siteId: id, date }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => viewSiteDay(s, input))),
+  photo: readProcedure
+    .input(z.object({ checkInId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => viewCheckInPhoto(s, input.checkInId))),
+  sites: locationViewer.query(({ ctx }) => ctx.scope((s) => locationSites(s))),
+  pending: locationViewer.query(({ ctx }) =>
+    ctx.scope((s) => noticePending(s, { now: serverNow() })),
+  ),
+  retention: locationViewer.query(({ ctx }) => ctx.scope((s) => locationRetention(s))),
+  saveRetention: permissionProcedure('attendance.location.manage')
+    .input(z.object({ retentionDays: z.number().int().min(1).max(MAX_LOCATION_RETENTION_DAYS) }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveLocationRetention(s, input))),
+});
+
 const boundaries = router({
   list: rosterRead.query(({ ctx }) => ctx.scope((s) => listBoundaries(s))),
   save: permissionProcedure('attendance.location.manage')
@@ -325,7 +391,33 @@ const clockRoute = readProcedure.query(({ ctx }) =>
   }),
 );
 
+/** Approval asked before extra work: your own requests, and asking. */
+const duty = router({
+  /** Extra work in the reader's attendance scope that nobody approved beforehand. */
+  unapproved: permissionProcedure('attendance.record.read')
+    .input(z.object({ from: z.iso.date(), to: z.iso.date() }))
+    .query(({ ctx, input }) => ctx.scope((s) => unapprovedWork(s, input))),
+  /** The overtime minimum of the caller's grade on a date, for the request form. */
+  minimum: punchProcedure
+    .input(z.object({ date: z.iso.date() }))
+    .query(({ ctx, input }) => ctx.scope((s) => myOvertimeMinimum(s, input))),
+  /** Sent-back requests HR may close, and closing one with its reason. */
+  sentBack: permissionProcedure('attendance.duty.close').query(({ ctx }) =>
+    ctx.scope((s) => sentBackDutyRequests(s)),
+  ),
+  closeSentBack: permissionProcedure('attendance.duty.close')
+    .input(z.object({ id: z.uuid(), reason: z.string().trim().min(3).max(500) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => closeSentBackDuty(s, input, { now: serverNow() })),
+    ),
+  mine: punchProcedure.query(({ ctx }) => ctx.scope((s) => myDutyRequests(s))),
+  request: punchProcedure
+    .input(dutyRequestSchema)
+    .mutation(({ ctx, input }) => ctx.scope((s) => requestDuty(s, input, { now: serverNow() }))),
+});
+
 export const attendance = router({
+  duty,
   clock: clockRoute,
   me,
   day,
@@ -337,6 +429,7 @@ export const attendance = router({
   patterns,
   roster,
   boundaries,
+  places,
   policy,
   recompute,
 });

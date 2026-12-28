@@ -132,7 +132,7 @@
     "openFile": "Open file",
     "attach": "Add file",
     "replaceFile": "Replace file",
-    "withdraw": "Withdraw",
+    "withdraw": "Withdraw entry",
     "attachTitle": "Add the certificate",
     "attachHint": "A photo or a PDF of the certificate. Whoever confirms it opens this file.",
     "attached": "File added",
@@ -165,7 +165,9 @@
     "correctHint": "For a mistake in what was recorded. This replaces the record, keeps its file and counts at once.",
     "correctReason": "What was wrong",
     "correctSave": "Save correction",
-    "correctSaved": "Corrected"
+    "correctSaved": "Corrected",
+    "withdrawTitle": "Withdraw {name}?",
+    "withdrawText": "It will not go to be confirmed."
   },
   "catalogue": {
     "title": "Catalogue",
@@ -295,7 +297,13 @@
     "notCounted": "Not counted: the training was assigned after this session.",
     "countIt": "Count it",
     "counted": "Counted",
-    "markClear": "Clear mark"
+    "markClear": "Clear mark",
+    "cancelTitle": "Cancel this session?",
+    "cancelText": "Everyone booked loses their seat and is notified. This cannot be undone.",
+    "keepSession": "Keep session",
+    "withdrawTitle": "Cancel the booking of {name}?",
+    "withdrawText": "The seat becomes free for someone else.",
+    "keepBooking": "Keep booking"
   },
   "tracking": {
     "title": "Training tracking",
@@ -396,7 +404,7 @@
     "edit": "Edit",
     "end": "End",
     "change": "Change",
-    "remove": "Remove",
+    "remove": "Remove content",
     "back": "Learning set-up",
     "choose": "Choose",
     "name": "Name",
@@ -480,6 +488,8 @@
     "questionText": "Question",
     "choice": "Choice {number}",
     "isRight": "Choice {number} is right",
-    "creditMonths": "Months an earlier session can still be counted, where no rule repeats it"
+    "creditMonths": "Months an earlier session can still be counted, where no rule repeats it",
+    "removeTitle": "Remove {title}?",
+    "removeText": "This removes it from the content of this training."
   }
 }

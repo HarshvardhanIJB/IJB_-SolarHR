@@ -46,12 +46,13 @@ const PACK_KEYS = [
   'wage_payment',
   'separation_tax',
   'after_exit_payments',
+  'worker_protection',
 ];
 
 describe('statutory packs load through the engine', () => {
   const book = statutoryBook();
 
-  it('defines exactly the seventeen catalogue packs', () => {
+  it('defines exactly the eighteen catalogue packs', () => {
     expect(STATUTORY_PACKS.map((p) => p.key)).toEqual(PACK_KEYS);
     expect(
       book
@@ -74,7 +75,7 @@ describe('statutory packs load through the engine', () => {
     const json = statutoryBundleJson();
     const bundle = parseBundle(json);
     expect(bundle.format).toBe(BUNDLE_FORMAT);
-    expect(bundle.packs).toHaveLength(17);
+    expect(bundle.packs).toHaveLength(18);
     expect(bundle.versions).toHaveLength(STATUTORY_VERSIONS.length);
     const byId = new Map(bundle.versions.map((v) => [v.id, v]));
     for (const v of STATUTORY_VERSIONS) expect(byId.get(v.id)).toEqual(v);
@@ -119,13 +120,16 @@ describe('every seeded value is sourced and unverified', () => {
     expect(Object.keys(STATUTORY_PROVENANCE)).toHaveLength(STATUTORY_VERSIONS.length);
   });
 
-  it('confidence matches the sources: primary needs a read primary document; secondary needs a URL', () => {
+  it('confidence matches the sources: primary needs a read official source; secondary needs a URL', () => {
     for (const { version, provenance } of STATUTORY_SEEDS) {
       for (const [field, p] of Object.entries(provenance)) {
         const at = `${version.id}.${field}`;
         if (p.confidence === 'primary_confirmed')
           expect(
-            p.sources.some((s) => s.kind === 'primary' && s.url && s.accessed),
+            // An official summary counts, and is labelled as one (primary.test.ts).
+            p.sources.some(
+              (s) => (s.kind === 'primary' || s.kind === 'official_summary') && s.url && s.accessed,
+            ),
             at,
           ).toBe(true);
         if (p.confidence === 'secondary_only')

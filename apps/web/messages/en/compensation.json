@@ -83,6 +83,11 @@
       "needsException": "The new pay is outside the grade band: give a reason of at least 5 characters.",
       "outOfBandOneByOne": "Pay outside the grade band is decided one person at a time.",
       "bandChanged": "The grade band for this person changed since the proposal. Reject it and propose again."
+    },
+    "esign": {
+      "typedRefused": "A typed name is not accepted as a signature here. Draw your signature instead.",
+      "drawnRefused": "A drawn signature is not accepted here. Type your full name instead.",
+      "paperRefused": "A signature on paper is not accepted here. Ask the person to sign on screen."
     }
   },
   "issues": {
@@ -315,7 +320,9 @@
     "discardTitle": "Discard this draft",
     "discardBody": "A discarded draft is kept in the history as withdrawn.",
     "discard": "Discard draft",
-    "notFound": "That version could not be found."
+    "notFound": "That version could not be found.",
+    "discardConfirmTitle": "Discard this draft?",
+    "keepDraft": "Keep draft"
   },
   "report": {
     "validTitle": "Valid",

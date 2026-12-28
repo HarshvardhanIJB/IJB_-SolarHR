@@ -45,6 +45,11 @@ export async function musterWorkbook(doc: MusterDocument): Promise<Buffer> {
     merge(at, 1, width);
     at += 1;
   }
+  for (const note of doc.notes ?? []) {
+    sheet.getRow(at).getCell(1).value = note;
+    merge(at, 1, width);
+    at += 1;
+  }
   for (const p of doc.parameters) {
     const row = sheet.getRow(at);
     row.getCell(1).value = p.label;
@@ -184,6 +189,7 @@ table{border-collapse:collapse} h1{font-size:11pt;margin:0} p{margin:2px 0}
 .grid th,.grid td{border:0.5px solid;padding:1px 2px;vertical-align:top;overflow-wrap:break-word} .number{text-align:right} .day{text-align:center}</style></head>
 <body><table class="head"><tr><td><h1>${esc(doc.entityName)}</h1>${doc.titleLines.map((line) => `<p>${esc(line)}</p>`).join('')}</td></tr></table>
 ${doc.provisional ? `<p><strong>${esc(doc.provisional)}</strong></p>` : ''}
+${(doc.notes ?? []).map((note) => `<p>${esc(note)}</p>`).join('')}
 <table class="params">${doc.parameters.map((p) => `<tr><th>${esc(p.label)}</th><td>${esc(p.value)}</td></tr>`).join('')}</table>
 <p>${doc.legendHeading ? `<strong>${esc(doc.legendHeading)}</strong> ` : ''}${doc.legend.map((x) => `${esc(x.code)} = ${esc(x.name)}`).join(' · ')}</p>
 ${split(doc).map(sheet).join('')}</body></html>`;

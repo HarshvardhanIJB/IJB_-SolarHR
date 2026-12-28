@@ -93,6 +93,7 @@
       "my-loans": "My loans",
       "my-tax": "My tax",
       "tax-proofs": "Tax proofs",
+      "opening-pay": "Opening pay",
       "tax-settings": "Tax declaration dates",
       "my-incentives": "My incentives",
       "team-incentives": "Team incentives",
@@ -120,7 +121,8 @@
       "team-timesheets": "Team timesheets",
       "timesheet-reports": "Where hours went",
       "timesheet-projects": "Projects",
-      "timesheet-settings": "Timesheets"
+      "timesheet-settings": "Timesheets",
+      "vault": "Records vault"
     },
     "more": "More",
     "approvalsCount": "{count} waiting"
@@ -161,6 +163,10 @@
     "settlements_gateMissing": "A check that stands in front of settlements is not running, so this cannot be approved. Ask whoever runs the system.",
     "settlements_blocked": "This final settlement is waiting: exit clearance is not complete. Once every item is cleared, or an override is recorded on the exit, approve again.",
     "settlements_notVerifying": "This final settlement is no longer waiting to be checked.",
+    "settlements_noticeDaysDecision": "Days counted as notice served have turned out absent. Open the settlement and recover or waive them.",
+    "settlements_noticeStillRunning": "The notice period is still running: approve once its last day has passed.",
+    "settlements_stale": "Something changed after these figures were computed. Send the settlement back to be computed again.",
+    "settlements_notChecked": "Whether these figures are still current could not be checked. Try again.",
     "settlements_notVerified": "This final settlement has not been checked yet, so it cannot be approved.",
     "settlements_notComputed": "This final settlement has no figures without problems yet: ask the person preparing it to compute it again.",
     "settlements_notFound": "This final settlement no longer exists, or you may not see it.",
@@ -182,6 +188,10 @@
     "offboarding_badDate": "The last working day of this exit cannot be that date: a death is recorded with a day that has come. Send it back for a correct date.",
     "offboarding_badReason": "This kind of exit is not one the final settlement knows, so it cannot be approved. Ask HR to raise it again.",
     "offboarding_movedSeat": "This seat period was closed by a move: the exit belongs to the person’s present seat. Ask HR to raise it again.",
+    "offers_figuresUnread": "Tick that you have read the figures typed into the letter, then approve.",
+    "offers_figuresNoAccess": "This offer needs an approver who may read its pay figures: you cannot approve it.",
+    "offers_expired": "This offer ran out while it waited, so the new date cannot be approved.",
+    "offers_notOpen": "This offer is no longer open for a longer validity.",
     "offboarding_seatTaken": "Someone was hired into the seat after the last working day. An organisation administrator must move or end that employment before this can be approved.",
     "offboarding_positionClosed": "The position is closed. An organisation administrator must reopen it before this can be approved.",
     "offboarding_endChanged": "The employment end was changed by someone else since. An organisation administrator must correct it first.",
@@ -192,13 +202,27 @@
     "offboarding_notApproved": "The exit is no longer approved, so this change cannot be applied.",
     "offboarding_lastDayPassed": "The last working day has passed, so the exit can no longer change. Reject this request.",
     "offboarding_changePending": "Another change of this exit is already waiting.",
+    "offboarding_daysUndecided": "Some absent days are neither approved leave nor loss of pay yet. Decide them on the case, then approve.",
+    "offboarding_leaveWaiting": "A leave request for these days is still waiting. Decide it first, then approve.",
+    "offboarding_daysUnknown": "Some working days have no attendance record, so this cannot be approved yet. Record attendance for them first.",
+    "unknownDays": "No record for: {days}.",
+    "offboarding_cameBack": "The person has attended since the absence began. Reject this request and close the case as returned.",
+    "offboarding_leaveSince": "Approved leave covers days since the absence began. Reject this request.",
+    "offboarding_proposedAbsence": "You proposed how this absence ends, so someone else approves the resignation.",
+    "offboarding_payMonthLocked": "A pay run for that month is already locked. Reject this request.",
+    "offboarding_enquiryRecorder": "You recorded the domestic enquiry on this case, so another person approves it.",
+    "offboarding_monthLeftOut": "A locked pay run has already left them out of this month. Reject this request; a supplementary run for that month pays it.",
+    "offboarding_absenceNotOpen": "The absence case is closed. Reject this request.",
     "offboarding_noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio, then approve again.",
     "offboarding_commentRequired": "Say why you send it back.",
     "offboarding_releaseNeeded": "The last working day is before the notice ends: say whether it is an early release or a waiver.",
     "offboarding_releaseReasonNeeded": "Give the reason for the release.",
     "offboarding_releaseNotNeeded": "The notice is served in full: no release is needed.",
     "offboarding_lastDayBeforeNotice": "The last working day is before the notice starts.",
-    "offboarding_settlementFailed": "The final settlement could not be opened. The exit is approved; HR opens the settlement again from the exit once the cause is fixed."
+    "offboarding_settlementFailed": "The final settlement could not be opened. The exit is approved; HR opens the settlement again from the exit once the cause is fixed.",
+    "attendance_dutyPeriodClosed": "That month is closed. It must be reopened before this can be approved.",
+    "attendance_dutyDayNotWorkedOut": "The day could not be worked out (no seat or no attendance policy for the grade), so this cannot be approved yet.",
+    "attendance_dutyNoClaim": "The comp off claim for this day could not be raised (the holiday-work approval route is missing), so this cannot be approved yet."
   },
   "me": {
     "greeting": "Hello, {name}",
@@ -266,7 +290,8 @@
     "doneIn": "Punched in at {time}",
     "doneOut": "Punched out at {time}",
     "hint": "Your time is taken from the server clock.",
-    "captureHint": "This workplace asks for a selfie, which the attendance screen takes."
+    "captureHint": "This workplace asks for a selfie, which the attendance screen takes.",
+    "noticeHint": "Read the location notice on the attendance screen first."
   },
   "needs": {
     "title": "What needs you today",
@@ -323,7 +348,8 @@
     "confidential_late": "A matter you may read is past a time limit",
     "timesheet_due": "Submit your timesheet for the week of {week}",
     "announcement": "Read and acknowledge {detail}",
-    "survey": "Answer {detail}"
+    "survey": "Answer {detail}",
+    "now": "Needs you now:"
   },
   "team": {
     "title": "Team",
@@ -575,7 +601,8 @@
       "company": "Company set-up",
       "timesheets": "Timesheets",
       "benefits": "Benefits",
-      "engagement": "Recognition"
+      "engagement": "Recognition",
+      "vault": "Records vault"
     },
     "kinds": {
       "leave_request": {
@@ -601,6 +628,10 @@
       "attendance_holiday_work": {
         "name": "Holiday work claim",
         "needs": "{count, plural, one {# holiday work claim} other {# holiday work claims}} to decide"
+      },
+      "attendance_location_retention": {
+        "name": "Location retention change",
+        "needs": "{count, plural, one {# shorter location retention} other {# shorter location retention changes}} to decide"
       },
       "period_close_close": {
         "name": "Attendance period close",
@@ -657,6 +688,10 @@
       "offers_offer_withdrawal": {
         "name": "Offer withdrawal",
         "needs": "{count, plural, one {# offer withdrawal} other {# offer withdrawals}} to decide"
+      },
+      "offers_offer_extension": {
+        "name": "Longer offer validity",
+        "needs": "{count, plural, one {# longer offer validity} other {# longer offer validities}} to decide"
       },
       "joining_conversion": {
         "name": "Conversion to employee",
@@ -726,9 +761,17 @@
         "name": "Template change",
         "needs": "{count, plural, one {# template change} other {# template changes}} to decide"
       },
+      "onboarding_kit_reveal": {
+        "name": "Joining form change",
+        "needs": "{count, plural, one {# joining form change} other {# joining form changes}} to decide"
+      },
       "unknown": {
         "name": "Request",
         "needs": "{count, plural, one {# request} other {# requests}} to decide"
+      },
+      "payroll_document_layout": {
+        "name": "Payslip, register or statement layout",
+        "needs": "{count, plural, one {# layout change} other {# layout changes}} to decide"
       },
       "payroll_bank_file_release": {
         "name": "Bank file release",
@@ -749,6 +792,10 @@
       "tax_declaration_window": {
         "name": "Tax declaration dates",
         "needs": "{count, plural, one {# change of tax dates} other {# changes of tax dates}} to decide"
+      },
+      "opening_pay_batch": {
+        "name": "Opening pay",
+        "needs": "{count, plural, one {# import of earlier pay} other {# imports of earlier pay}} to check"
       },
       "tax_regime_reopen": {
         "name": "Tax regime reopening",
@@ -789,6 +836,10 @@
       "expenses_emergency_claim": {
         "name": "Emergency expense claim",
         "needs": "{count, plural, one {# emergency claim} other {# emergency claims}} to decide"
+      },
+      "expenses_bill_reader_switch": {
+        "name": "Reading bill photos",
+        "needs": "{count, plural, one {# request to switch bill reading on} other {# requests to switch bill reading on}} to decide"
       },
       "travel_trip": {
         "name": "Trip",
@@ -850,6 +901,14 @@
         "name": "Exit change",
         "needs": "{count, plural, one {# exit change} other {# exit changes}} to decide"
       },
+      "offboarding_absence_pay": {
+        "name": "Pay during an absence",
+        "needs": "{count, plural, one {# pay choice} other {# pay choices}} during an absence to decide"
+      },
+      "offboarding_absence_return": {
+        "name": "Return from absence",
+        "needs": "{count, plural, one {# return from absence} other {# returns from absence}} to decide"
+      },
       "offboarding_termination": {
         "name": "Termination",
         "needs": "{count, plural, one {# termination} other {# terminations}} to decide"
@@ -893,6 +952,26 @@
       "timesheets_week": {
         "name": "Timesheet",
         "needs": "{count, plural, one {# timesheet} other {# timesheets}} to decide"
+      },
+      "vault_signature_policy": {
+        "name": "Signature methods",
+        "needs": "{count, plural, one {# signature method change} other {# signature method changes}} to decide"
+      },
+      "vault_hold_release": {
+        "name": "Legal hold release",
+        "needs": "{count, plural, one {# legal hold release} other {# legal hold releases}} to decide"
+      },
+      "vault_export": {
+        "name": "Records export",
+        "needs": "{count, plural, one {# records export} other {# records exports}} to decide"
+      },
+      "attendance_duty_request": {
+        "name": "Approval before extra work",
+        "needs": "{count, plural, one {# request before extra work} other {# requests before extra work}} to decide"
+      },
+      "people_overtime_class": {
+        "name": "Overtime class",
+        "needs": "{count, plural, one {# overtime class} other {# overtime classes}} to decide"
       }
     },
     "delegations": {
@@ -1003,7 +1082,27 @@
         "wfh": "The day counts as work from home",
         "on_duty": "The day counts as on duty"
       },
-      "dayType": "Kind of day"
+      "dayType": "Kind of day",
+      "duty": "Extra work",
+      "dutyKind": {
+        "overtime": "Overtime on a working day",
+        "off_day": "Work on a weekly off or holiday"
+      },
+      "plannedHours": "Hours planned",
+      "late": "Timing",
+      "lateness": {
+        "asked": "Asked after the work began",
+        "approved": "Asked in time, approved by the manager after the work began",
+        "would_be": "The work has begun: approving now also sends it to HR"
+      },
+      "classFrom": "Class now",
+      "classTo": "Proposed class",
+      "effectiveFrom": "From",
+      "overtimeClass": {
+        "eligible": "Eligible for overtime",
+        "exempt": "Exempt: comp off only",
+        "none": "No class set"
+      }
     }
   }
 }

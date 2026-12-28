@@ -12,7 +12,6 @@ import {
   useState,
   type KeyboardEvent,
   type ReactNode,
-  type WheelEvent,
 } from 'react';
 import { cn } from '../lib/cn';
 import { springs, timings } from '../motion/presets';
@@ -198,7 +197,10 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
     to(px - (px - x.get()) * k, py - (py - y.get()) * k, ns, instant);
   };
 
-  const onWheel = (e: WheelEvent) => {
+  // React's wheel listener is passive, so it cannot stop the browser zooming or scrolling the page
+  // behind the canvas. This one is added by hand.
+  const wheel = useRef<(e: WheelEvent) => void>(() => {});
+  wheel.current = (e: WheelEvent) => {
     const el = frame.current;
     if (!el) return;
     if (e.ctrlKey || e.metaKey) {
@@ -209,6 +211,16 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       y.set(y.get() - e.deltaY);
     }
   };
+  useEffect(() => {
+    const el = frame.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      wheel.current(e);
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
 
   const onKey = (e: KeyboardEvent) => {
     const step = 80;
@@ -294,12 +306,12 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
       <div className="relative min-h-0 flex-1">
         <div
           ref={frame}
-          role="application"
+          // A group, not an application: screen readers keep reading the seats inside it.
+          role="group"
           aria-label={label}
           aria-roledescription={t('canvas.role')}
           tabIndex={0}
           onKeyDown={onKey}
-          onWheel={onWheel}
           onPointerDown={(e) => {
             if ((e.target as HTMLElement).closest('button, a, input, [data-canvas-no-pan]')) return;
             e.currentTarget.setPointerCapture(e.pointerId);
@@ -311,7 +323,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
             y.set(drag.current.y + e.clientY - drag.current.py);
           }}
           onPointerUp={() => (drag.current = null)}
-          className="relative h-full min-h-[420px] cursor-grab touch-none outline-none select-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          className="relative h-full min-h-[420px] cursor-grab touch-none overscroll-contain outline-none select-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
           style={{
             backgroundImage: 'radial-gradient(var(--sh-border) 1px, transparent 1px)',
             backgroundSize: '24px 24px',

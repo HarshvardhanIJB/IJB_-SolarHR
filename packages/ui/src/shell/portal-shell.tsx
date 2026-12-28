@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
+import { useUiT } from '../i18n/use-ui-t';
 import { Logo } from './logo';
 import { Toaster } from '../components/toast';
 
@@ -21,8 +22,15 @@ export interface PortalShellProps {
  * reading width, large type. Same tokens as the HR app.
  */
 export function PortalShell({ orgName, actions, children, progress, className }: PortalShellProps) {
+  const t = useUiT();
   return (
     <div className="flex min-h-dvh flex-col bg-bg text-text">
+      <a
+        href="#main"
+        className="sr-only z-[100] rounded-control bg-surface px-3 py-2 shadow-popover focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
+      >
+        {t('shell.skipToContent')}
+      </a>
       <header
         data-sh-chrome
         style={{ viewTransitionName: 'sh-topbar' }}
@@ -33,7 +41,14 @@ export function PortalShell({ orgName, actions, children, progress, className }:
           <div className="ml-auto flex items-center gap-2">{actions}</div>
         </div>
         {progress !== undefined && (
-          <div aria-hidden="true" className="h-0.5 w-full bg-transparent">
+          <div
+            role="progressbar"
+            aria-label={t('shell.progress')}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress * 100)}
+            className="h-0.5 w-full bg-transparent"
+          >
             <div
               className="h-full w-full origin-left bg-accent-fill transition-transform duration-500 ease-gentle"
               style={{ transform: `scaleX(${progress})` }}
@@ -43,8 +58,9 @@ export function PortalShell({ orgName, actions, children, progress, className }:
       </header>
       <main
         id="main"
+        tabIndex={-1}
         className={cn(
-          'mx-auto w-full max-w-(--container-reading) flex-1 px-4 py-8 md:py-14',
+          'mx-auto w-full max-w-(--container-reading) flex-1 px-4 py-8 outline-none md:py-14',
           className,
         )}
       >

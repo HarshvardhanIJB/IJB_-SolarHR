@@ -21,6 +21,8 @@ export const INLINE_DECISION_TYPES: readonly string[] = [
   'leave.adjustment',
   'attendance.regularisation',
   'attendance.holiday_work',
+  'attendance.duty_request',
+  'people.overtime_class',
   'org.position_change',
 ];
 

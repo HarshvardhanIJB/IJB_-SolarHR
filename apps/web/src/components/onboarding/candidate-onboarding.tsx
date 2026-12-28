@@ -18,6 +18,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
 import { LoadError } from '../load-error';
 import { trpc } from '../../trpc/client';
+import { KIT_PATHS } from './kit-shared';
 import { failedToLoad } from '../../lib/load-error-kind';
 import { FlowProvider, useCandidateFlow } from './flow';
 import { itemTone, ONBOARDING_PATHS, useT, type CandidateCase, type StepKey } from './hooks';
@@ -71,8 +72,27 @@ export function CandidateOnboardingPage() {
           <LoadError query={query} />
         </div>
       )}
+      <CompanyFormsLink />
       <Flow view={query.data} />
     </>
+  );
+}
+
+/** A way to the company's own forms, only where the company has defined them. */
+function CompanyFormsLink() {
+  const t = useT('kit.candidate');
+  const kit = trpc.joiningKit.candidate.get.useQuery(undefined, { retry: false });
+  if (!kit.data?.configured) return null;
+  return (
+    <Card className="mb-4 flex flex-col gap-3" data-testid="kit-link">
+      <div>
+        <h2 className="text-headline">{t('title')}</h2>
+        <p className="mt-1 text-callout text-text-2">{t('progress', kit.data.progress)}</p>
+      </div>
+      <Button asChild variant="secondary">
+        <Link href={KIT_PATHS.candidate}>{t('openForms')}</Link>
+      </Button>
+    </Card>
   );
 }
 

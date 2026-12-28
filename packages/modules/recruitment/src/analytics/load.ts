@@ -96,9 +96,10 @@ function mattersIn(period: Period, zone: string): SQL {
     or exists (select 1 from offers o
       where o.application_id = ${app} and (
         ${during('o.responded_at')} or ${during('o.sent_at')}
+        or ${onDay('o.did_not_join_on')}
         or exists (select 1 from offer_versions v where v.offer_id = o.id and (
           ${during('v.sent_at')}
-          or (${onDay('v.valid_until')} and exists (select 1 from offer_events x
+          or (${onDay('coalesce(v.extended_until, v.valid_until)')} and exists (select 1 from offer_events x
             where x.offer_id = o.id and x.version_id = v.id and x.kind = 'expired'))))
         or exists (select 1 from offer_events w
           where w.offer_id = o.id and w.kind = 'withdrawn' and ${during('w.created_at')})))
@@ -196,6 +197,7 @@ export async function loadFacts(
       acceptedVersionId: offers.acceptedVersionId,
       respondedAt: offers.respondedAt,
       sentAt: offers.sentAt,
+      didNotJoinOn: offers.didNotJoinOn,
     })
     .from(offers)
     .where(anyOf(offers.applicationId, ids));
@@ -207,7 +209,8 @@ export async function loadFacts(
       offerId: offerVersions.offerId,
       versionNo: offerVersions.versionNo,
       sentAt: offerVersions.sentAt,
-      validUntil: offerVersions.validUntil,
+      // An extended offer lapses on its new date.
+      validUntil: sql<string>`coalesce(${offerVersions.extendedUntil}, ${offerVersions.validUntil})`,
     })
     .from(offerVersions)
     .where(and(anyOf(offerVersions.offerId, offerIds), isNotNull(offerVersions.sentAt)));
@@ -319,6 +322,7 @@ export async function loadFacts(
         respondedOn: dayOrNull(offer.respondedAt),
         sentOn: dayOrNull(sends[0] ?? null),
         withdrawnOn: withdrawnOn.get(offer.id) ?? null,
+        didNotJoinOn: offer.didNotJoinOn,
         versions,
         expiredVersionIds: expiredOf.get(offer.id) ?? [],
       });

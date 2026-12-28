@@ -51,6 +51,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'settlements.settlement.send': (c) => c.settlements.settlement.send({ id: ID }),
   'settlements.settlement.verify': (c) => c.settlements.settlement.verify({ id: ID }),
   'settlements.settlement.approve': (c) => c.settlements.settlement.approve({ id: ID }),
+  'settlements.settlement.waiveNotice': (c) =>
+    c.settlements.settlement.waiveNotice({ id: ID, reason: 'Router test' }),
   'settlements.settlement.sendBack': (c) =>
     c.settlements.settlement.sendBack({ id: ID, comment: 'Router test' }),
   'settlements.settlement.recordRecovery': (c) =>
@@ -67,6 +69,9 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
     c.settlements.settlement.requestStatement({ id: ID }),
   'settlements.statement.mine': (c) => c.settlements.statement.mine(),
   'settlements.statement.download': (c) => c.settlements.statement.download({ id: ID }),
+  'settlements.statement.fullCopyOffered': (c) =>
+    c.settlements.statement.fullCopyOffered({ id: ID }),
+  'settlements.statement.fullCopy': (c) => c.settlements.statement.fullCopy({ id: ID }),
   'settlements.bonus.list': (c) => c.settlements.bonus.list(),
   'settlements.bonus.get': (c) => c.settlements.bonus.get({ runId: ID }),
   'settlements.bonus.exportRegister': (c) =>
@@ -118,7 +123,12 @@ const PREPARE = [
   'settlements.settlement.recordLateRecovery',
   'settlements.settlement.reopen',
 ];
-const STATEMENT = ['settlements.statement.mine', 'settlements.statement.download'];
+const STATEMENT = [
+  'settlements.statement.mine',
+  'settlements.statement.download',
+  'settlements.statement.fullCopyOffered',
+  'settlements.statement.fullCopy',
+];
 const BONUS_READ = [
   'settlements.bonus.list',
   'settlements.bonus.get',
@@ -160,6 +170,7 @@ const MAY: Record<string, string[]> = {
     ...FIGURES,
     ...OPEN,
     'settlements.settlement.approve',
+    'settlements.settlement.waiveNotice',
     'settlements.settlement.sendBack',
     ...STATEMENT,
     ...BONUS_READ,
@@ -170,6 +181,7 @@ const MAY: Record<string, string[]> = {
     ...READ,
     ...FIGURES,
     'settlements.settlement.approve',
+    'settlements.settlement.waiveNotice',
     'settlements.settlement.sendBack',
     ...STATEMENT,
     ...BONUS_READ,

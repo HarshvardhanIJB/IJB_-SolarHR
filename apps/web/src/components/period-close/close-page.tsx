@@ -236,6 +236,9 @@ const WORDED = new Set([
   'requests_pending',
   'missing_punches',
   'joined_or_left',
+  'duty_waiting',
+  'claim_missing',
+  'approved_uncounted',
 ]);
 
 function CheckCard({ check, locale }: { check: CheckRow; locale: string }) {

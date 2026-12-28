@@ -1,4 +1,5 @@
 import { and, eq } from '@solarhr/db/orm';
+import { stampPng, storedUpload } from '@solarhr/module-expenses';
 import { locations, pettyCashFloats, people } from '@solarhr/db';
 import {
   CANCEL_ENTITY,
@@ -87,10 +88,10 @@ async function draftOf(
   );
   if (entry.bill) {
     // Bytes of its own: the same picture as an expense claim's receipt would read as a paid bill.
-    const bytes = Buffer.concat([
+    const bytes = stampPng(
       receiptPng(Number(entry.paise % 97n)),
-      Buffer.from(`petty ${day} ${entry.party} ${entry.paise}`),
-    ]);
+      `petty ${day} ${entry.party} ${entry.paise}`,
+    );
     const ticket = await ctx.as(who, (s) =>
       requestBillUpload(s, draft.id, {
         fileName: 'bill.png',
@@ -104,7 +105,7 @@ async function draftOf(
       body: new Uint8Array(bytes),
     });
     if (!response.ok) throw new Error(`bill upload refused by the storage (${response.status})`);
-    await ctx.as(who, (s) => completeBillUpload(s, draft.id, ticket.intentId));
+    storedUpload(await ctx.as(who, (s) => completeBillUpload(s, draft.id, ticket.intentId)));
   }
   return draft.id;
 }

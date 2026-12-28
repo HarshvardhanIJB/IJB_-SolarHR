@@ -1,6 +1,8 @@
 import '@solarhr/module-org';
 import { registerFormerPaymentCheck, registerSettlementGate } from '@solarhr/module-settlements';
 import { registerReleaseAccess } from '@solarhr/module-payroll-outputs';
+import { registerAbsenceApproval } from './absence/outcomes';
+import { registerAbsencePayApproval } from './absence/pay';
 import { keepAccessForReleasedPay } from './access';
 import { registerChangeApproval } from './changes';
 import { registerExitApprovals } from './cases';
@@ -19,6 +21,8 @@ export function registerOffboardingModule(): void {
   done = true;
   registerExitApprovals();
   registerChangeApproval();
+  registerAbsenceApproval();
+  registerAbsencePayApproval();
   registerSettlementGate(CLEARANCE_GATE, clearanceBlocks);
   registerReleaseAccess(keepAccessForReleasedPay);
   registerFormerPaymentCheck(FORMER_PAYMENT_CHECK, (s, people) =>

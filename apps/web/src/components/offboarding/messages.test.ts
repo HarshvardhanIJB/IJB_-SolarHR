@@ -56,7 +56,9 @@ describe('offboarding messages', () => {
 
   it('words every refusal code the offboarding services throw', () => {
     const dir = resolve(here, '../../../../../packages/modules/offboarding/src');
-    const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.includes('.test.'));
+    const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(
+      (f) => f.endsWith('.ts') && !f.includes('.test.'),
+    );
     const codes = new Set<string>();
     for (const f of files) {
       const text = readFileSync(join(dir, f), 'utf8');

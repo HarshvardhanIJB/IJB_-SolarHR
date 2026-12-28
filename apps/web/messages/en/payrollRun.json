@@ -91,6 +91,7 @@
         "pay_changed": "Pay or contribution settings changed for {names}.",
         "source_changed": "Items from another part of payroll changed for {names}.",
         "declaration_changed": "The tax declaration changed for {names}.",
+        "absence_changed": "The absence case or the pay choice changed for {names}.",
         "people_changed": "The people in the run changed.",
         "policy_changed": "The payroll policy changed."
       }
@@ -173,7 +174,7 @@
     "cancelTitle": "Cancel this run?",
     "cancelText": "The run is closed without paying anyone. It stays in the list as cancelled.",
     "cancelAction": "Cancel the run",
-    "keep": "Keep it",
+    "keep": "Keep run",
     "waitingFor": {
       "verifying": "Waiting for the verifier.",
       "approving": "Waiting for the approver.",
@@ -206,7 +207,24 @@
       "cancelled": "The run is cancelled."
     },
     "reviewFirst": "Mark every person who needs a look as looked at before you pass the run on.",
-    "toVariance": "Open the changes"
+    "toVariance": "Open the changes",
+    "keepHolding": "Keep holding.",
+    "releasedEarly": "You let go too soon. The run is not locked. Hold the button until the bar is full.",
+    "figures": {
+      "net": "Net pay {amount} for {people, plural, one {# person} other {# people}}.",
+      "payNet": "This run pays {amount}.",
+      "flagged": "{count, plural, one {# change was marked to look at.} other {# changes were marked to look at.}}"
+    },
+    "confirm": {
+      "notYet": "Cancel",
+      "sendTitle": "Send this run for checking?",
+      "sendText": "A second person checks the changes next.",
+      "verifyTitle": "Pass this run to approval?",
+      "verifyText": "You are saying you have looked at the changes shown on this screen.",
+      "approveTitle": "Approve this run?",
+      "approveText": "You are approving the figures shown on this screen for locking."
+    },
+    "moved": "The run changed while you were confirming, so nothing was done. Check the figures and try again."
   },
   "checks": {
     "title": "Before the run can go on",
@@ -258,6 +276,34 @@
         "title": "A one-off earning or deduction is waiting for approval",
         "text": "It does not count until someone else approves it. Approve, reject or withdraw it."
       },
+      "absence_pay_choice": {
+        "title": "Absent without notice: choose how this month is paid",
+        "text": "HR chooses, on the absence case: pay the days worked, with every absent day recorded as loss of pay, or leave the person out of this run and pay everything later. Nothing is forfeited either way."
+      },
+      "absence_pay_waiting": {
+        "title": "Absent without notice: a pay choice waits for approval",
+        "text": "Someone else approves or refuses the choice on the absence case before this run goes on."
+      },
+      "month_already_paid": {
+        "title": "Already in another locked run of this month",
+        "text": "Another locked run of this month holds pay for these people, paid or held. Leave them out of this run, or the month is paid twice. If held pay was chosen for one of them here, take that off first."
+      },
+      "absence_owed": {
+        "title": "After an absence: months still unpaid",
+        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which takes in everyone not paid for the month, so leave the others out by hand."
+      },
+      "absence_days_undecided": {
+        "title": "Absent days not yet recorded",
+        "text": "The days worked are to be paid: every absent day of the month must be loss of pay or approved leave first. HR chooses the month again on the absence case."
+      },
+      "absence_leave_out": {
+        "title": "Absent without notice: leave out of this run",
+        "text": "Leave the person out of the run. Their pay for this month follows when they return or resign, or in their settlement."
+      },
+      "absence_held": {
+        "title": "Absent without notice: pay is held",
+        "text": "Lift the hold, then choose how the month is paid: a month left held would block their settlement."
+      },
       "pending_holds": {
         "title": "A hold is waiting for approval",
         "text": "The person is not held until someone else approves it."
@@ -298,6 +344,22 @@
         "title": "A released payslip will reach no one",
         "text": "These people can no longer sign in, and there is no sign-in or no personal email on record to tell them by. Add the email to their record before the run is paid, or hand them the payslip yourself."
       },
+      "opening_pay_missing": {
+        "title": "Earlier pay of this tax year is missing",
+        "text": "These people worked here in earlier months of the tax year and their pay for those months is not on record, so their tax is not worked out. If an earlier month's run is not locked yet, lock it and compute this run again. Where they were paid elsewhere, or not paid, bring the months in under Opening pay or record that there was no earlier pay (also for the new company after a move); a second person approves either."
+      },
+      "opening_pay_gap": {
+        "title": "Tax so far this year left out some months",
+        "text": "This product has already deducted tax for these people without the months shown beside each name. Bring those months in and the later runs put the tax right."
+      },
+      "opening_pay_confirm": {
+        "title": "Months to confirm: paid elsewhere or not paid",
+        "text": "A locked run left these people out of the months shown beside each name, before this product had paid them. The run counts them as nothing paid. Bring in what was paid elsewhere, or record that there was none."
+      },
+      "opening_pay_month_paid": {
+        "title": "Salary of this month was brought in",
+        "text": "Figures from before this product were approved for this month for these people. Where they show pay, this run pays no salary for the month again; other items are still paid."
+      },
       "tax_nil_months": {
         "title": "Months with no pay counted for tax",
         "text": "These people had no pay in their pay group's locked run for the month shown beside each name. Their tax counts that month as a month with no pay, so its rent earns no house rent exemption."
@@ -312,6 +374,8 @@
       "NO_PAY_ASSIGNMENT": "No approved pay",
       "NO_CONTRIBUTION_SETTINGS": "No contribution settings",
       "MISSING_BIRTH_DATE": "No date of birth (needed for provident fund)",
+      "OPENING_PAY_MISSING": "Earlier pay of this tax year is missing",
+      "OPENING_PAY_WITHHELD": "Earlier pay not readable by whoever calculated: someone who may prepare runs for this legal entity has to",
       "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
       "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
       "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR",
@@ -432,7 +496,10 @@
       "held": "Held",
       "blocked": "Cannot be calculated"
     },
-    "ruleChanged": "{rule} rule changed on {date}"
+    "ruleChanged": "{rule} rule changed on {date}",
+    "markAllTitle": "{count, plural, one {Mark # change as looked at?} other {Mark # changes as looked at?}}",
+    "markAllText": "Net pay for the whole run goes from {previous} last month to {current}. Marking them lets the run be passed on.",
+    "notYet": "Cancel"
   },
   "adjustments": {
     "title": "One-off earnings and deductions",
@@ -446,7 +513,7 @@
     "reason": "Reason",
     "status": "Status",
     "by": "Asked by {name}",
-    "withdraw": "Withdraw",
+    "withdraw": "Withdraw one-off",
     "dialogTitle": "Add a one-off",
     "action": "Send for approval",
     "sent": "Sent for approval.",
@@ -465,7 +532,11 @@
       "sendBackTitle": "Send this one-off back",
       "sendBackBody": "It returns to whoever asked for it, with your comment."
     },
-    "noFigures": "The amount is shown only to people who may see pay."
+    "noFigures": "The amount is shown only to people who may see pay.",
+    "withdrawTitle": "Withdraw this one-off?",
+    "withdrawText": "{type} for {name} {amount} will not count in this run.",
+    "keep": "Keep one-off",
+    "amountInvalid": "Enter an amount above zero in rupees, with at most two decimals."
   },
   "holds": {
     "title": "Held pay",
@@ -498,7 +569,12 @@
       "rejectBody": "The person is paid in the run as usual.",
       "sendBackTitle": "Send this hold back",
       "sendBackBody": "It returns to whoever asked for it, with your comment."
-    }
+    },
+    "liftTitle": "Lift the hold on {name}’s pay?",
+    "liftText": "They are paid in this run as usual. To hold again, a new request needs approval.",
+    "keep": "Cancel",
+    "undoTitle": "Take {name}’s held pay out of this run?",
+    "undoText": "It stays held and can be chosen again."
   },
   "sheet": {
     "back": "Back to the run",
@@ -630,7 +706,7 @@
     "history": "Earlier settings",
     "change": "Change settings",
     "inactive": "Switched off",
-    "switchOff": "Switch off",
+    "switchOff": "Switch off pay group",
     "switchOn": "Switch on",
     "rule": {
       "last_day": "On the last day of the month",
@@ -657,7 +733,10 @@
       "cancel": "Cancel",
       "saved": "Saved."
     },
-    "noEntity": "Every legal entity you can manage already has a pay group."
+    "noEntity": "Every legal entity you can manage already has a pay group.",
+    "switchOffTitle": "Switch off {name}?",
+    "switchOffText": "It is no longer an active pay group, so it cannot be chosen when a new run is opened. You can switch it on again.",
+    "keepOn": "Keep pay group on"
   },
   "settings": {
     "title": "Payroll settings",
@@ -696,6 +775,7 @@
     }
   },
   "errors": {
+    "openingWithheld": "The pay brought in for earlier months could not be read by whoever calculates this run. Someone who may prepare payroll runs has to calculate it.",
     "declarationWithheld": "You may not read this person's tax declaration, so their tax cannot be worked out.",
     "generic": "Something went wrong. Try again.",
     "accessDenied": "You cannot do this.",
@@ -728,8 +808,10 @@
     "computing": "The run is being calculated. Wait for it to finish.",
     "notComputed": "Calculate the run first.",
     "blockingChecks": "Something still stops this run. Fix the checks first.",
+    "monthAlreadyPaid": "Another locked run of this month already holds pay for some of these people, paid or held. Send this run back and leave them out:",
     "stale": "Something changed since the run was calculated. Calculate again.",
     "blockedPeople": "Someone in the run cannot be calculated. Fix them, or hold or leave them out.",
+    "absenceBlocking": "An absence case still needs a decision for someone in this run. Send the run back, settle it on their case and compute again.",
     "replayDiffers": "The run could not be reproduced exactly, so it was not locked.",
     "notVerifying": "The run is not with the verifier.",
     "notApproving": "The run is not with the approver.",

@@ -511,3 +511,41 @@ export const personPreJoining = pgTable(
   },
   (t) => [uniqueIndex('person_pre_joining_person_uq').on(t.personId), orgIsolation(t.orgId)],
 );
+
+export const OVERTIME_CLASS_VALUES = ['eligible', 'exempt'] as const;
+
+/**
+ * Whether the working-hours protections cover a person: overtime pay, or comp off only. It is decided
+ * person by person on the role's actual duties and wages (a title or grade alone does not decide),
+ * proposed with a reason by one user and approved by another, from the start of an attendance period.
+ * Rows are never edited once decided (the guard is in the migration); the one decided last answers for
+ * the dates it covers.
+ */
+export const personOvertimeClasses = pgTable(
+  'person_overtime_classes',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    overtimeClass: text('overtime_class').notNull(),
+    effectiveFrom: date('effective_from').notNull(),
+    reason: text('reason').notNull(),
+    status: text('status').notNull().default('pending'),
+    decidedAt: timestamp('decided_at', { withTimezone: true }),
+    decidedBy: uuid('decided_by'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    index('person_overtime_classes_person_idx').on(t.orgId, t.personId, t.effectiveFrom),
+    uniqueIndex('person_overtime_classes_pending_uq')
+      .on(t.orgId, t.personId)
+      .where(sql`${t.status} = 'pending'`),
+    check('person_overtime_classes_class_ck', sql`${t.overtimeClass} in ('eligible', 'exempt')`),
+    check(
+      'person_overtime_classes_status_ck',
+      sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn')`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);

@@ -26,6 +26,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { BrandingCard } from '../pay-documents/branding-card';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useCan, type RouterOutputs } from '../org/hooks';
 import { EntityForm } from './entity-form';
@@ -71,6 +72,7 @@ export function EntityRecord({ id }: { id: string }) {
   const [reason, setReason] = useState('');
   const [shownPan, setShownPan] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const tb = useTranslations('payDocuments.branding');
 
   const refresh = () => {
     void utils.company.invalidate();
@@ -238,6 +240,7 @@ export function EntityRecord({ id }: { id: string }) {
           { value: 'registrations', label: t('tabRegistrations') },
           { value: 'locations', label: t('tabLocations'), count: data.locations.length },
           { value: 'use', label: t('tabUse') },
+          ...(canManage ? [{ value: 'branding', label: tb('title') }] : []),
         ]}
         aside={
           open.length > 0 ? (
@@ -258,6 +261,11 @@ export function EntityRecord({ id }: { id: string }) {
           ) : undefined
         }
       >
+        {canManage && (
+          <TabPanel value="branding">
+            <BrandingCard entityId={id} blocked={open.length > 0} onSent={sentOk} />
+          </TabPanel>
+        )}
         <TabPanel value="details">
           <Card>
             <DescriptionList

@@ -2,11 +2,11 @@
 
 import { Command } from 'cmdk';
 import { Check, ChevronsUpDown, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { useUiT } from '../i18n/use-ui-t';
 import { controlClass, useField } from './field';
-import { Popover, PopoverContent, PopoverTrigger } from './popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from './popover';
 
 export interface ComboboxOption {
   value: string;
@@ -46,6 +46,10 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
   const [open, setOpen] = useState(false);
   const field = useField();
   const t = useUiT();
+  const chipId = useId();
+  const control = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const isDisabled = disabled ?? field?.disabled ?? false;
   const selected = props.multiple ? props.value : props.value ? [props.value] : [];
   const selectedOptions = options.filter((o) => selected.includes(o.value));
 
@@ -60,67 +64,143 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
     }
   };
 
+  const removeLast = () => {
+    if (!props.multiple || props.disabled || field?.disabled) return false;
+    const last = selectedOptions.at(-1);
+    if (!last) return false;
+    toggle(last.value);
+    return true;
+  };
+
+  const ring =
+    'h-auto min-h-9 cursor-default justify-between gap-2 py-1 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft';
+  const chips = props.multiple ? selectedOptions : [];
+  const triggerProps = {
+    ref: trigger,
+    type: 'button' as const,
+    role: 'combobox',
+    'aria-expanded': open,
+    'aria-haspopup': 'listbox' as const,
+    'aria-label': props['aria-label'],
+    id: field?.id,
+    // With several picks the chips, or the placeholder, sit outside the button, so they are named
+    // here to be read with it.
+    'aria-describedby':
+      [
+        ...(props.multiple && chips.length === 0 ? [`${chipId}-empty`] : []),
+        ...chips.map((_, i) => `${chipId}-${i}`),
+        field?.describedBy,
+      ]
+        .filter(Boolean)
+        .join(' ') || undefined,
+    'data-invalid': field?.invalid ?? false,
+  };
+  const chevron = <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-text-2" />;
+  const empty = selectedOptions.length === 0 && (
+    <span
+      id={props.multiple ? `${chipId}-empty` : undefined}
+      className="min-w-0 truncate text-text-2"
+    >
+      {placeholder ?? t('select')}
+    </span>
+  );
+
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild disabled={disabled ?? field?.disabled}>
-        <button
-          type="button"
-          role="combobox"
-          aria-expanded={open}
-          aria-haspopup="listbox"
-          aria-label={props['aria-label']}
-          id={field?.id}
-          aria-describedby={field?.describedBy}
-          data-invalid={field?.invalid ?? false}
-          className={cn(
-            controlClass,
-            'h-auto min-h-9 cursor-default justify-between gap-2 py-1 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft',
-            className,
-          )}
-        >
-          <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
-            {selectedOptions.length === 0 && (
-              <span className="min-w-0 truncate text-text-2">{placeholder ?? t('select')}</span>
-            )}
-            {!props.multiple && selectedOptions[0] && (
-              <span className="flex min-w-0 items-center gap-2 truncate">
-                {selectedOptions[0].leading}
-                {selectedOptions[0].label}
-              </span>
-            )}
-            {props.multiple &&
-              selectedOptions.map((o) => (
+      {props.multiple ? (
+        // A button may not hold other buttons, so the chips are siblings of the trigger. The
+        // trigger is stretched under them, so a press anywhere else still opens the list.
+        <PopoverAnchor asChild>
+          <div
+            ref={control}
+            data-invalid={field?.invalid ?? false}
+            className={cn(controlClass, ring, 'relative', className)}
+          >
+            {/* A disabled field is exempt from the contrast rule, as its button was: the chips say so. */}
+            <span
+              aria-disabled={isDisabled || undefined}
+              className="flex min-w-0 flex-1 flex-wrap items-center gap-1"
+            >
+              {empty}
+              {selectedOptions.map((o, i) => (
                 <span
                   key={o.value}
-                  className="inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
+                  onClick={(e) => {
+                    // The label and the padding of a chip open the list like the rest of the field.
+                    if (
+                      e.target === e.currentTarget ||
+                      (e.target as HTMLElement).id.startsWith(chipId)
+                    )
+                      trigger.current?.click();
+                  }}
+                  className="relative z-10 inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
                 >
-                  {o.label}
-                  <span
-                    role="button"
+                  <span id={`${chipId}-${i}`}>{o.label}</span>
+                  {/* Not a tab stop. Keys remove picks from the open list: Enter on a picked
+                      option, or Backspace in the empty search box for the last one. */}
+                  <button
+                    type="button"
                     tabIndex={-1}
+                    disabled={isDisabled}
                     aria-label={t('removeItem', { item: o.label })}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
+                    // Focus stays where it is under a pointer.
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={(e) => {
+                      // Without a pointer the focus is on this button, which is about to go.
+                      if (e.detail === 0) trigger.current?.focus();
                       toggle(o.value);
                     }}
                     className="grid size-4 place-items-center rounded-full text-text-2 hover:bg-hover"
                   >
                     <X aria-hidden="true" className="size-3" />
-                  </span>
+                  </button>
                 </span>
               ))}
-          </span>
-          <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-text-2" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-(--radix-popover-trigger-width) min-w-64 p-0">
+            </span>
+            <PopoverTrigger asChild disabled={isDisabled}>
+              <button
+                {...triggerProps}
+                className="flex shrink-0 cursor-default items-center self-stretch outline-none after:absolute after:inset-0"
+              >
+                {chevron}
+              </button>
+            </PopoverTrigger>
+          </div>
+        </PopoverAnchor>
+      ) : (
+        <PopoverTrigger asChild disabled={isDisabled}>
+          <button {...triggerProps} className={cn(controlClass, ring, className)}>
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+              {empty}
+              {selectedOptions[0] && (
+                <span className="flex min-w-0 items-center gap-2 truncate">
+                  {selectedOptions[0].leading}
+                  {selectedOptions[0].label}
+                </span>
+              )}
+            </span>
+            {chevron}
+          </button>
+        </PopoverTrigger>
+      )}
+      <PopoverContent
+        className="w-(--radix-popover-trigger-width) min-w-64 p-0"
+        // Removing a chip while the list is open leaves it open.
+        onInteractOutside={(e) => {
+          if (control.current?.contains(e.target as Node)) e.preventDefault();
+        }}
+      >
         <Command loop className="flex max-h-80 flex-col">
           <div className="border-b border-border px-3">
             <Command.Input
               autoFocus
+              onKeyDown={(e) => {
+                if (e.key === 'Backspace' && e.currentTarget.value === '' && removeLast()) {
+                  e.preventDefault();
+                }
+              }}
               placeholder={searchPlaceholder ?? t('search')}
-              className="h-10 w-full bg-transparent text-body outline-none placeholder:text-text-3"
+              className="h-10 w-full bg-transparent text-body outline-none placeholder:text-text-2"
             />
           </div>
           <Command.List className="min-h-0 overflow-y-auto p-1">

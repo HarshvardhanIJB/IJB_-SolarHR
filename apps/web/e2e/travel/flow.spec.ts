@@ -1,4 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { stampPng } from '@solarhr/module-expenses';
 import { pickDate } from '../rules/helpers';
 import { billPng } from '../expenses/support';
 import { open, session } from '../payroll-outputs/helpers';
@@ -198,10 +200,16 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
     await expect(form).toBeVisible();
     await form.getByRole('combobox', { name: 'Class' }).click();
     await me.page.getByRole('option', { name: /^Sleeper/ }).click();
+    // A picture of its own each time: the phone project runs this again in the same database,
+    // and the same picture twice is a bill claimed twice, which cannot be handed in unexplained.
     await form
       .locator('input[type=file]')
       .first()
-      .setInputFiles({ name: 'bill.png', mimeType: 'image/png', buffer: billPng(3) });
+      .setInputFiles({
+        name: 'bill.png',
+        mimeType: 'image/png',
+        buffer: stampPng(billPng(3), randomUUID()),
+      });
     await expect(me.page.getByTestId('bill-file-name')).toHaveText('bill.png');
     await form.getByLabel('Shop or vendor').fill('Demo Railways');
     await form.getByLabel('What it was for').fill('Pune to Jaipur, sleeper');
@@ -412,4 +420,89 @@ test('a trip is asked for, approved, paid an advance, travelled and settled in b
   await me.context.close();
   await lead.context.close();
   await payer.context.close();
+});
+
+test('removing a bill from a settlement asks first: Cancel keeps it, Remove takes it away', async ({
+  browser,
+  baseURL,
+}, testInfo) => {
+  test.setTimeout(240_000);
+  const phone = testInfo.project.name.endsWith('-phone');
+  const traveller = phone ? ('bala' as const) : ('asha' as const);
+  const ids = readIds();
+  // A trip of its own, on days the story above does not use, with one bill entered.
+  moveClock(at('2026-10-15', '12:00'));
+  const tripId = await approvedTripWithAdvance(
+    ids,
+    traveller,
+    jaipurTrip({
+      purpose: 'Remove a bill from the settlement',
+      legs: [
+        {
+          fromCity: 'Pune',
+          toCity: 'Nagpur',
+          departOn: '2026-10-16',
+          mode: 'train',
+          travelClass: 'sleeper',
+          isReturn: false,
+          fareEstimatePaise: rupees(1000),
+          hotelPerNightPaise: rupees(1500),
+        },
+        {
+          fromCity: 'Nagpur',
+          toCity: 'Pune',
+          departOn: '2026-10-17',
+          mode: 'train',
+          travelClass: 'sleeper',
+          isReturn: true,
+          fareEstimatePaise: rupees(1000),
+          hotelPerNightPaise: 0n,
+        },
+      ],
+      advanceRequestedPaise: rupees(1000),
+    }),
+    rupees(1000),
+  );
+  moveClock(at('2026-10-19'));
+  await travelled(ids, traveller, tripId, '2026-10-16', '2026-10-17');
+  await actualBill(
+    ids,
+    traveller,
+    tripId,
+    {
+      category: 'LOCAL_TRAVEL',
+      vendor: 'Demo Cabs',
+      what: 'Cab to be removed',
+      date: '2026-10-16',
+      amount: rupees(120),
+    },
+    { kind: 'other' },
+    9,
+  );
+
+  const me = await session(
+    browser,
+    baseURL!,
+    phone ? BALA_STATE : ASHA_STATE,
+    phone ? PHONE : DESKTOP,
+  );
+  await open(me.page, `/staff/me/trips/${tripId}`);
+  await me.page.getByRole('tab', { name: 'Settlement' }).click();
+  const line = me.page.getByTestId('settle-line').filter({ hasText: 'Cab to be removed' });
+  await expect(line).toHaveCount(1);
+
+  const remove = line.getByRole('button', { name: 'Remove' });
+  const dialog = me.page.getByRole('alertdialog', { name: 'Remove this bill?' });
+  await remove.click();
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await me.page.keyboard.press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(line).toHaveCount(1);
+  await expect(remove).toBeFocused();
+
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(line).toHaveCount(0);
+  await me.context.close();
 });

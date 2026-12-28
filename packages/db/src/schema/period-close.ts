@@ -430,6 +430,8 @@ export const periodCloseSnapshotPeople = pgTable(
       .notNull()
       .default(sql`'{}'::text[]`),
     overtimeMinutes: integer('overtime_minutes').notNull().default(0),
+    /** The person's overtime class on the period's first day, fixed with the close; null = unclassed. */
+    overtimeClass: text('overtime_class'),
     /** [{ claimId, workDate, dayKind, workedMinutes, policyVersionIds }] */
     holidayWork: jsonb('holiday_work')
       .$type<

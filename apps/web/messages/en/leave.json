@@ -122,7 +122,8 @@
     "postingOverlaps": "This person already has a posting in those dates.",
     "leaving": "Your leave balance is paid with your final dues.",
     "insufficientShort": "Not enough balance: this is {shortMilli} days more than you have.",
-    "noFitnessAsked": "No fitness certificate is asked for this leave."
+    "noFitnessAsked": "No fitness certificate is asked for this leave.",
+    "badCompOffCreditDays": "Give a number of days from 1 to 90, or leave it empty."
   },
   "me": {
     "title": "My leave",
@@ -793,8 +794,8 @@
     "proposed": "Sent to a second approver",
     "month": "First month",
     "fromYear": "Starting in the year",
-    "absenceDays": "Tell HR after (working days absent without leave)",
-    "absenceHint": "Empty to never tell.",
+    "absenceDays": "Leave warning: tell HR after (working days absent without leave)",
+    "absenceHint": "A notification only; empty to send none. The absence case list uses the threshold in the absence policy.",
     "postingsTitle": "Postings away from base",
     "postingsText": "Site rotation leave reads this record. The distance shown is a straight line, for information only.",
     "addPosting": "Record posting",
@@ -822,7 +823,9 @@
     "noDistance": "Distance not known: a location has no boundary.",
     "distance": "About {km} km from base",
     "underDistance": "under the policy’s {km} km",
-    "endToday": "End today"
+    "endToday": "End today",
+    "compOffCreditDays": "Credit comp off within (days)",
+    "compOffCreditHint": "HR is told when a weekly-off or holiday claim is still waiting after this many days."
   },
   "encash": {
     "title": "Paid instead of taken",

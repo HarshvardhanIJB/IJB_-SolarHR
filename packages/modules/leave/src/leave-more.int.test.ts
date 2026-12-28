@@ -1,8 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, inArray } from '@solarhr/db/orm';
 import {
   attendanceHolidayClaims,
+  auditLog,
   leaveAdjustments,
   leaveCreditNotices,
   leaveHolidayCalendarVersions,
@@ -10,6 +11,10 @@ import {
   leaveLedgerEntries,
   leaveLossOfPay,
   notifications,
+  people,
+  roleAssignments,
+  roles,
+  users,
 } from '@solarhr/db';
 import type { Actor } from '@solarhr/core';
 import { createTemplate, dryRunImport, runImport } from '@solarhr/core/excel';
@@ -41,10 +46,12 @@ import {
   readPolicyMatrix,
   policyBook,
   registerLeaveSeams,
+  remindOverdueCompOff,
   requestAdjustment,
   reverseLossOfPay,
   runAccrual,
   runCompOffExpiry,
+  saveLeaveSettings,
   saveHolidays,
   saveLeaveType,
   startCalendarChange,
@@ -52,6 +59,7 @@ import {
   submitCalendar,
   syncCompOffCredits,
   trustedSession,
+  unusedCompOff,
 } from './index';
 import { grantRole, seedLeaveForTest } from './testing';
 import { helpers, ist, pin } from './test-support';
@@ -158,6 +166,10 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
         expiresOn: '2027-01-11',
         sourceType: 'comp_off',
       });
+      // The credit is known by the day worked, not the day it was granted.
+      expect(
+        await h.as(kavita, (s) => unusedCompOff(s, { personId: sameerId, asOf: '2026-11-13' })),
+      ).toEqual([expect.objectContaining({ earnedOn: '2026-11-11', remainingMilli: 1000 })]);
       expect(credit!.versionIds).toEqual(['leave_policy:demo:1']);
       expect(await h.balanceOf(sameerId, 'CO')).toBe(1000);
       const balances = await h.as(sameer, (s) =>
@@ -239,6 +251,148 @@ describe.skipIf(!gate.available)('leave, part two (database)', () => {
         runCompOffExpiry(s, { now: ist('2027-03-01', '09:00') }),
       );
       expect(done.expired).toBe(0);
+    });
+  });
+
+  describe('comp off not credited in time', () => {
+    it('is raised with HR once, and only when the company set a due date', async () => {
+      const [claim] = await t.client.db
+        .insert(attendanceHolidayClaims)
+        .values({
+          orgId: t.orgId,
+          personId: sameerId,
+          workDate: '2026-10-25',
+          dayKind: 'weekly_off',
+          workedMinutes: 480,
+          outcome: 'comp_off',
+          status: 'pending',
+        })
+        .returning({ id: attendanceHolidayClaims.id });
+      const remind = () =>
+        h.as(kavita, (s) => remindOverdueCompOff(s, { now: ist('2026-11-13', '10:00') }));
+      const reported = () =>
+        t.client.db
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(
+            and(eq(auditLog.action, 'leave.comp_off.overdue'), eq(auditLog.entityId, claim!.id)),
+          );
+
+      // No due date set: nothing is overdue.
+      expect(await remind()).toBe(0);
+      await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: 7 }));
+      // With nobody in HR to tell, nothing is counted as told.
+      const hrAdmins = async (status: 'active' | 'disabled') => {
+        const held = await t.client.db
+          .select({ id: roleAssignments.userId })
+          .from(roleAssignments)
+          .innerJoin(roles, eq(roles.id, roleAssignments.roleId))
+          .where(and(eq(roles.orgId, t.orgId), eq(roles.key, 'hr_admin')));
+        await t.client.db
+          .update(users)
+          .set({ status })
+          .where(
+            inArray(
+              users.id,
+              held.map((x) => x.id),
+            ),
+          );
+      };
+      await hrAdmins('disabled');
+      expect(await remind()).toBe(0);
+      expect(await reported()).toHaveLength(0);
+      await hrAdmins('active');
+      expect(await remind()).toBeGreaterThanOrEqual(1);
+      expect(await reported()).toHaveLength(1);
+      expect(await remind()).toBe(0);
+      const sent = await t.client.db.select().from(notifications);
+      expect(sent.some((n) => n.eventKey === 'leave.comp_off.overdue')).toBe(true);
+
+      // Approved, and too long ago for the nightly credit ever to reach it.
+      const [old] = await t.client.db
+        .insert(attendanceHolidayClaims)
+        .values({
+          orgId: t.orgId,
+          personId: sameerId,
+          workDate: '2026-05-03',
+          dayKind: 'weekly_off',
+          workedMinutes: 480,
+          outcome: 'comp_off',
+          status: 'approved',
+          decidedAt: ist('2026-05-04', '10:00'),
+        })
+        .returning({ id: attendanceHolidayClaims.id });
+      expect(await remind()).toBeGreaterThanOrEqual(1);
+      const [why] = await t.client.db
+        .select({ after: auditLog.after })
+        .from(auditLog)
+        .where(and(eq(auditLog.action, 'leave.comp_off.overdue'), eq(auditLog.entityId, old!.id)));
+      expect(why!.after).toMatchObject({ reason: 'too_old' });
+      await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: null }));
+    });
+  });
+
+  describe('comp off overdue, however many claims there are', () => {
+    it('reads every overdue comp off claim, past a thousand others and a page at a time', async () => {
+      const everyone = await t.client.db
+        .select({ id: people.id })
+        .from(people)
+        .where(eq(people.orgId, t.orgId))
+        .limit(20);
+      const day = (n: number) =>
+        new Date(Date.UTC(2026, 4, 1) + n * 86_400_000).toISOString().slice(0, 10);
+      const claim = (personId: string, workDate: string, outcome: 'comp_off' | 'extra_pay') => ({
+        orgId: t.orgId,
+        personId,
+        workDate,
+        dayKind: 'weekly_off' as const,
+        workedMinutes: 480,
+        outcome,
+        status: 'approved' as const,
+        decidedAt: ist('2026-05-02', '10:00'),
+      });
+      // More than a thousand older claims that are not comp off at all.
+      const others = everyone.flatMap(({ id }) =>
+        Array.from({ length: Math.ceil(1100 / everyone.length) }, (_, n) =>
+          claim(id, day(n), 'extra_pay'),
+        ),
+      );
+      await t.client.db.insert(attendanceHolidayClaims).values(others).onConflictDoNothing();
+      const owed = await t.client.db
+        .insert(attendanceHolidayClaims)
+        .values([0, 1, 2].map((n) => claim(sameerId, day(150 + n), 'comp_off')))
+        .returning({ id: attendanceHolidayClaims.id });
+      // Older than the two years the reminder reads.
+      const [ancient] = await t.client.db
+        .insert(attendanceHolidayClaims)
+        .values(claim(sameerId, '2024-05-05', 'comp_off'))
+        .returning({ id: attendanceHolidayClaims.id });
+      await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: 7 }));
+      await h.as(kavita, (s) =>
+        remindOverdueCompOff(s, { now: ist('2026-11-13', '10:00'), pageSize: 2 }),
+      );
+      expect(
+        await t.client.db
+          .select({ id: auditLog.id })
+          .from(auditLog)
+          .where(
+            and(eq(auditLog.action, 'leave.comp_off.overdue'), eq(auditLog.entityId, ancient!.id)),
+          ),
+      ).toEqual([]);
+      const reported = await t.client.db
+        .select({ id: auditLog.entityId })
+        .from(auditLog)
+        .where(
+          and(
+            eq(auditLog.action, 'leave.comp_off.overdue'),
+            inArray(
+              auditLog.entityId,
+              owed.map((c) => c.id),
+            ),
+          ),
+        );
+      expect(reported).toHaveLength(3);
+      await h.as(kavita, (s) => saveLeaveSettings(s, { compOffCreditDays: null }));
     });
   });
 

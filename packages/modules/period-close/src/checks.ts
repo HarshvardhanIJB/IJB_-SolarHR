@@ -1,8 +1,10 @@
-import { and, eq } from '@solarhr/db/orm';
-import { periodCloseOvertime } from '@solarhr/db';
+import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { attendanceDutyRequests, periodCloseOvertime } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { recomputeDays } from '@solarhr/module-attendance';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
+import { approvedUncounted } from './overtime';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
@@ -29,6 +31,9 @@ export type CheckKey =
   | 'absences_unresolved'
   | 'requests_pending'
   | 'overtime_pending'
+  | 'claim_missing'
+  | 'approved_uncounted'
+  | 'duty_waiting'
   | 'missing_punches'
   | 'joined_or_left';
 
@@ -69,6 +74,8 @@ export function evaluateChecks(
   state: PeriodState,
   issues: readonly Issue[],
   pendingOvertime: readonly { personId: string }[],
+  uncounted: readonly { personId: string; date: string; reason: string }[] = [],
+  waiting: readonly { personId: string; date: string; id: string; status: string }[] = [],
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -127,6 +134,30 @@ export function evaluateChecks(
       kind: 'overtime',
     })),
   );
+  // A closed month refuses its approval, so a request still waiting would be lost.
+  add(
+    'duty_waiting',
+    true,
+    waiting.map((w) => ({
+      personId: w.personId,
+      personName: name(w.personId),
+      date: w.date,
+      kind: w.status === 'sent_back' ? 'duty_sent_back' : 'duty_pending',
+      refId: w.id,
+    })),
+  );
+  const gaveNothing = (missing: boolean) =>
+    uncounted
+      .filter((u) => (u.reason === 'no_claim') === missing)
+      .map((u) => ({
+        personId: u.personId,
+        personName: name(u.personId),
+        date: u.date,
+        kind: u.reason,
+      }));
+  // Comp off with no claim would be lost once the month is used; the rest is for HR to see.
+  add('claim_missing', true, gaveNothing(true));
+  add('approved_uncounted', false, gaveNothing(false));
   add('missing_punches', false, of(['missing_punch']));
   add(
     'joined_or_left',
@@ -164,6 +195,30 @@ export function evaluateChecks(
   };
 }
 
+/** Extra-work requests dated in the period that nobody has decided yet (waiting or sent back). */
+async function waitingDutyOf(t: ScopedSession, state: PeriodState) {
+  const ids = state.people.map((x) => x.personId);
+  if (ids.length === 0) return [];
+  return t.tx
+    .select({
+      personId: attendanceDutyRequests.personId,
+      date: attendanceDutyRequests.workDate,
+      id: attendanceDutyRequests.id,
+      status: attendanceDutyRequests.status,
+    })
+    .from(attendanceDutyRequests)
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, t.actor.orgId),
+        inArray(attendanceDutyRequests.personId, ids),
+        inArray(attendanceDutyRequests.status, ['pending', 'sent_back']),
+        gte(attendanceDutyRequests.workDate, state.period.fromDate),
+        lte(attendanceDutyRequests.workDate, state.period.toDate),
+      ),
+    )
+    .orderBy(attendanceDutyRequests.workDate);
+}
+
 async function pendingOvertimeOf(t: ScopedSession, periodId: string) {
   return t.tx
     .select({ personId: periodCloseOvertime.personId })
@@ -183,12 +238,27 @@ export async function runChecks(
   state: PeriodState,
   reader: ScopedSession = t,
 ): Promise<CloseChecks> {
+  // A claim that could not be raised when its day was worked out is tried again here, before the
+  // checks are judged: a day already worked out is not otherwise computed again.
+  let uncounted = await approvedUncounted(t, state.period, state.records, state.today);
+  const missing = uncounted.filter((u) => u.reason === 'no_claim');
+  if (missing.length > 0 && state.period.status !== 'closed') {
+    for (const { personId, date } of missing)
+      await recomputeDays(t, { personIds: [personId], from: date, to: date, now: clockNow() });
+    uncounted = await approvedUncounted(t, state.period, state.records, state.today);
+  }
   const issues = await unresolvedFor(
     t,
     state,
     state.people.map((x) => x.personId),
   );
-  const own = evaluateChecks(state, issues, await pendingOvertimeOf(t, state.period.id));
+  const own = evaluateChecks(
+    state,
+    issues,
+    await pendingOvertimeOf(t, state.period.id),
+    uncounted,
+    await waitingDutyOf(t, state),
+  );
   return withCloseItems(t, state, own, reader);
 }
 

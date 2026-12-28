@@ -25,6 +25,10 @@ export function itemWords(item: ItemLike): string {
       return `Statutory bonus (pro rata) at ${q['rate'] ?? ''}%`;
     case 'settlement.item.exGratia':
       return 'Ex-gratia (company policy)';
+    case 'settlement.item.paidAfterLeaving':
+      return 'Already paid for days after leaving';
+    case 'settlement.item.shortPaidBefore':
+      return 'Owed from the month already paid';
     case 'settlement.item.recovery':
       return `Recovery: ${q['what'] ?? ''}`;
     default:

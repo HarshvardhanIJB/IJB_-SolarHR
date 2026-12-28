@@ -47,6 +47,7 @@ export function SettingsPage() {
           <AbsenceForm
             initial={current.data.absenceAlertDays}
             backdate={current.data.postingBackdateDays}
+            credit={current.data.compOffCreditDays}
           />
           <Postings today={current.data.today} />
         </div>
@@ -147,13 +148,22 @@ function YearStarts({ today }: { today: string }) {
   );
 }
 
-function AbsenceForm({ initial, backdate }: { initial: number | null; backdate: number | null }) {
+function AbsenceForm({
+  initial,
+  backdate,
+  credit,
+}: {
+  initial: number | null;
+  backdate: number | null;
+  credit: number | null;
+}) {
   const t = useTranslations('leave.settings');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const save = trpc.leave.settings.save.useMutation();
   const [days, setDays] = useState(initial === null ? '' : String(initial));
   const [late, setLate] = useState(backdate === null ? '' : String(backdate));
+  const [due, setDue] = useState(credit === null ? '' : String(credit));
   const [failure, setFailure] = useState<string | null>(null);
   return (
     <Card>
@@ -167,6 +177,7 @@ function AbsenceForm({ initial, backdate }: { initial: number | null; backdate: 
             await save.mutateAsync({
               absenceAlertDays: days === '' ? null : Number(days),
               postingBackdateDays: late === '' ? null : Number(late),
+              compOffCreditDays: due === '' ? null : Number(due),
             });
             await utils.leave.invalidate();
             toast({ tone: 'positive', title: t('saved') });
@@ -176,6 +187,14 @@ function AbsenceForm({ initial, backdate }: { initial: number | null; backdate: 
         }}
       >
         {failure && <Banner tone="negative" title={failure} />}
+        <Field label={t('compOffCreditDays')} hint={t('compOffCreditHint')}>
+          <Input
+            inputMode="numeric"
+            value={due}
+            onChange={(e) => setDue(e.target.value.replace(/\D/g, ''))}
+            placeholder={t('never')}
+          />
+        </Field>
         <Field label={t('absenceDays')} hint={t('absenceHint')}>
           <Input
             inputMode="numeric"

@@ -7,6 +7,7 @@ import {
   Button,
   Card,
   CardHeader,
+  ConfirmDialog,
   DatePicker,
   DescriptionList,
   Dialog,
@@ -28,7 +29,7 @@ import {
 import { ChevronDown, ChevronUp, Download, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { blockWords, lineWords } from '@solarhr/module-payroll-run/client';
 import { trpc } from '../../trpc/client';
 import { saveLink } from '../payroll-outputs/hooks';
@@ -47,9 +48,13 @@ import {
   type WireLine,
   type WireResult,
 } from './hooks';
+import { approvalOf, confirmedInput, type Step } from './approval';
 import { RevealGate } from './reveal';
 import { NoOtherApprover } from '../records/no-other-approver';
+import { FullStatement } from '../pay-documents/full-copy';
 import { LoadError } from '../load-error';
+import { useAsk } from '../payroll-run/use-ask';
+import { useLostRefusal } from '../payroll-run/use-lost-refusal';
 
 const RECOVERY_TYPES = ['asset', 'advance', 'loan', 'other'] as const;
 
@@ -157,7 +162,15 @@ function NextUp({ view }: { view: SettlementView }) {
     <div data-testid="next-action" data-action={view.nextAction ?? ''}>
       <Banner
         tone="info"
-        title={view.onHold ? t('held') : view.nextAction ? t(view.nextAction) : t('none')}
+        title={
+          view.onHold
+            ? t('held')
+            : view.noPayRun && view.nextAction === 'pay'
+              ? t('noPayRun')
+              : view.nextAction
+                ? t(view.nextAction)
+                : t('none')
+        }
       >
         {refusal && te.has(refusal as never) ? (
           <span data-testid="refusal">{te(refusal as never)}</span>
@@ -173,6 +186,8 @@ function Notices({ view }: { view: SettlementView }) {
   const tp = useTranslations('settlements.problem');
   const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
+  const month = useMonthLabel();
+  const ti = useTranslations('settlements.issue');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const recompute = trpc.settlements.settlement.recompute.useMutation({
@@ -184,6 +199,15 @@ function Notices({ view }: { view: SettlementView }) {
   });
   return (
     <>
+      {view.noPayRun && (
+        // Said before approval and after it: nobody should think this one will be paid by a run.
+        <div data-testid="no-pay-run">
+          <Banner tone="negative" title={t('noPayRunTitle')}>
+            {t('noPayRunText')}
+          </Banner>
+        </div>
+      )}
+      {view.staleUnchecked && <Banner tone="warning" title={t('staleUnchecked')} />}
       {view.stale.length > 0 && (
         <div data-testid="stale">
           <Banner
@@ -218,6 +242,53 @@ function Notices({ view }: { view: SettlementView }) {
         // A locked run pays these figures: the settlement cannot be reopened; corrections go later.
         <div data-testid="reopen-blocked">
           <Banner tone="info" title={t('reopenBlocked')} />
+        </div>
+      )}
+      {view.noticeExtra.days > 0 && view.noticeExtra.decision !== 'waive' && (
+        <Banner tone="warning" title={t('noticeExtra', { days: view.noticeExtra.days })} />
+      )}
+      {view.noticeExtra.decision === 'waive' && (
+        <Banner
+          tone="info"
+          title={t('noticeWaivedBy', {
+            name: view.noticeExtra.by ?? '',
+            reason: view.noticeExtra.reason ?? '',
+          })}
+        />
+      )}
+      {view.owedMonths.length > 0 && (
+        <div data-testid="owed-months">
+          <Banner tone="negative" title={t('owedTitle')}>
+            <ul className="list-disc pl-5">
+              {view.owedMonths.map((o) => (
+                <li key={o.month}>
+                  {o.state === 'not_run'
+                    ? t('owedNotRun', { month: month(o.month) })
+                    : o.state === 'owed'
+                      ? t('owedMonth', { month: month(o.month), days: o.days })
+                      : o.noRun
+                        ? t('owedNoRun', { month: month(o.month) })
+                        : o.unknown > 0
+                          ? t('owedUnknown', { month: month(o.month), count: o.unknown })
+                          : t('owedNoRecord', { month: month(o.month) })}
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
+      {view.issues.length > 0 && (
+        <div data-testid="issues">
+          <Banner tone="warning" title={t('issuesTitle')}>
+            <ul className="list-disc pl-5">
+              {view.issues.map((code) => (
+                <li key={code}>{ti.has(code as never) ? ti(code as never) : ti('other')}</li>
+              ))}
+              {view.engineReasons.map((words) => (
+                <li key={words}>{words}</li>
+              ))}
+            </ul>
+          </Banner>
         </div>
       )}
       {view.warnings.length > 0 && (
@@ -318,7 +389,7 @@ function LateRecoveries({ view }: { view: SettlementView }) {
   );
 }
 
-type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen';
+type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen' | 'waiveNotice';
 
 /** `reason`: the reason given to open the figures; staff download a statement only with one. */
 function Actions({ view, reason }: { view: SettlementView; reason: string | null }) {
@@ -333,21 +404,112 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
   };
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const recompute = trpc.settlements.settlement.recompute.useMutation({
-    onSuccess: done(t('recomputed')),
+    onSuccess: () => {
+      [send, verify, approve].forEach((x) => x.reset());
+      done(t('recomputed'))();
+    },
     onError: fail,
   });
+  // Send, verify and approve ask first. A refusal stays in the dialog, then on the page.
+  const lost = useLostRefusal(errorText);
+  const asked = useAsk<{ step: Step; version: string; net: string | null }>();
+  const [moved, setMoved] = useState(false);
+  const stageDone = (message: string) => () => {
+    asked.onOpenChange(false);
+    done(message)();
+  };
   const send = trpc.settlements.settlement.send.useMutation({
-    onSuccess: done(t('sent')),
-    onError: fail,
+    onSuccess: stageDone(t('sent')),
+    onError: lost.onError,
   });
   const verify = trpc.settlements.settlement.verify.useMutation({
-    onSuccess: done(t('verified')),
-    onError: fail,
+    onSuccess: stageDone(t('verified')),
+    onError: lost.onError,
   });
   const approve = trpc.settlements.settlement.approve.useMutation({
-    onSuccess: done(t('approved')),
-    onError: fail,
+    onSuccess: stageDone(t('approved')),
+    onError: lost.onError,
   });
+  const stages = { send, verify, approve };
+  const stageError = send.error ?? verify.error ?? approve.error;
+  const stagePending = send.isPending || verify.isPending || approve.isPending;
+  // The amount is the one the figures panel shows: the same query, so nothing more is opened or
+  // logged. Until this person has opened the figures, no amount is said.
+  const figures = trpc.settlements.settlement.figures.useQuery(
+    { id: view.id, reason: reason ?? '' },
+    {
+      enabled: !!reason && view.can.seeFigures,
+      retry: false,
+      refetchOnMount: false,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    },
+  );
+  // The view refreshes itself (on focus, say) and the figures do not, so they are fetched again when
+  // the settlement changes. An amount is said only when fetched since this state of it was seen.
+  const state = JSON.stringify([
+    view.status,
+    view.onHold,
+    view.resultStatus,
+    view.stale,
+    view.blocks,
+    view.recoveries,
+    view.trail.length,
+  ]);
+  const [seen, setSeen] = useState<{ state: string; at: number } | null>(null);
+  useEffect(() => {
+    if (seen?.state === state) return;
+    setSeen({ state, at: Date.now() });
+    if (seen && reason && view.can.seeFigures) void figures.refetch();
+  }, [state, seen, reason, view.can.seeFigures, figures]);
+  const fetched = (figures.data as unknown as WireFigures | undefined)?.result?.totals.net ?? null;
+  const agrees =
+    seen?.state === state &&
+    figures.dataUpdatedAt >= seen.at &&
+    !figures.isFetching &&
+    !figures.isError;
+  const net = agrees ? fetched : null;
+  const money = useMoney();
+  const amount =
+    net === null
+      ? ''
+      : BigInt(net) < 0n
+        ? t('confirm.owes', { name: view.personName, amount: money((-BigInt(net)).toString()) })
+        : t('confirm.net', { amount: money(net) });
+  /** What the confirmation says. Without an amount it does not speak of what is on screen. */
+  const words = (step: Step) => {
+    if (step === 'send') return t('confirm.sendText');
+    if (step === 'verify')
+      return net === null ? t('confirm.verifyTextNoAmount') : t('confirm.verifyText');
+    if (view.noPayRun) return t('confirm.approveTextNoRun');
+    return net === null ? t('confirm.approveTextNoAmount') : t('confirm.approveText');
+  };
+  /** What the settlement looked like when a confirmation was opened. */
+  const version = JSON.stringify([
+    state,
+    view.noPayRun,
+    view.noticeExtra,
+    view.can.send,
+    view.can.verify,
+    view.can.approve,
+  ]);
+  const outdated =
+    asked.asked !== null &&
+    !stagePending &&
+    (asked.asked.version !== version || (asked.asked.net !== null && asked.asked.net !== fetched));
+  useEffect(() => {
+    if (!outdated) return;
+    asked.onOpenChange(false);
+    setMoved(true);
+  }, [outdated, asked]);
+  /** A refusal is about the settlement as it was asked about: it goes once that changes. */
+  const [askedFor, setAskedFor] = useState(version);
+  const ask = (step: Step) => {
+    [send, verify, approve].forEach((x) => x.reset());
+    setMoved(false);
+    setAskedFor(version);
+    asked.ask({ step, version, net });
+  };
   const hold = trpc.settlements.settlement.hold.useMutation({
     onSuccess: done(t('holdSaved')),
     onError: fail,
@@ -379,7 +541,7 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         variant="primary"
         disabled={!view.can.send}
         loading={send.isPending}
-        onClick={() => send.mutate({ id: view.id })}
+        onClick={() => ask('send')}
         data-testid="send"
       >
         {t('send')}
@@ -391,22 +553,30 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         key="verify"
         variant="primary"
         loading={verify.isPending}
-        onClick={() => verify.mutate({ id: view.id })}
+        onClick={() => ask('verify')}
         data-testid="verify"
       >
         {t('verify')}
       </Button>,
     );
+  // Days found absent since the exit was approved: approving says they are recovered.
+  const approval = approvalOf(view);
   if (view.can.approve)
     buttons.push(
       <Button
         key="approve"
         variant="primary"
         loading={approve.isPending}
-        onClick={() => approve.mutate({ id: view.id })}
+        onClick={() => ask('approve')}
         data-testid="approve"
       >
-        {t('approve')}
+        {t(approval.label, approval.values)}
+      </Button>,
+    );
+  if (view.can.approve && approval.recover)
+    buttons.push(
+      <Button key="waive" onClick={() => setPending('waiveNotice')} data-testid="waive-notice">
+        {t('waiveNotice')}
       </Button>,
     );
   if (view.can.sendBack)
@@ -469,6 +639,8 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         </Button>
       ),
     );
+  if (view.can.seeFigures && view.statementState === 'ready')
+    buttons.push(<FullStatement key="full-copy" id={view.id} reason={reason} />);
   if (view.can.cancel)
     buttons.push(
       <Button
@@ -480,12 +652,46 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         {t('cancel')}
       </Button>,
     );
-  if (buttons.length === 0) return null;
+  const refusal = asked.asked === null && askedFor === version ? stageError : null;
+  if (buttons.length === 0 && !moved && asked.asked === null && !refusal) return null;
   return (
     <>
+      {refusal && <Banner tone="negative" title={errorText(refusal)} />}
+      {moved && <Banner tone="warning" title={t('confirm.moved')} />}
       <div className="flex flex-wrap gap-2" data-testid="actions">
         {buttons}
       </div>
+      {(['send', 'verify', 'approve'] as const).map((step) => {
+        // Approving with days to recover says so, on the button and in the words.
+        const recovers = step === 'approve' && approval.recover;
+        return (
+          <ConfirmDialog
+            key={step}
+            open={asked.asked?.step === step && !outdated}
+            onOpenChange={asked.onOpenChange}
+            title={t(`confirm.${step}Title`, { name: view.personName })}
+            description={[
+              amount,
+              words(step),
+              recovers ? t('confirm.recoverText', approval.values) : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            confirmLabel={recovers ? t(approval.label, approval.values) : t(`confirm.${step}`)}
+            confirmLoading={stages[step].isPending}
+            error={stages[step].error ? errorText(stages[step].error) : undefined}
+            onConfirm={() => stages[step].mutate(confirmedInput(step, view))}
+          />
+        );
+      })}
+      {pending === 'waiveNotice' && (
+        <TextDialog
+          kind="waiveNotice"
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('noticeWaived'))}
+        />
+      )}
       {pending === 'sendBack' && (
         <TextDialog
           kind="sendBack"
@@ -536,7 +742,7 @@ function TextDialog({
   onClose,
   onDone,
 }: {
-  kind: 'sendBack' | 'hold' | 'cancel' | 'reopen';
+  kind: 'sendBack' | 'hold' | 'cancel' | 'reopen' | 'waiveNotice';
   id: string;
   onClose: () => void;
   onDone: () => void;
@@ -563,12 +769,18 @@ function TextDialog({
     onSuccess: onDone,
     onError: fail,
   });
-  const busy = sendBack.isPending || hold.isPending || cancel.isPending || reopen.isPending;
+  const waive = trpc.settlements.settlement.waiveNotice.useMutation({
+    onSuccess: onDone,
+    onError: fail,
+  });
+  const busy =
+    sendBack.isPending || hold.isPending || cancel.isPending || reopen.isPending || waive.isPending;
   const submit = () => {
     const value = text.trim();
     if (kind === 'sendBack') sendBack.mutate({ id, comment: value });
     else if (kind === 'hold') hold.mutate({ id, onHold: true, reason: value });
     else if (kind === 'reopen') reopen.mutate({ id, reason: value });
+    else if (kind === 'waiveNotice') waive.mutate({ id, reason: value });
     else cancel.mutate({ id, reason: value });
   };
   return (
@@ -582,7 +794,7 @@ function TextDialog({
             <Button onClick={onClose}>{t('close')}</Button>
             <Button
               variant="primary"
-              disabled={text.trim().length < 3}
+              disabled={text.trim().length < (kind === 'waiveNotice' ? 5 : 3)}
               loading={busy}
               onClick={submit}
               data-testid="dialog-confirm"
@@ -954,9 +1166,20 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
     );
   const groups: Group[] = ['final', 'settlement', 'inputs', 'statutory', 'recoveries', 'employer'];
   const net = BigInt(r.totals.net);
+  const unbalanced = r.issues.find((i) => i.code === 'PAID_MONTH_UNBALANCED');
+  // What is due less what these figures and the pay already made come to: either way round.
+  const gap = BigInt(unbalanced?.params['amount'] ?? '0');
   return (
     <div className="flex flex-col gap-6" data-testid="figures">
       {failed}
+      {unbalanced && (
+        <Banner
+          tone="negative"
+          title={t(gap < 0n ? 'unbalancedOver' : 'unbalancedShort', {
+            amount: money(String(gap < 0n ? -gap : gap)),
+          })}
+        />
+      )}
       <Card padding="md" data-testid="totals">
         <CardHeader title={t('totals')} />
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -979,6 +1202,21 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
         </dl>
       </Card>
       <Parts result={r} />
+      {(data.leftOut?.length ?? 0) > 0 && (
+        <Card padding="none" data-testid="left-out">
+          <div className="px-4 pt-4">
+            <CardHeader title={t('leftOut')} subtitle={t('leftOutText')} />
+          </div>
+          <ul className="divide-y divide-border">
+            {data.leftOut!.map((x, i) => (
+              <li key={`${x.label}-${i}`} className="flex items-center gap-4 px-4 py-3">
+                <span className="min-w-0 flex-1 break-words">{x.label}</span>
+                <span className="num font-medium">{money(x.amount)}</span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {groups.map((g) => {
         const lines = r.lines.filter((l) => groupOf(l) === g && l.amount !== '0');
         if (lines.length === 0) return null;

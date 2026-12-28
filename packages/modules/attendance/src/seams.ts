@@ -122,6 +122,13 @@ export async function cycleFor(s: ScopedSession, query: { personId: string; date
 let holidayProvider: HolidayProvider | null = null;
 let leaveProvider: LeaveProvider | null = null;
 let periodLock: PeriodLock | null = null;
+/** Period close works a person's overtime out again when an approval for a day arrives. */
+export type DutyApprovedHook = (
+  s: ScopedSession,
+  input: { personId: string; date: string },
+  options: { now: Date },
+) => Promise<void>;
+let dutyApproved: DutyApprovedHook | null = null;
 
 export function registerHolidayProvider(provider: HolidayProvider | null): void {
   holidayProvider = provider;
@@ -132,10 +139,21 @@ export function registerLeaveProvider(provider: LeaveProvider | null): void {
 export function registerPeriodLock(lock: PeriodLock | null): void {
   periodLock = lock;
 }
+export function registerDutyApprovedHook(hook: DutyApprovedHook | null): void {
+  dutyApproved = hook;
+}
+export async function dutyWasApproved(
+  s: ScopedSession,
+  input: { personId: string; date: string },
+  options: { now: Date },
+): Promise<void> {
+  if (dutyApproved) await dutyApproved(s, input, options);
+}
 export function resetSeams(): void {
   holidayProvider = null;
   leaveProvider = null;
   periodLock = null;
+  dutyApproved = null;
   leaveDetailProvider = null;
   cycleProvider = null;
   lateLedger = null;

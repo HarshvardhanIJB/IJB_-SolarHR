@@ -240,7 +240,13 @@
     "publishTitle": "Publish this survey?",
     "publishBody": "The questions, the audience and whether it is anonymous cannot change afterwards.",
     "published": "The survey is published",
-    "scheduled": "The survey will open on its date"
+    "scheduled": "The survey will open on its date",
+    "pulseTitle": "Replace your questions?",
+    "pulseText": "The pulse questions take the place of every question here.",
+    "pulseConfirm": "Replace questions",
+    "removeTitle": "Remove question {number}?",
+    "removeText": "Its wording and options are removed.",
+    "removeConfirm": "Remove question"
   },
   "record": {
     "close": "Close now",
@@ -336,7 +342,7 @@
     "published": "The announcement is published"
   },
   "report": {
-    "withdraw": "Withdraw",
+    "withdraw": "Withdraw announcement",
     "withdrawTitle": "Withdraw this announcement?",
     "withdrawBody": "People will no longer see it. What was read and acknowledged stays.",
     "withdrawn": "Withdrawn",

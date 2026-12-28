@@ -12,9 +12,14 @@ import { SEPARATION_REASONS, type SeparationReason } from '@solarhr/payroll';
  *   approved / left ──employment open again──▶ reinstated   (the case no longer counts as an exit)
  */
 
-/** Kinds HR records (everything settlements knows but a resignation). */
-export type HrReason = Exclude<SeparationReason, 'resignation'>;
-export const HR_REASONS = SEPARATION_REASONS.filter((r): r is HrReason => r !== 'resignation');
+/**
+ * Kinds HR records (everything settlements knows but a resignation, and abandonment, which only an
+ * absence case with its notices raises).
+ */
+export type HrReason = Exclude<SeparationReason, 'resignation' | 'abandonment'>;
+export const HR_REASONS = SEPARATION_REASONS.filter(
+  (r): r is HrReason => r !== 'resignation' && r !== 'abandonment',
+);
 /** Kinds that are nothing against the person; any other, a new one included, is sensitive. */
 const ORDINARY: readonly SeparationReason[] = [
   'resignation',
@@ -33,12 +38,19 @@ export const isOpen = (stage: string): boolean =>
   (OPEN_STAGES as readonly string[]).includes(stage);
 
 /**
+ * A resignation the person sent themself. One HR records for them (from an absence case) is an exit
+ * HR raised like any other.
+ */
+export const isOwnResignation = (c: { reason: string; origin?: string }): boolean =>
+  c.reason === 'resignation' && c.origin !== 'hr';
+
+/**
  * Whether the person sees the case in self-service: their own resignation always; an exit HR
  * raised only once it is approved; a death never (there is nobody to show it to).
  */
-export const shownToPerson = (c: { reason: string; stage: string }): boolean => {
+export const shownToPerson = (c: { reason: string; stage: string; origin?: string }): boolean => {
   if (c.reason === 'death') return false;
-  return c.reason === 'resignation'
+  return isOwnResignation(c)
     ? c.stage !== 'proposed'
     : c.stage === 'approved' || c.stage === 'left';
 };

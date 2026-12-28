@@ -366,6 +366,9 @@ async function canManageChange(s: ScopedSession, row: CompanyChangeRow): Promise
       return hasPermission(s.actor, 'approvals.workflow.manage');
     case 'document_type':
       return hasPermission(s.actor, 'documents.type.manage');
+    // A setting is the whole company's: the set-up right for every legal entity.
+    case 'setting':
+      return s.allows(legalEntitiesResource, p['core.entity.manage'], { orgId });
   }
 }
 
@@ -998,6 +1001,9 @@ function entityColumns(payload: Payload): Partial<typeof legalEntities.$inferIns
   if (has('city')) out.city = String(payload['city']);
   if (has('stateCode')) out.stateCode = String(payload['stateCode']);
   if (has('pincode')) out.pincode = String(payload['pincode']);
+  // The pictures' storage keys, set only by `proposeBrandingChange`.
+  if (has('logoFileKey')) out.logoFileKey = str(payload['logoFileKey']);
+  if (has('letterheadFileKey')) out.letterheadFileKey = str(payload['letterheadFileKey']);
   if (has('pan')) {
     const pan = sealedOf(payload['pan']);
     out.panEnc = pan.enc;
@@ -1051,7 +1057,11 @@ async function applyChange(
       status: 'approved',
       decidedAt: new Date(),
       decidedBy: session.actor.userId,
-      payload: {},
+      // A setting's value holds nothing sealed and is its history: it stays on the request.
+      payload: change.subject === 'setting' ? payload : {},
+      // And it applies from the day it is approved, never back to the day it was asked: what joiners
+      // in between were computed and paid stays as it was.
+      ...(change.subject === 'setting' && from < today ? { effectiveOn: today } : {}),
     })
     .where(eq(companyChangeRequests.id, change.id));
   await tx.execute(sql`select set_config('solarhr.company_change', ${change.id}, true)`);
@@ -1204,6 +1214,14 @@ async function applyChange(
     const written = await applyLimit(trusted, tx, { slot: slot.key, value, by });
     entityId = written.workflowId;
     summary = { slot: slot.key, version: written.version };
+  } else if (change.subject === 'setting') {
+    // Nothing to write: the approved request is the setting's history.
+    entityType = 'core.org';
+    entityId = orgId;
+    summary = {
+      overtimeDefaultClass: payload['overtimeDefaultClass'],
+      from: from < today ? today : from,
+    };
   } else if (change.subject === 'document_type') {
     entityType = 'documents.document_type';
     const written = await applyDocumentTypeChange(trusted, change, payload);

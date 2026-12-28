@@ -47,6 +47,27 @@ export async function liveJob(
   return job;
 }
 
+/** `liveJob` for several people in one read; who is not employed on the date is left out. */
+export async function liveJobsOf(
+  s: ScopedSession,
+  personIds: readonly string[],
+  asOf: string,
+): Promise<Map<string, EmploymentFacts>> {
+  if (personIds.length === 0) return new Map();
+  const facts = await employmentFactsList(
+    delegated(s, ['compensation.payroll_input.read']),
+    asOf,
+    'compensation.payroll_input.read',
+    sql`e.person_id in (${sql.join(
+      personIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )}) and e.continued_by_employment_id is null and ${employedOn(asOf)}`,
+  );
+  // The latest start wins, as for one person.
+  const sorted = [...facts].sort((a, b) => (a.startDate < b.startDate ? -1 : 1));
+  return new Map(sorted.map((f) => [f.personId, f]));
+}
+
 /** The facts of several employments on one date, in one read. */
 export async function jobsOf(
   s: ScopedSession,

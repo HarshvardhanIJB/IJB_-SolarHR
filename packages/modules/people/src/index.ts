@@ -1,5 +1,6 @@
 import { registerDelegationPartyRule } from '@solarhr/core';
 import { registerProfileChangeApproval } from './change-requests';
+import { registerOvertimeClassApproval } from './overtime-class';
 import { colleagueCondition } from './joiners';
 import { registerSealedApprovals } from './sealed';
 
@@ -20,6 +21,7 @@ export * from './sealed';
 export * from './payout';
 export * from './statutory-ids';
 export * from './employment';
+export * from './overtime-class';
 export * from './timeline';
 export * from './completeness';
 export * from './directory';
@@ -49,6 +51,7 @@ export * from './validation';
 export function registerPeopleModule(): void {
   registerSealedApprovals();
   registerProfileChangeApproval();
+  registerOvertimeClassApproval();
   registerDelegationPartyRule(colleagueCondition);
 }
 

@@ -14,15 +14,20 @@ import {
   SegmentedControl,
   Select,
   toast,
+  ConfirmDialog,
 } from '@solarhr/ui';
 import { Camera } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { offered } from '@solarhr/module-expenses/client';
 import { trpc } from '../../trpc/client';
 import { putToSignedUrl } from '../documents/upload';
+import { askPosition } from '../expenses/position';
 import { LoadError } from '../load-error';
 import { useErrorText, useFail, useMoney } from './hooks';
+import { voucherValues } from './read-values';
+import { useAsk } from '../use-ask';
 
 /**
  * A new voucher or a draft, short enough for a phone at a site: amount, who, what, the bill from
@@ -31,6 +36,7 @@ import { useErrorText, useFail, useMoney } from './hooks';
 export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: string }) {
   const t = useTranslations('pettyCash.voucherForm');
   const c = useTranslations('pettyCash.common');
+  const pay = useTranslations('pettyCash.payment');
   const money = useMoney();
   const router = useRouter();
   const errorText = useErrorText();
@@ -54,6 +60,15 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
   const [billNumber, setBillNumber] = useState('');
   const [hasBill, setHasBill] = useState(false);
   const [adding, setAdding] = useState(false);
+  /** Set when posting found the bill already paid: it goes on only with a reason. */
+  const [found, setFound] = useState<{
+    bill: string;
+    flags: { source: string; match: string; ref: string }[];
+  } | null>(null);
+  const [reason, setReason] = useState('');
+  /** "Use these values" was pressed: only then is a save a confirmation of what was read. */
+  const [usedReading, setUsedReading] = useState(false);
+  const discarding = useAsk<true>();
 
   const loaded = existing.data?.draft;
   useEffect(() => {
@@ -72,6 +87,9 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
 
   const today = options.data?.today;
   const txnDate = date ?? today ?? null;
+  // What was found, and the reason for it, hold only for the bill as it was then.
+  const billNow = `${party}|${String(amount)}|${billNumber}|${txnDate ?? ''}`;
+  const flags = found?.bill === billNow ? found.flags : [];
   const ready =
     amount !== null &&
     amount > 0n &&
@@ -89,6 +107,36 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
     },
     { enabled: type === 'payment' && ready, retry: false },
   );
+
+  const reader = trpc.expenses.photos.reading.useQuery(undefined, { retry: false });
+  // What was read from the attached photo: looked for again while the reading is under way.
+  const photoDraft = trpc.pettyCash.vouchers.draft.useQuery(
+    { id: savedId ?? '' },
+    {
+      enabled: !!savedId && hasBill,
+      retry: false,
+      refetchInterval: (query) => {
+        const state = query.state.data?.photo?.reading?.state;
+        return state === 'queued' || state === 'running' ? 2_000 : false;
+      },
+    },
+  );
+  const reading = photoDraft.data?.photo?.reading ?? null;
+  // Nothing sure enough to fill in is the same as not read.
+  const read =
+    reading?.state === 'done'
+      ? voucherValues(offered(reading.proposed), options.data?.categories.map((c) => c.code) ?? [])
+      : null;
+
+  const applyRead = () => {
+    if (!read) return;
+    setUsedReading(true);
+    if (read.amountPaise) setAmount(BigInt(read.amountPaise));
+    if (read.vendor) setParty(read.vendor);
+    if (read.billNumber) setBillNumber(read.billNumber);
+    if (read.billDate) setDate(read.billDate);
+    if (read.categoryCode) setCategory(read.categoryCode);
+  };
 
   const save = trpc.pettyCash.vouchers.save.useMutation({ onError: fail });
   const post = trpc.pettyCash.vouchers.post.useMutation({ onError: fail });
@@ -109,12 +157,15 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
       billNumber: billNumber || null,
       projectCode: project || null,
       costCentreCode: costCentre || null,
+      fromReading: usedReading,
     });
     setSavedId(result.draftId);
     return result.draftId;
   };
 
   const attach = async (file: File) => {
+    // Asked at the moment the bill is photographed, not after the upload.
+    const position = askPosition();
     setAdding(true);
     try {
       const id = await saveNow();
@@ -125,8 +176,15 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
         sizeBytes: file.size,
       });
       await putToSignedUrl(ticket.url, ticket.headers, file, () => undefined);
-      await completeUpload.mutateAsync({ draftId: id, intentId: ticket.intentId });
+      await completeUpload.mutateAsync({
+        draftId: id,
+        intentId: ticket.intentId,
+        position: await position,
+      });
       setHasBill(true);
+      // Another photo: what was taken from the one before says nothing about this one.
+      setUsedReading(false);
+      void utils.pettyCash.vouchers.draft.invalidate({ id });
       toast({ title: t('billAttached'), tone: 'positive' });
     } catch (error) {
       fail(error);
@@ -144,7 +202,15 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
   const submit = async () => {
     try {
       const id = await saveNow();
-      const result = await post.mutateAsync({ draftId: id });
+      const result = await post.mutateAsync({
+        draftId: id,
+        ...(flags.length > 0 ? { duplicateReason: reason } : {}),
+      });
+      if (result.status === 'needs_reason') {
+        setFound({ bill: billNow, flags: result.flags });
+        setReason('');
+        return;
+      }
       if (result.status === 'posted') {
         toast({ title: t('posted', { label: result.label }), tone: 'positive' });
       } else {
@@ -253,7 +319,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
             </Field>
             <div className="flex flex-col gap-1">
               <span className="text-caption text-text-2">{t('billHint')}</span>
-              <label className="inline-flex">
+              <label className="inline-flex rounded-control focus-within:ring-3 focus-within:ring-accent-soft">
                 <input
                   type="file"
                   className="sr-only"
@@ -278,7 +344,75 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
                   {t('billAttached')}
                 </span>
               )}
+              <p className="text-caption text-text-2">
+                {reader.data?.available === 'ready' ? `${t('sentNotice')} ` : ''}
+                {t('locationNotice')}
+              </p>
             </div>
+            {reading && (
+              <div
+                className="flex flex-col gap-2 rounded-card border border-border p-3"
+                data-testid="petty-reading"
+              >
+                <p role="status" className="text-callout">
+                  {reading.state === 'queued' || reading.state === 'running'
+                    ? t('reading')
+                    : read
+                      ? t('readTitle')
+                      : reading.errorCode === 'not_configured'
+                        ? t('readNoKey')
+                        : t('readFailed')}
+                </p>
+                {reading.proposed.currency && (
+                  <Banner
+                    tone="warning"
+                    title={t('notRupees', { currency: reading.proposed.currency.value })}
+                  />
+                )}
+                {read && (
+                  <>
+                    <p className="num text-callout text-text-2">
+                      {[
+                        read.vendor,
+                        read.billNumber,
+                        read.billDate,
+                        read.amountPaise ? money(read.amountPaise) : null,
+                        data.categories.find((d) => d.code === read.categoryCode)?.name,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                    <div>
+                      <Button type="button" size="sm" onClick={applyRead}>
+                        {t('useRead')}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {flags.length > 0 && (
+              <div className="flex flex-col gap-3" data-testid="petty-duplicate">
+                <Banner tone="warning" title={t('duplicateTitle')}>
+                  <ul>
+                    {flags.map((flag) => (
+                      <li key={`${flag.source}:${flag.ref}`}>
+                        {pay(`flag_${flag.source}_${flag.match}` as 'flag_expense_file', {
+                          ref: flag.ref,
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                </Banner>
+                <Field label={t('duplicateReason')} hint={t('duplicateHint')} required>
+                  <Input
+                    value={reason}
+                    maxLength={300}
+                    onChange={(e) => setReason(e.target.value)}
+                  />
+                </Field>
+              </div>
+            )}
             {warning.data?.limitPaise && (
               <Banner
                 tone="warning"
@@ -286,7 +420,12 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
               />
             )}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" variant="primary" disabled={!ready} loading={post.isPending}>
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={!ready || (flags.length > 0 && reason.trim().length < 5)}
+                loading={post.isPending}
+              >
                 {t('post')}
               </Button>
               <Button
@@ -309,7 +448,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
                   type="button"
                   variant="ghost"
                   loading={discard.isPending}
-                  onClick={() => discard.mutate({ draftId: savedId }, { onSuccess: done })}
+                  onClick={() => discarding.ask(true)}
                 >
                   {t('discard')}
                 </Button>
@@ -318,6 +457,15 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
           </form>
         </Card>
       )}
+      <ConfirmDialog
+        open={discarding.asked !== null}
+        onOpenChange={discarding.onOpenChange}
+        title={t('discardTitle')}
+        description={t('discardText')}
+        confirmLabel={t('discard')}
+        destructive
+        onConfirm={() => savedId && discard.mutate({ draftId: savedId }, { onSuccess: done })}
+      />
     </Page>
   );
 }

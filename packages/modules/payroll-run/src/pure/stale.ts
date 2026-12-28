@@ -23,6 +23,10 @@ export interface Fingerprint {
   policy: string[];
   /** Person → marker of the tax declaration read (absent in runs with none). */
   declarations?: Record<string, string>;
+  /** Person → the approved opening-figure versions read (absent in runs with none). */
+  opening?: Record<string, string>;
+  /** Person → their open absence case and approved pay choice (absent in runs with none). */
+  absences?: Record<string, string>;
 }
 
 export interface StaleFinding {
@@ -54,10 +58,18 @@ export function staleFindings(stored: Fingerprint, current: Fingerprint): StaleF
     out.push({ reason: 'people_changed', personIds: [] });
   const pay = differing(stored.pay, current.pay);
   if (pay.length > 0) out.push({ reason: 'pay_changed', personIds: pay });
-  const src = differing(stored.sources, current.sources);
+  // Opening figures are an input from another part of payroll, like the sources.
+  const src = [
+    ...new Set([
+      ...differing(stored.sources, current.sources),
+      ...differing(stored.opening ?? {}, current.opening ?? {}),
+    ]),
+  ].sort();
   if (src.length > 0) out.push({ reason: 'source_changed', personIds: src });
   const declared = differing(stored.declarations ?? {}, current.declarations ?? {});
   if (declared.length > 0) out.push({ reason: 'declaration_changed', personIds: declared });
+  const away = differing(stored.absences ?? {}, current.absences ?? {});
+  if (away.length > 0) out.push({ reason: 'absence_changed', personIds: away });
   if (!same(stored.policy, current.policy)) out.push({ reason: 'policy_changed', personIds: [] });
   return out;
 }

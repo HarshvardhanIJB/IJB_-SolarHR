@@ -55,6 +55,8 @@ export const SEPARATION_REASONS = [
   'end_of_contract',
   'death',
   'disablement',
+  // Services ended for abandonment: the person stopped coming and served no notice.
+  'abandonment',
 ] as const;
 export type SeparationReason = (typeof SEPARATION_REASONS)[number];
 
@@ -71,6 +73,13 @@ export interface SettlementPolicy {
   readonly recoverNoticeShortfall: boolean;
   /** Pay the unserved notice when the employer ends the employment without full notice. */
   readonly payNoticeShortfall: boolean;
+  /**
+   * Recover the unserved notice from a person whose services are ended for abandonment; left out,
+   * as for a resignation.
+   */
+  readonly recoverNoticeOnAbandonment?: boolean | undefined;
+  /** Pay no gratuity to a person whose services end for abandonment (the company's answer). */
+  readonly forfeitGratuityOnAbandonment?: boolean | undefined;
   /** Priority type of the notice recovery (ranked by the payroll policy's recovery order). */
   readonly noticeRecoveryType: string;
   /** Rate for the pro-rata bonus in a settlement, percent (the pack clamps it). */
@@ -138,6 +147,12 @@ export interface SettlementInput {
   readonly leave: readonly SettlementLeave[];
   /** Earlier months of the bonus accounting year (this period is added); null = no bonus due. */
   readonly bonusMonths: readonly BonusMonth[] | null;
+  /**
+   * The final period's bonus wage and days worked where the month was already paid outside this
+   * calculation, so that the base pays nothing for it: used for the bonus in place of the base's
+   * own. Paise, not negative; days from 0 to the days of the month, at most three decimals.
+   */
+  readonly finalMonthPaid?: { readonly bonusWage: bigint; readonly daysWorked: string } | undefined;
   /** Gratuity already settled for this service (e.g. paid earlier): skip it. */
   readonly gratuityPaid?: boolean;
   /**
@@ -148,10 +163,27 @@ export interface SettlementInput {
   readonly heldSalary: readonly HeldSalary[];
   readonly recoveries: readonly SettlementRecovery[];
   readonly policy: SettlementPolicy;
+  /**
+   * Pay already given for the leaving month (and any later one) by locked runs, after a person who
+   * stopped coming was paid for the days worked. The settlement then comes to the same total as if
+   * those runs had not been: what was paid beyond that is recovered.
+   */
+  readonly paidByRuns?:
+    | {
+        /** Net paid by those runs, paise. */
+        readonly net: bigint;
+        /**
+         * The leaving month as the engine would have computed it with the employment ended. Given
+         * only when the leaving month itself was paid; `base` is then that month's one-off input,
+         * which pays no salary again.
+         */
+        readonly asEnded?: EmployeeInput | undefined;
+      }
+    | undefined;
 }
 
 export type SettlementGroup =
-  'encashment' | 'notice' | 'gratuity' | 'bonus' | 'ex_gratia' | 'recovery';
+  'encashment' | 'notice' | 'gratuity' | 'bonus' | 'ex_gratia' | 'recovery' | 'balance';
 
 /** One payment or recovery the settlement adds to the final period (a payroll input item). */
 export interface SettlementItem {
@@ -332,6 +364,56 @@ function splitItems(
 }
 
 export function computeSettlement(book: RuleBook, raw: SettlementInput): SettlementResult {
+  const { paidByRuns, ...plain } = raw;
+  if (!paidByRuns) return settle(book, plain);
+  // What the whole settlement would have come to with the leaving month unpaid. A claim, an award or
+  // a recovery still waiting for the person is in it as it is in the one-off run that pays it.
+  const ended = paidByRuns.asEnded;
+  const whole = settle(book, {
+    ...plain,
+    base: ended
+      ? {
+          ...ended,
+          oneOffEarnings: [...ended.oneOffEarnings, ...plain.base.oneOffEarnings],
+          deductions: [...ended.deductions, ...plain.base.deductions],
+        }
+      : plain.base,
+  });
+  const paidWith = (balance: bigint) =>
+    settle(book, plain, { bonusFrom: paidByRuns.asEnded, balance });
+  const items = paidWith(0n);
+  let balance = paidByRuns.net + items.totals.net - whole.totals.net;
+  let result = paidWith(balance);
+  // An amount paid can move a statutory wage by a little (the wage code's add-back), so settle again
+  // until the total is exactly what it would have been.
+  for (let i = 0; i < 6 && result.totals.net + paidByRuns.net !== whole.totals.net; i += 1) {
+    balance += result.totals.net + paidByRuns.net - whole.totals.net;
+    result = paidWith(balance);
+  }
+  if (result.totals.net + paidByRuns.net === whole.totals.net) return result;
+  // Never a figure that does not add up: the difference is named and the settlement does not go on.
+  return {
+    ...result,
+    status: 'blocked',
+    issues: [
+      ...result.issues,
+      settlementIssue('PAID_MONTH_UNBALANCED', 'blocking', {
+        amount: String(whole.totals.net - paidByRuns.net - result.totals.net),
+      }),
+    ],
+  };
+}
+
+function settle(
+  book: RuleBook,
+  raw: SettlementInput,
+  options: {
+    /** The month the bonus of the final period is worked on, when `base` pays no salary. */
+    bonusFrom?: EmployeeInput | undefined;
+    /** Paid beyond what is due (recovered), or less than it (paid), paise. */
+    balance?: bigint | undefined;
+  } = {},
+): SettlementResult {
   const issues: SettlementIssue[] = [];
   const versionIds: string[] = [];
   const lwd = raw.lastWorkingDay;
@@ -519,7 +601,9 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
   const treatment: NoticeOutcome['treatment'] =
     shortfall === 0
       ? 'none'
-      : raw.reason === 'resignation' && policy.recoverNoticeShortfall
+      : (raw.reason === 'resignation' && policy.recoverNoticeShortfall) ||
+          (raw.reason === 'abandonment' &&
+            (policy.recoverNoticeOnAbandonment ?? policy.recoverNoticeShortfall))
         ? 'recover'
         : EMPLOYER_ENDED.includes(raw.reason) && policy.payNoticeShortfall
           ? 'pay'
@@ -577,7 +661,9 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
 
   // ---- gratuity
   let gratuity: GratuityOutcome | null = null;
-  if (!raw.gratuityPaid) {
+  const forfeited = raw.reason === 'abandonment' && policy.forfeitGratuityOnAbandonment === true;
+  if (forfeited) issues.push(settlementIssue('GRATUITY_FORFEITED', 'warning', {}));
+  if (!raw.gratuityPaid && !forfeited) {
     try {
       gratuity = computeGratuity(book, {
         scope,
@@ -653,11 +739,26 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
   let bonus: BonusOutcome | null = null;
   if (raw.bonusMonths) {
     // The final period itself: its bonus wage and paid days come from the engine on the base input.
-    const finalPeriod = computeEmployee(book, base, { taxCalculator: salaryTaxCalculator });
+    const finalPeriod = computeEmployee(
+      book,
+      options.bonusFrom
+        ? { ...options.bonusFrom, employment: { ...options.bonusFrom.employment, exitDate: lwd } }
+        : base,
+      { taxCalculator: salaryTaxCalculator },
+    );
+    const paid = raw.finalMonthPaid;
+    const usable =
+      paid !== undefined &&
+      typeof paid.bonusWage === 'bigint' &&
+      paid.bonusWage >= 0n &&
+      /^\d{1,2}(\.\d{1,3})?$/.test(paid.daysWorked) &&
+      Number(paid.daysWorked) <= monthDays;
+    if (paid !== undefined && !usable)
+      issues.push(settlementIssue('INVALID_INPUT', 'blocking', { path: 'finalMonthPaid' }));
     const finalMonth: BonusMonth = {
       periodFrom: base.period.from,
-      bonusWage: finalPeriod.facts.wageBases?.['bonus_wage'] ?? 0n,
-      daysWorked: finalPeriod.facts.time?.payableDays ?? '0',
+      bonusWage: usable ? paid.bonusWage : (finalPeriod.facts.wageBases?.['bonus_wage'] ?? 0n),
+      daysWorked: usable ? paid.daysWorked : (finalPeriod.facts.time?.payableDays ?? '0'),
       minimumWageMonthly:
         raw.bonusMonths.find((m) => m.periodFrom === base.period.from)?.minimumWageMonthly ?? 0n,
     };
@@ -769,6 +870,26 @@ export function computeSettlement(book: RuleBook, raw: SettlementInput): Settlem
       versionIds: [],
     });
   }
+
+  // ---- the leaving month was already paid: the difference, never touching statutory figures
+  const balance = options.balance ?? 0n;
+  if (balance !== 0n)
+    items.push({
+      code: balance > 0n ? 'paid_after_leaving' : 'short_paid',
+      group: 'balance',
+      label: balance > 0n ? 'settlement.item.paidAfterLeaving' : 'settlement.item.shortPaidBefore',
+      kind: balance > 0n ? 'recovery' : 'earning',
+      amount: balance > 0n ? balance : -balance,
+      ...(balance > 0n
+        ? { recoveryType: 'other' }
+        : { category: 'other_excluded', taxable: false }),
+      explain: [
+        factsBlock('settlement.explain.paidAlready', [
+          ['amount', balance > 0n ? balance : -balance],
+        ]),
+      ],
+      versionIds: [],
+    });
 
   // ---- the final period with every item, through the engine (statutory deductions, TDS, caps)
   const input: EmployeeInput = {

@@ -45,7 +45,7 @@ export interface LetterDeps extends DocumentDeps {
   renderer: PdfRenderer;
 }
 
-const longDate = (iso: string) =>
+export const longDate = (iso: string) =>
   new Intl.DateTimeFormat('en-IN', {
     day: 'numeric',
     month: 'long',
@@ -74,7 +74,11 @@ export async function letterBlocks(
       clearanceComplete: state.complete,
       overridden: row.clearanceOverrideAt !== null,
     });
-  return { relieving: block('relieving'), experience: block('experience') };
+  return {
+    relieving: block('relieving'),
+    experience: block('experience'),
+    termination: block('termination'),
+  };
 }
 
 /** Staff who may sign this person's letters (they hold `offboarding.letter.sign` in scope). */
@@ -212,18 +216,19 @@ export async function runExitLetters(
         if (!person || !row.approvedLastDay) throw new NotFoundError();
         const now = (deps.now ?? (() => new Date()))();
         const today = await orgToday(s.tx, orgId, now);
-        const facts = await letterFacts(s, row);
+        const facts = await jobWords(s, row.employmentId, row.approvedLastDay);
         const data: MergeData = {
           employeeName: person.fullName,
           employeeCode: facts.employeeCode ?? '—',
           designation: facts.designation,
           department: facts.department,
-          serviceStart: longDate(facts.serviceStart),
+          serviceStart: longDate(facts.serviceStart ?? row.noticeStart),
           lastWorkingDay: longDate(row.approvedLastDay),
+          noticeDates: letter.kind === 'termination' ? await noticeDates(s, row.id) : '',
         };
         const known = new Set(parseFields(published.version.fields).map((f) => f.key));
         for (const key of Object.keys(data)) if (!known.has(key)) delete data[key];
-        const title = letter.kind === 'relieving' ? 'Relieving letter' : 'Experience letter';
+        const title = LETTER_TITLES[letter.kind as LetterKind];
         const legalEntityId =
           letter.legalEntityId ??
           (
@@ -288,10 +293,33 @@ export async function runExitLetters(
   return result;
 }
 
+const LETTER_TITLES: Record<LetterKind, string> = {
+  relieving: 'Relieving letter',
+  experience: 'Experience letter',
+  termination: 'Termination of service letter',
+};
+
+/**
+ * The days the notices of the absence case behind an exit were posted or handed over: of a post that
+ * came back and was sent again, the day of the one that did not come back.
+ */
+async function noticeDates(s: ScopedSession, exitCaseId: string): Promise<string> {
+  const found = await s.tx.execute<{ step: number; sent_on: string }>(sql`
+    select n.step,
+           coalesce(min(d.sent_on) filter (where v.outcome is distinct from 'returned'),
+                    min(d.sent_on))::text as sent_on
+      from absence_cases c
+      join absence_notices n on n.case_id = c.id
+      join absence_dispatches d on d.notice_id = n.id and d.channel <> 'email'
+      left join absence_deliveries v on v.dispatch_id = d.id
+     where c.org_id = ${s.actor.orgId}::uuid and c.exit_case_id = ${exitCaseId}::uuid
+     group by n.step order by n.step`);
+  return found.rows.map((r) => longDate(r.sent_on)).join(', ');
+}
+
 /** What a letter prints: the start of continuous service (WP-55), not the last seat's start. */
-async function letterFacts(s: ScopedSession, row: ExitCaseRow) {
-  const starts = await continuousServiceStarts(s.tx, s.actor.orgId, [row.employmentId]);
-  const lastDay = row.approvedLastDay!;
+export async function jobWords(s: ScopedSession, employmentId: string, lastDay: string) {
+  const starts = await continuousServiceStarts(s.tx, s.actor.orgId, [employmentId]);
   const result = await s.tx.execute<{
     title: string | null;
     designation: string | null;
@@ -306,11 +334,11 @@ async function letterFacts(s: ScopedSession, row: ExitCaseRow) {
       left join designations dz on dz.id = v.designation_id
       left join departments d on d.id = v.department_id
       left join employment_details ed on ed.employment_id = e.id
-     where e.id = ${row.employmentId}::uuid
+     where e.id = ${employmentId}::uuid
      limit 1`);
   const r = result.rows[0];
   return {
-    serviceStart: starts.get(row.employmentId) ?? row.noticeStart,
+    serviceStart: starts.get(employmentId) ?? null,
     designation: r?.designation ?? r?.title ?? '—',
     department: r?.department ?? '—',
     employeeCode: r?.code ?? null,

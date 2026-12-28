@@ -301,10 +301,22 @@ export function CorrectionSheet({
         >
           <Note>{t('correctHint')}</Note>
           <Field label={t('issuer')} required>
-            <Input value={issuer} maxLength={200} onChange={(e) => setIssuer(e.target.value)} />
+            <Input
+              autoComplete="off"
+              spellCheck={false}
+              value={issuer}
+              maxLength={200}
+              onChange={(e) => setIssuer(e.target.value)}
+            />
           </Field>
           <Field label={t('number')}>
-            <Input value={number} maxLength={100} onChange={(e) => setNumber(e.target.value)} />
+            <Input
+              autoComplete="off"
+              spellCheck={false}
+              value={number}
+              maxLength={100}
+              onChange={(e) => setNumber(e.target.value)}
+            />
           </Field>
           <Field label={t('issuedOn')} required>
             <DatePicker

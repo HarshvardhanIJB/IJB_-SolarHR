@@ -11,7 +11,7 @@ export async function notifyHr(
     path: string;
     today: string;
   },
-): Promise<void> {
+): Promise<boolean> {
   const rows = await t.tx
     .selectDistinct({ id: users.id })
     .from(roleAssignments)
@@ -27,7 +27,7 @@ export async function notifyHr(
         sql`(${roleAssignments.effectiveTo} is null or ${roleAssignments.effectiveTo} >= ${input.today})`,
       ),
     );
-  if (rows.length === 0) return;
+  if (rows.length === 0) return false;
   try {
     await notify(t, {
       event: input.event,
@@ -35,7 +35,9 @@ export async function notifyHr(
       vars: input.vars,
       link: { path: input.path },
     });
+    return true;
   } catch (error) {
     if (!(error instanceof DomainError)) throw error;
+    return false;
   }
 }

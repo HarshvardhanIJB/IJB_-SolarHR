@@ -693,3 +693,53 @@ export async function balancesOverview(
     rows: [...rows.values()].sort((a, b) => a.personName.localeCompare(b.personName)),
   };
 }
+
+/** What is left of a person's comp off that was earned by working a day: credit by credit. */
+export interface UnusedCompOff {
+  leaveTypeId: string;
+  /** The day worked (from the claim behind the credit). */
+  earnedOn: string;
+  remainingMilli: number;
+}
+
+/** Needs `leave.balance.read` for the person. */
+export async function unusedCompOff(
+  s: ScopedSession,
+  input: { personId: string; asOf: string },
+): Promise<UnusedCompOff[]> {
+  await requireVisiblePerson(s, input.personId, p['leave.balance.read']);
+  const t = trustedSession(s);
+  const types = (await listLeaveTypes(t, { asOf: input.asOf })).filter(
+    (x) => x.category === 'comp_off',
+  );
+  if (types.length === 0) return [];
+  const all = await ledgerLines(t, input.personId);
+  const out: UnusedCompOff[] = [];
+  for (const type of types) {
+    const mine = all.filter((x) => x.row.leaveTypeId === type.id);
+    // Days given back by cancelled or shortened leave are not new days: they go back to where the
+    // request's own debit took them from, so the release is netted against that debit first.
+    const released = new Map<string, number>();
+    for (const x of mine)
+      if (x.row.sourceType === 'request_release' && x.row.sourceId)
+        released.set(x.row.sourceId, (released.get(x.row.sourceId) ?? 0) + x.row.milliDays);
+    const netted = mine
+      .filter((x) => !(x.row.sourceType === 'request_release' && x.row.sourceId))
+      .map((x) => {
+        const back = x.row.sourceType === 'request' ? released.get(x.row.sourceId ?? '') : 0;
+        return back ? { ...x.line, milliDays: Math.min(0, x.line.milliDays + back) } : x.line;
+      });
+    for (const left of creditRemainders(netted, { neverLapsing: true })) {
+      if (left.remainingMilli === 0) continue;
+      const row = mine.find((x) => x.row.id === left.id)!.row;
+      const worked =
+        row.sourceType === 'comp_off'
+          ? (row.explanation as { params?: { workDate?: unknown } }[] | null)?.[0]?.params?.workDate
+          : undefined;
+      // A balance brought in or added by HR has no day worked behind it, and is not listed.
+      if (typeof worked !== 'string') continue;
+      out.push({ leaveTypeId: type.id, earnedOn: worked, remainingMilli: left.remainingMilli });
+    }
+  }
+  return out;
+}

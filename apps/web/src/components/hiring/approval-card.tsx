@@ -110,10 +110,13 @@ export function ApprovalDecisionBar({
   requestId,
   onDecided,
   texts,
+  approveBlocked,
 }: {
   requestId: string;
   onDecided: () => void;
   texts?: ApprovalTexts;
+  /** What the approver must do first, in words; Approve stays off until then. */
+  approveBlocked?: string | undefined;
 }) {
   const t = useTranslations('hiring.approval');
   const errorText = useHiringErrorText();
@@ -154,7 +157,13 @@ export function ApprovalDecisionBar({
   if (!detail.data?.can.decide || detail.data.request.status !== 'pending') return null;
   return (
     <>
-      <span className="mr-auto hidden text-callout text-text-2 sm:inline">{t('yourTurn')}</span>
+      {approveBlocked ? (
+        <span className="mr-auto text-callout text-text-2" role="status">
+          {approveBlocked}
+        </span>
+      ) : (
+        <span className="mr-auto hidden text-callout text-text-2 sm:inline">{t('yourTurn')}</span>
+      )}
       <Button onClick={() => setDialog('sendBack')}>{t('sendBack')}</Button>
       <Button variant="destructive" onClick={() => setDialog('reject')}>
         {t('reject')}
@@ -162,6 +171,7 @@ export function ApprovalDecisionBar({
       <Button
         variant="primary"
         loading={approve.isPending}
+        disabled={Boolean(approveBlocked)}
         onClick={() => approve.mutate({ id: requestId })}
       >
         {t('approve')}

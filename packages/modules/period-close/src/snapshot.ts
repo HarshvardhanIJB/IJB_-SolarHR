@@ -1,3 +1,4 @@
+import { overtimeClassesOn } from '@solarhr/module-people';
 import { and, asc, desc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
 import {
   people,
@@ -149,6 +150,7 @@ export interface BuiltPerson {
   personId: string;
   legalEntityId: string;
   figures: PayableFigures;
+  overtimeClass: 'eligible' | 'exempt' | null;
   overtimeMinutes: number;
   holidayWork: SnapshotPersonRow['holidayWork'];
   ruleVersionIds: string[];
@@ -202,6 +204,9 @@ export async function buildSnapshotFigures(
       ),
     );
   const claims = await exportHolidayWorkClaims(t, { from: period.fromDate, to: period.toDate });
+  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate, {
+    periodTo: period.toDate,
+  });
   const working = await workingDayFlags(t, state);
   const overtimeOf = new Map(overtime.map((o) => [o.personId, o]));
   const carried = await carriedElsewhere(t, period.id, ids);
@@ -245,16 +250,20 @@ export async function buildSnapshotFigures(
         policyVersionIds: [...c.policyVersionIds],
       }));
     const ot = overtimeOf.get(id);
+    const classed = classes.get(id)?.overtimeClass ?? null;
+    // Never money for an exempt person, whatever was recorded before they were classed.
+    const exempt = classed === 'exempt';
     out.push({
       personId: id,
       legalEntityId: period.legalEntityId,
       figures,
-      overtimeMinutes: ot ? ot.countedMinutes : 0,
-      holidayWork,
+      overtimeClass: classed,
+      overtimeMinutes: ot && !exempt ? ot.countedMinutes : 0,
+      holidayWork: exempt ? [] : holidayWork,
       ruleVersionIds: unique([
         ...(state.records.get(id) ?? []).map((r) => r.versionIds),
         ot ? ot.policyVersionIds : [],
-        ...holidayWork.map((h) => h.policyVersionIds),
+        ...(exempt ? [] : holidayWork.map((h) => h.policyVersionIds)),
       ]),
       fingerprint: state.fingerprints.get(id) ?? '',
     });
@@ -308,6 +317,7 @@ export async function writeSnapshot(
         lateLop: b.figures.lateLop,
         reversals: b.figures.reversals,
         overtimeMinutes: b.overtimeMinutes,
+        overtimeClass: b.overtimeClass,
         holidayWork: b.holidayWork,
         ruleVersionIds: b.ruleVersionIds,
         fingerprint: b.fingerprint,

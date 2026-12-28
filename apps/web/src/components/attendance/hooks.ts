@@ -21,6 +21,8 @@ export type PatternView = All['attendance']['patterns']['list'][number];
 export type RosterRow = All['attendance']['roster']['list'][number];
 export type RosterTargets = All['attendance']['roster']['targets'];
 export type BoundaryRow = All['attendance']['boundaries']['list'][number];
+export type SiteDay = All['attendance']['places']['site'];
+export type PlacedEvent = SiteDay['people'][number]['events'][number];
 
 /** Turns an API error into a translated message: server messages are translation keys. */
 export function useErrorText() {
@@ -61,6 +63,7 @@ export function useAccess() {
     return {
       ready: me.isSuccess,
       punch: has('attendance.punch.self'),
+      dutyClose: has('attendance.duty.close'),
       record: has('attendance.record.read'),
       team: wide('attendance.record.read'),
       regularisations: has('attendance.regularisation.read'),
@@ -69,6 +72,7 @@ export function useAccess() {
       rosterRead: has('attendance.roster.read'),
       rosterManage: has('attendance.roster.manage'),
       locationManage: has('attendance.location.manage'),
+      locationView: has('attendance.location.view'),
       policy: has('attendance.policy.read'),
       // The rules studio the policy is edited in opens only to a grant that reads rule packs.
       rules: has('rules.pack.read'),
@@ -93,6 +97,9 @@ export function useClock() {
     now: query.data?.now ?? null,
     timeZone: query.data?.timeZone ?? 'Asia/Kolkata',
     ready: query.isSuccess,
+    /** The clock could not be read at all, so nothing that needs today's date can be. */
+    failed: query.isLoadingError,
+    error: query.error,
     refetch: query.refetch,
   };
 }

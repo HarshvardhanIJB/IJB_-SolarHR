@@ -14,6 +14,8 @@ import {
   computeBonusRun,
   createBonusRun,
   downloadStatement,
+  fullStatement,
+  fullStatementOffered,
   exportBonusRegister,
   getBonusRun,
   getSettlement,
@@ -31,6 +33,7 @@ import {
   requestStatement,
   sendBackBonusRun,
   sendBackSettlement,
+  waiveNoticeDays,
   sendBonusRun,
   sendForVerification,
   setHold,
@@ -180,9 +183,21 @@ const settlement = router({
       return { ok: true };
     }),
   approve: approve
-    .input(z.object({ id, comment: text(500).optional() }))
+    .input(
+      z.object({
+        id,
+        comment: text(500).optional(),
+        recoverNoticeDays: z.number().int().positive().optional(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => approveSettlement(s, input));
+      return { ok: true };
+    }),
+  waiveNotice: approve
+    .input(z.object({ id, reason: text(300).min(5) }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => waiveNoticeDays(s, input));
       return { ok: true };
     }),
   sendBack: sendBackProcedure
@@ -218,6 +233,13 @@ const statement = router({
   download: statementProcedure
     .input(z.object({ id, reason: text(200).optional() }))
     .mutation(({ ctx, input }) => ctx.scope((s) => downloadStatement(s, input))),
+  fullCopyOffered: statementProcedure
+    .input(z.object({ id }))
+    .query(({ ctx, input }) => ctx.scope((s) => fullStatementOffered(s, input))),
+  /** The statement with identifiers in full, as a page to print: drawn now, stored nowhere. */
+  fullCopy: statementProcedure
+    .input(z.object({ id, reason: text(200).optional() }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => fullStatement(s, input))),
 });
 
 const bonus = router({

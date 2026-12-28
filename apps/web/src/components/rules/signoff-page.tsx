@@ -169,6 +169,7 @@ export function SignoffPage({ versionId }: { versionId: string }) {
           <LoadError query={queue} />
         </div>
       )}
+      <p className="mb-4 text-callout text-text-2">{t('rule')}</p>
       <div className="mb-6 flex flex-col gap-2">
         <ProgressBar
           value={total === 0 ? 100 : Math.round((done / total) * 100)}
@@ -205,7 +206,7 @@ export function SignoffPage({ versionId }: { versionId: string }) {
               </h2>
               <p className="font-mono text-caption text-text-2">{current.field}</p>
             </div>
-            <ConfidenceBadge confidence={current.confidence} />
+            <ConfidenceBadge confidence={current.confidence} sources={current.sources} />
           </header>
           <div className="min-w-0">
             <ValueView value={current.value} label={current.label ?? current.field} />
@@ -234,7 +235,7 @@ export function SignoffPage({ versionId }: { versionId: string }) {
             />
           </Field>
           <details className="rounded-control border border-border px-3 py-2">
-            <summary className="cursor-pointer text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+            <summary className="cursor-pointer text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent">
               {t('correctSource')}
             </summary>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">

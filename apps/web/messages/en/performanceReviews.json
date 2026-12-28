@@ -53,7 +53,7 @@
     "listLabel": "Your nominated peers",
     "declinedReason": "Your manager declined: {reason}",
     "withdrawLabel": "Withdraw the nomination of {name}",
-    "withdraw": "Withdraw",
+    "withdraw": "Withdraw nomination",
     "short": "{count, plural, one {Nominate # more colleague to reach the minimum.} other {Nominate # more colleagues to reach the minimum.}}",
     "closed": "Nominations are closed.",
     "full": "You have nominated as many peers as the template allows ({max}).",
@@ -63,7 +63,9 @@
     "noMatches": "No colleague matches that name.",
     "resultsLabel": "Colleagues found",
     "nominateLabel": "Nominate {name} as a peer",
-    "nominate": "Nominate"
+    "nominate": "Nominate",
+    "withdrawTitle": "Withdraw the nomination of {name}?",
+    "withdrawText": "They will not be asked to write about you."
   },
   "result": {
     "lockedTitle": "Your manager’s review and your rating are shared when HR releases the cycle",

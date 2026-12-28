@@ -37,6 +37,7 @@ import {
 } from './hooks';
 import { SettlementsSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
+import { useUrlParam } from '../org/url-params';
 
 /**
  * Final settlements with the deadline tracker: every settlement the person may see, nearest pay-by
@@ -47,7 +48,7 @@ export function SettlementsPage() {
   const t = useTranslations('settlements.list');
   const errorText = useErrorText();
   const access = useSettlementAccess();
-  const [filter, setFilter] = useState<'open' | 'all'>('open');
+  const [filter, setFilter] = useUrlParam<'open' | 'all'>('view', 'open', ['open', 'all']);
   const list = trpc.settlements.settlement.list.useQuery(
     filter === 'open' ? { status: 'open' } : {},
     { retry: false },
@@ -139,13 +140,14 @@ function SettlementRows({ rows }: { rows: SettlementListRow[] }) {
             key={row.id}
             interactive
             padding="md"
+            className="has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent"
             data-testid="settlement-row"
             data-status={row.status}
             data-deadline={row.deadline}
           >
             <Link
               href={`/staff/payroll/settlements/${row.id}`}
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none"
             >
               <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
                 <span className="block text-headline sm:truncate">{row.personName}</span>
@@ -153,7 +155,7 @@ function SettlementRows({ rows }: { rows: SettlementListRow[] }) {
                   {tr(row.reason as 'resignation')} ·{' '}
                   {t('lastDay', { date: day(row.lastWorkingDay) })}
                 </span>
-                {row.nextAction && (
+                {row.nextAction && !(row.noPayRun && row.nextAction === 'pay') && (
                   <span className="block text-caption text-text-2">{tn(row.nextAction)}</span>
                 )}
               </span>
@@ -165,6 +167,7 @@ function SettlementRows({ rows }: { rows: SettlementListRow[] }) {
               <Badge tone={DEADLINE_TONE[row.deadline]}>{td(row.deadline)}</Badge>
               {row.onHold && <Badge tone="warning">{t('onHold')}</Badge>}
               {row.recoverable && <Badge tone="warning">{t('recoverable')}</Badge>}
+              {row.noPayRun && <Badge tone="negative">{t('noPayRun')}</Badge>}
               <Badge tone={STATUS_TONE[row.status]}>{ts(row.status)}</Badge>
             </Link>
           </Card>

@@ -15,10 +15,23 @@ export const onboardingPermissions = definePermissions({
   'onboarding.document.read':
     'Open the documents a candidate gave in cases in scope (every opening is logged)',
   'onboarding.settings.manage':
-    'Edit the onboarding checklist, wordings, tax heads, insurance rules and settings',
+    'Edit the onboarding checklist, wordings, tax heads, insurance rules, settings and the joining forms',
+  'onboarding.kit.sign_finance':
+    'Fill and sign the finance part of a joiner’s forms in scope (that part only)',
+  'onboarding.kit.sign_safety':
+    'Fill and sign the safety officer’s part of a joiner’s forms in scope (that part only)',
+  'onboarding.kit.sign_it':
+    'Fill and sign the IT part of a joiner’s forms in scope (that part only)',
+  'onboarding.kit.sign_named':
+    'Fill and sign the part of a joiner’s form that names you, as their manager or as a witness',
+  'onboarding.identity_form.file_access':
+    'Open the PDF of a joining form that carries identity numbers in full (held by no role: the module opens it after its own checks)',
 });
 export type OnboardingPermission = keyof typeof onboardingPermissions;
 export const p = onboardingPermissions;
+
+/** Approval of the identity numbers a joining form prints in full. */
+export const KIT_REVEAL_ENTITY = 'onboarding.kit_reveal';
 
 /** Audit entity types. */
 export const AUDIT = {
@@ -40,6 +53,8 @@ export const DOCUMENT_TYPES = {
   other: 'onboarding_other',
   signedForm: 'onboarding_signed_form',
   generatedForm: 'onboarding_form',
+  /** A joining form, printed or scanned, that carries identity numbers in full. */
+  identityForm: 'onboarding_identity_form',
 } as const;
 
 /** Core templates of the four statutory declarations. */
@@ -64,13 +79,22 @@ export const FORM_DATA_PURPOSE = 'onboarding_forms.data';
 export const ROLE_GRANTS: Record<string, string[]> = {
   admin: ['onboarding.*'],
   hr_admin: [
+    'onboarding.kit.sign_named',
     'onboarding.case.read',
     'onboarding.case.manage',
     'onboarding.item.verify',
     'onboarding.document.read',
     'onboarding.settings.manage',
+    'onboarding.kit.sign_safety',
   ],
+  payroll: ['onboarding.kit.sign_finance', 'onboarding.kit.sign_named'],
+  // Anybody may be somebody's manager or be asked to witness a signature.
+  hiring_manager: ['onboarding.kit.sign_named'],
+  interviewer: ['onboarding.kit.sign_named'],
+  director: ['onboarding.kit.sign_named'],
+  employee: ['onboarding.kit.sign_named'],
   hr_executive: [
+    'onboarding.kit.sign_named',
     'onboarding.case.read',
     'onboarding.case.manage',
     'onboarding.item.verify',

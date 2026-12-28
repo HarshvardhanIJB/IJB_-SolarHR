@@ -13,6 +13,7 @@ export function SettingsLinks() {
   const access = useOutputsAccess();
   const items = [
     { id: 'general', href: '/staff/payroll/settings', show: true },
+    { id: 'documents', href: '/staff/payroll/settings/documents', show: access.documentLayouts },
     { id: 'layouts', href: '/staff/payroll/settings/bank-layouts', show: access.bankRead },
     {
       id: 'ledgers',
@@ -34,7 +35,7 @@ export function SettingsLinks() {
             href={item.href}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
+              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent',
               active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
             )}
           >

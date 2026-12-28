@@ -116,6 +116,7 @@ export {
   type PayHistorySummary,
 } from './pay-history';
 export * from './payroll-input';
+export * from './overtime-check';
 export { checkBudgetAgainstBand, type BandCheckInput, type BandCheckResult } from './band-check';
 export { registerCompensationApprovals } from './approvals';
 export { registerCompensationTimeline, TIMELINE_KEY } from './timeline';

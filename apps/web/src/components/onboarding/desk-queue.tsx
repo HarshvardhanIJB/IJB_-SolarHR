@@ -13,12 +13,15 @@ import {
 import { Settings } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
 import { HiringSectionNav } from '../hiring/section-nav';
 import { caseTone, ONBOARDING_PATHS, useT, type QueueRow } from './hooks';
+import { KIT_PATHS } from './kit-shared';
 import { LoadError } from '../load-error';
+import { useUrlParam } from '../org/url-params';
+import { RowLink } from '../org/row-link';
 
 const helper = createDataTableColumns<QueueRow>();
 
@@ -31,11 +34,16 @@ export function DeskQueuePage() {
   const ts = useT('caseStatus');
   const tw = useT('waiting');
   const router = useRouter();
-  const [waiting, setWaiting] = useState<'all' | 'candidate' | 'hr'>('all');
+  const [waiting, setWaiting] = useUrlParam<'all' | 'candidate' | 'hr'>('waiting', 'all', [
+    'all',
+    'candidate',
+    'hr',
+  ]);
   const list = trpc.onboarding.list.useQuery(waiting === 'all' ? {} : { waitingOn: waiting }, {
     retry: false,
   });
   const settings = trpc.onboarding.settings.get.useQuery(undefined, { retry: false });
+  const parts = trpc.joiningKit.parts.mine.useQuery(undefined, { retry: false });
 
   const columns = useMemo(
     () => [
@@ -43,7 +51,9 @@ export function DeskQueuePage() {
         header: t('cols.candidate'),
         cell: (c) => (
           <span className="flex flex-col">
-            <span className="font-medium">{c.getValue()}</span>
+            <span className="font-medium">
+              <RowLink href={ONBOARDING_PATHS.case(c.row.original.caseId)}>{c.getValue()}</RowLink>
+            </span>
             <span className="text-caption text-text-2">{c.row.original.positionTitle}</span>
           </span>
         ),
@@ -132,11 +142,21 @@ export function DeskQueuePage() {
       header={{
         title: t('title'),
         subtitle: t('subtitle'),
-        actions: settings.data ? (
-          <Button asChild variant="secondary" leading={<Settings aria-hidden="true" />}>
-            <Link href={ONBOARDING_PATHS.settings}>{t('settings')}</Link>
-          </Button>
-        ) : undefined,
+        actions:
+          settings.data || (parts.data?.length ?? 0) > 0 ? (
+            <>
+              {(parts.data?.length ?? 0) > 0 && (
+                <Button asChild variant="secondary">
+                  <Link href={KIT_PATHS.parts}>{t('partsToSign')}</Link>
+                </Button>
+              )}
+              {settings.data && (
+                <Button asChild variant="secondary" leading={<Settings aria-hidden="true" />}>
+                  <Link href={ONBOARDING_PATHS.settings}>{t('settings')}</Link>
+                </Button>
+              )}
+            </>
+          ) : undefined,
       }}
       above={
         <div className="flex flex-col gap-4">

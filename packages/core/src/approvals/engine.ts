@@ -536,6 +536,36 @@ async function runHandler(
   });
 }
 
+/** Keeps facts learned at decision time, and adds the later steps that they now call for. */
+async function reviseFacts(
+  s: ScopedSession,
+  request: ApprovalRequestRow,
+  workflow: WorkflowRow,
+  currentOrder: number,
+  learned: ApprovalFacts,
+  at: Date,
+): Promise<ApprovalRequestRow> {
+  const facts = { ...decodeFacts(request.facts), ...learned };
+  const [updated] = await s.tx
+    .update(approvalRequests)
+    .set({ facts: encodeFacts(facts), updatedAt: at })
+    .where(eq(approvalRequests.id, request.id))
+    .returning();
+  const definitions = await getWorkflowSteps(s, workflow.id);
+  for (const step of await stepsOfRound(s, updated!)) {
+    if (step.status !== 'skipped' || step.stepOrder <= currentOrder) continue;
+    const definition = definitions.find((d) => d.stepOrder === step.stepOrder);
+    const applies =
+      definition && (await stepApplies(definition.conditions, facts, { orgId: s.actor.orgId, at }));
+    if (!applies) continue;
+    await s.tx
+      .update(approvalRequestSteps)
+      .set({ status: 'waiting', updatedAt: at })
+      .where(eq(approvalRequestSteps.id, step.id));
+  }
+  return updated!;
+}
+
 async function setRequestStatus(
   s: ScopedSession,
   request: ApprovalRequestRow,
@@ -889,7 +919,7 @@ export async function decide(
   if (decision === 'send_back' && !comment) {
     throw new ValidationError('errors.approvals.commentRequired');
   }
-  const request = await lockVisibleRequest(s, id, at);
+  let request = await lockVisibleRequest(s, id, at);
   if (request.status !== 'pending') throw new ConflictError('errors.approvals.notPending');
   if (request.makerId === me || request.submittedBy === me) {
     throw new AccessDeniedError('errors.approvals.makerChecker');
@@ -898,7 +928,7 @@ export async function decide(
   const subject = await subjectUserIds(s, request);
   if (subject.has(me)) await refuseSubject(s, request, decision);
   const workflow = await loadWorkflow(s, request.workflowId);
-  const steps = await stepsOfRound(s, request);
+  let steps = await stepsOfRound(s, request);
   const step = steps.find((row) => row.status === 'active');
   if (!step) throw new ConflictError('errors.approvals.noActiveStep');
 
@@ -932,6 +962,22 @@ export async function decide(
     const excluded = await exclusionsFor(s, request, workflow);
     if (excluded.has(me) || excluded.has(chosen.approverId)) {
       throw new AccessDeniedError('errors.approvals.alreadyApproved');
+    }
+  }
+
+  const beforeApprove = getApprovalEntity(request.entityType).beforeApprove;
+  if (decision === 'approve' && beforeApprove) {
+    const learned = await beforeApprove({
+      session: s,
+      trusted: trustedSession(s),
+      request,
+      facts: decodeFacts(request.facts),
+      comment,
+      at,
+    });
+    if (learned) {
+      request = await reviseFacts(s, request, workflow, step.stepOrder, learned.facts, at);
+      steps = await stepsOfRound(s, request);
     }
   }
 

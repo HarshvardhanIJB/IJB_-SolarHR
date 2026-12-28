@@ -53,6 +53,7 @@ export function OvertimePage() {
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const period = choice.period;
+  const locale = useLocale();
   const [open, setOpen] = useState<OvertimeRow | null>(null);
   const rows = trpc.periodClose.overtime.list.useQuery(
     { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
@@ -61,6 +62,10 @@ export function OvertimePage() {
   const status = trpc.periodClose.overtime.status.useQuery(
     { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
     { enabled: period !== null && access.overtime, retry: false },
+  );
+  const uncounted = trpc.periodClose.overtime.uncounted.useQuery(
+    { periodId: period?.id ?? '00000000-0000-4000-8000-000000000000' },
+    { enabled: period !== null && access.overtimeCompute, retry: false },
   );
   const attendance = useAttendanceAccess();
   const compute = trpc.periodClose.overtime.compute.useMutation({
@@ -130,6 +135,20 @@ export function OvertimePage() {
                 {t('noShiftLink')}
               </Link>
             )}
+          </Banner>
+        </div>
+      )}
+      {uncounted.isError && <LoadError query={uncounted} title={errorText(uncounted.error)} />}
+      {uncounted.data && uncounted.data.length > 0 && (
+        <div className="mb-4" data-testid="approved-uncounted">
+          <Banner tone="warning" title={t('uncountedTitle')}>
+            <ul className="list-disc pl-5">
+              {uncounted.data.map((u) => (
+                <li key={`${u.personId}:${u.date}:${u.kind}`}>
+                  {u.name}, {formatDay(u.date, locale)}: {t(`uncounted.${u.reason}`)}
+                </li>
+              ))}
+            </ul>
           </Banner>
         </div>
       )}

@@ -51,6 +51,13 @@ jobs:
       run:
         # bash with pipefail: a failing command piped into `tee` still fails the step.
         shell: bash
+    env:
+      # The web type check is one program holding the whole app and every module's source; in December
+      # 2026 it passed Node's default heap limit (about 4 GB on this runner) and died with "JavaScript heap
+      # out of memory" after 13 minutes. 8 GB is twice what it needs today and about half of the runner's
+      # 15 GB, which leaves room for the smaller type checks pnpm runs beside it. It is a ceiling, not a
+      # reservation: the other packages use what they used before. docs/handoffs/ci-heap.md.
+      NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -111,6 +118,11 @@ jobs:
       run:
         # bash with pipefail: a failing command piped into `tee` still fails the step.
         shell: bash
+    env:
+      # `next build` type checks the app in a process of its own, which reached Node's default heap limit
+      # with the web type check (see the `lint` job). 8 GB of the runner's 15 GB: the build's compile
+      # step keeps its memory outside this heap and needs the rest. docs/handoffs/ci-heap.md.
+      NODE_OPTIONS: --max-old-space-size=8192
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

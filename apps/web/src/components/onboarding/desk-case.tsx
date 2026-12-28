@@ -24,8 +24,9 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { NoAccess } from '../hiring/no-access';
+import { KIT_PATHS } from './kit-shared';
 import { LoadError } from '../load-error';
-import { ReasonDialog } from './reason-dialog';
+import { ReasonDialog } from '../org/reason-dialog';
 import { StatusBadge } from './fields';
 import {
   caseTone,
@@ -207,6 +208,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
         actions={
           view.can.manage && summary.status !== 'cancelled' ? (
             <>
+              <CompanyFormsButton caseId={caseId} />
               <Button asChild variant="secondary" leading={<PencilLine aria-hidden="true" />}>
                 <Link href={ONBOARDING_PATHS.assist(caseId)} data-testid="fill-for-candidate">
                   {t('fill')}
@@ -330,7 +332,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
         label={t('reasonLabel')}
         confirmLabel={t('sendBack')}
         cancelLabel={t('cancel')}
-        min={5}
+        maxLength={300}
         destructive
         pending={decide.isPending}
         testId="reject"
@@ -352,7 +354,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
         label={t('reasonLabel')}
         confirmLabel={t('reopen')}
         cancelLabel={t('cancel')}
-        min={5}
+        maxLength={300}
         pending={reopen.isPending}
         testId="reopen"
         onConfirm={(reason) => {
@@ -379,7 +381,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
         label={t('reasonLabel')}
         confirmLabel={t('reveal')}
         cancelLabel={t('cancel')}
-        min={5}
+        maxLength={300}
         pending={reveal.isPending}
         testId="reveal"
         onConfirm={(reason) =>
@@ -760,5 +762,19 @@ function DocumentPane({
         </>
       )}
     </div>
+  );
+}
+
+/** The company's own forms of this joiner, offered only where the company has defined them. */
+function CompanyFormsButton({ caseId }: { caseId: string }) {
+  const t = useT('kit.desk');
+  const kit = trpc.joiningKit.desk.get.useQuery({ caseId }, { retry: false });
+  if (!kit.data?.configured) return null;
+  return (
+    <Button asChild variant="secondary" leading={<FileText aria-hidden="true" />}>
+      <Link href={KIT_PATHS.desk(caseId)} data-testid="company-forms">
+        {t('open')}
+      </Link>
+    </Button>
   );
 }

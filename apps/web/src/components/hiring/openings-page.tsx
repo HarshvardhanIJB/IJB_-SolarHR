@@ -30,6 +30,7 @@ import {
 import { NoAccess } from './no-access';
 import { HiringSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
+import { RowLink } from '../org/row-link';
 
 type Opening = RouterOutputs['hiring']['openings']['list'][number];
 const helper = createDataTableColumns<Opening>();
@@ -70,7 +71,11 @@ export function OpeningsPage() {
         enableHiding: false,
         cell: (c) => (
           <span className="block min-w-0">
-            <span className="block truncate font-medium">{c.getValue()}</span>
+            <span className="block truncate font-medium">
+              <RowLink href={`${SECTION_PATHS.openings}/${c.row.original.id}`}>
+                {c.getValue()}
+              </RowLink>
+            </span>
             <span className="num block truncate text-callout text-text-2">
               {c.row.original.requisitionNumber}
             </span>

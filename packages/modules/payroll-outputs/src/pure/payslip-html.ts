@@ -1,6 +1,30 @@
 /* eslint-disable solarhr-design/no-raw-design-values -- the printed payslip has no theme: its colours are paper's (ink, grey, hairline), as in core's own letter layout. */
-import { inr } from './money';
+import {
+  DEFAULT_PAYSLIP_LAYOUT,
+  daysText,
+  escapeText as esc,
+  fillTitle,
+  inWords,
+  leaveValue,
+  money,
+  type PayslipLayout,
+} from './layout-model';
 import type { PayslipData, SlipLine } from './payslip';
+import { boxedPayslipBody } from './payslip-boxed';
+import {
+  carriedSection,
+  companyRows,
+  dayLabel,
+  employerSection,
+  fieldValue,
+  monthLabel,
+  slipNotes,
+  rowAmount,
+  taxSection,
+  type FullValues,
+} from './payslip-parts';
+
+export { dayLabel, monthLabel, type FullValues } from './payslip-parts';
 
 /*
  * The payslip's print layout (the product's own; the company's letterhead is drawn around it by
@@ -8,52 +32,29 @@ import type { PayslipData, SlipLine } from './payslip';
  * paper is a document of record in English at launch; every value is escaped.
  */
 
-const esc = (v: string) =>
-  v
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-
-const MONTHS = [
-  'January',
-  'February',
-  'March',
-  'April',
-  'May',
-  'June',
-  'July',
-  'August',
-  'September',
-  'October',
-  'November',
-  'December',
-];
-const SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
-
-export const monthLabel = (iso: string) => {
-  const [y, m] = iso.split('-') as [string, string];
-  return `${MONTHS[Number(m) - 1]} ${y}`;
-};
+const HELD = ' (held pay released)';
 
 /**
  * The slip's document title and file name. A slip of released held pay says so in both, so it never
  * reads the same as the person's own slip for that month (a supplementary run for the held month has
  * both). A payment to someone after they left is a payment advice (WP-39).
  */
-export const slipTitle = (d: Pick<PayslipData, 'period' | 'releasedFrom' | 'afterExit'>) =>
-  `${slipHeading(d)} ${monthLabel(d.period.from)}${d.releasedFrom ? ' (held pay released)' : ''}`;
+export const slipTitle = (
+  d: Pick<PayslipData, 'period' | 'releasedFrom' | 'afterExit'> &
+    Partial<Pick<PayslipData, 'kind'>>,
+  layout: PayslipLayout = DEFAULT_PAYSLIP_LAYOUT,
+) => {
+  const words =
+    layout.design === 'boxed'
+      ? fillTitle(d.afterExit ? layout.adviceTitle : layout.title, d.period.from)
+      : `${slipHeading(d)} ${monthLabel(d.period.from)}`;
+  // A company's heading is the same every month: a slip that is not the month's own says so.
+  const mark = layout.design === 'boxed' && d.kind && !d.afterExit ? KIND_WORDS[d.kind] : null;
+  return `${words}${d.releasedFrom ? HELD : mark ? ` (${mark})` : ''}`;
+};
 
 export const slipFileName = (d: Pick<PayslipData, 'period' | 'releasedFrom' | 'afterExit'>) =>
   `${d.afterExit ? 'payment-advice' : 'payslip'}-${d.period.from.slice(0, 7)}${d.releasedFrom ? '-held-pay' : ''}.pdf`;
-
-export const dayLabel = (iso: string) => {
-  const [y, m, d] = iso.split('-') as [string, string, string];
-  return `${d} ${SHORT[Number(m) - 1]} ${y}`;
-};
-
-const rupee = (paise: bigint) => `₹${inr(paise)}`;
 
 export const KIND_WORDS: Record<PayslipData['kind'], string | null> = {
   regular: null,
@@ -71,23 +72,17 @@ const SECTION_HEADINGS: Record<string, string> = {
   recoveries: 'Recoveries',
 };
 
-const CARRIED_WHY: Record<string, string> = {
-  DEDUCTION_CAP:
-    'The rest is carried because deductions from a month’s wages are limited to a share of them.',
-  NET_PAY_INSUFFICIENT: 'The rest is carried because this month’s pay was not enough.',
-  NEGATIVE_NET: 'The rest is carried because deductions were more than the pay.',
-};
-
-function rows(lines: SlipLine[], withHeadings: boolean): string {
+/** One row per pay line, with its section's heading: the product's own order. */
+function lineRows(lines: SlipLine[], withHeadings: boolean, ytd: boolean, symbol: boolean): string {
   let last = '';
   return lines
     .map((l) => {
       const heading =
         withHeadings && l.section !== last && SECTION_HEADINGS[l.section]
-          ? `<tr class="group"><td colspan="3">${esc(SECTION_HEADINGS[l.section]!)}</td></tr>`
+          ? `<tr class="group"><td colspan="${ytd ? 3 : 2}">${esc(SECTION_HEADINGS[l.section]!)}</td></tr>`
           : '';
       last = l.section;
-      return `${heading}<tr><td>${esc(l.label)}</td><td class="n">${rupee(l.amount)}</td><td class="n y">${rupee(l.ytd)}</td></tr>`;
+      return `${heading}<tr><td>${esc(l.label)}</td><td class="n">${money(l.amount, 2, symbol)}</td>${ytd ? `<td class="n y">${money(l.ytd, 2, symbol)}</td>` : ''}</tr>`;
     })
     .join('');
 }
@@ -130,74 +125,89 @@ export function slipHeading(d: Pick<PayslipData, 'afterExit'>): string {
   return d.afterExit ? 'Payment advice' : 'Payslip';
 }
 
-export function payslipBody(d: PayslipData): string {
+/**
+ * Added where a layout prints smaller: the rows close up too. At that size Linux Chromium, which the
+ * worker runs on, rounds each letter to whole pixels and, with the headings' spacing, prints a gap
+ * inside a word ("PAI D"): glyphs are placed exactly and the capitals are spaced less.
+ */
+const fitStyle = (scale: number) =>
+  `<style>.slip{zoom:${scale}}.slip{text-rendering:geometricPrecision}.slip h2,.slip .cols tr.group td{letter-spacing:.02em}.slip th,.slip td{padding-top:2px;padding-bottom:2px}.slip .facts div.f{padding:1px 0}.slip .hero{padding:8px 14px;margin-bottom:8px}.slip .facts,.slip .cols,.slip .apart,.slip .tax{margin-bottom:8px}</style>`;
+
+/** The product's own design: net pay large, earnings and deductions in two columns. */
+function standardPayslipBody(d: PayslipData, layout: PayslipLayout, full: FullValues): string {
   const mark = d.afterExit ? null : KIND_WORDS[d.kind];
-  const e = d.employee;
-  const facts: [string, string | null][] = [
-    ['Employee', e.name],
-    ['Employee code', e.employeeCode],
-    ['Designation', e.title],
-    ['Department', e.department],
-    ['Grade', e.grade],
-    ['Location', e.location],
-    ['Date of joining', e.joined ? dayLabel(e.joined) : null],
-    ['Left on', d.afterExit ? dayLabel(d.afterExit.exitDate) : null],
-    ['PAN', e.pan],
-    ['UAN', e.uan],
-    ['ESI number', e.esic ?? null],
-    ['Days paid', d.days ? `${d.days.payable} of ${d.days.employed}` : null],
-    ['Loss of pay days', d.days ? d.days.lossOfPay : null],
-  ];
-  const factHtml = facts
-    .filter(([, v]) => v !== null && v !== '')
-    .map(([k, v]) => `<div class="f"><span class="k">${esc(k)}</span><span>${esc(v!)}</span></div>`)
+  const { symbol, sections } = layout;
+  const notes = slipNotes(d, layout);
+  const factHtml = layout.header
+    .flat()
+    .map((f) => [f.label, fieldValue(d, f.source, full) || f.empty] as const)
+    .filter(([, v]) => v !== '')
+    .map(([k, v]) => `<div class="f"><span class="k">${esc(k)}</span><span>${esc(v)}</span></div>`)
     .join('');
-  const paidTo = d.bank
-    ? `Paid on ${dayLabel(d.payDate)} to ${esc(d.bank)}`
+  const account = sections.bank ? (full.bank ?? d.bank) : null;
+  const paidTo = account
+    ? `Paid on ${dayLabel(d.payDate)} to ${esc(account)}`
     : `Pay date ${dayLabel(d.payDate)}`;
-  const tax = d.tax
-    ? `<div class="tax"><h2>Income tax summary · ${esc(d.tax.taxYear)}</h2><table>
-<tr><td>Tax regime applied</td><td class="n">${esc(d.tax.regime === 'new' ? 'New regime' : d.tax.regime === 'old' ? 'Old regime' : d.tax.regime)}</td></tr>
-${d.tax.taxableIncome !== null ? `<tr><td>Taxable income for the year</td><td class="n">${rupee(d.tax.taxableIncome)}</td></tr>` : ''}
-<tr><td>Tax for the year</td><td class="n">${rupee(d.tax.taxForYear)}</td></tr>
-${d.tax.deductedSoFar !== null ? `<tr><td>Tax deducted so far this year</td><td class="n">${rupee(d.tax.deductedSoFar)}</td></tr>` : ''}
-<tr><td>Tax deducted this month</td><td class="n">${rupee(d.tax.thisPeriod)}</td></tr></table></div>`
-    : '';
-  const employer = d.employerLines.length
-    ? `<div class="apart"><h2>Paid by the employer</h2><p class="note">These contributions are made by the company on your behalf. They are not part of your pay.</p><table>${rows(d.employerLines, false)}</table></div>`
-    : '';
-  const carried = d.carried?.length
-    ? `<div class="apart"><h2>Carried to a later month</h2><table>${d.carried
-        .map(
-          (c) =>
-            `<tr><td>${esc(c.label)}<br><span class="note">${c.reason === 'NEGATIVE_NET' ? '' : `Taken this month ${rupee(c.taken)}. `}${esc(CARRIED_WHY[c.reason] ?? CARRIED_WHY.NET_PAY_INSUFFICIENT!)}</span></td><td class="n">${rupee(c.carried)}</td></tr>`,
+
+  const table = (
+    side: 'earnings' | 'deductions',
+    heading: string,
+    total: { label: string; decimals: 0 | 2 },
+    amount: bigint,
+    ytdAmount: bigint,
+  ) => {
+    const rows = layout[side].length
+      ? companyRows(
+          layout[side],
+          d[side],
+          side === 'earnings' ? layout.otherEarningsLabel : layout.otherDeductionsLabel,
         )
-        .join('')}</table></div>`
+          .map(
+            (r) =>
+              `<tr><td>${esc(r.label)}</td><td class="n">${rowAmount(r, r.amount, symbol)}</td>${sections.ytd ? `<td class="n y">${rowAmount(r, r.ytd, symbol)}</td>` : ''}</tr>`,
+          )
+          .join('')
+      : lineRows(d[side], true, sections.ytd, symbol);
+    return `<div><table><tr class="head"><th>${esc(heading)}</th><th class="n">${esc(layout.amountHeading)}</th>${sections.ytd ? '<th class="n">Year to date</th>' : ''}</tr>
+${rows}<tr class="total"><td>${esc(total.label)}</td><td class="n">${money(amount, total.decimals, symbol)}</td>${sections.ytd ? `<td class="n">${money(ytdAmount, total.decimals, symbol)}</td>` : ''}</tr></table></div>`;
+  };
+
+  const words = layout.words.show
+    ? `<div class="words">${esc([layout.words.label, inWords(d.totals.net, layout.words.style, layout.net.decimals)].filter(Boolean).join(' '))}</div>`
     : '';
-  const notes = [
-    d.releasedFrom
-      ? `<p>This payslip releases pay that was held from ${esc(monthLabel(d.releasedFrom))}.</p>`
-      : '',
-    d.afterExit
-      ? `<p>You left on ${esc(dayLabel(d.afterExit.exitDate))}. This advice pays what fell due after you left; it has no salary, days or attendance.</p>`
-      : '',
-    d.unverifiedRules.length
-      ? `<p>A rule used in this calculation is not yet verified: ${esc(d.unverifiedRules.join(', '))}. Payroll will correct any difference in a later month.</p>`
-      : '',
-    `<p>This is a computer-generated ${d.afterExit ? 'payment advice' : 'payslip'}.</p>`,
-  ].join('');
-  return `<style>${CSS}</style>
+  const leave =
+    layout.leave.length && d.days
+      ? `<div class="apart"><h2>Leave</h2><table><tr>${layout.leave.map((c) => `<th>${esc(c.label)}</th>`).join('')}</tr><tr>${layout.leave
+          .map(
+            (c) => `<td>${d.leave ? daysText(leaveValue(d.leave, c.types, c.measure)) : ''}</td>`,
+          )
+          .join('')}</tr></table></div>`
+      : '';
+  const employer = sections.employer
+    ? employerSection(d, lineRows(d.employerLines, false, sections.ytd, symbol))
+    : '';
+  const fit = layout.scale ? fitStyle(layout.scale) : '';
+  return `<style>${CSS}</style>${fit}
 <div class="slip">
 <div class="top"><div><div class="title">${slipHeading(d)}</div>${mark ? `<span class="mark">${esc(mark)}</span>` : ''}</div>
 <div class="period">${esc(monthLabel(d.period.from))}</div></div>
-<div class="hero"><div class="label">Net pay</div><div class="net">${rupee(d.totals.net)}</div>
-<div class="words">${esc(d.netInWords)}</div><div class="paid">${paidTo}</div></div>
+<div class="hero"><div class="label">${esc(layout.net.label)}</div><div class="net">${money(d.totals.net, layout.net.decimals, symbol)}</div>
+${words}<div class="paid">${paidTo}</div></div>${notes.underNet}
 <div class="facts">${factHtml}</div>
-<div class="cols"><div><table><tr class="head"><th>Earnings</th><th class="n">This period</th><th class="n">Year to date</th></tr>
-${rows(d.earnings, true)}<tr class="total"><td>Gross pay</td><td class="n">${rupee(d.totals.gross)}</td><td class="n">${rupee(d.totals.ytdGross)}</td></tr></table></div>
-<div><table><tr class="head"><th>Deductions</th><th class="n">This period</th><th class="n">Year to date</th></tr>
-${rows(d.deductions, true)}<tr class="total"><td>Total deductions</td><td class="n">${rupee(d.totals.deductions)}</td><td class="n">${rupee(d.totals.ytdDeductions)}</td></tr></table></div></div>
-${carried}${employer}${tax}
-<div class="notes">${notes}</div>
+<div class="cols">${table('earnings', layout.earningsHeading, layout.gross, d.totals.gross, d.totals.ytdGross)}
+${table('deductions', layout.deductionsHeading, layout.totalDeductions, d.totals.deductions, d.totals.ytdDeductions)}</div>
+${leave}${carriedSection(d, symbol)}${employer}${sections.tax ? taxSection(d, symbol) : ''}
+${notes.foot}
 </div>`;
+}
+
+/** The slip's body in the layout in force; `full` holds the identifiers printed in full. */
+export function payslipBody(
+  d: PayslipData,
+  layout: PayslipLayout = DEFAULT_PAYSLIP_LAYOUT,
+  full: FullValues = {},
+): string {
+  return layout.design === 'boxed'
+    ? boxedPayslipBody(d, layout, slipTitle(d, layout), full)
+    : standardPayslipBody(d, layout, full);
 }

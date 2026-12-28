@@ -47,6 +47,11 @@ export interface DeclarationQuery {
   payDate: string;
   /** The payroll policy's proof month, for when the source has no cut-off of its own. */
   policyProofsFromMonth?: number;
+  /**
+   * The reading goes to no person (a recount that keeps only a hash of it): the source writes no
+   * "reveal" for it, as nothing is revealed.
+   */
+  unseen?: boolean;
 }
 
 /**

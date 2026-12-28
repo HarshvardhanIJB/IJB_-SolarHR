@@ -6,7 +6,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { and, desc, eq, isNull } from '@solarhr/db/orm';
+import { and, desc, eq, inArray, isNull, ne } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   assetHandovers,
@@ -50,8 +50,8 @@ import {
   submitInterview,
 } from '@solarhr/module-offboarding';
 import { updateEmploymentDetails } from '@solarhr/module-people';
-import { recordLateRecovery } from '@solarhr/module-settlements';
-import { CAST, LEAVER_KEY, type CastMember } from '../cast';
+import { recomputeSettlement, recordLateRecovery } from '@solarhr/module-settlements';
+import { CAST, LEAVER_KEY, LEAVER_KEYS, type CastMember } from '../cast';
 import { addDays, addMonths, atStoryTime, lastDayOf, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
 import { timeline } from '../timeline';
@@ -848,12 +848,39 @@ export const exitsChapter: Chapter = {
  * HR person approves the recovery, and the payroll executive records it on the paid settlement as
  * due from him. Nobody has received it yet.
  */
+/**
+ * A leaver's settlement is worked out the day the exit is approved, before the story has paid the
+ * earlier months of the tax year, so it cannot be computed yet. Once those months are paid HR's page
+ * says something changed: the story computes its own leavers' drafts again, as HR would.
+ */
+async function computeLeaverDrafts(ctx: StoryContext, tally: Tally) {
+  const names = CAST.filter((m) => LEAVER_KEYS.includes(m.key)).map((m) => m.name);
+  const waiting = await ctx.db
+    .select({ id: settlements.id })
+    .from(settlements)
+    .innerJoin(people, eq(people.id, settlements.personId))
+    .where(
+      and(
+        eq(settlements.orgId, ctx.orgId),
+        inArray(people.fullName, names),
+        eq(settlements.status, 'draft'),
+        ne(settlements.resultStatus, 'ok'),
+      ),
+    )
+    .orderBy(settlements.lastWorkingDay, settlements.id);
+  for (const { id } of waiting) {
+    await ctx.as('payrollexec', (s) => recomputeSettlement(s, { id }, { now: ctx.clock.now }));
+    tally.add('settlements computed again');
+  }
+}
+
 export const exitsLateChapter: Chapter = {
   key: 'exitsLate',
-  statementBudget: 240,
+  statementBudget: 630,
   dependsOn: ['exits', 'pay'],
-  order: ['late recoveries recorded'],
+  order: ['settlements computed again', 'late recoveries recorded'],
   async run(ctx, tally) {
+    await part(tally, "the leavers' draft settlements", () => computeLeaverDrafts(ctx, tally));
     const cast = member(BHARAT.key);
     const person = await personByName(ctx, cast.name);
     if (!person) return;

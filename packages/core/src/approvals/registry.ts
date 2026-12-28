@@ -1,3 +1,4 @@
+import type { SQL } from '@solarhr/db/orm';
 import { approvalRequests } from '@solarhr/db';
 import { definePermissions } from '../access/permissions';
 import { defineResource, type ScopedSession } from '../access/scope';
@@ -51,6 +52,15 @@ export interface ApprovalOutcomeContext {
 export type ApprovalOutcomeHandler = (context: ApprovalOutcomeContext) => Promise<void>;
 
 /**
+ * Runs before an approval is recorded. It may return facts learned only now (`at` is when the
+ * decision is being made): they are kept on the request, and a later step of the workflow whose
+ * conditions they now meet is added to this round. A step is only ever added, never dropped.
+ */
+export type ApprovalBeforeHandler = (
+  context: ApprovalOutcomeContext & { at: Date },
+) => Promise<void | { facts: ApprovalFacts }>;
+
+/**
  * Who a request of this type is about, as `facts.subjectId` (a person id, or a user id). The
  * engine never lets the subject's user approve it (see subject.ts).
  * - `person`: every request is about one person; submitting without a subject is refused.
@@ -87,13 +97,27 @@ export interface ApprovalEntityDef {
    * they made or submitted it. Off by default. Once approved, the reads apply as for any request;
    * a rejected or withdrawn one stays hidden.
    * For requests whose very existence must not reach their subject early (a termination).
+   * `'always'` hides an approved one too (a legal hold, an export of a person's file: the person
+   * must not learn of it afterwards either).
    */
-  hiddenFromSubject?: boolean;
+  hiddenFromSubject?: boolean | 'always';
+  /**
+   * For a hidden type whose requests are about more than the one stored subject: SQL that holds
+   * when the user is one of them, for the list and search queries (`currentSubjects` cannot run
+   * inside a query).
+   */
+  hiddenFromSql?: (user: SQL) => SQL;
   /**
    * Module code may close an open request of this type that its maker did not take back, as the
    * system (`withdrawRequestAsSystem`). Off by default: every other type refuses it.
    */
   systemWithdrawable?: boolean;
+  /**
+   * Runs before an approval at any step is recorded, after the engine's own checks; `session` is
+   * the person deciding. Throwing refuses that approval. For a condition of the module's own on
+   * what an approver must have done first.
+   */
+  beforeApprove?: ApprovalBeforeHandler;
   onApproved?: ApprovalOutcomeHandler;
   onRejected?: ApprovalOutcomeHandler;
   onSentBack?: ApprovalOutcomeHandler;
@@ -150,6 +174,22 @@ export function listApprovalEntities(): string[] {
 /** Entity types whose open requests are hidden from their subject (`hiddenFromSubject`). */
 export function entityTypesHiddenFromSubject(): string[] {
   return [...entities.values()].filter((def) => def.hiddenFromSubject).map((def) => def.entityType);
+}
+
+/** The hidden types that name further subjects in SQL. */
+export function entityTypesWithHiddenSql(): { entityType: string; sql: (user: SQL) => SQL }[] {
+  return [...entities.values()].flatMap((def) =>
+    def.hiddenFromSubject && def.hiddenFromSql
+      ? [{ entityType: def.entityType, sql: def.hiddenFromSql }]
+      : [],
+  );
+}
+
+/** Those of them that stay hidden once approved. */
+export function entityTypesAlwaysHiddenFromSubject(): string[] {
+  return [...entities.values()]
+    .filter((def) => def.hiddenFromSubject === 'always')
+    .map((def) => def.entityType);
 }
 
 /** Entity types whose subject can change after submission (they declare `currentSubjects`). */

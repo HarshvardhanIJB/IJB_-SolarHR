@@ -229,6 +229,7 @@ const settings = router({
       z.object({
         absenceAlertDays: z.number().int().min(1).max(90).nullable().optional(),
         postingBackdateDays: z.number().int().min(0).max(365).nullable().optional(),
+        compOffCreditDays: z.number().int().min(1).max(90).nullable().optional(),
       }),
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => saveLeaveSettings(s, input))),

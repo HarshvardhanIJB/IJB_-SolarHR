@@ -11,6 +11,7 @@ import {
   listOvertime,
   myTeam,
   overtimeStatus,
+  overtimeUncounted,
   payableDays,
   periodCloseToday,
   periodEntities,
@@ -188,6 +189,10 @@ const overtime = router({
         .default({}),
     )
     .query(({ ctx, input }) => ctx.scope((s) => listOvertime(s, input))),
+  /** Approved extra work for days now past that gave nothing, with why. */
+  uncounted: permissionProcedure('period.overtime.compute')
+    .input(z.object({ periodId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => overtimeUncounted(s, input, { now: serverNow() }))),
   status: overtimeRead
     .input(z.object({ periodId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => overtimeStatus(s, input))),

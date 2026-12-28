@@ -51,6 +51,7 @@ export * from './sequences/sequences';
 
 // Locations
 export * from './geo';
+export * from './images/jpeg';
 
 // Auth
 export * from './auth/auth';

@@ -21,10 +21,17 @@ import {
   rejectRequest,
   resubmitRequest,
   submitForApproval,
-  type ScopedSession,
+  getFieldCipher,
+  ScopedSession,
 } from '@solarhr/core';
 import { employmentFactsList, gradePolicyFor } from '@solarhr/module-compensation';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
+import {
+  monthCanBeRun,
+  ISSUE_WORDS,
+  owedAfterAbsence,
+  type OwedState,
+} from '@solarhr/module-payroll-run';
 import {
   SEPARATION_REASONS,
   computeSettlement,
@@ -62,7 +69,14 @@ import {
   unsealText,
   userNames,
 } from './context';
-import { deadlineOf, gatherFacts, hasAssetClearance, type AssetRecoveryRef } from './facts';
+import {
+  absenceExitOf,
+  deadlineOf,
+  gatherFacts,
+  hasAssetClearance,
+  type AssetRecoveryRef,
+  attendedNotice,
+} from './facts';
 import { releaseSettlementClaims } from './claims';
 import { employedOn } from './employed';
 import { settlementPermissions as p } from './permissions';
@@ -74,6 +88,7 @@ import {
   trackerOrder,
   refuseActor,
   stageIndex,
+  STALE_STOPS_APPROVAL,
   staleReasons,
   type DeadlineState,
   type SettlementFingerprint,
@@ -272,6 +287,17 @@ export async function openSettlement(
       ),
     );
   if (clash) throw new ConflictError('errors.settlements.alreadyOpen');
+  // Abandonment is only ever the end of an absence case: never typed in from here.
+  const absence =
+    input.reason === 'abandonment'
+      ? await absenceExitOf(s, {
+          employmentId: input.employmentId,
+          lastWorkingDay: input.lastWorkingDay,
+        })
+      : null;
+  const terms = absence?.terms ?? null;
+  if (input.reason === 'abandonment' && !terms)
+    throw new ConflictError('errors.settlements.abandonmentNeedsCase');
 
   const book = await rulesBook(s);
   let required = input.noticeRequiredDays;
@@ -315,8 +341,12 @@ export async function openSettlement(
   try {
     due = await deadlineOf(s, book, {
       lastWorkingDay: input.lastWorkingDay,
-      reason: input.reason,
+      // For abandonment the case says which deadline it falls under and from which day.
+      reason: terms?.deadlineAs === 'resignation' ? 'resignation' : input.reason,
       legalEntityId: facts.legalEntityId,
+      ...(terms?.deadlineFrom === 'approval' && absence?.decidedAt
+        ? { countFrom: await orgToday(s, absence.decidedAt) }
+        : {}),
     });
   } catch (error) {
     // Only a missing rule leaves the deadline empty (shown as "no deadline set"); anything else fails.
@@ -433,6 +463,8 @@ export interface StoredInput {
   /** Bonus-run rows paid by this settlement. */
   bonusRows?: string[];
   warnings?: string[];
+  /** Instalments and premiums of a brought-in leaving month that were not taken. */
+  leftOut?: { label: string; amount: bigint }[];
   /** Recoveries taken from the asset register (WP-54); their amounts are in `input.recoveries`. */
   assetRecoveries?: AssetRecoveryRef[];
   payDate: string;
@@ -508,6 +540,7 @@ async function computeRow(
     input: gathered.input,
     problems: gathered.problems,
     sources: gathered.preview.sources,
+    ...(gathered.preview.leftOut ? { leftOut: gathered.preview.leftOut } : {}),
     attendance: gathered.preview.attendance,
     payDate: gathered.preview.period.payDate,
     heldRows: gathered.held.map((h) => ({
@@ -527,6 +560,19 @@ async function computeRow(
     recoverable: result ? result.totals.recoverable > 0n : false,
     computedAt: options.now ?? clockNow(),
     computedBy: s.actor.userId,
+    noticeExtraDays: gathered.noticeExtraDays,
+    // Figures worked again: whoever approves decides again. A waiver stands while it still covers
+    // what is found absent.
+    ...(row.noticeExtraDecision === 'recover' ||
+    (row.noticeExtraDecision === 'waive' && gathered.noticeExtraDays > 0)
+      ? {
+          noticeExtraDecision: null,
+          noticeExtraReason: null,
+          noticeExtraBy: null,
+          noticeExtraAt: null,
+          noticeWaivedDays: 0,
+        }
+      : {}),
   });
   await event(s, row, 'computed');
   await s.audit({
@@ -550,15 +596,37 @@ export async function recomputeSettlement(
   return computeRow(s, row, options);
 }
 
-/** Why a draft no longer matches the facts (empty when current, or when not a draft). */
+/**
+ * Why figures that can still be approved no longer match the facts (empty when current, and once
+ * approved: from then on they are what was agreed).
+ *
+ * The recount reads as the system does, for the page as for sending, verifying and approving, so
+ * that they cannot disagree over what one of them may not read; only reason codes come out of it.
+ * A recount that fails is not "stale": it is logged and refused as not checked.
+ */
 export async function staleOf(s: ScopedSession, row: SettlementRow): Promise<StaleReason[]> {
-  if (row.status !== 'draft' || !row.fingerprint) return [];
-  const book = await rulesBook(s);
+  if (!['draft', 'verifying', 'verified'].includes(row.status) || !row.fingerprint) return [];
   try {
-    const current = await gatherFacts(s, row, book);
-    return staleReasons(row.fingerprint as unknown as SettlementFingerprint, current.fingerprint);
-  } catch {
-    return ['pay_changed'];
+    // A savepoint: a database error rolls back to here and leaves the page's transaction usable.
+    return await s.tx.transaction(async (inner) => {
+      const t = trustedSession(new ScopedSession(inner, s.actor, getFieldCipher()));
+      const current = await gatherFacts(t, row, await rulesBook(t), { recount: true });
+      return staleReasons(row.fingerprint as unknown as SettlementFingerprint, current.fingerprint);
+    });
+  } catch (error) {
+    // A database error arrives wrapped: its SQLSTATE is on the cause. Never the message.
+    const { name, code, cause } = error as {
+      name?: string;
+      code?: string;
+      cause?: { code?: string };
+    };
+    console.error(
+      '[settlements] figures could not be checked',
+      row.id,
+      name,
+      code ?? cause?.code ?? '',
+    );
+    throw new ConflictError('errors.settlements.notChecked');
   }
 }
 
@@ -1016,6 +1084,9 @@ export async function sendForVerification(
   if (row.resultStatus !== 'ok' || !row.resultEnc)
     throw new ConflictError('errors.settlements.notComputed');
   await refuseBlocked(s, row);
+  // Not while a notice period counted by attendance still runs: days to come would be taken as
+  // served and never looked at again.
+  await refuseNoticeRunning(s, row);
   if ((await staleOf(s, row)).length > 0) throw new ConflictError('errors.settlements.stale');
   // A real site: gratuity, bonus and the final month are worked out from rule versions, which must
   // be verified before the settlement leaves draft (where the organisation requires it).
@@ -1060,14 +1131,69 @@ export async function verifySettlement(
 /** Approves a verified settlement: its figures are fixed. Needs `settlements.settlement.approve`. */
 export async function approveSettlement(
   s: ScopedSession,
-  input: { id: string; comment?: string | undefined },
+  /** `recoverNoticeDays`: the number of days the approver was shown and says to recover. */
+  input: { id: string; comment?: string | undefined; recoverNoticeDays?: number | undefined },
 ): Promise<SettlementRow> {
   require_(s, p['settlements.settlement.approve']);
   const row = await lockBehindRequests(s, input.id, p['settlements.settlement.approve']);
   if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
   refuse('approve', s, row);
+  // A page opened before the figures were computed again may name another number.
+  if (input.recoverNoticeDays !== undefined && input.recoverNoticeDays !== row.noticeExtraDays)
+    throw new ConflictError('errors.settlements.noticeDaysChanged');
+  if (row.noticeExtraDays > 0 && input.recoverNoticeDays) {
+    await update(s, row, {
+      noticeExtraDecision: 'recover',
+      noticeExtraReason: null,
+      noticeExtraBy: s.actor.userId,
+      noticeExtraAt: clockNow(),
+    });
+    await s.audit({
+      action: 'settlements.notice.extra_recovered',
+      entityType: AUDIT.settlement,
+      entityId: row.id,
+      after: { days: row.noticeExtraDays },
+    });
+  }
   const request = await openRequest(s, APPROVE_ENTITY, row.id);
   await approveRequest(s, request.id, { comment: input.comment ?? null });
+  return loadSettlement(s, row.id);
+}
+
+/**
+ * The approver lets the days go that were counted as served at the exit's approval and have turned
+ * out absent. The figures change, so the settlement goes back to be computed and verified again.
+ */
+export async function waiveNoticeDays(
+  s: ScopedSession,
+  input: { id: string; reason: string },
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.approve']);
+  const reason = input.reason.trim();
+  if (reason.length < 5 || reason.length > 300)
+    throw new ValidationError('errors.settlements.commentRequired');
+  const row = await lockBehindRequests(s, input.id, p['settlements.settlement.approve']);
+  if (row.status !== 'verified') throw new ConflictError('errors.settlements.notVerified');
+  refuse('approve', s, row);
+  if (row.noticeExtraDays <= 0) throw new ConflictError('errors.settlements.noNoticeDays');
+  await refuseNoticeRunning(s, row);
+  await update(s, row, {
+    noticeExtraDecision: 'waive',
+    noticeWaivedDays: row.noticeExtraDays,
+    noticeExtraReason: reason,
+    noticeExtraBy: s.actor.userId,
+    noticeExtraAt: clockNow(),
+  });
+  await s.audit({
+    action: 'settlements.notice.extra_waived',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    after: { days: row.noticeExtraDays },
+    metadata: { reason },
+  });
+  await rejectRequest(s, (await openRequest(s, APPROVE_ENTITY, row.id)).id, {
+    comment: `Notice days waived: ${reason}`,
+  });
   return loadSettlement(s, row.id);
 }
 
@@ -1100,6 +1226,27 @@ export async function sendBackSettlement(
   return loadSettlement(s, row.id);
 }
 
+/** Figures are not passed on once the facts behind them have moved: send back and compute again. */
+export async function refuseStale(s: ScopedSession, row: SettlementRow): Promise<void> {
+  if ((await staleOf(s, row)).some((reason) => STALE_STOPS_APPROVAL[reason]))
+    throw new ConflictError('errors.settlements.stale');
+}
+
+/**
+ * A notice period counted by attendance is not settled while it still runs: the days to come would
+ * be paid as served and never looked at again.
+ */
+export async function refuseNoticeRunning(s: ScopedSession, row: SettlementRow): Promise<void> {
+  const absence = await absenceExitOf(s, row);
+  if (!absence?.byAttendance || absence.waived) return;
+  const counted = await attendedNotice(s, {
+    personId: row.personId,
+    from: absence.noticeStart,
+    to: row.lastWorkingDay,
+  });
+  if (counted.toCome > 0) throw new ConflictError('errors.settlements.noticeStillRunning');
+}
+
 /** The digest the payout run is checked against (keyed: reveals nothing). */
 export function digestOf(orgId: string, result: SettlementResult): string {
   return keyedHash(orgId, {
@@ -1127,9 +1274,36 @@ export interface SettlementListRow {
   resultStatus: string | null;
   paidOn: string | null;
   nextAction: 'prepare' | 'verify' | 'approve' | 'pay' | null;
+  /**
+   * Still to be paid, and no pay run here can pay it: its leaving month has no run for the pay
+   * group and none can be made. It stays open; the product records no payment outside a run.
+   */
+  noPayRun: boolean;
   /** The caller's own settlement (never a task for them). */
   mine: boolean;
   openedAt: string;
+}
+
+/** Of these, the settlements still to be paid that no pay run here can pay. */
+async function noPayRunFor(
+  s: ScopedSession,
+  rows: readonly Pick<SettlementRow, 'id' | 'status' | 'payGroupId' | 'lastWorkingDay'>[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const runs = delegated(s, ['payroll.run.read']);
+  const known = new Map<string, boolean>();
+  for (const row of rows) {
+    if (row.status === 'paid' || row.status === 'cancelled' || !row.payGroupId) continue;
+    const month = row.lastWorkingDay.slice(0, 7);
+    const key = `${row.payGroupId}:${month}`;
+    let can = known.get(key);
+    if (can === undefined) {
+      can = await monthCanBeRun(runs, { payGroupId: row.payGroupId, month });
+      known.set(key, can);
+    }
+    if (!can) out.add(row.id);
+  }
+  return out;
 }
 
 /** Settlements the caller may see, with the deadline tracker (no amounts). */
@@ -1158,6 +1332,7 @@ export async function listSettlements(
     trustedSession(s),
     rows.map((r) => r.personId),
   );
+  const unpayable = await noPayRunFor(s, rows);
   return {
     today,
     rows: trackerOrder(
@@ -1179,6 +1354,7 @@ export async function listSettlements(
         resultStatus: r.resultStatus,
         paidOn: r.paidOn,
         nextAction: nextAction(r.status as SettlementStatus, r.onHold)?.action ?? null,
+        noPayRun: unpayable.has(r.id),
         mine: r.personUserId !== null && r.personUserId === s.actor.userId,
         openedAt: r.createdAt.toISOString(),
       })),
@@ -1196,6 +1372,8 @@ export interface SettlementView extends SettlementListRow {
   holdReason: string | null;
   stage: number;
   stale: StaleReason[];
+  /** Whether the figures are current could not be worked out. */
+  staleUnchecked: boolean;
   problems: string[];
   /** What keeps it from going on to verification and approval (another module's gate). */
   blocks: SettlementBlock[];
@@ -1245,7 +1423,26 @@ export interface SettlementView extends SettlementListRow {
   sentBackComment: string | null;
   statementState: string;
   attendanceClosed: boolean | null;
+  /** What the calculation itself flagged (codes only; any amount comes with the figures). */
+  issues: string[];
+  /** The calculation's own reasons, in words, where it is blocked. */
+  engineReasons: string[];
+  /** Months left out of a pay run while they were away and not yet paid by one. */
+  owedMonths: {
+    month: string;
+    state: OwedState;
+    days: number;
+    unknown: number;
+    noRun: boolean;
+  }[];
   trail: { action: string; at: string; actor: string | null; comment: string | null }[];
+  /** Notice days counted served at approval and found absent since, and what was decided. */
+  noticeExtra: {
+    days: number;
+    decision: 'recover' | 'waive' | null;
+    reason: string | null;
+    by: string | null;
+  };
 }
 
 /** A settlement's page (no figures; `getSettlementFigures` gives them). */
@@ -1259,7 +1456,13 @@ export async function getSettlement(
   const today = await orgToday(s, options.now);
   const t = trustedSession(s);
   const names = await personNames(t, [row.personId]);
-  const users = await userNames(t, [row.openedBy, row.preparedBy, row.verifiedBy, row.approvedBy]);
+  const users = await userNames(t, [
+    row.openedBy,
+    row.preparedBy,
+    row.verifiedBy,
+    row.approvedBy,
+    row.noticeExtraBy,
+  ]);
   const status = row.status as SettlementStatus;
   const me = s.actor.userId ?? '';
   const who = {
@@ -1272,8 +1475,31 @@ export async function getSettlement(
     row.inputEnc && can(s, p['settlements.settlement.figures'])
       ? await unsealJson<StoredInput>(s, SEAL.input, row.inputEnc)
       : null;
-  const stale =
-    status === 'draft' && can(s, p['settlements.settlement.prepare']) ? await staleOf(s, row) : [];
+  const computed =
+    row.resultEnc && seeFigures
+      ? await unsealJson<SettlementResult>(s, SEAL.result, row.resultEnc)
+      : null;
+  // Shown to whoever can act on it: the preparer of a draft, the checker and the approver after.
+  let stale: StaleReason[] = [];
+  let staleUnchecked = false;
+  if (
+    status === 'draft'
+      ? can(s, p['settlements.settlement.prepare'])
+      : can(s, p['settlements.settlement.verify']) || can(s, p['settlements.settlement.approve'])
+  )
+    try {
+      // Past draft, only what would stop it is a warning.
+      stale = (await staleOf(s, row)).filter((r) => status === 'draft' || STALE_STOPS_APPROVAL[r]);
+    } catch (error) {
+      if (!(error instanceof ConflictError)) throw error;
+      staleUnchecked = true;
+    }
+  const owed = ['draft', 'verifying', 'verified'].includes(status)
+    ? await owedAfterAbsence(t, {
+        employmentId: row.employmentId,
+        before: `${row.lastWorkingDay.slice(0, 7)}-01`,
+      })
+    : [];
   // Amounts stay sealed here: they arrive with the figures, after a reason is given.
   const recoveries = seeFigures
     ? (
@@ -1337,16 +1563,42 @@ export async function getSettlement(
     resultStatus: row.resultStatus,
     paidOn: row.paidOn,
     nextAction: waiting?.action ?? null,
+    noPayRun: (await noPayRunFor(s, [row])).has(row.id),
     employmentId: row.employmentId,
     legalEntityId: row.legalEntityId,
     noticeRequiredDays: row.noticeRequiredDays,
     noticeServedDays: row.noticeServedDays,
+    noticeExtra: {
+      days: row.noticeExtraDays,
+      decision: row.noticeExtraDecision ?? null,
+      reason: row.noticeExtraReason,
+      by: row.noticeExtraBy ? (users.get(row.noticeExtraBy) ?? null) : null,
+    },
     fixedTerm: row.fixedTerm,
     dueRule: row.dueRule,
     holdReason: row.holdReason,
     stage: stageIndex(status),
     stale,
+    staleUnchecked,
     problems: stored?.problems ?? [],
+    issues: [
+      ...new Set((computed?.issues ?? []).filter((i) => i.severity !== 'info').map((i) => i.code)),
+    ],
+    engineReasons: [
+      ...new Set(
+        (computed?.issues ?? [])
+          .filter((i) => i.code === 'ENGINE_BLOCKED')
+          .flatMap((i) => (i.params['codes'] ?? '').split(',').filter(Boolean))
+          .map((code) => ISSUE_WORDS[code] ?? code),
+      ),
+    ],
+    owedMonths: owed.map((o) => ({
+      month: o.month,
+      state: o.state,
+      days: o.days,
+      unknown: o.unknown,
+      noRun: o.noRun,
+    })),
     blocks,
     actors: {
       openedBy: users.get(row.openedBy) ?? null,
@@ -1426,6 +1678,8 @@ export async function getSettlementFigures(
   result: SettlementResult | null;
   sources: StoredInput['sources'];
   problems: string[];
+  /** Not taken because the leaving month was brought in: payroll adds what is still owed. */
+  leftOut: { label: string; amount: string }[];
   recoveries: { id: string; label: string; type: string; amount: string }[];
   /** The asset register's lines, keyed by clearance line id (WP-54). */
   assetRecoveries: { id: string; label: string; amount: string }[];
@@ -1491,9 +1745,21 @@ export async function getSettlementFigures(
     result,
     sources: stored?.sources ?? [],
     problems: stored?.problems ?? [],
+    leftOut: (stored?.leftOut ?? []).map((x) => ({ label: x.label, amount: String(x.amount) })),
     recoveries,
     assetRecoveries,
   };
+}
+
+/**
+ * True when the settlement was worked out for a leaving month already paid (a person who stopped
+ * coming and was paid for the days worked): the run that pays it adds them for one-off payments and
+ * pays no salary again, so its row, not a full one, is the one to match and to pay.
+ */
+export async function paidAsOneOff(s: ScopedSession, row: SettlementRow): Promise<boolean> {
+  if (!row.inputEnc) return false;
+  const stored = await unsealJson<StoredInput>(s, SEAL.input, row.inputEnc);
+  return !!stored.input?.paidByRuns?.asEnded;
 }
 
 /** The stored facts of a settlement (held rows, bonus rows), read as trusted code by the payroll seams. */
@@ -1516,6 +1782,8 @@ export async function storedOf(
  */
 export async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): Promise<boolean> {
   const t = trustedSession(s);
+  // The run that paid the month itself does not carry a settlement worked out after it.
+  const mode = (await paidAsOneOff(t, row)) ? 'one_off' : 'full';
   const [hit] = await t.tx
     .select({ id: payrollRunPeople.id })
     .from(payrollRunPeople)
@@ -1529,7 +1797,7 @@ export async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): 
         lte(payrollRuns.periodFrom, row.lastWorkingDay),
         gte(payrollRuns.periodTo, row.lastWorkingDay),
         eq(payrollRunPeople.personId, row.personId),
-        eq(payrollRunPeople.mode, 'full'),
+        eq(payrollRunPeople.mode, mode),
         // Only a run that pays the final month carries the settlement (a held person's run does not).
         eq(payrollRunPeople.state, 'included'),
       ),
@@ -1575,6 +1843,8 @@ export async function reopenSettlement(
       recoveredOn: null,
       recoveryReference: null,
       recoveryRecordedBy: null,
+      // A statement drawn of the figures being reopened is no longer the settlement's.
+      statementState: 'none',
     },
     'reopened',
     reason,

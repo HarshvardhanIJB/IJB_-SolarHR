@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { saveLink } from '../payroll-outputs/hooks';
 import { LoadError } from '../load-error';
+import { FullStatement } from '../pay-documents/full-copy';
 import { useDayLabel, useErrorText } from './hooks';
 
 /**
@@ -60,6 +61,7 @@ export function MyStatements() {
                 >
                   {st.ready ? t('download') : t('preparing')}
                 </Button>
+                {st.ready && <FullStatement id={st.id} />}
               </div>
             </Card>
           </li>

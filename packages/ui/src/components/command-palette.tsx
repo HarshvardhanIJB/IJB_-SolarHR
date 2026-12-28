@@ -101,7 +101,7 @@ export function CommandPalette({
                   className="pointer-events-auto h-fit w-full max-w-[640px] overflow-hidden rounded-sheet border border-border bg-surface text-text shadow-modal outline-none"
                   initial={{ opacity: 0, scale: MODAL_SCALE, y: -8 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: MODAL_SCALE, transition: { duration: 0.12 } }}
+                  exit={{ opacity: 0, scale: MODAL_SCALE, transition: fade }}
                   transition={spring}
                 >
                   <D.Title className="sr-only">{t('palette.title')}</D.Title>
@@ -117,7 +117,7 @@ export function CommandPalette({
                         value={query}
                         onValueChange={setQuery}
                         placeholder={placeholder ?? t('palette.placeholder')}
-                        className="h-14 flex-1 bg-transparent text-headline font-normal outline-none placeholder:text-text-3"
+                        className="h-14 flex-1 bg-transparent text-headline font-normal outline-none placeholder:text-text-2"
                       />
                       <Kbd combo="esc" />
                     </div>
@@ -154,7 +154,7 @@ export function CommandPalette({
                               )}
                               <span className="min-w-0 flex-1 truncate">{it.label}</span>
                               {it.hint && (
-                                <span className="hidden truncate text-callout text-text-2 group-data-[selected=true]:text-on-accent sm:block">
+                                <span className="max-w-[45%] truncate text-callout text-text-2 group-data-[selected=true]:text-on-accent">
                                   {it.hint}
                                 </span>
                               )}
@@ -168,7 +168,8 @@ export function CommandPalette({
                         </Command.Group>
                       ))}
                     </Command.List>
-                    <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-caption text-text-2">
+                    {/* Key hints mean nothing to a finger. */}
+                    <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-caption text-text-2 pointer-coarse:hidden">
                       <span className="flex items-center gap-1.5">
                         <Kbd combo="↑" />
                         <Kbd combo="↓" />

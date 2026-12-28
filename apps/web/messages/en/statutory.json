@@ -292,7 +292,7 @@
     "commentLine": "Comment: {comment}",
     "confirm": "Confirm",
     "reject": "Turn down",
-    "withdraw": "Withdraw",
+    "withdraw": "Withdraw record",
     "rejectTitle": "Turn down this record",
     "rejectText": "Say why, so it can be recorded again correctly.",
     "rejectComment": "Reason",
@@ -306,7 +306,10 @@
     "notFound": "This filing was not found.",
     "owner": "Owner",
     "ownerLine": "{name}",
-    "toInbox": "Back to approvals"
+    "toInbox": "Back to approvals",
+    "withdrawTitle": "Withdraw this record?",
+    "withdrawText": "It stays in the trail as withdrawn and can be recorded again.",
+    "keepRecord": "Keep record"
   },
   "registers": {
     "title": "Statutory registers",
@@ -376,13 +379,16 @@
       "owner": "Owner",
       "fallback": "Not set: the fallback role {role} owns it",
       "set": "Set owner",
-      "clear": "Clear",
+      "clear": "Clear owner",
       "typeRole": "A role",
       "typeUser": "A named person",
       "role": "Role",
       "person": "Person",
       "saved": "Owner saved.",
-      "cleared": "Owner cleared."
+      "cleared": "Owner cleared.",
+      "clearTitle": "Clear this owner?",
+      "clearText": "This removes the rule that makes {owner} the owner for {entity} ({kind}). Where no other rule names an owner, the fallback role {role} owns it.",
+      "keep": "Keep owner"
     },
     "reminders": {
       "title": "Reminders",
@@ -423,7 +429,7 @@
     },
     "templates": {
       "title": "Register formats",
-      "text": "A register's columns and where each value comes from. Adding a state's own format is a new version here, with no change to the program.",
+      "text": "A register's columns and where each value comes from. Adding a state's own format is a new version here, with no change to the program. A register prints neither logo nor letterhead unless its format says \"letterhead\": true.",
       "kinds": {
         "wage": "Register of wages",
         "attendance": "Attendance register",
@@ -519,6 +525,7 @@
     "cancel": "Cancel",
     "files": "Musters made",
     "noFiles": "No muster has been made yet.",
+    "withheld": "{count, plural, one {# file is not shown: it holds} other {# files are not shown: they hold}} days paid out for people whose leave encashment you may not see.",
     "fileLine": "{from} to {to}, {format}",
     "fileMeta": "{name}, {date}, {rows, plural, one {# person} other {# people}}",
     "fileStatus": {
@@ -611,7 +618,10 @@
       "state_location": "State and location",
       "reporting_manager": "Reporting manager",
       "leave_opening": "Opening leave balance",
+      "leave_credited": "Leave credited",
       "leave_taken": "Leave taken",
+      "leave_encashment": "Leave encashed",
+      "leave_other": "Other leave changes",
       "leave_closing": "Closing leave balance",
       "present": "Present",
       "absent_blank": "Absent or blank",

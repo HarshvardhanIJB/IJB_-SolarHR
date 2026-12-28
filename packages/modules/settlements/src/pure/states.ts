@@ -121,9 +121,28 @@ export type StaleReason =
   | 'bonus_changed'
   | 'assets_changed';
 
+/**
+ * Whether figures that are stale for a reason are stopped at verification and approval. Keyed by
+ * the reasons, so one cannot be added without choosing. (Sending a draft refuses every reason.)
+ */
+export const STALE_STOPS_APPROVAL: Readonly<Record<StaleReason, boolean>> = {
+  pay_changed: true,
+  leave_changed: true,
+  policy_changed: true,
+  held_changed: true,
+  bonus_changed: true,
+  // An asset recovery approved after the figures were sent does not stop them: the late-recovery
+  // record takes it from the paid settlement (WP-54).
+  assets_changed: false,
+};
+
 export interface SettlementFingerprint {
   v: 1;
   pay: string;
+  /** `pay` without the declared tax set-up (absent in figures computed before it existed). */
+  payOpen?: string | undefined;
+  /** Set on a current reading by someone who may not read the declaration: compare `payOpen`. */
+  declarationUnread?: boolean | undefined;
   leave: string;
   policy: string;
   held: string;
@@ -141,7 +160,11 @@ export function staleReasons(
 ): StaleReason[] {
   if (!stored) return [];
   const out: StaleReason[] = [];
-  if (stored.pay !== current.pay) out.push('pay_changed');
+  // Who may not read the declaration cannot tell whether it changed, and must not see every
+  // settlement with one as changed: the rest of the pay is compared for them.
+  const open = current.declarationUnread && stored.payOpen !== undefined;
+  if (open ? stored.payOpen !== current.payOpen : stored.pay !== current.pay)
+    out.push('pay_changed');
   if (stored.leave !== current.leave) out.push('leave_changed');
   if (stored.policy !== current.policy) out.push('policy_changed');
   if (stored.held !== current.held) out.push('held_changed');

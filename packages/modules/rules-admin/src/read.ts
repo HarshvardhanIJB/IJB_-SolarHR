@@ -8,7 +8,7 @@ import {
   type Regime,
   type Scope,
 } from '@solarhr/rules';
-import type { FieldProvenance } from '@solarhr/rules/packs';
+import { citationFits, statesValue, type FieldProvenance } from '@solarhr/rules/packs';
 import {
   getVersionRow,
   requirePermission,
@@ -32,7 +32,8 @@ export interface FieldState {
   label: string | null;
   kind: FieldValue['kind'];
   value: FieldValue;
-  sources: FieldProvenance['sources'];
+  /** `forValue`: the cited text states the figure held now, for this place and these dates. */
+  sources: (FieldProvenance['sources'][number] & { forValue: boolean })[];
   confidence: FieldProvenance['confidence'];
   review: string;
   note: string | null;
@@ -153,6 +154,7 @@ export async function getVersionDetail(s: ScopedSession, id: string): Promise<Ve
     ? [{ name: 'regime', label: 'Regime' }]
     : pack.fields.map((f) => ({ name: f.name, label: f.label ?? null }));
   const values = row.values as Record<string, FieldValue>;
+  const version = rowToVersion(row);
   const fields: FieldState[] = specs
     .filter((spec) => values[spec.name] !== undefined)
     .map((spec) => {
@@ -163,7 +165,10 @@ export async function getVersionDetail(s: ScopedSession, id: string): Promise<Ve
         label: spec.label ?? null,
         kind: value.kind,
         value,
-        sources: (prov?.sources ?? []) as FieldProvenance['sources'],
+        sources: ((prov?.sources ?? []) as FieldProvenance['sources']).map((source) => ({
+          ...source,
+          forValue: statesValue(source.states, value) && citationFits(source.applies, version),
+        })),
         confidence: (prov?.confidence ?? 'assumed') as FieldProvenance['confidence'],
         review: prov?.review ?? '',
         note: prov?.note ?? null,

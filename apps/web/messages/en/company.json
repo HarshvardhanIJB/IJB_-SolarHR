@@ -4,7 +4,8 @@
     "entities": "Legal entities",
     "locations": "Locations",
     "documentTypes": "Document types",
-    "limits": "Limits in approval routes"
+    "limits": "Limits in approval routes",
+    "overtime": "Overtime"
   },
   "common": {
     "cancel": "Cancel",
@@ -403,6 +404,8 @@
       "tradeName": "Trade name",
       "cin": "CIN",
       "pan": "PAN",
+      "logo": "Logo",
+      "letterhead": "Letterhead",
       "addressLine1": "Address line 1",
       "addressLine2": "Address line 2",
       "legalEntity": "Legal entity",
@@ -427,7 +430,8 @@
       "consentRequired": "Consent needed",
       "consentPurpose": "Consent purpose",
       "consentTextVersion": "Consent wording version",
-      "active": "Offered for new uploads"
+      "active": "Offered for new uploads",
+      "overtimeDefaultClass": "Overtime class of new joiners"
     },
     "previewLabel": "What this change does",
     "colField": "Field",
@@ -447,7 +451,11 @@
       "pending": "It is waiting.",
       "sent_back": "It is waiting."
     },
-    "sameAsShown": "A different value that reads the same here."
+    "sameAsShown": "A different value that reads the same here.",
+    "class": {
+      "eligible": "Eligible for overtime",
+      "exempt": "Exempt: comp off only"
+    }
   },
   "states": {
     "AP": "Andhra Pradesh",
@@ -480,5 +488,23 @@
     "UP": "Uttar Pradesh",
     "UK": "Uttarakhand",
     "WB": "West Bengal"
+  },
+  "overtime": {
+    "title": "Overtime and comp off",
+    "subtitle": "Who earns statutory overtime, and who earns comp off only.",
+    "decidesTitle": "A title or grade alone does not decide the class",
+    "decides": "Each person is classed on what they actually do and what they are paid. HR and legal check this before anyone is classed exempt; each person’s class is set on their employment record.",
+    "defaultTitle": "Class of new joiners",
+    "notChosen": "Not chosen yet. Until it is, nobody is classed by default, and attendance and pay behave as before.",
+    "eligible": "Eligible for overtime",
+    "exempt": "Exempt: comp off only",
+    "choose": "Class for people joining from the day it is approved",
+    "reason": "Reason (optional)",
+    "propose": "Propose",
+    "checkTitle": "Exempt people to check",
+    "checkNote": "Who is classed exempt on a wage at or under the supervisory wage.",
+    "changesFailed": "Proposals waiting for approval could not be loaded.",
+    "noPayAccess": "The list is for those who see pay and propose classes, so it is not shown to you.",
+    "openCheck": "Open the list"
   }
 }

@@ -8,10 +8,18 @@ import { inPeriod, share, type ApplicationFact, type OfferFact, type Period } fr
  * withdrawn unsent. So one offer can count a lapse on one day and an acceptance on a later one. A
  * version replaced by a newer sent one without a decision (the candidate asked for changes) counts
  * nothing. Only the newest sent version can still be open, or be withdrawn by the company before an
- * answer, which is shown and left out of the rate. Withdrawn after acceptance stays accepted.
+ * answer, which is shown and left out of the rate. Withdrawn after acceptance stays accepted, and
+ * so does one whose person did not join: that is counted again, as its own outcome, on the day it
+ * was recorded, and left out of the rate.
  */
 
-export const OFFER_OUTCOMES = ['accepted', 'declined', 'lapsed', 'withdrawn'] as const;
+export const OFFER_OUTCOMES = [
+  'accepted',
+  'declined',
+  'lapsed',
+  'withdrawn',
+  'did_not_join',
+] as const;
 export type OfferOutcome = (typeof OFFER_OUTCOMES)[number];
 
 export interface OfferDecision {
@@ -30,6 +38,8 @@ export interface OfferRecords {
   /** The day of the first send, whichever version. */
   sentOn: string | null;
   withdrawnOn: string | null;
+  /** The day the person was recorded as not joining. */
+  didNotJoinOn?: string | null;
   /** The versions that were sent. */
   versions: { id: string; versionNo: number; validUntil: string }[];
   /** Versions the offer history says expired. */
@@ -53,6 +63,14 @@ export function offerFactOf(records: OfferRecords): OfferFact {
     const version = versions.find((v) => v.id === acceptedVersionId);
     decisions.push({ outcome: 'accepted', on: respondedOn, versionNo: version?.versionNo ?? 0 });
     decided.add(acceptedVersionId);
+  }
+  if (state === 'did_not_join' && records.didNotJoinOn) {
+    const version = versions.find((v) => v.id === acceptedVersionId);
+    decisions.push({
+      outcome: 'did_not_join',
+      on: records.didNotJoinOn,
+      versionNo: version?.versionNo ?? 0,
+    });
   }
   // Nothing follows a decline, so it is the newest version's and the offer's last answer.
   if (state === 'declined' && respondedOn) {
@@ -96,6 +114,7 @@ export interface AcceptanceMeasure {
   declined: Decided[];
   lapsed: Decided[];
   withdrawn: Decided[];
+  did_not_join: Decided[];
 }
 
 export function offerAcceptance(
@@ -107,6 +126,7 @@ export function offerAcceptance(
     declined: [],
     lapsed: [],
     withdrawn: [],
+    did_not_join: [],
   };
   for (const application of applications) {
     for (const { outcome, on, versionNo } of application.offer?.decisions ?? []) {

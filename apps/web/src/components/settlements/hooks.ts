@@ -80,6 +80,8 @@ export interface WireFigures {
   result: WireResult | null;
   sources: { key: string; label: string }[];
   problems: string[];
+  /** Instalments and premiums of a brought-in leaving month, not taken. */
+  leftOut?: { label: string; amount: string }[];
   recoveries: { id: string; label: string; type: string; amount: string }[];
   /** Lines of the asset register's approved exit clearance, by clearance line id (WP-54). */
   assetRecoveries?: { id: string; label: string; amount: string }[];
@@ -229,5 +231,6 @@ export const REASONS = [
   'end_of_contract',
   'death',
   'disablement',
+  'abandonment',
 ] as const;
 export type Reason = (typeof REASONS)[number];

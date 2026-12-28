@@ -194,6 +194,7 @@
     "recoverBody": "For a lost password. Their password is cleared and they are signed out; the person who approves gets a one-time invitation link to hand over. Always needs a second user."
   },
   "record": {
+    "phonePlaceholder": "+91…",
     "title": "Access",
     "loading": "Loading access",
     "back": "Access",

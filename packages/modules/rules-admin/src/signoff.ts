@@ -1,7 +1,7 @@
 import { and, eq } from '@solarhr/db/orm';
 import { ruleFieldProvenance, ruleVersions } from '@solarhr/db';
 import { AccessDeniedError, ValidationError, type ScopedSession } from '@solarhr/core';
-import { RulesError, type Scope } from '@solarhr/rules';
+import { RulesError, type FieldValue, type Scope } from '@solarhr/rules';
 import { RuleRefusedError } from './errors';
 import { requiresVerifiedRules } from './verified-gate';
 import { rulesPermissions as p } from './permissions';
@@ -9,16 +9,19 @@ import { getVersionDetail, type FieldState, type VersionDetail } from './read';
 import {
   bumpRevision,
   getVersionRow,
+  isAuthor,
   requirePermission,
+  rowToVersion,
   ruleRepository,
   type VersionRow,
 } from './repository';
+import { supportedConfidence, type StoredSource } from './sources';
 
 /*
  * Sign-off: each field of an approved version carries its source, confidence and a verification
  * state. A person holding `rules.value.verify` verifies a field with a note (and may correct its
- * source reference). The person who entered or last changed a value cannot verify it, and a
- * version becomes `verified` only when every one of its fields is. On a site that requires
+ * source reference). Nobody verifies a value they entered, or any value of a version they
+ * created, moved or edited, and only a signed-in person verifies at all. A version becomes `verified` only when every one of its fields is. On a site that requires
  * verified rules, a shipped (seed) value needs two different people (the first is recorded).
  */
 
@@ -87,6 +90,8 @@ async function refreshVersionFlag(s: ScopedSession, row: VersionRow): Promise<bo
 
 export async function verifyField(s: ScopedSession, input: VerifyInput): Promise<VerifyResult> {
   requirePermission(s, p['rules.value.verify']);
+  const me = s.actor.userId;
+  if (!me) throw new AccessDeniedError('errors.rules.verifyNeedsPerson');
   const note = input.note.trim();
   if (note.length < 3) throw new ValidationError('errors.rules.noteRequired');
   const row = await getVersionRow(s, input.versionId);
@@ -97,6 +102,8 @@ export async function verifyField(s: ScopedSession, input: VerifyInput): Promise
   // The maker-checker rule for values: whoever entered or last changed it cannot sign it off.
   if (prov.enteredBy && prov.enteredBy === s.actor.userId)
     throw new AccessDeniedError('errors.rules.cannotVerifyOwn');
+  if (await isAuthor(s, row, me))
+    throw new AccessDeniedError('errors.rules.cannotVerifyOwnVersion');
   // A shipped value (nobody on the site entered it) on a site that requires verified rules needs
   // two different people: the first verification is recorded and the field stays unverified.
   if (row.origin === 'seed' && (await requiresVerifiedRules(s))) {
@@ -185,9 +192,19 @@ export async function reopenField(
   const prov = await loadProvenance(s, row.id, input.field);
   if (!prov || prov.verification !== 'verified')
     throw new RuleRefusedError('errors.rules.notVerified');
+  // A confirmation the verification gave goes with it.
+  const confidence =
+    prov.confidence === 'primary_confirmed'
+      ? supportedConfidence(
+          prov.sources as StoredSource[],
+          (row.values as Record<string, FieldValue>)[input.field]!,
+          rowToVersion(row),
+        )
+      : (prov.confidence as VersionDetail['fields'][number]['confidence']);
   await s.tx
     .update(ruleFieldProvenance)
     .set({
+      confidence,
       verification: 'unverified',
       verifiedBy: null,
       verifiedAt: null,
@@ -224,9 +241,11 @@ export async function signoffQueue(
   versionId: string,
 ): Promise<{ version: VersionDetail; queue: QueueItem[]; total: number; verified: number }> {
   const version = await getVersionDetail(s, versionId);
+  const me = s.actor.userId;
+  const own = !me || (await isAuthor(s, await getVersionRow(s, versionId), me));
   const queue = version.fields
     .filter((f) => f.verification !== 'verified')
-    .map((f) => ({ ...f, canVerify: !(f.enteredBy && f.enteredBy === s.actor.userId) }));
+    .map((f) => ({ ...f, canVerify: !own && !(f.enteredBy && f.enteredBy === s.actor.userId) }));
   return {
     version,
     queue,

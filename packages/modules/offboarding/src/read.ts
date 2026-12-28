@@ -24,6 +24,7 @@ import {
   lateAssetRecoveries,
   type DeadlineState,
 } from '@solarhr/module-settlements';
+import { countedForExit, exitAbsence, type ExitAbsence } from './absence/approval-view';
 import { casesResource, can, myPersonId, orgToday, requireUser, trustedSession } from './context';
 import { clearanceOf, clearanceQueue, maySignOff } from './clearance';
 import { reopenedState } from './reinstate';
@@ -44,7 +45,7 @@ import {
 import { offboardingPermissions as p, CLEARANCE_PERMISSIONS } from './permissions';
 import { ACCESS_NEEDS_ACTION } from './pure/access';
 import { noticeSummary, type Release } from './pure/notice';
-import { changeBlock, shownToPerson, visibilityOf } from './pure/stages';
+import { changeBlock, isOwnResignation, shownToPerson, visibilityOf } from './pure/stages';
 import { waitingOnClearance } from './pure/clearance';
 import { lettersOffered } from './pure/letters';
 
@@ -88,7 +89,7 @@ export async function levelOf(
   if (self && !shownToPerson(row)) return null;
   if (self) return null;
   if (await covers(s, row, p['offboarding.case.read'])) return 'full';
-  if (row.reason === 'resignation' && (await covers(s, row, p['offboarding.resignation.review'])))
+  if (isOwnResignation(row) && (await covers(s, row, p['offboarding.resignation.review'])))
     return 'review';
   for (const permission of CLEARANCE_PERMISSIONS)
     if (await covers(s, row, permission)) {
@@ -272,6 +273,8 @@ export interface ExitView {
     approved: boolean;
     servedDays: number;
     shortfallDays: number;
+    /** Days of an attendance-counted notice with no record. */
+    unknownDays: number;
   };
   release: { kind: Release; reason: string | null } | null;
   approvalRequestId: string | null;
@@ -325,6 +328,8 @@ export interface ExitView {
   accessProblem: string | null;
   /** The person is the organisation's only administrator: it cannot be approved as it stands. */
   onlyAdministrator: boolean;
+  /** The absence this exit came from, or during which the person resigned: what decides it. */
+  absence: ExitAbsence | null;
   /** This request stepped aside for the person's resignation: since when, and where that stands. */
   setAside: { on: string; byCaseId: string; resignationStage: string } | null;
   /** On a resignation: the requests set aside for it, which its last approval waits for. */
@@ -440,7 +445,10 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     requiredDays: row.noticeRequiredDays,
     lastDay,
     release: row.release as Release,
+    unserved: row.noticeUnserved,
   });
+  // A resignation during an absence: the card says what the settlement will count.
+  const counted = await countedForExit(s, row);
   let detail: Awaited<ReturnType<typeof getRequestDetail>> | null = null;
   if (row.approvalRequestId)
     detail = await getRequestDetail(s, row.approvalRequestId).catch(() => null);
@@ -528,8 +536,15 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
       ends: notice.noticeEnds,
       lastDay,
       approved: row.approvedLastDay !== null && approvedish,
-      servedDays: notice.servedDays,
-      shortfallDays: notice.shortfallDays,
+      servedDays: counted?.served ?? notice.servedDays,
+      // Days nothing is known of are neither served nor short: said as they are.
+      shortfallDays:
+        counted === null
+          ? notice.shortfallDays
+          : row.release === 'waiver'
+            ? 0
+            : Math.max(0, row.noticeRequiredDays - counted.served - counted.unknown),
+      unknownDays: counted?.unknown ?? 0,
     },
     release:
       row.release === 'none'
@@ -637,6 +652,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         ? { on: row.setAsideOn, byCaseId: resignation.id, resignationStage: resignation.stage }
         : null,
     heldBy,
+    absence: row.noticeUnserved || row.reason === 'resignation' ? await exitAbsence(s, row) : null,
     trail: visibleEvents.map((e) => ({
       action: e.action,
       at: e.createdAt.toISOString(),
@@ -645,9 +661,11 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
     })),
     can: {
       decide,
-      setLastDay: decide && hasPermission(s.actor, p['offboarding.case.approve']),
+      // After an absence the dates and the notice treatment are not the approver's to change.
+      setLastDay:
+        decide && !row.noticeUnserved && hasPermission(s.actor, p['offboarding.case.approve']),
       withdraw: (isRaiser && ['pending', 'sent_back'].includes(row.stage)) || handles,
-      resume: handles && open && liveUser !== userId,
+      resume: handles && open && !row.noticeUnserved && liveUser !== userId,
       openAssetClearance:
         full &&
         approvedish &&
@@ -656,7 +674,7 @@ export async function getExit(s: ScopedSession, caseId: string): Promise<ExitVie
         liveUser !== userId &&
         can(s, assetsPermissions['assets.recovery.prepare']),
       close:
-        row.reason === 'resignation' &&
+        isOwnResignation(row) &&
         row.stage === 'sent_back' &&
         liveUser !== userId &&
         (await covers(s, row, p['offboarding.case.raise'])),
@@ -773,6 +791,7 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
       requiredDays: current.noticeRequiredDays,
       lastDay,
       release: current.release as Release,
+      unserved: current.noticeUnserved,
     });
     const approvedish = ['approved', 'left'].includes(current.stage);
     const clearance = approvedish ? await clearanceOf(s, current) : null;
@@ -816,7 +835,7 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
         change && change.requestedBy === userId
           ? { id: change.id, kind: change.kind, newLastDay: change.newLastDay }
           : null,
-      changeBlock: current.reason === 'resignation' ? block : 'notOwn',
+      changeBlock: isOwnResignation(current) ? block : 'notOwn',
       clearance: (own ? (clearance?.items ?? []) : []).map((i) => ({
         department: i.department,
         label: i.label,
@@ -831,7 +850,7 @@ export async function myExit(s: ScopedSession): Promise<MyExit> {
       letters: letters.filter((l) => l.status === 'signed'),
       can: {
         withdraw: current.raisedBy === userId && ['pending', 'sent_back'].includes(current.stage),
-        requestChange: current.reason === 'resignation' && block === null,
+        requestChange: isOwnResignation(current) && block === null,
         answerInterview: approvedish && !answered,
       },
     };

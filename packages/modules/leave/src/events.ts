@@ -5,6 +5,15 @@ import { defineNotificationEvent } from '@solarhr/core';
  * recipient already knows; the screens show the detail.
  */
 export const leaveEvents = {
+  compOffOverdue: defineNotificationEvent({
+    key: 'leave.comp_off.overdue',
+    variables: ['count', 'detail'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'Compensatory days are overdue',
+      body: '{{count}} weekly-off or holiday claims are past the date their compensatory day should have been credited: {{detail}}.',
+    },
+  }),
   decided: defineNotificationEvent({
     key: 'leave.request.decided',
     variables: ['outcome', 'from', 'to'],

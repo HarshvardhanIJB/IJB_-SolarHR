@@ -114,6 +114,21 @@ function rows(f: Facts, t: Say): { label: string; value: string }[] {
         ),
         ...line('earns', t(`outcome.${f.outcome}`)),
       ];
+    case 'attendance_duty_request':
+      return [
+        ...line('day', day(f.workDate)),
+        ...line('duty', t(`dutyKind.${f.duty}`)),
+        ...line('plannedHours', String(f.plannedMinutes / 60)),
+        ...line('reason', f.reason),
+        ...line('late', f.lateness ? t(`lateness.${f.lateness}`) : null),
+      ];
+    case 'people_overtime_class':
+      return [
+        ...line('classFrom', f.from ? t(`overtimeClass.${f.from}`) : t('overtimeClass.none')),
+        ...line('classTo', t(`overtimeClass.${f.to}`)),
+        ...line('effectiveFrom', day(f.effectiveFrom)),
+        ...line('reason', f.reason),
+      ];
     case 'org_position_change':
       return [
         ...line('change', t(`changeKind.${f.changeKind}`)),

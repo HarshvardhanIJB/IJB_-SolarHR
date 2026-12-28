@@ -53,10 +53,12 @@ import {
 import { addDays, addMonths, businessDateOf, eachDay, hashOf, lastDayOf, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, periodPlan, PUNCH_KEY, timeline, type Timeline } from '../timeline';
+import { awayOn, STOPPED_COMING } from './absence';
 import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { decideLateArrivals, LATE_CASES, LATE_NAMES } from './late';
+import { FIELD_PEOPLE, fieldDayTold, punchedDays, tellFieldDay } from './field-day';
 import { saveDemoCodes } from './muster';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
 import { logWeeks } from './timesheets';
@@ -778,7 +780,7 @@ function hhmm(minutes: number): string {
 
 interface Special {
   /** person:date → what happens that day instead of an ordinary day. */
-  days: Map<string, 'absent' | 'in_only' | 'sunday' | 'late'>;
+  days: Map<string, 'absent' | 'in_only' | 'sunday' | 'late' | 'told'>;
 }
 
 async function punchDays(
@@ -828,7 +830,8 @@ async function punchDays(
       const key = `${person.personId}:${date}`;
       if (touched.has(key)) continue;
       const what = special.days.get(key);
-      if (what === 'absent' || leave.has(key)) continue;
+      // `told`: the day's punches are written with where they were made (field-day.ts).
+      if (what === 'absent' || what === 'told' || leave.has(key)) continue;
       if (!isWorkingDay(date, holidays) && what !== 'sunday') continue;
       // Picked by name, not by id: ids are new in every database, and the story is to be the same in all.
       const h = hashOf(`${person.fullName}:${date}`);
@@ -1240,6 +1243,7 @@ export const timeChapter: Chapter = {
     'late deductions confirmed',
     'late deductions waived',
     'punches added',
+    'check-ins added',
     'leave requests added',
     'corrections added',
   ],
@@ -1250,6 +1254,7 @@ export const timeChapter: Chapter = {
     await saveDemoCodes(ctx, tally);
     const holidays = await fixedHolidays(ctx);
     const places = await logins(ctx);
+    const away = await awayOn(ctx);
     let closingWaits = false;
     let accruedOnce = false;
     for (const month of line.months) {
@@ -1295,6 +1300,11 @@ export const timeChapter: Chapter = {
             'absent',
           );
       }
+      // The person who stops coming (the absence chapter): no punch from then on.
+      const gone = team.find((t) => t.fullName === STOPPED_COMING);
+      if (gone)
+        for (const date of days)
+          if (away(date)) special.days.set(`${gone.personId}:${date}`, 'absent');
       for (const planned of LATE_CASES.filter((x) => x.month === index)) {
         const person = team.find((t) => t.fullName === planned.name);
         if (!person) continue;
@@ -1322,10 +1332,39 @@ export const timeChapter: Chapter = {
         const sunday = eachDay(`${month}-01`, `${month}-07`).find((d) => weekday(d) === 0);
         if (sameer && sunday) special.days.set(`${sameer}:${sunday}`, 'sunday');
       }
+      // The latest working day both are at work shows where attendance happened, once.
+      const [duty, outside] = FIELD_PEOPLE.map((name) => team.find((t) => t.fullName === name));
+      let told: string | undefined;
+      if (isCurrent && duty && outside && !(await fieldDayTold(ctx))) {
+        const punched = await punchedDays(ctx, [duty.personId, outside.personId], from);
+        told = [...days]
+          .reverse()
+          .find(
+            (d) =>
+              isWorkingDay(d, holidays) &&
+              [duty, outside].every(
+                (p) =>
+                  d >= p.startDate &&
+                  (!p.endDate || d <= p.endDate) &&
+                  !punched.has(`${p.personId}:${d}`) &&
+                  !taken.has(`${p.personId}:${d}`) &&
+                  !special.days.has(`${p.personId}:${d}`),
+              ),
+          );
+        if (told)
+          for (const person of [duty, outside])
+            special.days.set(`${person.personId}:${told}`, 'told');
+      }
       ctx.clock.pin(ctx.clock.now);
       await tally.timed('punches', () =>
         punchDays(ctx, tally, team, days, holidays, taken, special),
       );
+      if (told) {
+        const date = told;
+        await tally.timed('punches', () =>
+          tellFieldDay(ctx, tally, date, { duty: duty!.personId, outside: outside!.personId }),
+        );
+      }
       const computedAt =
         isCurrent || to >= ctx.today ? ctx.clock.now : ctx.clock.at(addDays(to, 1), '06:00');
       ctx.clock.pin(computedAt);

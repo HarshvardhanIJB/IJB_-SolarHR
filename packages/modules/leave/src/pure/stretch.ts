@@ -179,3 +179,26 @@ export function bridgeStands(
   if (!partner || !['pending', 'sent_back', 'approved'].includes(partner.status)) return false;
   return partner.effectiveTo === null || date <= partner.effectiveTo;
 }
+
+/**
+ * The days of an approved request that still count as leave: up to where it was cut short, and each
+ * day off the sandwich rule added while the neighbour it was counted for still stands. Such a day can
+ * lie before the request's first day or after its last. Every reader of leave taken asks here, so
+ * that they agree.
+ */
+export function daysStillTaken<
+  D extends { date: string; milliDays: number; bridge?: string | undefined },
+>(
+  request: { status: string; toDate: string; effectiveTo: string | null; breakdown: readonly D[] },
+  partnerOf: (id: string) => { status: string; effectiveTo: string | null } | undefined,
+): D[] {
+  if (request.status === 'cancelled') return [];
+  const end = request.effectiveTo ?? request.toDate;
+  return request.breakdown.filter((d) => {
+    if (d.milliDays <= 0) return false;
+    if (!d.bridge) return d.date <= end;
+    return (
+      bridgeStands(d.date, partnerOf(d.bridge)) && (request.effectiveTo === null || d.date <= end)
+    );
+  });
+}

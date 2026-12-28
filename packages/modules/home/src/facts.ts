@@ -1,7 +1,14 @@
 import type { ScopedSession } from '@solarhr/core';
-import { dayDetail, listHolidayWorkClaims, listRegularisations } from '@solarhr/module-attendance';
+import {
+  dayDetail,
+  dutyRequestFacts,
+  listHolidayWorkClaims,
+  listRegularisations,
+  type DutyRequestFacts,
+} from '@solarhr/module-attendance';
 import { balancesFor, listAdjustments, listLeaveRequests } from '@solarhr/module-leave';
 import { listChangeRequests } from '@solarhr/module-org';
+import { overtimeClassFacts, type OvertimeClassFacts } from '@solarhr/module-people';
 import { addDays, settle } from './context';
 
 /*
@@ -54,6 +61,8 @@ export type RequestFacts =
       workedMinutes: number;
       outcome: string;
     }
+  | ({ kind: 'attendance_duty_request' } & DutyRequestFacts)
+  | ({ kind: 'people_overtime_class' } & OvertimeClassFacts)
   | {
       kind: 'org_position_change';
       changeKind: string;
@@ -80,6 +89,8 @@ export const FACT_TYPES: readonly string[] = [
   'leave.adjustment',
   'attendance.regularisation',
   'attendance.holiday_work',
+  'attendance.duty_request',
+  'people.overtime_class',
   'org.position_change',
 ];
 
@@ -169,6 +180,14 @@ async function factsOf(
         workedMinutes: row.workedMinutes,
         outcome: row.outcome,
       };
+    }
+    case 'attendance.duty_request': {
+      const found = await dutyRequestFacts(s, entityId);
+      return found ? { kind: 'attendance_duty_request', ...found } : null;
+    }
+    case 'people.overtime_class': {
+      const found = await overtimeClassFacts(s, entityId);
+      return found ? { kind: 'people_overtime_class', ...found } : null;
     }
     case 'org.position_change': {
       const row = (await listChangeRequests(s)).find((r) => r.id === entityId);

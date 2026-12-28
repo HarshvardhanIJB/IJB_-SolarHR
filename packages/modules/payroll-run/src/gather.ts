@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gte, inArray, ne, sql } from '@solarhr/db/orm';
 import {
+  exitCases,
   legalEntities,
   payrollPayGroups,
   payrollRunPeople,
@@ -13,6 +14,7 @@ import {
   type EmploymentFacts,
   type PayrollInputParts,
 } from '@solarhr/module-compensation';
+import { lossOfPay } from '@solarhr/module-leave';
 import { joiningTaxDeclaration } from '@solarhr/module-onboarding';
 import {
   payableDays,
@@ -53,6 +55,7 @@ import {
   type TimeFacts,
 } from './pure';
 import { settingsOn } from './groups';
+import type { EntityOpeningMonth } from './opening-facts';
 import {
   listPayrollInputSources,
   type PayrollInputItem,
@@ -72,6 +75,7 @@ export type RunPersonRow = typeof payrollRunPeople.$inferSelect;
 export const READ_GRANTS = {
   comp: ['compensation.payroll_input.read'],
   period: ['period.period.read', 'period.snapshot.read'],
+  lop: ['leave.export.read'],
   tax: ['onboarding.case.read', 'sensitive.salary.reveal'],
 } as const;
 
@@ -99,6 +103,8 @@ export interface RowExtras {
     reversals: { payPeriodFrom: string; milli: number }[];
   };
   notes: string[];
+  /** The input counted months paid outside this product (a payslip says so). */
+  broughtIn?: boolean;
 }
 
 export interface Member {
@@ -128,6 +134,43 @@ function inGroup(
     (!narrowing.gradeCodes?.length || narrowing.gradeCodes.includes(f.gradeCode)) &&
     (!narrowing.departmentIds?.length || narrowing.departmentIds.includes(f.departmentId))
   );
+}
+
+/** The pay group of the entity that would pay the person for the period, or null. */
+export async function payGroupOfPerson(
+  s: ScopedSession,
+  input: {
+    personId: string;
+    /** The live employment row, where only that job's pay group is wanted. */
+    employmentId?: string | undefined;
+    legalEntityId: string;
+    periodFrom: string;
+    periodTo: string;
+  },
+): Promise<string | null> {
+  const groups = await s.tx
+    .select({ id: payrollPayGroups.id })
+    .from(payrollPayGroups)
+    .where(
+      and(
+        eq(payrollPayGroups.orgId, s.actor.orgId),
+        eq(payrollPayGroups.legalEntityId, input.legalEntityId),
+      ),
+    )
+    .orderBy(asc(payrollPayGroups.id));
+  const facts = await employmentFactsList(
+    delegated(s, READ_GRANTS.comp),
+    input.periodTo,
+    'compensation.payroll_input.read',
+    input.employmentId
+      ? sql`e.person_id = ${input.personId}::uuid and e.id = ${input.employmentId}::uuid`
+      : sql`e.person_id = ${input.personId}::uuid`,
+  );
+  for (const group of groups) {
+    const narrowing = (await settingsOn(s, group.id, input.periodTo))?.narrowing ?? {};
+    if (facts.some((f) => inGroup(f, input, narrowing))) return group.id;
+  }
+  return null;
 }
 
 /** The people a pay group pays for a period: employed any day of it, in the group's entity, within its narrowing. */
@@ -264,6 +307,113 @@ export interface RunEnv {
   attendance: AttendanceEnv;
 }
 
+/**
+ * For a person whose services ended through an absence case: a month closed before that was recorded
+ * still counts them as employed to its end, with loss of pay for the days after their last day.
+ * Proration to the last working day already leaves those days out, so their loss of pay is taken out
+ * here: counted twice it would wipe out the days worked. Only exits an absence case raised: the same
+ * holds for any exit recorded late, but changing what those are paid waits for the owner.
+ */
+async function clipAfterLeaving(
+  s: ScopedSession,
+  payable: PayableDaysResult,
+): Promise<PayableDaysResult> {
+  if (payable.people.length === 0) return payable;
+  const exits = await s.tx
+    .select({ personId: exitCases.personId, lastDay: exitCases.approvedLastDay })
+    .from(exitCases)
+    .where(
+      and(
+        eq(exitCases.orgId, s.actor.orgId),
+        eq(exitCases.noticeUnserved, true),
+        inArray(exitCases.stage, ['approved', 'left']),
+        inArray(
+          exitCases.personId,
+          payable.people.map((p) => p.personId),
+        ),
+      ),
+    );
+  const left = new Map<string, { from: string; to: string }>();
+  for (const p of payable.people) {
+    const exit = exits.find(
+      (e) =>
+        e.personId === p.personId &&
+        e.lastDay !== null &&
+        e.lastDay >= p.employedFrom &&
+        e.lastDay < p.employedTo,
+    );
+    if (exit) left.set(p.personId, { from: exit.lastDay!, to: p.employedTo });
+  }
+  if (left.size === 0) return payable;
+  const spans = [...left.values()];
+  const register = await lossOfPay(delegated(s, READ_GRANTS.lop), {
+    from: spans.map((x) => x.from).sort()[0]!,
+    to: spans
+      .map((x) => x.to)
+      .sort()
+      .at(-1)!,
+    personIds: [...left.keys()],
+  });
+  const after = (personId: string, date: string) => {
+    const span = left.get(personId);
+    return !!span && date > span.from && date <= span.to;
+  };
+  const clip = new Map<string, number>();
+  const add = (personId: string, milli: number) =>
+    clip.set(personId, (clip.get(personId) ?? 0) + milli);
+  for (const d of register.days) if (after(d.personId, d.workDate)) add(d.personId, d.milliDays);
+  for (const r of register.reversalsOfDays)
+    if (after(r.personId, r.originalWorkDate)) add(r.personId, -r.milliDays);
+  return {
+    ...payable,
+    people: payable.people.map((p) => {
+      const milli = Math.min(Math.max(0, clip.get(p.personId) ?? 0), p.milli.lop);
+      return milli === 0
+        ? p
+        : {
+            ...p,
+            milli: {
+              ...p.milli,
+              lop: p.milli.lop - milli,
+              workingDaysEmployed: Math.max(0, p.milli.workingDaysEmployed - milli),
+              paidDays: p.milli.paidDays + milli,
+            },
+          };
+    }),
+  };
+}
+
+/** `esi.contribution_period` for a pay date ("1" or "2"), when it can be read. */
+export function esiPeriodOf(book: RuleBook, date: string): string | null {
+  try {
+    const resolution = book.resolve('esi', { date, scope: { country: COUNTRY } });
+    const spec = book.pack('esi').fields.find((f) => f.name === 'contribution_period');
+    if (spec?.kind !== 'formula') return null;
+    const compiled = compileFormula(
+      resolution.formula('contribution_period').source,
+      book.formulaEnv(spec.variables),
+      { result: spec.result },
+    );
+    const out = evaluateFormula(compiled, {
+      date,
+      variables: { pay_date: date },
+      rules: book.session().rules({ date, scope: { country: COUNTRY } }),
+    });
+    return out.value.t === 'number' ? toDecimal(out.value.v, 4).text : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Opening months as the input assembly takes them: each with its contribution period. */
+export function openingArgs(env: RunEnv, months: readonly EntityOpeningMonth[]) {
+  return months.map((m) => ({
+    ...m,
+    // The period of the month itself (its last day), as a run of that month would have read it.
+    esiPeriod: esiPeriodOf(env.book, payPeriodOf(m.month).to),
+  }));
+}
+
 /** Reads the facts every person of the run shares: rules, policy, tax year, the attendance period and its snapshot. */
 export async function loadEnv(
   s: ScopedSession,
@@ -288,28 +438,7 @@ export async function loadEnv(
     if (!(error instanceof RulesError && (error.code === 'NO_RULE' || error.code === 'NO_REGIME')))
       throw error;
   }
-  let esiPeriodNumber: string | null = null;
-  try {
-    const resolution = book.resolve('esi', { date: run.payDate, scope: { country: COUNTRY } });
-    const spec = book.pack('esi').fields.find((f) => f.name === 'contribution_period');
-    if (spec?.kind === 'formula') {
-      const compiled = compileFormula(
-        resolution.formula('contribution_period').source,
-        book.formulaEnv(spec.variables),
-        {
-          result: spec.result,
-        },
-      );
-      const out = evaluateFormula(compiled, {
-        date: run.payDate,
-        variables: { pay_date: run.payDate },
-        rules: book.session().rules({ date: run.payDate, scope: { country: COUNTRY } }),
-      });
-      if (out.value.t === 'number') esiPeriodNumber = toDecimal(out.value.v, 4).text;
-    }
-  } catch {
-    esiPeriodNumber = null;
-  }
+  const esiPeriodNumber = esiPeriodOf(book, run.payDate);
 
   const version = await settingsOn(s, run.payGroupId, run.periodTo);
   const rule = (version?.attendanceRule ?? 'period_ending_in_month') as AttendanceRule;
@@ -333,7 +462,7 @@ export async function loadEnv(
   }
   let payable: PayableDaysResult | null = null;
   if (options.withSnapshot && period && period.status === 'closed') {
-    payable = await payableDays(d, { periodId: period.id });
+    payable = await clipAfterLeaving(s, await payableDays(d, { periodId: period.id }));
   }
   const cache = new Map<string, string | null>();
   return {
@@ -450,6 +579,13 @@ export async function taxFactsOf(
     /** Replaces the registered source (a preview of a draft declaration). */
     declaredBy?: DeclarationReader | undefined;
     ifWithheld?: 'fail' | 'default';
+    /**
+     * The regime applied in the months paid before this product (opening figures): what applies
+     * where the person has chosen nothing.
+     */
+    openingRegime?: 'new' | 'old' | undefined;
+    /** Nothing read here is shown to anyone (see `DeclarationQuery.unseen`). */
+    unseen?: boolean | undefined;
   } = {},
 ): Promise<TaxFacts & { withheld?: true }> {
   const person = {
@@ -466,6 +602,7 @@ export async function taxFactsOf(
           taxYear: { start: env.taxYear.start, end: env.taxYear.end, label: env.taxYear.label },
           payDate: run.payDate,
           ...(policyMonth !== undefined ? { policyProofsFromMonth: policyMonth } : {}),
+          ...(options.unseen ? { unseen: true } : {}),
         })
       : null;
   if (yearly === 'withheld') {
@@ -473,7 +610,7 @@ export async function taxFactsOf(
       throw new ConflictError('errors.payrollRun.declarationWithheld');
     return {
       ...person,
-      regime: env.defaultRegime,
+      regime: options.openingRegime ?? env.defaultRegime,
       claims: {},
       previousEmployers: [],
       withheld: true,
@@ -482,13 +619,14 @@ export async function taxFactsOf(
   if (yearly)
     return {
       ...person,
-      regime: yearly.regime ?? env.defaultRegime,
+      regime: yearly.regime ?? options.openingRegime ?? env.defaultRegime,
       claims: Object.fromEntries(Object.entries(yearly.claims).map(([k, v]) => [k, v.declared])),
       previousEmployers: yearly.previousEmployers,
       declared: yearly,
     };
   const read = await joiningTaxDeclaration(delegated(s, READ_GRANTS.tax), member.personId, {
     reason: 'Tax set-up for a payroll run',
+    ...(options.unseen ? { unseen: true } : {}),
   });
   const declaration = read && declaredForYear(read.taxYear, env.taxYear) ? read : null;
   return {
@@ -496,7 +634,7 @@ export async function taxFactsOf(
     regime:
       declaration?.regime === 'old' || declaration?.regime === 'new'
         ? declaration.regime
-        : env.defaultRegime,
+        : (options.openingRegime ?? env.defaultRegime),
     claims: declaration ? { ...declaration.heads } : {},
     previousEmployers: declaration?.previousEmployer
       ? [
@@ -824,6 +962,7 @@ export async function loadEarlier(
     list.push({
       rowId: row.id,
       runId: r.id,
+      legalEntityId: r.legalEntityId,
       kind: r.kind as EarlierRow['kind'],
       mode: row.mode as EarlierRow['mode'],
       lockedAt: r.lockedAt?.toISOString() ?? '',
@@ -886,6 +1025,7 @@ export async function loadEarlierByIds(
     out.set(row.id, {
       rowId: row.id,
       runId: run.id,
+      legalEntityId: run.legalEntityId,
       kind: run.kind as EarlierRow['kind'],
       mode: row.mode as EarlierRow['mode'],
       lockedAt: run.lockedAt?.toISOString() ?? '',

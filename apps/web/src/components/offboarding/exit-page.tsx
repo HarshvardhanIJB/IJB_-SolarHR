@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   CardHeader,
+  Checkbox,
   Field,
   Input,
   Page,
@@ -15,6 +16,7 @@ import {
   Textarea,
   Timeline,
   toast,
+  formatMoney,
 } from '@solarhr/ui';
 import type { ClearanceExitView, ExitView } from '@solarhr/module-offboarding';
 import type { Release } from '@solarhr/module-offboarding/pure';
@@ -24,10 +26,12 @@ import { useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
+import { SHORT_REASON_MIN } from '../org/reason-dialog';
 import { SignBox } from '../joining/sign-box';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { openLink, Row, useNs } from '../records/shared';
 import { InterviewForm } from './interview-form';
+import { EnquiryFacts } from './enquiry-facts';
 import { ReleaseField } from './release-field';
 import {
   blockText,
@@ -90,6 +94,7 @@ export function ExitPage({ caseId }: { caseId: string }) {
         {v.onlyAdministrator && <AccessProblem problem="blocks_approval" />}
         {v.setAside && <SetAside view={v} />}
         {v.heldBy.length > 0 && <Held view={v} />}
+        {v.absence && <AbsenceFacts view={v} absence={v.absence} />}
         {v.can.decide && <Decide view={v} />}
         {v.can.close && <CloseSentBack view={v} />}
         <Notice view={v} />
@@ -142,7 +147,6 @@ function ClearanceCase({ view, failed }: { view: ClearanceExitView; failed: Reac
                   {item.canSignOff && item.status !== 'cleared' && (
                     <Button
                       size="sm"
-                      variant="primary"
                       loading={signOff.isPending && signOff.variables?.itemId === item.id}
                       onClick={() =>
                         signOff.mutate(
@@ -180,7 +184,7 @@ function ClearanceCase({ view, failed }: { view: ClearanceExitView; failed: Reac
         title={tc('notClearTitle')}
         label={tc('note')}
         confirm={tc('notClear')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={signOff.isPending}
         onConfirm={(note) =>
           refusing &&
@@ -308,7 +312,7 @@ function SetAside({ view }: { view: View }) {
         description={t('withdrawBody')}
         label={t('reason')}
         confirm={t('withdraw')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={withdraw.isPending}
         onConfirm={(reason) =>
           withdraw.mutate(
@@ -347,7 +351,7 @@ function ResumeDialog({ view, onClose }: { view: View; onClose: () => void }) {
       description={t('resumeBody')}
       label={t('reason')}
       confirm={t('resume')}
-      minLength={3}
+      minLength={SHORT_REASON_MIN}
       loading={resume.isPending}
       extra={
         <>
@@ -440,7 +444,7 @@ function CloseSentBack({ view }: { view: View }) {
         description={t('body')}
         label={t('reason')}
         confirm={t('action')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={close.isPending}
         onConfirm={(reason) =>
           close.mutate(
@@ -470,17 +474,25 @@ function Decide({ view }: { view: View }) {
   const [releaseReason, setReleaseReason] = useState(view.release?.reason ?? '');
   const [comment, setComment] = useState('');
   const short = view.notice.requiredDays > 0 && lastDay < view.notice.ends;
+  // Counted by attendance, notice can be short whatever the dates say: waiving is offered for it.
+  const counted = !!view.absence?.attended;
+  const [waive, setWaive] = useState(false);
+  const waiving = counted && waive;
   const run = (action: 'approve' | 'reject' | 'send_back') =>
     decide.mutate(
       {
         caseId: view.id,
         action,
         comment: comment.trim() || null,
+        // The count of notice served shown above is what is being approved.
+        ...(action === 'approve' && view.absence?.attended
+          ? { noticeServedSeen: view.absence.attended.served }
+          : {}),
         ...(action === 'approve' && view.can.setLastDay
           ? {
               lastDay,
-              release: short ? release : 'none',
-              releaseReason: short && release !== 'none' ? releaseReason : null,
+              release: waiving ? 'waiver' : short ? release : 'none',
+              releaseReason: waiving || (short && release !== 'none') ? releaseReason : null,
             }
           : {}),
       },
@@ -506,7 +518,26 @@ function Decide({ view }: { view: View }) {
                 testId="approve-last-day"
               />
             </Field>
-            {short && (
+            {counted && (
+              <>
+                <Checkbox
+                  label={t('waiveCounted')}
+                  description={t('waiveCountedHint')}
+                  checked={waive}
+                  onCheckedChange={(v) => setWaive(v === true)}
+                />
+                {waive && (
+                  <Field label={t('releaseReason')}>
+                    <Input
+                      value={releaseReason}
+                      onChange={(e) => setReleaseReason(e.target.value)}
+                      maxLength={300}
+                    />
+                  </Field>
+                )}
+              </>
+            )}
+            {short && !waiving && (
               <>
                 <ReleaseField
                   reason={view.reason!}
@@ -538,13 +569,14 @@ function Decide({ view }: { view: View }) {
             loading={decide.isPending && decide.variables?.action === 'approve'}
             disabled={
               view.can.setLastDay &&
-              short &&
-              (release === 'none' || releaseReason.trim().length < 3)
+              (waiving
+                ? releaseReason.trim().length < 3
+                : short && (release === 'none' || releaseReason.trim().length < 3))
             }
             onClick={() => run('approve')}
             data-testid="approve-exit"
           >
-            {view.can.setLastDay ? t('approve') : t('accept')}
+            {view.can.setLastDay || view.absence?.unserved ? t('approve') : t('accept')}
           </Button>
           <Button
             disabled={!comment.trim()}
@@ -555,12 +587,101 @@ function Decide({ view }: { view: View }) {
           </Button>
           <Button
             variant="destructive"
+            disabled={!comment.trim()}
             loading={decide.isPending && decide.variables?.action === 'reject'}
             onClick={() => run('reject')}
           >
             {t('reject')}
           </Button>
         </div>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * What the approver reads before deciding an exit that came from an absence: notice is as the
+ * company's absence policy has it, with no release to give here.
+ */
+function AbsenceFacts({ view, absence }: { view: View; absence: NonNullable<View['absence']> }) {
+  const t = useNs('offboarding.exitAbsence');
+  const tr = useNs('offboarding.absenceReplies');
+  const unserved = absence.unserved;
+  return (
+    <Card data-testid="exit-absence">
+      <CardHeader
+        title={t('title')}
+        subtitle={t('subtitle', { date: day(absence.lastAttendedOn) })}
+      />
+      <div className="flex flex-col gap-3">
+        {absence.lastDayReason && (
+          <p className="text-body">{t('lastDayWhy', { reason: absence.lastDayReason })}</p>
+        )}
+        {unserved && (
+          <p className="text-body" data-testid="notice-treatment">
+            {!unserved.recover
+              ? t('notRecovered', { days: unserved.days })
+              : unserved.amountHidden
+                ? t('recoveredHidden', { days: unserved.days })
+                : unserved.amount === null
+                  ? t('recoveredUnknown', { days: unserved.days })
+                  : t('recovered', {
+                      days: unserved.days,
+                      amount: formatMoney(BigInt(unserved.amount)),
+                    })}
+          </p>
+        )}
+        {unserved?.gratuityForfeited && <p className="text-body">{t('gratuityForfeited')}</p>}
+        {absence.attended && (
+          <p className="text-body">
+            {t('attended', {
+              served: absence.attended.served,
+              absent: absence.attended.absent,
+              toCome: absence.attended.toCome,
+            })}
+          </p>
+        )}
+        {absence.attended && absence.attended.unknown.length > 0 && (
+          <Banner
+            tone="warning"
+            title={t('unknownDays', {
+              days: absence.attended.unknown.map((d) => day(d)).join(', '),
+            })}
+          />
+        )}
+        {absence.approvedServed !== null && (
+          <p className="text-body">{t('approvedServed', { served: absence.approvedServed })}</p>
+        )}
+        {absence.enquiry && (
+          <div data-testid="exit-enquiry">
+            <p className="text-headline">{t('enquiry')}</p>
+            <EnquiryFacts record={absence.enquiry} />
+          </div>
+        )}
+        <div>
+          <p className="text-headline">{t('replies')}</p>
+          {absence.replies.length === 0 ? (
+            <p className="text-callout text-text-2">{tr('none')}</p>
+          ) : (
+            <ul>
+              {absence.replies.map((r, i) => (
+                <Row key={i} testId="exit-reply">
+                  <p className="text-callout text-text-2">
+                    {tr(`way.${r.way}`, { date: day(r.receivedOn) })}
+                    {r.cited ? ` · ${t('cited')}` : ''}
+                  </p>
+                  <p className="text-body whitespace-pre-wrap">{r.text}</p>
+                </Row>
+              ))}
+            </ul>
+          )}
+        </div>
+        <Link
+          href={`/staff/people/exits/absence/${absence.caseId}`}
+          className="text-callout underline"
+        >
+          {t('openCase', { name: view.person.name })}
+        </Link>
       </div>
     </Card>
   );
@@ -604,6 +725,9 @@ function Notice({ view }: { view: View }) {
         />
         {n.requiredDays > 0 && (
           <Fact label={t('shortfall')} value={t('days', { count: n.shortfallDays })} />
+        )}
+        {n.unknownDays > 0 && (
+          <Fact label={t('unknown')} value={t('days', { count: n.unknownDays })} />
         )}
         {view.release && (
           <Fact
@@ -660,7 +784,7 @@ function Proposal({ view }: { view: View }) {
         title={t('dismissTitle')}
         label={t('reason')}
         confirm={t('dismiss')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={dismiss.isPending}
         onConfirm={(reason) =>
           dismiss.mutate(
@@ -799,7 +923,6 @@ function Clearance({ view }: { view: View }) {
                 {item.canSignOff && item.status !== 'cleared' && (
                   <Button
                     size="sm"
-                    variant="primary"
                     loading={signOff.isPending && signOff.variables?.itemId === item.id}
                     onClick={() =>
                       signOff.mutate(
@@ -846,7 +969,7 @@ function Clearance({ view }: { view: View }) {
         title={t('notClearTitle')}
         label={t('note')}
         confirm={t('notClear')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={signOff.isPending}
         onConfirm={(note) =>
           refusing &&
@@ -892,11 +1015,13 @@ function Letters({ view }: { view: View }) {
   const link = trpc.offboarding.letters.link.useMutation();
   const [signer, setSigner] = useState('');
   const [signing, setSigning] = useState<string | null>(null);
+  // Two letters after abandonment are not the relieving pair the card otherwise describes.
+  const abandoned = l.offered.includes('termination');
   const missing = l.offered.filter((k) => !l.list.some((x) => x.kind === k));
   const blocked = missing.map((k) => l.blocks[k]).find(Boolean) ?? null;
   return (
     <Card data-testid="letters">
-      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      <CardHeader title={t('title')} subtitle={t(abandoned ? 'subtitleAbandoned' : 'subtitle')} />
       {l.list.length > 0 && (
         <ul>
           {l.list.map((letter) => (
@@ -920,7 +1045,7 @@ function Letters({ view }: { view: View }) {
                     </Button>
                   )}
                   {letter.canSign && (
-                    <Button size="sm" variant="primary" onClick={() => setSigning(letter.id)}>
+                    <Button size="sm" onClick={() => setSigning(letter.id)}>
                       {t('sign')}
                     </Button>
                   )}
@@ -1190,7 +1315,6 @@ function Change({ view }: { view: View }) {
               </Field>
               <div>
                 <Button
-                  variant="primary"
                   disabled={reason.trim().length < 3}
                   loading={request.isPending}
                   onClick={() =>

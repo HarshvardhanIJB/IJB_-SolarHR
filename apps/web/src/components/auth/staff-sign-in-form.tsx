@@ -11,6 +11,7 @@ import { authErrorKey, type AuthErrorKey } from '../../lib/auth-errors';
 import { AuthError } from './auth-error';
 import { AuthFrame } from './auth-frame';
 import { PasswordField } from './password-field';
+import { useFinePointerFocus } from './use-fine-pointer-focus';
 
 /** Staff sign-in: work email + password. A second step follows when two-step verification is on. */
 export function StaffSignInForm({ next }: { next: string | null }) {
@@ -23,6 +24,8 @@ export function StaffSignInForm({ next }: { next: string | null }) {
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({});
   const [serverError, setServerError] = useState<AuthErrorKey | null>(null);
   const [pending, setPending] = useState(false);
+
+  useFinePointerFocus(emailRef);
 
   const nextQuery = next ? `?next=${encodeURIComponent(next)}` : '';
 
@@ -70,7 +73,7 @@ export function StaffSignInForm({ next }: { next: string | null }) {
             <Link href="/staff/reset-password">{t('forgot')}</Link>
           </Button>
           <Button asChild variant="link" size="sm" className="self-start">
-            <Link href={`/candidate/sign-in`}>{t('candidateLink')}</Link>
+            <Link href="/candidate/sign-in">{t('candidateLink')}</Link>
           </Button>
         </>
       }
@@ -84,7 +87,6 @@ export function StaffSignInForm({ next }: { next: string | null }) {
             type="email"
             inputMode="email"
             autoComplete="username"
-            autoFocus
             placeholder={t('emailPlaceholder')}
             value={email}
             onChange={(event) => setEmail(event.target.value)}

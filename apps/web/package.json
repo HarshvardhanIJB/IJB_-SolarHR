@@ -39,6 +39,7 @@
     "@solarhr/module-offboarding": "workspace:*",
     "@solarhr/module-offers": "workspace:*",
     "@solarhr/module-onboarding": "workspace:*",
+    "@solarhr/module-opening-pay": "workspace:*",
     "@solarhr/module-org": "workspace:*",
     "@solarhr/module-payroll-outputs": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",
@@ -70,7 +71,8 @@
     "react-dom": "19.3.1",
     "uqr": "0.1.3",
     "zod": "4.6.7",
-    "@solarhr/module-reports": "workspace:*"
+    "@solarhr/module-reports": "workspace:*",
+    "@solarhr/module-vault": "workspace:*"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",

@@ -77,5 +77,6 @@ export { setOffboardingClockOverride } from './clock';
 export { registerOffboardingModule };
 
 export { openExitAssetClearance } from './asset-clearance';
+export * from './absence';
 
 registerOffboardingModule();

@@ -56,6 +56,8 @@ export {
   computePeriodOvertime,
   listOvertime,
   overtimeStatus,
+  overtimeUncounted,
+  myOvertimeMinimum,
   type OvertimeRow,
   type OvertimeRunSummary,
   type OvertimeStatus,
@@ -113,3 +115,4 @@ export { registerPeriodCloseModule };
 export { actorPerson, today as periodCloseToday, trustedSession } from './context';
 
 registerPeriodCloseModule();
+export { unapprovedWork, type UnapprovedWork, type UnapprovedWorkList } from './unapproved';

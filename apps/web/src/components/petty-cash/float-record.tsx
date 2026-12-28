@@ -279,7 +279,7 @@ function Waiting({
             <span className="flex flex-wrap items-center gap-2">
               <StatusBadge status={change.status} />
               {change.status === 'approved' && data.canRecord ? (
-                <Button variant="primary" loading={busy} onClick={() => onReceiveCash(change.id)}>
+                <Button loading={busy} onClick={() => onReceiveCash(change.id)}>
                   {t('receive')}
                 </Button>
               ) : (
@@ -326,11 +326,7 @@ function Waiting({
             <span className="flex flex-wrap items-center gap-2">
               <StatusBadge status={rep.status} />
               {rep.status === 'approved' && data.canRecord && (
-                <Button
-                  variant="primary"
-                  loading={busy}
-                  onClick={() => onReceiveReplenishment(rep.id)}
-                >
+                <Button loading={busy} onClick={() => onReceiveReplenishment(rep.id)}>
                   {t('receive')}
                 </Button>
               )}

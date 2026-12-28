@@ -100,7 +100,7 @@ function PeerCard({ request, startOpen }: { request: PeerRequest; startOpen: boo
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-14 w-full items-start justify-between gap-3 rounded-card p-5 text-left outline-none focus-visible:outline-2 focus-visible:outline-accent"
+        className="flex min-h-14 w-full items-start justify-between gap-3 rounded-card p-5 text-left outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
         data-testid="peer-toggle"
       >
         <span className="min-w-0">

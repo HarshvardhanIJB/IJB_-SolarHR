@@ -175,7 +175,7 @@ function Steps({
   if (steps.length === 0) return null;
   return (
     <details className="rounded-control bg-surface-2 px-3 py-2 text-callout">
-      <summary className="cursor-pointer outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+      <summary className="cursor-pointer outline-none focus-visible:ring-3 focus-visible:ring-accent">
         {t('steps', { count: steps.length })}
       </summary>
       <ol className="mt-2 flex flex-col gap-1 font-mono text-caption">

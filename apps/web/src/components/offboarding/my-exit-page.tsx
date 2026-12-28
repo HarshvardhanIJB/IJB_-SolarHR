@@ -21,8 +21,10 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ReasonDialog } from '../joining/reason-dialog';
+import { SHORT_REASON_MIN } from '../org/reason-dialog';
 import { openLink, Row, useNs } from '../records/shared';
 import { InterviewForm } from './interview-form';
+import { MyNotices } from './my-notices';
 import { blockText, day, ExitDate, itemTone, stageTone, useExitError, useExitFail } from './shared';
 
 /**
@@ -62,6 +64,7 @@ export function MyExitPage() {
         }
       />
       <div className="flex flex-col gap-6">
+        <MyNotices />
         {data.exit ? (
           <Exit data={data} />
         ) : data.canResign && data.noticeDays !== null ? (
@@ -350,7 +353,7 @@ function Exit({ data }: { data: Data }) {
         description={t('askHint')}
         label={t('reason')}
         confirm={t('ask')}
-        minLength={3}
+        minLength={SHORT_REASON_MIN}
         loading={change.isPending}
         extra={
           asking === 'change_date' ? (

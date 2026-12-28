@@ -27,6 +27,35 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'attendance.me.consent': (c) =>
     c.attendance.me.consent({ text: 'I agree to the selfie notice shown to me.' }),
   'attendance.me.month': (c) => c.attendance.me.month({ month: '2026-11' }),
+  'attendance.me.acceptNotice': (c) =>
+    c.attendance.me.acceptNotice({
+      text: 'The notice as it was shown.',
+      retentionDays: 90,
+      version: 'v1',
+    }),
+  'attendance.me.checkIn': (c) =>
+    c.attendance.me.checkIn({ idempotencyKey: 'router-check-1', place: 'Router test' }),
+  'attendance.duty.sentBack': (c) => c.attendance.duty.sentBack(),
+  'attendance.duty.closeSentBack': (c) =>
+    c.attendance.duty.closeSentBack({ id: ID, reason: 'Router test reason' }),
+  'attendance.duty.mine': (c) => c.attendance.duty.mine(),
+  'attendance.duty.minimum': (c) => c.attendance.duty.minimum({ date: DAY }),
+  'attendance.duty.request': (c) =>
+    c.attendance.duty.request({
+      workDate: DAY,
+      kind: 'off_day',
+      plannedMinutes: 60,
+      reason: 'Router test request',
+    }),
+  'attendance.duty.unapproved': (c) => c.attendance.duty.unapproved({ from: DAY, to: DAY }),
+  'attendance.places.day': (c) => c.attendance.places.day({ personId: ID, date: DAY }),
+  'attendance.places.site': (c) => c.attendance.places.site({ siteId: ID, date: DAY }),
+  'attendance.places.photo': (c) => c.attendance.places.photo({ checkInId: ID }),
+  'attendance.places.sites': (c) => c.attendance.places.sites(),
+  'attendance.places.pending': (c) => c.attendance.places.pending(),
+  'attendance.places.retention': (c) => c.attendance.places.retention(),
+  'attendance.places.saveRetention': (c) =>
+    c.attendance.places.saveRetention({ retentionDays: 30 }),
   'attendance.day.get': (c) => c.attendance.day.get({ personId: ID, date: DAY }),
   'attendance.selfie.view': (c) => c.attendance.selfie.view({ punchId: ID }),
   'attendance.team.grid': (c) => c.attendance.team.grid({ from: DAY, to: '2026-11-19' }),
@@ -91,6 +120,16 @@ const employeeMay = new Set([
   'attendance.me.punch',
   'attendance.me.consent',
   'attendance.me.month',
+  'attendance.me.acceptNotice',
+  'attendance.me.checkIn',
+  // Their own requests, and in the list of unapproved work their own days.
+  'attendance.duty.mine',
+  'attendance.duty.minimum',
+  'attendance.duty.request',
+  'attendance.duty.unapproved',
+  // Their own day and photo only: the services refuse anyone else's.
+  'attendance.places.day',
+  'attendance.places.photo',
   'attendance.day.get',
   'attendance.regularisations.request',
   'attendance.regularisations.list',
@@ -170,9 +209,12 @@ describe.skipIf(!gate.available)('attendance router permissions (database)', () 
       'attendance.roster.assign',
       'attendance.roster.end',
       'attendance.boundaries.save',
+      'attendance.places.saveRetention',
       'attendance.claims.export',
       'attendance.recompute.run',
       'attendance.selfie.view',
+      'attendance.duty.sentBack',
+      'attendance.duty.closeSentBack',
     ]) {
       expect(await code(calls[path]!(manager)), path).toBe('FORBIDDEN');
     }
