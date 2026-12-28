@@ -58,6 +58,15 @@ import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { decideLateArrivals, LATE_CASES, LATE_NAMES } from './late';
+import {
+  claimsOfExtraWork,
+  ensureOvertimeSetup,
+  extraWork,
+  requestStates,
+  settleExtraWork,
+  takeCompOff,
+  verifyRegisters,
+} from './overtime';
 import { FIELD_PEOPLE, fieldDayTold, punchedDays, tellFieldDay } from './field-day';
 import { saveDemoCodes } from './muster';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
@@ -780,7 +789,7 @@ function hhmm(minutes: number): string {
 
 interface Special {
   /** person:date → what happens that day instead of an ordinary day. */
-  days: Map<string, 'absent' | 'in_only' | 'sunday' | 'late' | 'told'>;
+  days: Map<string, 'absent' | 'in_only' | 'sunday' | 'late' | 'told' | 'long' | 'duty'>;
 }
 
 async function punchDays(
@@ -832,7 +841,7 @@ async function punchDays(
       const what = special.days.get(key);
       // `told`: the day's punches are written with where they were made (field-day.ts).
       if (what === 'absent' || what === 'told' || leave.has(key)) continue;
-      if (!isWorkingDay(date, holidays) && what !== 'sunday') continue;
+      if (!isWorkingDay(date, holidays) && what !== 'sunday' && what !== 'duty') continue;
       // Picked by name, not by id: ids are new in every database, and the story is to be the same in all.
       const h = hashOf(`${person.fullName}:${date}`);
       // An ordinary day starts inside the shortest grace of any grade. Besides the planned cases, a
@@ -840,12 +849,21 @@ async function punchDays(
       const late =
         what === 'late' ||
         (!LATE_NAMES.has(person.fullName) && /-(06|20)$/.test(date) && h % 3 === 0);
-      const inAt = what === 'sunday' ? 600 : late ? 575 + (h % 20) : 535 + (h % 15);
+      // `duty` and `long`: the days of approved extra work (overtime.ts).
+      const inAt =
+        what === 'sunday' ? 600 : what === 'duty' ? 540 : late ? 575 + (h % 20) : 535 + (h % 15);
       // Now and then a long day (a deadline or a site visit running late): the overtime screens show it.
       const long = h % 9 === 0;
-      const outAt = what === 'sunday' ? 930 : long ? 1230 + (h % 30) : 1080 + (h % 45);
-      const kind =
+      const outAt =
         what === 'sunday'
+          ? 930
+          : what === 'duty'
+            ? 1050
+            : what === 'long' || long
+              ? 1230 + (h % 30)
+              : 1080 + (h % 45);
+      const kind =
+        what === 'sunday' || what === 'duty' || what === 'long'
           ? 'office'
           : !person.site && h % 23 === 0
             ? 'wfh'
@@ -1103,7 +1121,7 @@ async function settleWaiting(
     await ctx.approveAll(OVERTIME_ENTITY, row.id, ['manager', 'director', HR_CHECKER], at);
     tally.add('waiting items decided');
   }
-  return others;
+  return others + (await settleExtraWork(ctx, tally, { from, to }, at));
 }
 
 async function closePeriod(
@@ -1234,7 +1252,8 @@ async function closePeriod(
 
 export const timeChapter: Chapter = {
   key: 'time',
-  statementBudget: 24_710,
+  // To be set from GitHub's printed count: overtime classes, extra work and registers added.
+  statementBudget: 29_000,
   dependsOn: ['people', 'exits'],
   order: [
     'day codes saved',
@@ -1255,6 +1274,7 @@ export const timeChapter: Chapter = {
     const holidays = await fixedHolidays(ctx);
     const places = await logins(ctx);
     const away = await awayOn(ctx);
+    await tally.timed('overtime', () => ensureOvertimeSetup(ctx, tally, line, places));
     let closingWaits = false;
     let accruedOnce = false;
     for (const month of line.months) {
@@ -1279,6 +1299,10 @@ export const timeChapter: Chapter = {
         isCurrent ? p.month === 'current' && index === HISTORY_INDEX : p.month === index,
       );
       await leaveOfMonth(ctx, tally, leavePlans, month, holidays, places, accrueFirst);
+      if (index === 2) {
+        const on = workingOnOrAfter(dayInMonth(month, 12), holidays);
+        await takeCompOff(ctx, tally, places, { from, on });
+      }
       const taken = await leaveDays(ctx, from, to);
       const lastDay = isCurrent || to >= ctx.today ? ctx.clock.yesterday : to;
       if (lastDay < from) continue;
@@ -1355,6 +1379,19 @@ export const timeChapter: Chapter = {
           for (const person of [duty, outside])
             special.days.set(`${person.personId}:${told}`, 'told');
       }
+      // Extra work is asked and approved before its days are worked.
+      await tally.timed('overtime', () =>
+        extraWork(ctx, tally, {
+          index,
+          from,
+          to,
+          days,
+          working: (date) => isWorkingDay(date, holidays),
+          taken,
+          special: special.days,
+          places,
+        }),
+      );
       ctx.clock.pin(ctx.clock.now);
       await tally.timed('punches', () =>
         punchDays(ctx, tally, team, days, holidays, taken, special),
@@ -1378,6 +1415,16 @@ export const timeChapter: Chapter = {
           }),
         ),
       );
+      await tally.timed('overtime', () =>
+        claimsOfExtraWork(ctx, tally, places, { from, to }, computedAt),
+      );
+      if (isCurrent)
+        await tally.timed('overtime', () =>
+          requestStates(ctx, tally, places, {
+            from,
+            working: (date) => isWorkingDay(date, holidays),
+          }),
+        );
       await corrections(ctx, tally, correctionPlans, month, holidays, places);
       if (missed) {
         await part(tally, `the loss of pay of ${month}`, () =>
@@ -1438,6 +1485,7 @@ export const timeChapter: Chapter = {
             ),
           );
         }
+        await tally.timed('overtime', () => verifyRegisters(ctx, tally, line, to, at));
         // Hours are logged while the period's days are still open (WP-23).
         await tally.timed('timesheets', () => logWeeks(ctx, tally, { from, to }));
         for (const entity of line.entities) {

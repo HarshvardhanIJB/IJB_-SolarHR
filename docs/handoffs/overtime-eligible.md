@@ -56,8 +56,11 @@ The 144-hour proviso sits under the sub-rule for dock, mine and construction wor
 - The quarterly figure counts overtime worked plus what is approved ahead, each in full.
 - The register's amounts per day are the month's figures shared by hours.
 - A public holiday that falls on a weekly off counts as a holiday.
+- **For HR:** someone eligible whose grade gives comp off for a weekly off gets both the comp off and the statutory rest day. They are separate balances; say if one should stand for the other.
 - What was verified is kept on the verification itself; there is no separate table of entries.
 
-## Not done
+## The demo company
 
-The demo company: classes, requests in each state, the floor switched on with a paid example on both bases, rest days owed and overdue, a verified register, comp off history. The demo's holiday-work policy was not changed: it pays L7 to L9, which in the demo cast are the junior grades, while the part B brief says it pays the seniors.
+The pay floor is on, dated from the story's first month (the one raw insert; the set-up service dates a change from its approval). Eligible: the interviewer and IT support logins. Exempt: the office administrator and the payroll executive. Joiners default to exempt. Two Sundays' rest days are owed or overdue and one is given; a week past 48 hours and long weekdays are paid; comp off is earned, taken, lapsed and about to lapse; a request stands in each state; each closed month's register is verified. **Written, not run.** Without the story it is not known that every step is accepted.
+
+The demo's holiday-work policy was not changed: it pays L7 to L9, which in the demo cast are the junior grades, while the part B brief says it pays the seniors.
