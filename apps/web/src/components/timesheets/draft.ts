@@ -1,4 +1,4 @@
-import { formatHours, parseHours } from '@solarhr/module-timesheets/pure';
+import { formatHours, joinNotes, parseHours } from '@solarhr/module-timesheets/pure';
 import type { WeekView } from './hooks';
 
 /*
@@ -40,7 +40,7 @@ export function toDraft(week: WeekView): Draft {
     const had = line.cells[e.date];
     line.cells[e.date] = {
       text: formatHours(e.minutes + minutesOf(had)),
-      note: had?.note || (e.note ?? ''),
+      note: joinNotes(had?.note || null, e.note) ?? '',
     };
     lines.set(key, line);
   }

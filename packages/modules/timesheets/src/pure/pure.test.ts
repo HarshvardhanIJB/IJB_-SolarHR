@@ -339,6 +339,14 @@ describe('hours typed on a day that closed before they were sent', () => {
     expect(unsentHours(sent, sent, closed, kept)).toEqual(kept);
   });
 
+  it('keeps both notes where the two parts of a cell say different things', () => {
+    const [cell] = oneLineEach([
+      line('2026-08-27', 60, 'A', 'Survey'),
+      line('2026-08-27', 30, 'A', 'Extra hour on the roof'),
+    ]);
+    expect(cell).toMatchObject({ minutes: 90, note: 'Survey; Extra hour on the roof' });
+  });
+
   it('shows the two as one cell, and compares only what counts', () => {
     const both = [...sent, { ...line('2026-08-27', 30), leftOut: true }];
     expect(oneLineEach(both)).toEqual([line('2026-08-27', 90, 'A', 'Survey'), sent[1]]);

@@ -1,17 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { WeekView } from './hooks';
-import { toDraft, toInput } from './draft';
+import { toDraft } from './draft';
 
-describe('the week as the grid holds it', () => {
-  it('shows sent hours and hours never sent of one line in one cell, and sends them whole', () => {
-    const line = { date: '2026-08-27', projectCode: 'SITE-ALPHA', taskId: null, note: 'Survey' };
-    const week = {
+describe('the cell of sent hours and hours never sent', () => {
+  it('shows both notes, so saving it back keeps both', () => {
+    const entry = { date: '2026-08-27', projectCode: 'A', taskId: null };
+    const draft = toDraft({
       entries: [
-        { ...line, minutes: 60, leftOut: false },
-        { ...line, minutes: 30, note: null, leftOut: true },
+        { ...entry, minutes: 60, note: 'Survey' },
+        { ...entry, minutes: 30, note: 'Extra hour on the roof' },
       ],
       breaks: [],
-    } as unknown as WeekView;
-    expect(toInput(toDraft(week))?.entries).toEqual([{ ...line, minutes: 90 }]);
+    } as unknown as Parameters<typeof toDraft>[0]);
+    expect(draft.lines[0]!.cells['2026-08-27']).toEqual({
+      text: expect.any(String),
+      note: 'Survey; Extra hour on the roof',
+    });
   });
 });

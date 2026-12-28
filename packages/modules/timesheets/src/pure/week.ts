@@ -28,6 +28,10 @@ export interface WeekProblem {
 
 export const NOTE_MAX = 300;
 
+/** The notes of two parts shown as one line: both are kept where they differ. */
+export const joinNotes = (a: string | null, b: string | null): string | null =>
+  !a ? b : !b || a === b ? a : `${a}; ${b}`.slice(0, NOTE_MAX);
+
 export function validateWeek(input: {
   entries: readonly EntryInput[];
   breaks: readonly BreakInput[];
@@ -120,7 +124,7 @@ export function oneLineEach<T extends EntryInput>(entries: readonly T[]): T[] {
     const had = out.get(lineOf(e));
     out.set(
       lineOf(e),
-      had ? { ...had, minutes: had.minutes + e.minutes, note: had.note ?? e.note } : e,
+      had ? { ...had, minutes: had.minutes + e.minutes, note: joinNotes(had.note, e.note) } : e,
     );
   }
   return [...out.values()];
