@@ -8,11 +8,13 @@ import {
   addOneOffPeople,
   createRun,
   excludePerson,
+  listRunPeople,
   releasableHolds,
   requestHold,
   runPeopleLocked,
   selectRelease,
 } from '@solarhr/module-payroll-run';
+import { includeListed } from '@solarhr/module-payroll-run/testing';
 import { startClaimsStory, type Kit, type TeamKey } from './claims-kit';
 import { delegated } from './context';
 import {
@@ -232,6 +234,10 @@ describe.skipIf(!gate.available)('bonus claims (database)', { timeout: 180_000 }
       }),
     );
     runs.supp = supp.id;
+    // Dev, left out of January's run, is listed as left out; HR includes him.
+    const listed = await as(k.st, k.st.preparer, (s) => listRunPeople(s, { runId: supp.id }));
+    expect(listed.map((p) => [p.personId, p.state])).toEqual([[k.person('dev'), 'excluded']]);
+    await includeListed(k.t.client.db, k.st.preparer, supp.id, [k.person('dev')]);
     await as(k.st, k.st.preparer, (s) =>
       addOneOffPeople(s, { runId: supp.id, personIds: [k.person('bala'), k.person('lead')] }),
     );

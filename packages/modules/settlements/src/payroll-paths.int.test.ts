@@ -17,6 +17,7 @@ import {
   getPersonSheet,
   getVariance,
   liftHold,
+  listRunPeople,
   lockRun,
   markReviewed,
   queueCompute,
@@ -31,6 +32,7 @@ import {
   sendForVerification as sendRun,
   verifyRun,
 } from '@solarhr/module-payroll-run';
+import { includeListed } from '@solarhr/module-payroll-run/testing';
 import { periodsFor, preCloseChecks } from '@solarhr/module-period-close';
 import { ruleRepository } from '@solarhr/module-rules';
 import type { RuleVersion } from '@solarhr/rules';
@@ -295,6 +297,12 @@ describe.skipIf(!gate.available)(
         }),
       );
       ids.supp = supp.id;
+      // Both leavers are listed as left out; HR includes them to pay their final month.
+      const leavers = [st.team.fx.persons.chetan, st.team.fx.persons.bala];
+      const listed = await as(st, st.preparer, (s) => listRunPeople(s, { runId: supp.id }));
+      expect(listed.map((p) => p.personId).sort()).toEqual([...leavers].sort());
+      expect(listed.map((p) => p.state)).toEqual(['excluded', 'excluded']);
+      await includeListed(db(), st.preparer, supp.id, leavers);
       await approveThrough(supp.id);
       await lock(supp.id);
       await pay(supp.id, '2026-09-28', 'FNP-SEP-SUPP');
@@ -624,6 +632,10 @@ describe.skipIf(!gate.available)(
           payDate: '2027-01-28',
         }),
       );
+      // The person left out of January's run is listed as left out; HR includes them.
+      const listedA = await as(st, st.preparer, (s) => listRunPeople(s, { runId: suppA.id }));
+      expect(listedA.map((p) => [p.personId, p.state])).toEqual([[missedA, 'excluded']]);
+      await includeListed(db(), st.preparer, suppA.id, [missedA]);
       await as(st, st.preparer, (s) =>
         addOneOffPeople(s, { runId: suppA.id, personIds: [leaverA] }),
       );

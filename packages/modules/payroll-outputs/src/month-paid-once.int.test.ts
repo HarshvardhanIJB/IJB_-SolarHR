@@ -17,6 +17,7 @@ import {
   sendForVerification,
   verifyRun,
 } from '@solarhr/module-payroll-run';
+import { includeListed } from '@solarhr/module-payroll-run/testing';
 import {
   addBank,
   as,
@@ -28,8 +29,9 @@ import {
 } from './testing';
 
 /*
- * A supplementary run takes in whoever no locked run had paid when it was made, so two made for the
- * same month can both hold a person. Only one of them may be locked with a full row for them.
+ * A supplementary run lists whoever no locked run had paid when it was made, and HR includes the ones
+ * to pay, so two made for the same month can both pay a person. Only one of them may be locked with a
+ * full row for them.
  * Invented people.
  */
 
@@ -94,6 +96,7 @@ describe.skipIf(!gate.available)('one month, two runs (database)', () => {
         }),
       );
       runs.push(run.id);
+      await includeListed(t.client.db, st.preparer, run.id, [team.fx.persons.bala]);
       await compute(run.id);
       await approve(run.id);
     }

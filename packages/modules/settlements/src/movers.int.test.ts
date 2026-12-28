@@ -6,7 +6,8 @@ import { databaseTestGate } from '@solarhr/core/testing';
 import { addDays } from '@solarhr/rules';
 import { employmentFactsList } from '@solarhr/module-compensation';
 import { continuousServiceStarts, moveSeat } from '@solarhr/module-org';
-import { createRun, excludePerson } from '@solarhr/module-payroll-run';
+import { createRun, excludePerson, listRunPeople } from '@solarhr/module-payroll-run';
+import { includeListed } from '@solarhr/module-payroll-run/testing';
 import { startClaimsStory, settlementsOf, type Kit, type TeamKey } from './claims-kit';
 import { SEAL } from './constants';
 import { unsealJson } from './context';
@@ -255,6 +256,10 @@ describe.skipIf(!gate.available)(
           payDate: '2027-02-12',
         }),
       );
+      // Head, left out of January's run, is listed as left out; HR includes them.
+      const listed = await as(k.st, k.st.preparer, (s) => listRunPeople(s, { runId: supp.id }));
+      expect(listed.map((p) => [p.personId, p.state])).toEqual([[k.person('head'), 'excluded']]);
+      await includeListed(k.t.client.db, k.st.preparer, supp.id, [k.person('head')]);
       await k.approveThrough(supp.id);
       expect(await k.bonusRow('head')).toMatchObject({ claim: 'run', runId: supp.id });
       await k.lock(supp.id);

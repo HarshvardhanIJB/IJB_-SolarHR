@@ -60,6 +60,7 @@ import {
   resetOpeningPaySource,
 } from '@solarhr/module-payroll-run';
 import { moveSeat } from '@solarhr/module-org';
+import { includeListed } from '@solarhr/module-payroll-run/testing';
 import { addEmployeeLogin, addWorkedDay, workingDays } from '@solarhr/module-period-close/testing';
 import {
   approveSettlement,
@@ -1620,15 +1621,24 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
         payDate: '2027-01-04',
       }),
     );
-    // It takes in everyone not paid for December: Chetan's is the settlement's, so by hand.
-    await as(st.preparer, (s) =>
-      excludePerson(s, {
-        runId: supplementary.id,
-        personId: person('chetan'),
-        reason: 'Paid by the final settlement.',
-      }),
+    // It lists everyone not paid for December as left out. HR includes Head; Chetan's December is
+    // the settlement's, so he stays left out.
+    const listed = async () =>
+      new Map(
+        (await as(st.preparer, (s) => listRunPeople(s, { runId: supplementary.id }))).map((r) => [
+          r.personId,
+          r.state,
+        ]),
+      );
+    expect(await listed()).toEqual(
+      new Map([
+        [person('head'), 'excluded'],
+        [person('chetan'), 'excluded'],
+      ]),
     );
+    await includeListed(db(), st.preparer, supplementary.id, [person('head')]);
     await lock(supplementary.id);
+    expect((await listed()).get(person('chetan'))).toBe('excluded');
     const free = await compute();
     expect(free.problems).not.toContain('LEFT_OUT_OWED');
     expect(free.owedMonths).toEqual([]);

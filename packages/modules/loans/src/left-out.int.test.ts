@@ -17,6 +17,7 @@ import {
   excludePerson,
   getPersonSheet,
   getVariance,
+  listRunPeople,
   lockRun,
   markReviewed,
   queueCompute,
@@ -29,6 +30,7 @@ import {
   addTeamKyc,
   closeAttendancePeriod,
   createPayrollTeam,
+  includeListed,
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
@@ -93,6 +95,12 @@ describe.skipIf(!gate.available)('a loan of someone the regular run left out (da
           reason: 'Left out of this run for the test.',
         }),
       );
+    if (kind === 'supplementary') {
+      // Dev, left out of the regular run, is listed as left out; HR includes him to pay him.
+      const listed = await as(preparer, (s) => listRunPeople(s, { runId: made.id }));
+      expect(listed.map((p) => [p.personId, p.state])).toEqual([[team.fx.persons.dev, 'excluded']]);
+      await includeListed(db(), preparer, made.id, [team.fx.persons.dev]);
+    }
     await as(preparer, (s) => queueCompute(s, { runId: made.id }, { now: clock }));
     expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
     await as(preparer, (s) => sendForVerification(s, { runId: made.id }));

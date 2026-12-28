@@ -27,6 +27,7 @@ import {
   runChecks,
   unselectRelease,
 } from '@solarhr/module-payroll-run';
+import { includeListed } from '@solarhr/module-payroll-run/testing';
 import type { BonusUnpaidRow } from './unpaid';
 import { startClaimsStory, type Kit, type TeamKey } from './claims-kit';
 import { delegated } from './context';
@@ -162,8 +163,8 @@ async function runStory(
       ]);
       if (live.length === 0) await k.regularRun('2027-01');
     },
-    supplementary: async () =>
-      prep((x) =>
+    supplementary: async () => {
+      const run = await prep((x) =>
         createRun(x, {
           payGroupId: k.st.team.payGroupId,
           kind: 'supplementary',
@@ -171,7 +172,10 @@ async function runStory(
           label: `Random ${++ref}`,
           payDate: '2027-01-28',
         }),
-      ),
+      );
+      // HR includes everyone the new run lists as left out; the `exclude` step takes people out.
+      await includeListed(db, k.st.preparer, run.id);
+    },
     hold: async () => {
       const run = pick(await runsOf('regular', ['draft']));
       if (!run) return;
@@ -478,6 +482,7 @@ async function runStory(
         payDate: '2027-01-28',
       }),
     );
+    await includeListed(db, k.st.preparer, run.id);
     return run.id;
   };
   const signature = async () =>
