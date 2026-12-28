@@ -16,7 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { id, makers, orgIsolation, timestamps } from './_shared';
 import { orgs } from './org';
-import { locations } from './org';
+import { legalEntities, locations } from './org';
 import { people } from './org-structure';
 
 /*
@@ -202,7 +202,7 @@ export const attendanceLocations = pgTable(
 
 export const PUNCH_DIRECTION_VALUES = ['in', 'out'] as const;
 export const PUNCH_KIND_VALUES = ['office', 'wfh', 'on_duty'] as const;
-export const PUNCH_SOURCE_VALUES = ['web', 'phone', 'regularisation', 'system'] as const;
+export const PUNCH_SOURCE_VALUES = ['web', 'phone', 'regularisation', 'system', 'device'] as const;
 export const LOCATION_STATUS_VALUES = [
   'not_checked',
   'inside',
@@ -244,7 +244,7 @@ export const attendancePunches = pgTable(
     check('attendance_punches_kind_ck', sql`${t.kind} in ('office', 'wfh', 'on_duty')`),
     check(
       'attendance_punches_source_ck',
-      sql`${t.source} in ('web', 'phone', 'regularisation', 'system')`,
+      sql`${t.source} in ('web', 'phone', 'regularisation', 'system', 'device')`,
     ),
     check(
       'attendance_punches_location_ck',
@@ -673,6 +673,155 @@ export const attendanceDutyRequests = pgTable(
     check(
       'attendance_duty_requests_status_ck',
       sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/*
+ * Biometric devices (WP-63a). A device's log file is read with the column mapping saved on the
+ * device; the file itself is never stored. Each distinct read (device, device user, time) is one
+ * line, kept from the first file that carried it, so a punch traces back to a file and a line.
+ * Imports are append-only and a line that has become a punch never changes (migration guards).
+ */
+
+export const DEVICE_DIRECTION_RULE_VALUES = ['file', 'alternate', 'first_last'] as const;
+export const DEVICE_IMPORT_KIND_VALUES = ['file', 'rerun'] as const;
+export const DEVICE_LINE_STATUS_VALUES = ['waiting', 'imported', 'repeat'] as const;
+
+export const attendanceDevices = pgTable(
+  'attendance_devices',
+  {
+    id: id(),
+    orgId: orgRef(),
+    legalEntityId: uuid('legal_entity_id')
+      .notNull()
+      .references(() => legalEntities.id),
+    locationId: uuid('location_id')
+      .notNull()
+      .references(() => locations.id),
+    name: text('name').notNull(),
+    /** IANA zone the device's clock shows. */
+    timeZone: text('time_zone').notNull(),
+    /** Which format the definition started from (a registry key, or `custom`). */
+    format: text('format').notNull(),
+    /** The column mapping the file is read with (the module's log-format schema). */
+    definition: jsonb('definition').$type<Record<string, unknown>>().notNull(),
+    directionRule: text('direction_rule').notNull().default('alternate'),
+    /** A second read of the same person within this many seconds is not a second punch. */
+    repeatSeconds: integer('repeat_seconds').notNull().default(60),
+    active: boolean('active').notNull().default(true),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_devices_org_name_uq').on(t.orgId, t.name),
+    check(
+      'attendance_devices_rule_ck',
+      sql`${t.directionRule} in ('file', 'alternate', 'first_last')`,
+    ),
+    check('attendance_devices_repeat_ck', sql`${t.repeatSeconds} between 0 and 3600`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** Which person a device's user id stands for, from a date (an id can be given to someone else). */
+export const attendanceDeviceUsers = pgTable(
+  'attendance_device_users',
+  {
+    id: id(),
+    orgId: orgRef(),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => attendanceDevices.id),
+    deviceUserId: text('device_user_id').notNull(),
+    personId: personRef(),
+    effectiveFrom: date('effective_from').notNull(),
+    effectiveTo: date('effective_to'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_device_users_from_uq').on(
+      t.orgId,
+      t.deviceId,
+      t.deviceUserId,
+      t.effectiveFrom,
+    ),
+    check(
+      'attendance_device_users_dates_ck',
+      sql`${t.effectiveTo} is null or ${t.effectiveTo} >= ${t.effectiveFrom}`,
+    ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const attendanceDeviceImports = pgTable(
+  'attendance_device_imports',
+  {
+    id: id(),
+    orgId: orgRef(),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => attendanceDevices.id),
+    kind: text('kind').notNull(),
+    fileName: text('file_name'),
+    fileSha256: text('file_sha256'),
+    /** The mapping and direction rule the rows were read with. */
+    readWith: jsonb('read_with').$type<Record<string, unknown>>().notNull(),
+    /** Row counts by outcome (rows, imported, already, repeat, unknown, closed, ...). */
+    counts: jsonb('counts').$type<Record<string, number>>().notNull(),
+    firstDate: date('first_date'),
+    lastDate: date('last_date'),
+    importedBy: uuid('imported_by').notNull(),
+    importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('attendance_device_imports_device_idx').on(t.orgId, t.deviceId, t.importedAt),
+    check('attendance_device_imports_kind_ck', sql`${t.kind} in ('file', 'rerun')`),
+    orgIsolation(t.orgId),
+  ],
+);
+
+export const attendanceDeviceLines = pgTable(
+  'attendance_device_lines',
+  {
+    id: id(),
+    orgId: orgRef(),
+    deviceId: uuid('device_id')
+      .notNull()
+      .references(() => attendanceDevices.id),
+    /** The first import that carried this read, and its line in that file. */
+    importId: uuid('import_id')
+      .notNull()
+      .references(() => attendanceDeviceImports.id),
+    lineNo: integer('line_no').notNull(),
+    deviceUserId: text('device_user_id').notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
+    /** The time exactly as the file wrote it. */
+    writtenAs: text('written_as').notNull(),
+    direction: text('direction'),
+    status: text('status').notNull(),
+    punchId: uuid('punch_id').references(() => attendancePunches.id),
+    /** The attendance day the punch counts for (a night shift's early hours stay with its day). */
+    workDate: date('work_date'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique('attendance_device_lines_read_uq').on(t.orgId, t.deviceId, t.deviceUserId, t.occurredAt),
+    unique('attendance_device_lines_punch_uq').on(t.punchId),
+    index('attendance_device_lines_waiting_idx').on(t.orgId, t.deviceId, t.status),
+    check(
+      'attendance_device_lines_status_ck',
+      sql`${t.status} in ('waiting', 'imported', 'repeat')`,
+    ),
+    check(
+      'attendance_device_lines_punch_ck',
+      sql`(${t.status} = 'imported') = (${t.punchId} is not null)`,
+    ),
+    check(
+      'attendance_device_lines_direction_ck',
+      sql`${t.direction} is null or ${t.direction} in ('in', 'out')`,
     ),
     orgIsolation(t.orgId),
   ],

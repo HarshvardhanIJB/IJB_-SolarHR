@@ -13,6 +13,7 @@ import {
   Input,
   Page,
   PageHeader,
+  Select,
   Skeleton,
   toast,
 } from '@solarhr/ui';
@@ -60,10 +61,15 @@ export function LedgerPage() {
     retry: false,
     enabled: access.mapping,
   });
+  const banks = trpc.payrollOutputs.mapping.bankNeeds.useQuery(
+    { runId: runId ?? '' },
+    { retry: false, enabled: !!runId && access.mapping },
+  );
   const [editing, setEditing] = useState<Draft | null>(null);
   const current = (list.data ?? []).filter((m) => m.effectiveTo === null);
   const mapped = new Set((list.data ?? []).map((m) => m.key));
-  const missing = (needs.data ?? []).filter((n) => !mapped.has(n.key));
+  // The run's pay lines and the accounts its bank files debit.
+  const missing = [...(needs.data ?? []), ...(banks.data ?? [])].filter((n) => !mapped.has(n.key));
   const labelOf = (m: MappingRow) => m.label ?? t('unnamed');
   return (
     <Page>
@@ -79,6 +85,7 @@ export function LedgerPage() {
       {list.isLoading && <Skeleton className="h-48" rounded="card" />}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {needs.isError && <LoadError query={needs} title={errorText(needs.error)} />}
+      {banks.isError && <LoadError query={banks} title={errorText(banks.error)} />}
       {missing.length > 0 && (
         <Card padding="md" className="mb-6" data-testid="needed-list">
           <h2 className="text-headline">{t('neededTitle', { count: missing.length })}</h2>
@@ -178,6 +185,7 @@ export function LedgerPage() {
           </table>
         </div>
       )}
+      <Booking canEdit={access.mapping} />
       {access.cost && settings.isError && (
         <LoadError query={settings} title={errorText(settings.error)} />
       )}
@@ -204,6 +212,93 @@ export function LedgerPage() {
         </Link>
       </p>
     </Page>
+  );
+}
+
+const BASES = ['as_mapped', 'department', 'site'] as const;
+const POSTINGS = ['with_run', 'separate'] as const;
+
+/** The company's name in Tally, what a cost centre is, and how final settlements are posted. */
+function Booking({ canEdit }: { canEdit: boolean }) {
+  const errorText = useErrorText();
+  const settings = trpc.payrollOutputs.journal.settings.useQuery(undefined, { retry: false });
+  if (settings.isError) return <LoadError query={settings} title={errorText(settings.error)} />;
+  if (!settings.data) return <Skeleton className="mt-6 h-48" rounded="card" />;
+  return <BookingForm saved={settings.data} canEdit={canEdit} />;
+}
+
+function BookingForm({
+  saved,
+  canEdit,
+}: {
+  saved: {
+    tallyCompany: string | null;
+    costBasis: (typeof BASES)[number];
+    settlementPosting: (typeof POSTINGS)[number];
+  };
+  canEdit: boolean;
+}) {
+  const t = useTranslations('payrollOutputs.ledgers.booking');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [company, setCompany] = useState(saved.tallyCompany ?? '');
+  const [basis, setBasis] = useState(saved.costBasis);
+  const [posting, setPosting] = useState(saved.settlementPosting);
+  const save = trpc.payrollOutputs.journal.saveSettings.useMutation({
+    onSuccess: () => {
+      toast({ title: t('saved'), tone: 'positive' });
+      void utils.payrollOutputs.journal.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  return (
+    <Card padding="md" className="mt-6" data-testid="booking">
+      <h2 className="text-headline">{t('title')}</h2>
+      <div className="mt-3 grid gap-4 sm:grid-cols-3">
+        <Field label={t('company')} hint={t('companyHint')}>
+          <Input
+            value={company}
+            maxLength={120}
+            disabled={!canEdit}
+            onChange={(e) => setCompany(e.target.value)}
+          />
+        </Field>
+        <Field label={t('costBasis')}>
+          <Select
+            aria-label={t('costBasis')}
+            value={basis}
+            disabled={!canEdit}
+            onValueChange={(v) => setBasis(v as (typeof BASES)[number])}
+            options={BASES.map((b) => ({ value: b, label: t(`bases.${b}`) }))}
+          />
+        </Field>
+        <Field label={t('settlements')} hint={t('settlementsHint')}>
+          <Select
+            aria-label={t('settlements')}
+            value={posting}
+            disabled={!canEdit}
+            onValueChange={(v) => setPosting(v as (typeof POSTINGS)[number])}
+            options={POSTINGS.map((p) => ({ value: p, label: t(`postings.${p}`) }))}
+          />
+        </Field>
+      </div>
+      {canEdit && (
+        <Button
+          className="mt-3"
+          loading={save.isPending}
+          onClick={() =>
+            save.mutate({
+              tallyCompany: company.trim() || null,
+              costBasis: basis,
+              settlementPosting: posting,
+            })
+          }
+          data-testid="booking-save"
+        >
+          {t('save')}
+        </Button>
+      )}
+    </Card>
   );
 }
 

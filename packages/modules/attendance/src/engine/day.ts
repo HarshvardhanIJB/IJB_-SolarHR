@@ -120,6 +120,8 @@ export function computeDay(input: DayInput): DayResult {
       pairs.push({ inn: open, out: p });
       open = null;
     } else if (pairs.length > 0) {
+      // The automatic check-out never replaces one a person made, whenever theirs arrives.
+      if (p.source === 'system' && pairs.at(-1)!.out.source !== 'system') continue;
       pairs[pairs.length - 1]!.out = p;
       duplicateOuts += 1;
     } else {

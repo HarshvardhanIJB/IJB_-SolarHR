@@ -579,3 +579,46 @@ describe('weekly-off patterns', () => {
     expect(isWeeklyOff('2026-06-20', saturdays)).toBe(false); // third
   });
 });
+
+describe('the automatic check-out and a check-out the person made', () => {
+  // A device read is stored with source `device`; the engine treats it as any other punch.
+  const device = 'device' as PunchInput['source'];
+  const automatic = () => punch('out', '18:00', { source: 'system' });
+  const day = (...punches: PunchInput[]) => computeDay(input({ punches }));
+
+  it('keeps a device check-out that is earlier than the automatic one', () => {
+    const r = day(
+      punch('in', '09:00', { source: device }),
+      punch('out', '17:00', { source: device }),
+      automatic(),
+    );
+    expect(r.lastOut).toBe(at(DATE, '17:00'));
+    expect(r.workedMinutes).toBe(420);
+    expect(r.flags).not.toContain('auto_checkout');
+    expect(r.flags).not.toContain('duplicate_out');
+  });
+
+  it('keeps a corrected check-out that is earlier than the automatic one', () => {
+    const r = day(
+      punch('in', '09:00'),
+      punch('out', '16:30', { source: 'regularisation' }),
+      automatic(),
+    );
+    expect(r.lastOut).toBe(at(DATE, '16:30'));
+    expect(r.flags).toContain('regularised');
+    expect(r.flags).not.toContain('auto_checkout');
+  });
+
+  it('takes a later check-out of the person’s over the automatic one', () => {
+    const r = day(punch('in', '09:00'), automatic(), punch('out', '20:00'));
+    expect(r.lastOut).toBe(at(DATE, '20:00'));
+    expect(r.flags).not.toContain('auto_checkout');
+  });
+
+  it('leaves a day with only the automatic check-out as it was', () => {
+    const r = day(punch('in', '09:00'), automatic());
+    expect(r.lastOut).toBe(at(DATE, '18:00'));
+    expect(r.flags).toContain('auto_checkout');
+    expect(r.flags).not.toContain('duplicate_out');
+  });
+});

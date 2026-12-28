@@ -71,7 +71,13 @@
     "minGroup": "Choose a number from 1 to 50.",
     "releaseAccessDays": "Choose a number from 1 to 90.",
     "range": "Choose a range of up to 36 months.",
-    "makerCannot": "The person who made this cannot decide it."
+    "makerCannot": "The person who made this cannot decide it.",
+    "nothingToPost": "This run has nothing to post.",
+    "nothingPaid": "No payment is recorded as paid yet.",
+    "postedWithRun": "This run posts its final settlements inside its journal.",
+    "settlementNotPaid": "The settlement is not paid yet.",
+    "tallyCompany": "The company name is too long.",
+    "journalSetting": "Choose one of the listed settings."
   },
   "me": {
     "title": "Payslips",
@@ -413,7 +419,39 @@
     "department": "Department",
     "costCentre": "Cost centre",
     "skippedTitle": "{count, plural, one {# extra line is left out} other {# extra lines are left out}}",
-    "skippedText": "These lines have no ledger mapped, so this journal does not include them. Map them and export again to include them."
+    "skippedText": "These lines have no ledger mapped, so this journal does not include them. Map them and export again to include them.",
+    "csv": "CSV",
+    "site": "Site",
+    "difference": "Debits and credits differ by {amount}, so no file is made.",
+    "nothingToPost": "This run has nothing left to post in its journal.",
+    "changedSince": "This file is not the same as the one made on {when}: a ledger, a name or a setting has changed since. Check before importing it, and do not import both.",
+    "twice": "Importing the same voucher into Tally twice books it twice.",
+    "separateTitle": "Final settlements posted on their own",
+    "separateText": "These people are left out of the journal above. Each settlement has its own voucher once the run has paid it.",
+    "awaitingPayment": "Not paid yet",
+    "voucherTally": "Tally voucher",
+    "voucherCsv": "CSV voucher",
+    "voucherFor": "{format} for {name}",
+    "history": {
+      "title": "Files made",
+      "empty": "No file has been made for this run yet.",
+      "when": "When",
+      "by": "By",
+      "file": "File",
+      "hash": "SHA-256",
+      "download": "Download",
+      "downloadNamed": "Download {name}",
+      "unnamed": "Journal file"
+    },
+    "payments": {
+      "title": "Payment vouchers",
+      "text": "Salary recorded as paid: net salary payable is debited and the bank account credited, one voucher for each day and account.",
+      "empty": "No payment is recorded as paid yet.",
+      "unmapped": "Map these before making payment vouchers",
+      "entry": "{date} from {account}",
+      "tally": "Tally file",
+      "csv": "CSV"
+    }
   },
   "reports": {
     "title": "Cost reports",
@@ -530,6 +568,25 @@
       "cancel": "Cancel",
       "save": "Save",
       "saved": "Mapping saved."
+    },
+    "booking": {
+      "title": "How the journal is booked",
+      "company": "Company name in Tally",
+      "companyHint": "Leave empty to use the legal entity’s name.",
+      "costBasis": "Cost centres",
+      "bases": {
+        "as_mapped": "Department and cost centre, as each ledger is mapped",
+        "department": "By department",
+        "site": "By site"
+      },
+      "settlements": "Final settlements",
+      "postings": {
+        "with_run": "Inside the run’s journal",
+        "separate": "Each as its own voucher"
+      },
+      "settlementsHint": "A run keeps the choice its first journal file was made with.",
+      "save": "Save",
+      "saved": "Saved."
     }
   }
 }

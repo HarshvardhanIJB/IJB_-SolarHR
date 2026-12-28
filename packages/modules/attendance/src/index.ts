@@ -38,5 +38,10 @@ export * from './pure/late';
 export * from './pure/correction';
 export { ensureAttendancePacks } from './seed-packs';
 export { registerAttendanceApprovals };
+// Biometric devices and their log imports (WP-63a).
+export * from './devices';
+export * from './device-import';
+export * from './device-seams';
+export * from './pure/device-log';
 
 registerAttendanceApprovals();

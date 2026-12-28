@@ -27,7 +27,35 @@ export interface JournalLine {
   side: Side;
   departmentId: string | null;
   costCentreId: string | null;
+  /** The site, when the company books its cost centres by site. */
+  locationId?: string | null;
   amount: bigint;
+}
+
+/**
+ * What a cost centre is: `as_mapped` takes the department and the seat's cost centre as each ledger
+ * is mapped; `department` and `site` allocate every ledger that is split by either by that one.
+ */
+export type CostBasis = 'as_mapped' | 'department' | 'site';
+
+/** The allocation of one person's amount under a ledger's mapping and the company's cost basis. */
+export function allocationOf(
+  m: LedgerMapping,
+  dims: RegisterPerson['dims'],
+  basis: CostBasis,
+): { departmentId: string | null; costCentreId: string | null; locationId: string | null } {
+  if (basis === 'as_mapped')
+    return {
+      departmentId: m.splitDepartment ? dims.departmentId : null,
+      costCentreId: m.splitCostCentre ? dims.costCentreId : null,
+      locationId: null,
+    };
+  const split = m.splitDepartment || m.splitCostCentre;
+  return {
+    departmentId: split && basis === 'department' ? dims.departmentId : null,
+    costCentreId: null,
+    locationId: split && basis === 'site' ? dims.locationId : null,
+  };
 }
 
 export interface Journal {
@@ -45,7 +73,7 @@ export interface KeyNeed {
   label: string;
   /** Where the amount lands naturally. */
   side: Side;
-  kind: 'earning' | 'deduction' | 'employer' | 'employer_payable' | 'net' | 'held_release';
+  kind: 'earning' | 'deduction' | 'employer' | 'employer_payable' | 'net' | 'held_release' | 'bank';
 }
 
 /** Every mapping key the people of a run need, with its words. */
@@ -110,6 +138,7 @@ export function buildJournal(
   people: readonly RegisterPerson[],
   mapping: ReadonlyMap<string, LedgerMapping>,
   extras: readonly JournalExtra[] = [],
+  costBasis: CostBasis = 'as_mapped',
 ): { journal: Journal | null; unmapped: KeyNeed[]; unmappedExtras: KeyNeed[] } {
   // An extra whose ledger is not mapped yet is left out (and named): it never blanks a journal that
   // the run's own lines make on their own.
@@ -133,13 +162,11 @@ export function buildJournal(
   const put = (key: string, natural: Side, p: RegisterPerson, amount: bigint) => {
     if (amount === 0n) return;
     const m = mapping.get(key)!;
-    const departmentId = m.splitDepartment ? p.dims.departmentId : null;
-    const costCentreId = m.splitCostCentre ? p.dims.costCentreId : null;
-    const id = `${natural}|${m.ledger}|${departmentId ?? ''}|${costCentreId ?? ''}`;
+    const at = allocationOf(m, p.dims, costBasis);
+    const id = `${natural}|${m.ledger}|${at.departmentId ?? ''}|${at.costCentreId ?? ''}|${at.locationId ?? ''}`;
     const row = acc.get(id);
     if (row) row.amount += amount;
-    else
-      acc.set(id, { ledger: m.ledger, side: natural, natural, departmentId, costCentreId, amount });
+    else acc.set(id, { ledger: m.ledger, side: natural, natural, ...at, amount });
   };
   for (const p of people) {
     const amounts = amountsOf(p);
@@ -160,7 +187,7 @@ export function buildJournal(
   for (const e of posted) {
     if (e.amount === 0n) continue;
     const m = mapping.get(e.key)!;
-    const id = `${e.side}|${m.ledger}||`;
+    const id = `${e.side}|${m.ledger}|||`;
     const row = acc.get(id);
     if (row) row.amount += e.amount;
     else
@@ -170,6 +197,7 @@ export function buildJournal(
         natural: e.side,
         departmentId: null,
         costCentreId: null,
+        locationId: null,
         amount: e.amount,
       });
   }
@@ -182,6 +210,7 @@ export function buildJournal(
       side: flipped ? (row.natural === 'debit' ? 'credit' : 'debit') : row.natural,
       departmentId: row.departmentId,
       costCentreId: row.costCentreId,
+      locationId: row.locationId ?? null,
       amount: flipped ? -row.amount : row.amount,
     });
   }
@@ -190,7 +219,8 @@ export function buildJournal(
       (a.side === b.side ? 0 : a.side === 'debit' ? -1 : 1) ||
       a.ledger.localeCompare(b.ledger) ||
       (a.departmentId ?? '').localeCompare(b.departmentId ?? '') ||
-      (a.costCentreId ?? '').localeCompare(b.costCentreId ?? ''),
+      (a.costCentreId ?? '').localeCompare(b.costCentreId ?? '') ||
+      (a.locationId ?? '').localeCompare(b.locationId ?? ''),
   );
   const debit = sum(lines.filter((l) => l.side === 'debit').map((l) => l.amount));
   const credit = sum(lines.filter((l) => l.side === 'credit').map((l) => l.amount));
@@ -200,4 +230,76 @@ export function buildJournal(
     unmapped: [],
     unmappedExtras,
   };
+}
+
+/** One payment recorded as paid: what left which company account, for whom, on which day. */
+export interface PaidAmount {
+  /** The company account that paid (its ledger is the key `bank:<id>`). */
+  accountId: string;
+  /** The day the payment is recorded paid (YYYY-MM-DD). */
+  date: string;
+  dims: RegisterPerson['dims'];
+  amount: bigint;
+}
+
+export const bankKey = (accountId: string) => `bank:${accountId}`;
+
+export interface PaymentEntry {
+  date: string;
+  accountId: string;
+  journal: Journal;
+}
+
+/**
+ * The payment entries of a run: for each day and company account, net salary payable is debited
+ * (allocated as the salary journal credited it) and the bank account credited. Payments are only
+ * what is recorded as paid; nothing is assumed from a file that was made or released.
+ */
+export function buildPayments(
+  paid: readonly PaidAmount[],
+  mapping: ReadonlyMap<string, LedgerMapping>,
+  costBasis: CostBasis = 'as_mapped',
+): { entries: PaymentEntry[]; unmapped: string[] } {
+  const wanted = new Set<string>(paid.length > 0 ? [NET_PAYABLE_KEY] : []);
+  for (const p of paid) wanted.add(bankKey(p.accountId));
+  const unmapped = [...wanted].filter((key) => !mapping.has(key));
+  if (unmapped.length > 0) return { entries: [], unmapped };
+  const groups = new Map<string, PaidAmount[]>();
+  for (const p of paid) {
+    const id = `${p.date}|${p.accountId}`;
+    groups.set(id, [...(groups.get(id) ?? []), p]);
+  }
+  const entries = [...groups.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([, group]) => {
+      const { date, accountId } = group[0]!;
+      const payable = mapping.get(NET_PAYABLE_KEY)!;
+      const debits = new Map<string, JournalLine>();
+      for (const p of group) {
+        const at = allocationOf(payable, p.dims, costBasis);
+        const id = `${at.departmentId ?? ''}|${at.costCentreId ?? ''}|${at.locationId ?? ''}`;
+        const row = debits.get(id);
+        if (row) row.amount += p.amount;
+        else debits.set(id, { ledger: payable.ledger, side: 'debit', ...at, amount: p.amount });
+      }
+      const total = sum(group.map((p) => p.amount));
+      const lines: JournalLine[] = [
+        ...[...debits.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, line]) => line),
+        {
+          ledger: mapping.get(bankKey(accountId))!.ledger,
+          side: 'credit',
+          departmentId: null,
+          costCentreId: null,
+          locationId: null,
+          amount: total,
+        },
+      ];
+      const debit = sum(lines.filter((l) => l.side === 'debit').map((l) => l.amount));
+      return {
+        date,
+        accountId,
+        journal: { lines, debit, credit: total, balanced: debit === total, netPayable: total },
+      };
+    });
+  return { entries, unmapped: [] };
 }

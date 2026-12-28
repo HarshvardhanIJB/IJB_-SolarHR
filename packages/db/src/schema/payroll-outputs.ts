@@ -39,6 +39,11 @@ export const OUTPUT_FILE_KIND_VALUES = [
   'register_pdf',
   'journal_xlsx',
   'journal_tally',
+  'journal_csv',
+  'payment_tally',
+  'payment_csv',
+  'settlement_tally',
+  'settlement_csv',
 ] as const;
 export const BANK_FILE_STATUS_VALUES = ['generated', 'released', 'void'] as const;
 export const PAYMENT_STATUS_VALUES = [
@@ -343,6 +348,12 @@ export const payrollOutputSettings = pgTable(
     releaseAccessDays: integer('release_access_days')
       .notNull()
       .default(RELEASE_ACCESS_DAYS_DEFAULT),
+    /** The company name inside Tally; null: the run's legal entity name is written. */
+    tallyCompany: text('tally_company'),
+    /** What a journal's cost centre is: as each ledger is mapped, the department, or the site. */
+    journalCostBasis: text('journal_cost_basis').notNull().default('as_mapped'),
+    /** Whether a final settlement is posted inside the run's journal or as its own voucher. */
+    settlementPosting: text('settlement_posting').notNull().default('with_run'),
     ...makers(),
     ...timestamps(),
   },
@@ -352,6 +363,14 @@ export const payrollOutputSettings = pgTable(
     check(
       'payroll_output_settings_release_access_ck',
       sql`${t.releaseAccessDays} between 1 and 90`,
+    ),
+    check(
+      'payroll_output_settings_cost_basis_ck',
+      sql`${t.journalCostBasis} in ('as_mapped', 'department', 'site')`,
+    ),
+    check(
+      'payroll_output_settings_settlement_ck',
+      sql`${t.settlementPosting} in ('with_run', 'separate')`,
     ),
     orgIsolation(t.orgId),
   ],

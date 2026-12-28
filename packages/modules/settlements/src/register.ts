@@ -1,6 +1,8 @@
 import '@solarhr/module-org';
 import '@solarhr/module-people';
-import { registerJournalExtras } from '@solarhr/module-payroll-outputs';
+import { and, between, eq, or } from '@solarhr/db/orm';
+import { settlements } from '@solarhr/db';
+import { registerJournalExtras, registerSettlementRows } from '@solarhr/module-payroll-outputs';
 import { registerSettlementApprovals } from './approvals';
 import { accrualTotal } from './gratuity';
 import { registerSettlementPayroll } from './payroll';
@@ -13,6 +15,35 @@ export function registerSettlementsModule(): void {
   done = true;
   registerSettlementApprovals();
   registerSettlementPayroll();
+  // Whose final settlement a run carries, for a company that posts settlements on their own.
+  registerSettlementRows(async (s, run) => {
+    const rows = await s.tx
+      .select({
+        settlementId: settlements.id,
+        personId: settlements.personId,
+        paidRunId: settlements.paidRunId,
+      })
+      .from(settlements)
+      .where(
+        and(
+          eq(settlements.orgId, s.actor.orgId),
+          eq(settlements.legalEntityId, run.legalEntityId),
+          or(
+            eq(settlements.paidRunId, run.id),
+            and(
+              eq(settlements.status, 'approved'),
+              eq(settlements.onHold, false),
+              between(settlements.lastWorkingDay, run.periodFrom, run.periodTo),
+            ),
+          ),
+        ),
+      );
+    return rows.map((r) => ({
+      settlementId: r.settlementId,
+      personId: r.personId,
+      paid: r.paidRunId === run.id,
+    }));
+  });
   // The month's gratuity provision in the regular payroll journal of the legal entity.
   registerJournalExtras({
     key: 'gratuity',

@@ -18,6 +18,7 @@ import {
   Textarea,
   toast,
 } from '@solarhr/ui';
+import { BANK_FORMATS } from '@solarhr/module-payroll-outputs/client';
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -109,8 +110,13 @@ function LayoutDialog({
   const [name, setName] = useState(layout?.name ?? '');
   const [key, setKey] = useState(layout?.key ?? '');
   const [active, setActive] = useState(layout?.active ?? true);
-  const [from, setFrom] = useState(all[0]?.id ?? '');
-  const start = layout?.definition ?? all.find((l) => l.id === from)?.definition ?? null;
+  // A new layout starts from a format of the registry or from a layout the company already has.
+  const starts = [
+    ...BANK_FORMATS.map((f) => ({ value: f.key, label: f.name, definition: f.definition })),
+    ...all.map((l) => ({ value: l.id, label: l.name, definition: l.definition })),
+  ];
+  const [from, setFrom] = useState(all[0]?.id ?? starts[0]!.value);
+  const start = layout?.definition ?? starts.find((l) => l.value === from)?.definition ?? null;
   const [text, setText] = useState(layout ? JSON.stringify(layout.definition, null, 2) : '');
   const [parseError, setParseError] = useState(false);
   const save = trpc.payrollOutputs.layouts.save.useMutation({
@@ -178,17 +184,17 @@ function LayoutDialog({
               />
             </Field>
           )}
-          {!layout && all.length > 0 && (
+          {!layout && (
             <Field label={t('startFrom')}>
               <Select
                 aria-label={t('startFrom')}
                 value={from}
                 onValueChange={(v) => {
                   setFrom(v);
-                  const def = all.find((l) => l.id === v)?.definition;
+                  const def = starts.find((l) => l.value === v)?.definition;
                   if (def) setText(JSON.stringify(def, null, 2));
                 }}
-                options={all.map((l) => ({ value: l.id, label: l.name }))}
+                options={starts.map(({ value, label }) => ({ value, label }))}
               />
             </Field>
           )}

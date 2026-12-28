@@ -1,8 +1,8 @@
 import type { Browser, BrowserContext, Page } from '@playwright/test';
-import { expect, test } from '../auth/fixtures';
+import { expect, expectNoAxeViolations, test } from '../auth/fixtures';
 import { setServerClockIst } from './clock';
 import { closeAttendanceDb, resetAttendanceData } from './db';
-import { EMPLOYEE_STATE, MANAGER_STATE } from './env';
+import { EMPLOYEE_STATE, HR_STATE, MANAGER_STATE } from './env';
 
 /*
  * The story, told with a fixed server clock instead of waiting: an employee punches in and out on
@@ -171,4 +171,67 @@ test('punch on a phone, late by the rule, a corrected missed punch, the managerâ
 
   await employeeContext.close();
   await managerContext.close();
+});
+
+/** A biometric device's log, invented: one person's arrival and departure and an id nobody has. */
+const DEVICE_LOG = [
+  '    5\t2026-11-18 09:01:12\t1\t0\t1\t0',
+  '    5\t2026-11-18 18:04:45\t1\t1\t1\t0',
+  '   99\t2026-11-18 09:10:00\t1\t0\t1\t0',
+].join('\r\n');
+
+test('a device is added, a user id matched, its log dry run, imported, and imported again', async ({
+  browser,
+  baseURL,
+}) => {
+  test.setTimeout(180_000);
+  await resetAttendanceData();
+  setServerClockIst('2026-11-20', '10:00');
+  const context = await browser.newContext({
+    baseURL,
+    storageState: HR_STATE,
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+
+  await open(page, '/staff/attendance/devices');
+  await page.getByTestId('add-device').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox', { name: 'Name' }).fill('E2E gate');
+  await expect(dialog.getByTestId('format-unverified')).toBeVisible();
+  await dialog.getByTestId('device-save').click();
+  await page.getByRole('link', { name: 'Open E2E gate' }).click();
+
+  await page.getByTestId('add-match').click();
+  await page.getByTestId('match-id').fill('5');
+  await page.getByRole('dialog').getByRole('combobox', { name: 'Employee' }).click();
+  await page.getByRole('option', { name: /Sameer Demo-Patil/ }).click();
+  await page.getByTestId('match-save').click();
+  await expect(page.getByTestId('device-user-row')).toContainText('Sameer Demo-Patil');
+
+  const file = { name: 'e2e_attlog.dat', mimeType: 'text/plain', buffer: Buffer.from(DEVICE_LOG) };
+  await page.getByTestId('device-file').setInputFiles(file);
+  await page.getByTestId('dry-run').click();
+  await expect(page.getByTestId('count-toImport')).toContainText('2');
+  await expect(page.getByTestId('unknown-ids')).toContainText('99 (1)');
+  await expectNoAxeViolations(page, 'device dry run');
+  await page.getByTestId('import-commit').click();
+  await expect(page.getByTestId('import-row')).toHaveCount(1);
+  await expect(page.getByTestId('waiting-ids')).toContainText('99');
+
+  // The same file again changes nothing.
+  await page.getByTestId('dry-run').click();
+  await expect(page.getByTestId('count-already')).toContainText('2');
+  await expect(page.getByTestId('count-toImport')).toContainText('0');
+
+  // The day stands on the device's reads, traced to the file and line.
+  await open(page, '/staff/attendance/team');
+  await page
+    .getByRole('button', { name: /Sameer Demo-Patil, Wednesday, 18 November 2026, Present/ })
+    .click();
+  await expect(page.getByRole('dialog').getByTestId('punch-origin').first()).toContainText(
+    'E2E gate, file e2e_attlog.dat, line 1',
+  );
+  await context.close();
 });

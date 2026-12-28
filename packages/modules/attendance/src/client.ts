@@ -17,3 +17,5 @@ export type {
 } from './engine/types';
 export { DAY_STATUSES } from './engine/types';
 export { addDays, eachDate, localDateOf, zonedMs, parseClock } from './engine/time';
+// Biometric device log formats (WP-63a): pure, used by the device form.
+export * from './pure/device-log';

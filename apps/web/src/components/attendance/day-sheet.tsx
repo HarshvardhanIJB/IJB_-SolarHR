@@ -37,6 +37,21 @@ import { LoadError } from '../load-error';
 type Step = NonNullable<DayDetail['record']>['explanation'][number];
 
 /** The day sheet: status, punches, why the status is what it is, and the corrections around it. */
+/** Which device, file and line a device punch came from. */
+function PunchOrigin({ punchId }: { punchId: string }) {
+  const t = useTranslations('attendance.day');
+  const origin = trpc.devices.origin.useQuery({ punchId }, { retry: false, staleTime: 60_000 });
+  const o = origin.data;
+  if (!o) return null;
+  return (
+    <span className="text-caption text-text-2" data-testid="punch-origin">
+      {o.fileName
+        ? t('origin', { device: o.device, file: o.fileName, line: o.line })
+        : t('originKept', { device: o.device, line: o.line })}
+    </span>
+  );
+}
+
 export function DaySheet({
   personId,
   date,
@@ -81,6 +96,7 @@ export function DaySheet({
         <span>
           {t(`source.${p.source as 'web'}`)} · {t(`kind.${p.kind as 'office'}`)}
         </span>
+        {p.source === 'device' && <PunchOrigin punchId={p.id} />}
         {p.locationStatus === 'outside' && <Badge tone="warning">{t('outside')}</Badge>}
         {p.locationStatus === 'inside' && <Badge tone="positive">{t('inside')}</Badge>}
         {p.hasSelfie && d?.canViewSelfie && (

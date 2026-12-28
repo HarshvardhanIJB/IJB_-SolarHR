@@ -162,6 +162,75 @@ async function checkLocation(
   };
 }
 
+export interface NewPunch {
+  id?: string;
+  personId: string;
+  /** The day the punch belongs to (the one whose window holds its time). */
+  workDate: string;
+  at: Date;
+  clientTime: Date | null;
+  direction: 'in' | 'out';
+  kind: PresenceKind;
+  source: 'web' | 'phone' | 'device';
+  idempotencyKey: string;
+  selfieDocumentId: string | null;
+  location: {
+    status: PunchRow['locationStatus'];
+    distanceM: number | null;
+    accuracyM: number | null;
+  };
+  createdBy: string | null;
+}
+
+/**
+ * The one way a punch a person made is written, whether they pressed the button or a device's log
+ * was imported: refused when the day's period is closed, then stored, then audited. Who may punch,
+ * the direction, and the selfie and location rules are the caller's to decide; the day is
+ * recomputed by the caller (an import does it once for all its days).
+ */
+export async function writePunch(
+  s: ScopedSession,
+  input: NewPunch,
+  options: {
+    /** Runs after the row is written and before it is audited. */
+    beforeAudit?: (row: PunchRow) => Promise<void>;
+    /** Whose audit entry it is, when the row is written by a system session for someone. */
+    auditAs?: ScopedSession;
+    /** Where an imported punch came from, added to the audit entry. */
+    from?: Record<string, string | number>;
+  } = {},
+): Promise<PunchRow> {
+  await assertPeriodOpen(s, { personId: input.personId, date: input.workDate });
+  const [row] = await s.tx
+    .insert(attendancePunches)
+    .values({
+      ...(input.id ? { id: input.id } : {}),
+      orgId: s.actor.orgId,
+      personId: input.personId,
+      punchedAt: input.at,
+      clientTime: input.clientTime,
+      direction: input.direction,
+      kind: input.kind,
+      source: input.source,
+      idempotencyKey: input.idempotencyKey,
+      selfieDocumentId: input.selfieDocumentId,
+      locationStatus: input.location.status,
+      locationDistanceM: input.location.distanceM,
+      locationAccuracyM: input.location.accuracyM,
+      createdBy: input.createdBy,
+    })
+    .returning();
+  await options.beforeAudit?.(row!);
+  await (options.auditAs ?? s).audit({
+    action: 'attendance.punch',
+    entityType: AUDIT.punch,
+    entityId: row!.id,
+    after: { direction: input.direction, kind: input.kind, source: input.source },
+    metadata: { workDate: input.workDate, personId: input.personId, ...options.from },
+  });
+  return row!;
+}
+
 /** The person's check-ins of one day, oldest first. */
 export async function checkInsOn(s: ScopedSession, personId: string, date: string) {
   const rows = await s.tx
@@ -275,45 +344,44 @@ export async function punch(
   }
 
   const clientTime = input.clientTime ? new Date(input.clientTime) : null;
-  const [row] = await s.tx
-    .insert(attendancePunches)
-    .values({
+  const row = await writePunch(
+    s,
+    {
       id: punchId,
-      orgId: s.actor.orgId,
       personId,
-      punchedAt: at,
+      workDate: day.date,
+      at,
       clientTime: clientTime && !Number.isNaN(clientTime.getTime()) ? clientTime : null,
       direction,
       kind,
       source: input.source,
       idempotencyKey: input.idempotencyKey,
       selfieDocumentId,
-      locationStatus: location.status,
-      locationDistanceM: location.distanceM,
-      locationAccuracyM: location.accuracyM,
+      location,
       createdBy: s.actor.userId,
-    })
-    .returning();
-  if (input.position && keepsPosition(capture, kind) && (await noticeState(s, personId)).accepted) {
-    await storePosition(s, {
-      personId,
-      punchId: row!.id,
-      workDate: day.date,
-      siteId: day.seat.locationId,
-      position: input.position,
-      fence: location.fence,
-      capturedAt: at,
-    });
-  }
-  await s.audit({
-    action: 'attendance.punch',
-    entityType: AUDIT.punch,
-    entityId: row!.id,
-    after: { direction, kind, source: input.source },
-    metadata: { workDate: day.date, personId },
-  });
+    },
+    {
+      beforeAudit: async (written) => {
+        if (
+          input.position &&
+          keepsPosition(capture, kind) &&
+          (await noticeState(s, personId)).accepted
+        ) {
+          await storePosition(s, {
+            personId,
+            punchId: written.id,
+            workDate: day.date,
+            siteId: day.seat!.locationId,
+            position: input.position,
+            fence: location.fence,
+            capturedAt: at,
+          });
+        }
+      },
+    },
+  );
   await recomputeDays(s, { personIds: [personId], from: day.date, to: day.date, now: at });
-  return toResult(row!, day.date, false);
+  return toResult(row, day.date, false);
 }
 
 // ---------------------------------------------------------------------------------------------

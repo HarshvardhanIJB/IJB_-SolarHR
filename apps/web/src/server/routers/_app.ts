@@ -16,6 +16,7 @@ import { careers } from './careers';
 import { compensation } from './compensation';
 import { demo } from './demo';
 import { company } from './company';
+import { devices } from './devices';
 import { documents } from './documents';
 import { engagementRouter } from './engagement';
 import { expenses } from './expenses';
@@ -133,6 +134,7 @@ export const appRouter = router({
   lateArrivals: lateArrivalsRouter,
   muster: musterRouter,
   vault: vaultRouter,
+  devices,
 });
 
 export type AppRouter = typeof appRouter;

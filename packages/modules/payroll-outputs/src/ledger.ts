@@ -1,6 +1,12 @@
-import { journalExtrasFor } from './journal-extras';
-import { and, asc, desc, eq, isNull, lte, or, sql } from '@solarhr/db/orm';
-import { payrollLedgerMappings, payrollOutputFiles } from '@solarhr/db';
+import { createHash } from 'node:crypto';
+import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
+import {
+  legalEntityBankAccounts,
+  payrollBankFiles,
+  payrollLedgerMappings,
+  payrollOutputFiles,
+  payrollPayments,
+} from '@solarhr/db';
 import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
 import {
   exportToBuffer,
@@ -10,25 +16,43 @@ import {
 } from '@solarhr/core/excel';
 import { requestDownload, type DocumentDeps } from '@solarhr/core/documents';
 import { getRun, runsResource } from '@solarhr/module-payroll-run';
-import { AUDIT, DOC_TYPES, FILE_ACCESS } from './constants';
-import { can, delegated, require_, T } from './context';
-import { unitNames } from './names';
+import { AUDIT, DOC_TYPES, FILE_ACCESS, SEAL } from './constants';
+import { can, delegated, namesOfUsers, require_, T, unsealJson } from './context';
+import { journalExtrasFor } from './journal-extras';
+import { journalSettings, type SettlementPosting } from './journal-settings';
+import { unitNames, type UnitNames } from './names';
 import {
+  bankKey,
   buildJournal,
+  buildPayments,
+  imbalanceOf,
+  journalCsv,
   keysNeeded,
   monthLabel,
-  tallyVoucher,
+  NET_PAYABLE_KEY,
+  readJournalCsv,
+  readTallyVouchers,
+  tallyVouchers,
+  type CostName,
   type Journal,
+  type JournalLine,
   type KeyNeed,
   type LedgerMapping,
+  type PaidAmount,
+  type TallyInput,
 } from './pure';
 import { loadRegisterPeople, storeOutputFile } from './register';
+import { settlementRowsFor } from './settlement-rows';
 
 /*
  * The accounting journal. The mapping from pay line codes to ledger names is effective-dated data:
  * a change is a new row from a date. For a locked run the journal is built from the stored register
  * rows and the mapping in force on the run's pay date; a code without a ledger blocks the export and
  * is listed with a link to the mapping screen. Debits equal credits to the paisa, or nothing is made.
+ *
+ * WP-63a: the same vouchers as CSV; the payments recorded as paid as payment vouchers; a final
+ * settlement as its own voucher when the company chooses that; and every file made is listed with
+ * who made it, when and its SHA-256. The same run, mappings and names give the same bytes.
  */
 
 export interface MappingView {
@@ -155,30 +179,95 @@ export async function saveMapping(
   return listMappings(s);
 }
 
+export interface JournalLineView {
+  ledger: string;
+  side: 'debit' | 'credit';
+  department: string | null;
+  costCentre: string | null;
+  site: string | null;
+  amount: string;
+}
+
 export interface JournalView {
   run: { id: string; periodFrom: string; payDate: string; kind: string; status: string };
   /** Keys with no ledger on the pay date; while any, no journal is made. */
   unmapped: { key: string; label: string; side: 'debit' | 'credit' }[];
   /** Entries another module adds (gratuity provision) left out because their ledger is not mapped. */
   skipped: { key: string; label: string; side: 'debit' | 'credit' }[];
-  lines: {
-    ledger: string;
-    side: 'debit' | 'credit';
-    department: string | null;
-    costCentre: string | null;
-    amount: string;
-  }[];
-  totals: { debit: string; credit: string; balanced: boolean; netPayable: string } | null;
+  lines: JournalLineView[];
+  totals: {
+    debit: string;
+    credit: string;
+    balanced: boolean;
+    /** Debit less credit; a journal is refused unless this is nothing. */
+    difference: string;
+    netPayable: string;
+  } | null;
+  /** How this run posts its final settlements, and those it posts on their own. */
+  posting: SettlementPosting;
+  settlements: { settlementId: string; employeeCode: string; name: string; paid: boolean }[];
 }
 
-async function build(s: ScopedSession, runId: string) {
+/** File kinds of a run's journal files, by what they post. */
+const JOURNAL_KINDS = [
+  'journal_xlsx',
+  'journal_tally',
+  'journal_csv',
+  'settlement_tally',
+  'settlement_csv',
+] as const;
+const HISTORY_KINDS = [...JOURNAL_KINDS, 'payment_tally', 'payment_csv'] as const;
+export type JournalFileKind = (typeof HISTORY_KINDS)[number];
+
+/**
+ * A run keeps the posting its first journal file used, so a later change of the company's setting
+ * can never post a settlement twice. Files made before the setting existed posted with the run.
+ */
+async function postingOf(s: ScopedSession, runId: string): Promise<SettlementPosting> {
+  const [first] = await s.tx
+    .select({ summary: payrollOutputFiles.summary })
+    .from(payrollOutputFiles)
+    .where(
+      and(
+        eq(payrollOutputFiles.orgId, s.actor.orgId),
+        eq(payrollOutputFiles.runId, runId),
+        inArray(payrollOutputFiles.kind, [...JOURNAL_KINDS]),
+      ),
+    )
+    .orderBy(asc(payrollOutputFiles.createdAt), asc(payrollOutputFiles.id))
+    .limit(1);
+  if (first) return first.summary.posting === 'separate' ? 'separate' : 'with_run';
+  return (await journalSettings(s)).settlementPosting;
+}
+
+async function loadRun(s: ScopedSession, runId: string) {
   const run = await getRun(s, { runId });
   if (run.status !== 'locked' && run.status !== 'paid')
     throw new ConflictError('errors.payrollOutputs.notLocked');
   const people = await loadRegisterPeople(s, runId);
   if (people.length === 0) throw new ConflictError('errors.payrollOutputs.notReady');
-  const mapping = await mappingOn(s, run.payDate);
   const runRow = await s.get(runsResource, runId);
+  return { run, runRow, people };
+}
+
+async function build(s: ScopedSession, runId: string) {
+  const { run, runRow, people } = await loadRun(s, runId);
+  const mapping = await mappingOn(s, run.payDate);
+  const { costBasis } = await journalSettings(s);
+  const posting = await postingOf(s, runId);
+  const inRun = new Set(people.map((p) => p.personId));
+  const separate =
+    posting === 'separate'
+      ? (
+          await settlementRowsFor(s, {
+            id: run.id,
+            legalEntityId: runRow.legalEntityId,
+            periodFrom: run.periodFrom,
+            periodTo: run.periodTo,
+          })
+        ).filter((r) => inRun.has(r.personId))
+      : [];
+  const apart = new Set(separate.map((r) => r.personId));
   const extras = await journalExtrasFor(s, {
     id: run.id,
     kind: run.kind,
@@ -186,15 +275,55 @@ async function build(s: ScopedSession, runId: string) {
     periodFrom: run.periodFrom,
     payDate: run.payDate,
   });
-  const built = buildJournal(people, mapping, extras);
-  return { run, people, ...built };
+  const built = buildJournal(
+    people.filter((p) => !apart.has(p.personId)),
+    mapping,
+    extras,
+    costBasis,
+  );
+  return { run, runRow, people, mapping, costBasis, posting, separate, ...built };
 }
+
+/** The words of a line's allocation: what a cost centre is called in the files. */
+const costNames =
+  (names: UnitNames): CostName =>
+  (departmentId, costCentreId, locationId) => {
+    const parts = [
+      departmentId ? names.departments.get(departmentId) : null,
+      costCentreId ? names.costCentres.get(costCentreId) : null,
+      locationId ? names.locations.get(locationId) : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(' / ') : null;
+  };
+
+const lineView =
+  (names: UnitNames) =>
+  (l: JournalLine): JournalLineView => ({
+    ledger: l.ledger,
+    side: l.side,
+    department: l.departmentId ? (names.departments.get(l.departmentId) ?? null) : null,
+    costCentre: l.costCentreId ? (names.costCentres.get(l.costCentreId) ?? null) : null,
+    site: l.locationId ? (names.locations.get(l.locationId) ?? null) : null,
+    amount: T(l.amount),
+  });
+
+const totalsView = (journal: Journal) => ({
+  debit: T(journal.debit),
+  credit: T(journal.credit),
+  balanced: journal.balanced,
+  difference: T(journal.debit - journal.credit),
+  netPayable: T(journal.netPayable),
+});
 
 export async function getJournal(s: ScopedSession, input: { runId: string }): Promise<JournalView> {
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
-  const { run, journal, unmapped, unmappedExtras } = await build(s, input.runId);
+  const { run, people, journal, unmapped, unmappedExtras, posting, separate } = await build(
+    s,
+    input.runId,
+  );
   const names = await unitNames(s);
+  const byPerson = new Map(people.map((p) => [p.personId, p]));
   return {
     skipped: unmappedExtras.map((u) => ({ key: u.key, label: u.label, side: u.side })),
     run: {
@@ -205,21 +334,15 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
       status: run.status,
     },
     unmapped: unmapped.map((u) => ({ key: u.key, label: u.label, side: u.side })),
-    lines: (journal?.lines ?? []).map((l) => ({
-      ledger: l.ledger,
-      side: l.side,
-      department: l.departmentId ? (names.departments.get(l.departmentId) ?? null) : null,
-      costCentre: l.costCentreId ? (names.costCentres.get(l.costCentreId) ?? null) : null,
-      amount: T(l.amount),
+    lines: (journal?.lines ?? []).map(lineView(names)),
+    totals: journal ? totalsView(journal) : null,
+    posting,
+    settlements: separate.map((r) => ({
+      settlementId: r.settlementId,
+      employeeCode: byPerson.get(r.personId)?.employeeCode ?? '',
+      name: byPerson.get(r.personId)?.name ?? '',
+      paid: r.paid,
     })),
-    totals: journal
-      ? {
-          debit: T(journal.debit),
-          credit: T(journal.credit),
-          balanced: journal.balanced,
-          netPayable: T(journal.netPayable),
-        }
-      : null,
   };
 }
 
@@ -228,6 +351,127 @@ export async function mappingNeeds(s: ScopedSession, input: { runId: string }): 
   require_(s, 'payroll.mapping.manage');
   await s.get(runsResource, input.runId);
   return keysNeeded(await loadRegisterPeople(s, input.runId));
+}
+
+/** The company's accounts a run's bank files debit, as the words and keys of their ledgers. */
+async function debitedAccounts(s: ScopedSession, runId: string) {
+  const files = await s.tx
+    .select({ id: payrollBankFiles.id, accountId: payrollBankFiles.debitAccountId })
+    .from(payrollBankFiles)
+    .where(and(eq(payrollBankFiles.orgId, s.actor.orgId), eq(payrollBankFiles.runId, runId)));
+  const ids = [...new Set(files.map((f) => f.accountId))];
+  const rows = ids.length
+    ? await delegated(s, ['core.bank_account.read'])
+        .tx.select()
+        .from(legalEntityBankAccounts)
+        .where(
+          and(
+            eq(legalEntityBankAccounts.orgId, s.actor.orgId),
+            inArray(legalEntityBankAccounts.id, ids),
+          ),
+        )
+    : [];
+  const labels = new Map(
+    rows.map((r) => [r.id, `${r.bankName} ${r.accountName} XXXXXX${r.accountNumberLast4}`]),
+  );
+  return { accountOfFile: new Map(files.map((f) => [f.id, f.accountId])), labels };
+}
+
+const bankNeed = (accountId: string, labels: ReadonlyMap<string, string>): KeyNeed => ({
+  key: bankKey(accountId),
+  label: `Bank: ${labels.get(accountId) ?? ''}`.trim(),
+  side: 'credit',
+  kind: 'bank',
+});
+
+/** The bank ledgers a run's payment vouchers need, for the mapping screen. */
+export async function bankLedgerNeeds(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<KeyNeed[]> {
+  require_(s, 'payroll.mapping.manage');
+  await s.get(runsResource, input.runId);
+  const { labels } = await debitedAccounts(s, input.runId);
+  return [...labels.keys()].sort().map((id) => bankNeed(id, labels));
+}
+
+/** What the run has recorded as paid, with the account it left and the person's allocation. */
+async function paidAmounts(s: ScopedSession, runId: string) {
+  const { run, people } = await loadRun(s, runId);
+  const { accountOfFile, labels } = await debitedAccounts(s, runId);
+  const rows = await s.tx
+    .select()
+    .from(payrollPayments)
+    .where(
+      and(
+        eq(payrollPayments.orgId, s.actor.orgId),
+        eq(payrollPayments.runId, runId),
+        eq(payrollPayments.status, 'paid'),
+      ),
+    );
+  const files = await s.tx
+    .select({ id: payrollBankFiles.id, valueDate: payrollBankFiles.valueDate })
+    .from(payrollBankFiles)
+    .where(eq(payrollBankFiles.runId, runId));
+  const valueDates = new Map(files.map((f) => [f.id, f.valueDate]));
+  const byPerson = new Map(people.map((p) => [p.personId, p]));
+  const paid: PaidAmount[] = [];
+  for (const r of rows) {
+    const person = byPerson.get(r.personId);
+    if (!person) continue;
+    paid.push({
+      accountId: accountOfFile.get(r.bankFileId)!,
+      date: r.statusDate ?? valueDates.get(r.bankFileId)!,
+      dims: person.dims,
+      amount: await unsealJson<bigint>(s, SEAL.amount, r.amountEnc),
+    });
+  }
+  return { run, paid, labels };
+}
+
+async function buildPaymentEntries(s: ScopedSession, runId: string) {
+  const { run, paid, labels } = await paidAmounts(s, runId);
+  const mapping = await mappingOn(s, run.payDate);
+  const { costBasis } = await journalSettings(s);
+  const { entries, unmapped } = buildPayments(paid, mapping, costBasis);
+  const words = new Map<string, KeyNeed>(
+    unmapped.map((key) => [
+      key,
+      key === NET_PAYABLE_KEY
+        ? { key, label: 'Net salary payable', side: 'credit', kind: 'net' }
+        : bankNeed(key.slice('bank:'.length), labels),
+    ]),
+  );
+  return { run, entries, labels, unmapped: [...words.values()] };
+}
+
+export interface PaymentVouchersView {
+  unmapped: { key: string; label: string; side: 'debit' | 'credit' }[];
+  entries: {
+    date: string;
+    account: string;
+    total: string;
+    lines: JournalLineView[];
+  }[];
+}
+
+export async function getPaymentVouchers(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<PaymentVouchersView> {
+  require_(s, 'payroll.journal.read');
+  require_(s, 'payroll.result.read');
+  const { entries, labels, unmapped } = await buildPaymentEntries(s, input.runId);
+  const names = await unitNames(s);
+  return {
+    unmapped: unmapped.map((u) => ({ key: u.key, label: u.label, side: u.side })),
+    entries: entries.map((e) => ({
+      date: e.date,
+      account: labels.get(e.accountId) ?? '',
+      total: T(e.journal.credit),
+      lines: e.journal.lines.map(lineView(names)),
+    })),
+  };
 }
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -243,7 +487,7 @@ async function journalBytes(s: ScopedSession, view: JournalView): Promise<Buffer
   const rows: Record<string, CellValue>[] = view.lines.map((l) => ({
     ledger: l.ledger,
     department: l.department ?? '',
-    costCentre: l.costCentre ?? '',
+    costCentre: l.costCentre ?? l.site ?? '',
     ...(l.side === 'debit' ? { debit: BigInt(l.amount) } : { credit: BigInt(l.amount) }),
   }));
   rows.push({
@@ -254,6 +498,8 @@ async function journalBytes(s: ScopedSession, view: JournalView): Promise<Buffer
   // Extra lines left out for want of a ledger are named in the file, so it is not read as complete.
   for (const u of view.skipped)
     rows.push({ ledger: `Not included (no ledger mapped): ${u.label} (${u.side})` });
+  for (const x of view.settlements)
+    rows.push({ ledger: `Not included (posted on its own): final settlement ${x.employeeCode}` });
   const spec: ImportSpec = {
     key: 'payroll.journal',
     version: 1,
@@ -267,64 +513,83 @@ async function journalBytes(s: ScopedSession, view: JournalView): Promise<Buffer
   return (await exportToBuffer(spec, { s, now: new Date() }, { reveal: true })).bytes;
 }
 
-/** The journal as Excel or as a Tally voucher file. Refused (listing what is unmapped) until every code has a ledger. */
-export async function exportJournal(
+export interface JournalExport {
+  url: string;
+  fileName: string;
+  sha256: string;
+  /** Set when the last file of this kind for the same thing had other contents. */
+  changedSince: string | null;
+}
+
+/** Two exports of one run take turns, so both see the posting the first of them used. */
+const lockRunJournal = (s: ScopedSession, runId: string) =>
+  s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`payroll:journal:${s.actor.orgId}:${runId}`}))`,
+  );
+
+/**
+ * The vouchers as a Tally or CSV file. The file is read back before anything is stored: unless it
+ * holds what was meant and every voucher in it balances, the export is refused.
+ */
+function voucherFile(
+  format: 'tally' | 'csv',
+  company: string,
+  vouchers: Omit<TallyInput, 'company'>[],
+): { text: string; extension: 'xml' | 'csv'; mediaType: string } {
+  const text = format === 'tally' ? tallyVouchers(company, vouchers) : journalCsv(vouchers);
+  const read = format === 'tally' ? readTallyVouchers(text) : readJournalCsv(text);
+  const entries = vouchers.reduce((n, v) => n + v.journal.lines.length, 0);
+  if (read.reduce((n, v) => n + v.entries.length, 0) !== entries || imbalanceOf(read) !== 0n)
+    throw new ConflictError('errors.payrollOutputs.journalUnbalanced');
+  return format === 'tally'
+    ? { text, extension: 'xml', mediaType: 'text/plain' }
+    : { text, extension: 'csv', mediaType: 'text/csv' };
+}
+
+/** Stores a journal file, records who made it with its hash, and answers with a short-lived link. */
+async function keepFile(
   s: ScopedSession,
-  input: { runId: string; format: 'xlsx' | 'tally'; company?: string | undefined },
-  deps: DocumentDeps = {},
-): Promise<{ url: string; fileName: string }> {
-  require_(s, 'payroll.journal.read');
-  require_(s, 'payroll.result.read');
-  const { run, journal, unmapped } = await build(s, input.runId);
-  if (unmapped.length > 0 || !journal) throw new ConflictError('errors.payrollOutputs.unmapped');
-  if (!journal.balanced) throw new ConflictError('errors.payrollOutputs.journalUnbalanced');
-  const view = await getJournal(s, { runId: input.runId });
-  const runRow = await s.get(runsResource, input.runId);
-  const month = run.periodFrom.slice(0, 7);
-  const names = await unitNames(s);
-  let bytes: Uint8Array;
-  let fileName: string;
-  let mediaType: string;
-  if (input.format === 'xlsx') {
-    bytes = await journalBytes(s, view);
-    fileName = `journal-${month}${run.kind === 'regular' ? '' : `-${run.kind}`}.xlsx`;
-    mediaType = XLSX;
-  } else {
-    const xml = tallyVoucher({
-      journal: journal as Journal,
-      company: input.company ?? run.entityName,
-      voucherNumber: `PAY/${month}/${run.id.slice(0, 4)}`,
-      date: run.payDate,
-      narration: `Salary ${monthLabel(run.periodFrom)}${run.kind === 'regular' ? '' : ` (${run.kind.replace('_', '-')})`}${
-        view.skipped.length
-          ? `; not included (no ledger mapped): ${view.skipped.map((u) => u.label).join(', ')}`
-          : ''
-      }`,
-      costName: (d, c) => {
-        const parts = [
-          d ? names.departments.get(d) : null,
-          c ? names.costCentres.get(c) : null,
-        ].filter(Boolean);
-        return parts.length ? parts.join(' / ') : null;
-      },
-    });
-    bytes = Buffer.from(xml, 'utf8');
-    fileName = `journal-${month}${run.kind === 'regular' ? '' : `-${run.kind}`}.xml`;
-    mediaType = 'text/plain';
-  }
+  input: {
+    runId: string;
+    legalEntityId: string;
+    kind: JournalFileKind;
+    title: string;
+    fileName: string;
+    mediaType: string;
+    bytes: Uint8Array;
+    lines: number;
+    posting: SettlementPosting;
+    /** The settlement the file is of, when it is one's own voucher. */
+    settlementId?: string;
+  },
+  deps: DocumentDeps,
+): Promise<JournalExport> {
+  const sha256 = createHash('sha256').update(input.bytes).digest('hex');
+  const last = (await journalFiles(s, input.runId))
+    .filter(
+      (f) =>
+        f.kind === input.kind && (f.summary.settlementId ?? null) === (input.settlementId ?? null),
+    )
+    .at(0);
   const file = await storeOutputFile(
     s,
     {
       runId: input.runId,
-      legalEntityId: runRow.legalEntityId,
-      kind: input.format === 'xlsx' ? 'journal_xlsx' : 'journal_tally',
+      legalEntityId: input.legalEntityId,
+      kind: input.kind,
       typeKey: DOC_TYPES.journal,
       access: FILE_ACCESS.output,
-      title: `Payroll journal ${monthLabel(run.periodFrom)}`,
-      fileName,
-      mediaType,
-      bytes,
-      summary: { lines: view.lines.length },
+      title: input.title,
+      fileName: input.fileName,
+      mediaType: input.mediaType,
+      bytes: input.bytes,
+      summary: {
+        lines: input.lines,
+        sha256,
+        fileName: input.fileName,
+        posting: input.posting,
+        ...(input.settlementId ? { settlementId: input.settlementId } : {}),
+      },
     },
     deps,
   );
@@ -338,10 +603,256 @@ export async function exportJournal(
     action: 'payroll.journal.exported',
     entityType: AUDIT.journal,
     entityId: input.runId,
-    metadata: { format: input.format, lines: view.lines.length },
+    metadata: {
+      format: input.kind,
+      lines: input.lines,
+      sha256,
+      ...(input.settlementId ? { settlementId: input.settlementId } : {}),
+    },
   });
-  return { url: link.url, fileName: link.fileName };
+  // Excel files carry the time they were made, so their bytes are never compared.
+  const changed =
+    input.kind !== 'journal_xlsx' && last?.summary.sha256 && last.summary.sha256 !== sha256;
+  return {
+    url: link.url,
+    fileName: link.fileName,
+    sha256,
+    changedSince: changed ? last.createdAt.toISOString() : null,
+  };
 }
 
-void NotFoundError;
-void payrollOutputFiles;
+/** A run's journal files, newest first. */
+const journalFiles = (s: ScopedSession, runId: string) =>
+  s.tx
+    .select()
+    .from(payrollOutputFiles)
+    .where(
+      and(
+        eq(payrollOutputFiles.orgId, s.actor.orgId),
+        eq(payrollOutputFiles.runId, runId),
+        inArray(payrollOutputFiles.kind, [...HISTORY_KINDS]),
+      ),
+    )
+    .orderBy(desc(payrollOutputFiles.createdAt), desc(payrollOutputFiles.id));
+
+const suffixOf = (kind: string) => (kind === 'regular' ? '' : `-${kind}`);
+const runWords = (periodFrom: string, kind: string) =>
+  `${monthLabel(periodFrom)}${kind === 'regular' ? '' : ` (${kind.replace('_', '-')})`}`;
+
+/** The journal as Excel, CSV or a Tally voucher file. Refused until every code has a ledger and it balances. */
+export async function exportJournal(
+  s: ScopedSession,
+  input: { runId: string; format: 'xlsx' | 'tally' | 'csv'; company?: string | undefined },
+  deps: DocumentDeps = {},
+): Promise<JournalExport> {
+  require_(s, 'payroll.journal.read');
+  require_(s, 'payroll.result.read');
+  await lockRunJournal(s, input.runId);
+  const { run, runRow, journal, unmapped, posting } = await build(s, input.runId);
+  if (unmapped.length > 0 || !journal) throw new ConflictError('errors.payrollOutputs.unmapped');
+  if (!journal.balanced) throw new ConflictError('errors.payrollOutputs.journalUnbalanced');
+  if (journal.lines.length === 0) throw new ConflictError('errors.payrollOutputs.nothingToPost');
+  const view = await getJournal(s, { runId: input.runId });
+  const month = run.periodFrom.slice(0, 7);
+  const names = await unitNames(s);
+  let bytes: Uint8Array;
+  let fileName = `journal-${month}${suffixOf(run.kind)}`;
+  let mediaType: string;
+  if (input.format === 'xlsx') {
+    bytes = await journalBytes(s, view);
+    fileName += '.xlsx';
+    mediaType = XLSX;
+  } else {
+    const left = [
+      view.skipped.length
+        ? `; not included (no ledger mapped): ${view.skipped.map((u) => u.label).join(', ')}`
+        : '',
+      view.settlements.length
+        ? `; not included (posted on their own): final settlements ${view.settlements.map((x) => x.employeeCode).join(', ')}`
+        : '',
+    ].join('');
+    const company = input.company ?? (await journalSettings(s)).tallyCompany ?? run.entityName;
+    const file = voucherFile(input.format, company, [
+      {
+        journal,
+        voucherNumber: `PAY/${month}/${run.id.slice(0, 4)}`,
+        date: run.payDate,
+        narration: `Salary ${runWords(run.periodFrom, run.kind)}${left}`,
+        costName: costNames(names),
+      },
+    ]);
+    bytes = Buffer.from(file.text, 'utf8');
+    fileName += `.${file.extension}`;
+    mediaType = file.mediaType;
+  }
+  return keepFile(
+    s,
+    {
+      runId: input.runId,
+      legalEntityId: runRow.legalEntityId,
+      kind: `journal_${input.format}`,
+      title: `Payroll journal ${monthLabel(run.periodFrom)}`,
+      fileName,
+      mediaType,
+      bytes,
+      lines: view.lines.length,
+      posting,
+    },
+    deps,
+  );
+}
+
+/** The payments recorded as paid, as Payment vouchers: one for each day and company account. */
+export async function exportPaymentVouchers(
+  s: ScopedSession,
+  input: { runId: string; format: 'tally' | 'csv' },
+  deps: DocumentDeps = {},
+): Promise<JournalExport> {
+  require_(s, 'payroll.journal.read');
+  require_(s, 'payroll.result.read');
+  await lockRunJournal(s, input.runId);
+  const { run, entries, unmapped } = await buildPaymentEntries(s, input.runId);
+  if (unmapped.length > 0) throw new ConflictError('errors.payrollOutputs.unmapped');
+  if (entries.length === 0) throw new ConflictError('errors.payrollOutputs.nothingPaid');
+  const runRow = await s.get(runsResource, input.runId);
+  const names = await unitNames(s);
+  const month = run.periodFrom.slice(0, 7);
+  const company = (await journalSettings(s)).tallyCompany ?? run.entityName;
+  const file = voucherFile(
+    input.format,
+    company,
+    entries.map((e, i) => ({
+      journal: e.journal,
+      voucherType: 'Payment' as const,
+      voucherNumber: `PMT/${month}/${run.id.slice(0, 4)}/${i + 1}`,
+      date: e.date,
+      narration: `Salary paid ${runWords(run.periodFrom, run.kind)}`,
+      costName: costNames(names),
+    })),
+  );
+  return keepFile(
+    s,
+    {
+      runId: input.runId,
+      legalEntityId: runRow.legalEntityId,
+      kind: `payment_${input.format}`,
+      title: `Salary payments ${monthLabel(run.periodFrom)}`,
+      fileName: `payments-${month}${suffixOf(run.kind)}.${file.extension}`,
+      mediaType: file.mediaType,
+      bytes: Buffer.from(file.text, 'utf8'),
+      lines: entries.reduce((n, e) => n + e.journal.lines.length, 0),
+      posting: await postingOf(s, input.runId),
+    },
+    deps,
+  );
+}
+
+/** A paid final settlement as its own voucher, when the run posts settlements on their own. */
+export async function exportSettlementVoucher(
+  s: ScopedSession,
+  input: { runId: string; settlementId: string; format: 'tally' | 'csv' },
+  deps: DocumentDeps = {},
+): Promise<JournalExport> {
+  require_(s, 'payroll.journal.read');
+  require_(s, 'payroll.result.read');
+  await lockRunJournal(s, input.runId);
+  const { run, runRow, people, mapping, costBasis, posting, separate } = await build(
+    s,
+    input.runId,
+  );
+  if (posting !== 'separate') throw new ConflictError('errors.payrollOutputs.postedWithRun');
+  const settled = separate.find((r) => r.settlementId === input.settlementId);
+  const person = settled && people.find((p) => p.personId === settled.personId);
+  if (!settled || !person) throw new NotFoundError();
+  if (!settled.paid) throw new ConflictError('errors.payrollOutputs.settlementNotPaid');
+  const { journal, unmapped } = buildJournal([person], mapping, [], costBasis);
+  if (unmapped.length > 0 || !journal) throw new ConflictError('errors.payrollOutputs.unmapped');
+  if (!journal.balanced) throw new ConflictError('errors.payrollOutputs.journalUnbalanced');
+  if (journal.lines.length === 0) throw new ConflictError('errors.payrollOutputs.nothingToPost');
+  const names = await unitNames(s);
+  const month = run.periodFrom.slice(0, 7);
+  const company = (await journalSettings(s)).tallyCompany ?? run.entityName;
+  const file = voucherFile(input.format, company, [
+    {
+      journal,
+      voucherNumber: `FNF/${month}/${input.settlementId.slice(0, 6)}`,
+      date: run.payDate,
+      narration: `Final settlement ${person.employeeCode ?? ''} ${runWords(run.periodFrom, run.kind)}`,
+      costName: costNames(names),
+    },
+  ]);
+  return keepFile(
+    s,
+    {
+      runId: input.runId,
+      legalEntityId: runRow.legalEntityId,
+      kind: `settlement_${input.format}`,
+      title: `Final settlement voucher ${monthLabel(run.periodFrom)}`,
+      fileName: `settlement-${month}-${(person.employeeCode ?? input.settlementId.slice(0, 6)).replace(/[^\w-]+/g, '-')}.${file.extension}`,
+      mediaType: file.mediaType,
+      bytes: Buffer.from(file.text, 'utf8'),
+      lines: journal.lines.length,
+      posting,
+      settlementId: input.settlementId,
+    },
+    deps,
+  );
+}
+
+export interface JournalFileView {
+  id: string;
+  kind: JournalFileKind;
+  fileName: string;
+  madeBy: string | null;
+  madeAt: string;
+  /** Null for a file made before hashes were kept. */
+  sha256: string | null;
+}
+
+/** Every journal file made for a run: what, by whom, when and its hash. */
+export async function journalHistory(
+  s: ScopedSession,
+  input: { runId: string },
+): Promise<JournalFileView[]> {
+  require_(s, 'payroll.journal.read');
+  await s.get(runsResource, input.runId);
+  const rows = await journalFiles(s, input.runId);
+  const by = await namesOfUsers(
+    s,
+    rows.map((r) => r.createdBy),
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    kind: r.kind as JournalFileKind,
+    fileName: String(r.summary.fileName ?? ''),
+    madeBy: r.createdBy ? (by.get(r.createdBy) ?? null) : null,
+    madeAt: r.createdAt.toISOString(),
+    sha256: r.summary.sha256 ? String(r.summary.sha256) : null,
+  }));
+}
+
+/** The very file made earlier, again. */
+export async function downloadJournalFile(
+  s: ScopedSession,
+  input: { runId: string; fileId: string },
+  deps: DocumentDeps = {},
+): Promise<{ url: string; fileName: string }> {
+  require_(s, 'payroll.journal.read');
+  require_(s, 'payroll.result.read');
+  await s.get(runsResource, input.runId);
+  const file = (await journalFiles(s, input.runId)).find((f) => f.id === input.fileId);
+  if (!file) throw new NotFoundError();
+  await s.audit({
+    action: 'payroll.journal.downloaded',
+    entityType: AUDIT.journal,
+    entityId: input.runId,
+    metadata: { format: file.kind, sha256: String(file.summary.sha256 ?? '') },
+  });
+  const link = await requestDownload(
+    delegated(s, [FILE_ACCESS.output, 'documents.document.read', 'documents.sensitive.read']),
+    file.documentId,
+    {},
+    deps,
+  );
+  return { url: link.url, fileName: link.fileName };
+}

@@ -66,9 +66,25 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'payrollOutputs.journal.get': (c) => c.payrollOutputs.journal.get({ runId: ID }),
   'payrollOutputs.journal.export': (c) =>
     c.payrollOutputs.journal.export({ runId: ID, format: 'xlsx' }),
+  'payrollOutputs.journal.payments': (c) => c.payrollOutputs.journal.payments({ runId: ID }),
+  'payrollOutputs.journal.exportPayments': (c) =>
+    c.payrollOutputs.journal.exportPayments({ runId: ID, format: 'tally' }),
+  'payrollOutputs.journal.exportSettlement': (c) =>
+    c.payrollOutputs.journal.exportSettlement({ runId: ID, settlementId: ID, format: 'csv' }),
+  'payrollOutputs.journal.history': (c) => c.payrollOutputs.journal.history({ runId: ID }),
+  'payrollOutputs.journal.download': (c) =>
+    c.payrollOutputs.journal.download({ runId: ID, fileId: ID }),
+  'payrollOutputs.journal.settings': (c) => c.payrollOutputs.journal.settings(),
+  'payrollOutputs.journal.saveSettings': (c) =>
+    c.payrollOutputs.journal.saveSettings({
+      tallyCompany: null,
+      costBasis: 'as_mapped',
+      settlementPosting: 'with_run',
+    }),
   'payrollOutputs.mapping.releaseAccess': (c) => c.payrollOutputs.mapping.releaseAccess(),
   'payrollOutputs.mapping.list': (c) => c.payrollOutputs.mapping.list(),
   'payrollOutputs.mapping.needs': (c) => c.payrollOutputs.mapping.needs({ runId: ID }),
+  'payrollOutputs.mapping.bankNeeds': (c) => c.payrollOutputs.mapping.bankNeeds({ runId: ID }),
   'payrollOutputs.mapping.save': (c) =>
     c.payrollOutputs.mapping.save({
       key: 'tds',
@@ -125,6 +141,12 @@ const MAY: Record<string, string[]> = {
     'payrollOutputs.payments.settlement',
     'payrollOutputs.journal.get',
     'payrollOutputs.journal.export',
+    'payrollOutputs.journal.payments',
+    'payrollOutputs.journal.exportPayments',
+    'payrollOutputs.journal.exportSettlement',
+    'payrollOutputs.journal.history',
+    'payrollOutputs.journal.download',
+    'payrollOutputs.journal.settings',
     'payrollOutputs.mapping.list',
     'payrollOutputs.cost.report',
     'payrollOutputs.cost.export',

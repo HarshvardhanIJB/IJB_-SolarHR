@@ -69,8 +69,17 @@ export {
   type Settlement,
 } from './payments';
 export {
+  bankLedgerNeeds,
+  downloadJournalFile,
   exportJournal,
+  exportPaymentVouchers,
+  exportSettlementVoucher,
   getJournal,
+  getPaymentVouchers,
+  journalHistory,
+  type JournalExport,
+  type JournalFileView,
+  type PaymentVouchersView,
   listMappings,
   mappingNeeds,
   mappingOn,
@@ -149,3 +158,16 @@ export {
   type JournalExtrasRun,
   type JournalExtrasSource,
 } from './journal-extras';
+export {
+  COST_BASES,
+  SETTLEMENT_POSTINGS,
+  getJournalSettings,
+  saveJournalSettings,
+  type JournalSettings,
+  type SettlementPosting,
+} from './journal-settings';
+export {
+  registerSettlementRows,
+  type SettlementRow,
+  type SettlementRowsSource,
+} from './settlement-rows';

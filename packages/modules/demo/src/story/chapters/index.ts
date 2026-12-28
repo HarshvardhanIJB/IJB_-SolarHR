@@ -3,6 +3,7 @@ import { accessChapter } from './access';
 import { benefitsChapter } from './benefits';
 import { billPhotosChapter } from './bill-photos';
 import { bonusChapter } from './bonus';
+import { devicesChapter } from './devices';
 import { engagementChapter } from './engagement';
 import { exitsChapter, exitsLateChapter } from './exits';
 import { expensesChapter } from './expenses';
@@ -13,6 +14,7 @@ import { joinersChapter } from './joiners';
 import { joiningKitChapter } from './joining-kit';
 import { openingChapter, openingFiguresChapter } from './opening';
 import { learningChapter } from './learning';
+import { ledgersChapter } from './ledgers';
 import { leaveRulesChapter } from './leave-rules';
 import { musterChapter } from './muster';
 import { payChapter } from './pay';
@@ -55,6 +57,8 @@ export const CHAPTERS: Chapter[] = [
   // Before pay, so the runs take the share of the insurance it enrols people in.
   benefitsChapter,
   timeChapter,
+  // After time: the gate device's log fills the days time left to it.
+  devicesChapter,
   // After time: hours are logged beside attendance, leave and holidays.
   timesheetsChapter,
   expensesChapter,
@@ -67,6 +71,8 @@ export const CHAPTERS: Chapter[] = [
   // Before pay: the runs use what people declared.
   taxChapter,
   payChapter,
+  // After pay: ledgers for the locked runs' journals, and one file taken.
+  ledgersChapter,
   // After pay: the earlier cycle is paid by now, so the next ones can be opened.
   incentivesLateChapter,
   exitsLateChapter,

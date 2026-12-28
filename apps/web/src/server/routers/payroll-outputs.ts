@@ -2,8 +2,16 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 import { hasPermission } from '@solarhr/core';
 import {
+  bankLedgerNeeds,
   costReport,
   costReportWorkbook,
+  downloadJournalFile,
+  exportPaymentVouchers,
+  exportSettlementVoucher,
+  getJournalSettings,
+  getPaymentVouchers,
+  journalHistory,
+  saveJournalSettings,
   bankFileRun,
   debitAccounts,
   downloadBankFile,
@@ -35,8 +43,10 @@ import {
   saveMapping,
   saveOutputSettings,
   settlement,
+  COST_BASES,
   DIMENSIONS,
   PAYMENT_STATUSES,
+  SETTLEMENT_POSTINGS,
 } from '@solarhr/module-payroll-outputs';
 import { payrollRunNow, payrollRunToday } from '@solarhr/module-payroll-run';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
@@ -194,15 +204,46 @@ const payments = router({
     ),
 });
 
+const voucherFormat = z.enum(['tally', 'csv']);
+
 const journal = router({
   get: journalRead
     .input(z.object({ runId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => getJournal(s, input))),
   export: journalRead
     .input(
-      z.object({ runId: id, format: z.enum(['xlsx', 'tally']), company: text(120).optional() }),
+      z.object({
+        runId: id,
+        format: z.enum(['xlsx', 'tally', 'csv']),
+        company: text(120).optional(),
+      }),
     )
     .mutation(({ ctx, input }) => ctx.scope((s) => exportJournal(s, input))),
+  payments: journalRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => getPaymentVouchers(s, input))),
+  exportPayments: journalRead
+    .input(z.object({ runId: id, format: voucherFormat }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => exportPaymentVouchers(s, input))),
+  exportSettlement: journalRead
+    .input(z.object({ runId: id, settlementId: id, format: voucherFormat }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => exportSettlementVoucher(s, input))),
+  history: journalRead
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => journalHistory(s, input))),
+  download: journalRead
+    .input(z.object({ runId: id, fileId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => downloadJournalFile(s, input))),
+  settings: journalRead.query(({ ctx }) => ctx.scope((s) => getJournalSettings(s))),
+  saveSettings: mappingManage
+    .input(
+      z.object({
+        tallyCompany: text(120).nullable(),
+        costBasis: z.enum(COST_BASES),
+        settlementPosting: z.enum(SETTLEMENT_POSTINGS),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveJournalSettings(s, input))),
 });
 
 const mapping = router({
@@ -214,6 +255,9 @@ const mapping = router({
   needs: mappingManage
     .input(z.object({ runId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => mappingNeeds(s, input))),
+  bankNeeds: mappingManage
+    .input(z.object({ runId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => bankLedgerNeeds(s, input))),
   save: mappingManage
     .input(
       z.object({

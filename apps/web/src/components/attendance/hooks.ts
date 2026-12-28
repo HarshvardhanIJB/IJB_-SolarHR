@@ -22,6 +22,9 @@ export type RosterRow = All['attendance']['roster']['list'][number];
 export type RosterTargets = All['attendance']['roster']['targets'];
 export type BoundaryRow = All['attendance']['boundaries']['list'][number];
 export type SiteDay = All['attendance']['places']['site'];
+export type DeviceRow = All['devices']['list'][number];
+export type DeviceReport = All['devices']['preview'];
+export type DeviceUsers = All['devices']['users'];
 export type PlacedEvent = SiteDay['people'][number]['events'][number];
 
 /** Turns an API error into a translated message: server messages are translation keys. */
@@ -85,6 +88,10 @@ export function useAccess() {
       verifyTeam: has('period.verify.team'),
       periods: has('period.period.read') || has('period.verify.line'),
       overtime: has('period.overtime.read'),
+      // Biometric devices (WP-63a).
+      deviceRead: has('attendance.device.read'),
+      deviceManage: has('attendance.device.manage'),
+      deviceImport: has('attendance.device.import'),
     };
   }, [me.data, me.isSuccess]);
 }

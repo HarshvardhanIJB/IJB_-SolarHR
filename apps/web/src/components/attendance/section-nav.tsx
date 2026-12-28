@@ -55,6 +55,8 @@ export function AttendanceSectionNav() {
     { id: 'late', href: '/staff/attendance/late', exact: false, show: access.lateReview },
     { id: 'codes', href: '/staff/attendance/codes', exact: false, show: access.codeManage },
     { id: 'muster', href: '/staff/compliance/muster', exact: false, show: access.muster },
+    // Biometric devices (WP-63a).
+    { id: 'devices', href: '/staff/attendance/devices', exact: false, show: access.deviceRead },
   ].filter((item) => item.show);
   return (
     <nav

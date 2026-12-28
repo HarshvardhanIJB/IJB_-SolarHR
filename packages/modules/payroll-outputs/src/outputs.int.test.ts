@@ -68,10 +68,23 @@ import {
   recordRunPaid,
   settlement,
 } from './payments';
-import { exportJournal, getJournal, mappingNeeds, saveMapping } from './ledger';
+import {
+  bankLedgerNeeds,
+  downloadJournalFile,
+  exportJournal,
+  exportPaymentVouchers,
+  exportSettlementVoucher,
+  getJournal,
+  getPaymentVouchers,
+  journalHistory,
+  mappingNeeds,
+  saveMapping,
+} from './ledger';
+import { saveJournalSettings } from './journal-settings';
+import { registerSettlementRows } from './settlement-rows';
 import { costReport, costReportWorkbook, saveOutputSettings, type CostReportInput } from './cost';
 import { pdfPages, pdfText } from './pdf-text';
-import { amountInWords } from './pure';
+import { amountInWords, imbalanceOf, readJournalCsv, readTallyVouchers } from './pure';
 
 /*
  * The outputs of a locked run told as one story (August with a joiner, loss of pay, overtime, an
@@ -1061,6 +1074,162 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
           as(st, st.releaser, (s) => costReport(s, { dimension: 'department', runId: runId() })),
         ),
       ).toBeInstanceOf(AccessDeniedError);
+    });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('August and September: the journal files (WP-63a)', () => {
+    const file = async (url: string) => (await fetchFile(url)).toString('utf8');
+    const settings = (patch: {
+      costBasis?: 'as_mapped' | 'department' | 'site';
+      settlementPosting?: 'with_run' | 'separate';
+    }) =>
+      as(st, st.preparer, (s) =>
+        saveJournalSettings(s, {
+          tallyCompany: null,
+          costBasis: 'as_mapped',
+          settlementPosting: 'with_run',
+          ...patch,
+        }),
+      );
+
+    it('gives the same CSV again, keeps who made each file with its hash, and gives the old file back', async () => {
+      const make = () =>
+        as(st, st.preparer, (s) =>
+          exportJournal(s, { runId: runId(), format: 'csv' }, { store: store.store }),
+        );
+      const first = await make();
+      const second = await make();
+      expect(second.sha256).toBe(first.sha256);
+      expect(second.changedSince).toBeNull();
+      const view = await as(st, st.preparer, (s) => getJournal(s, { runId: runId() }));
+      const [read] = readJournalCsv(await file(second.url));
+      expect(read!.entries).toHaveLength(view.lines.length);
+      expect(imbalanceOf([read!])).toBe(0n);
+      const history = await as(st, st.preparer, (s) => journalHistory(s, { runId: runId() }));
+      expect(history.filter((f) => f.kind === 'journal_csv')).toHaveLength(2);
+      expect(history[0]).toMatchObject({ kind: 'journal_csv', sha256: first.sha256 });
+      expect(history[0]!.madeBy).toBeTruthy();
+      const again = await as(st, st.preparer, (s) =>
+        downloadJournalFile(s, { runId: runId(), fileId: history[0]!.id }, { store: store.store }),
+      );
+      expect(await file(again.url)).toBe(await file(first.url));
+    });
+
+    it('says when a file differs from the last one, and allocates by site when asked', async () => {
+      await settings({ costBasis: 'site' });
+      const view = await as(st, st.preparer, (s) => getJournal(s, { runId: runId() }));
+      expect(view.totals!.difference).toBe('0');
+      expect(view.lines.some((l) => l.site)).toBe(true);
+      expect(view.lines.every((l) => !l.costCentre)).toBe(true);
+      const made = await as(st, st.preparer, (s) =>
+        exportJournal(s, { runId: runId(), format: 'csv' }, { store: store.store }),
+      );
+      expect(made.changedSince).not.toBeNull();
+      await settings({});
+    });
+
+    it('makes payment vouchers from what is recorded paid, once the bank account has a ledger', async () => {
+      const before = await as(st, st.preparer, (s) => getPaymentVouchers(s, { runId: runId() }));
+      expect(before.entries).toEqual([]);
+      expect(before.unmapped.length).toBeGreaterThan(0);
+      for (const need of await as(st, st.preparer, (s) => bankLedgerNeeds(s, { runId: runId() })))
+        await as(st, st.preparer, (s) =>
+          saveMapping(s, {
+            key: need.key,
+            ledger: 'Demo current account',
+            splitDepartment: false,
+            splitCostCentre: false,
+            effectiveFrom: '2026-04-01',
+          }),
+        );
+      const view = await as(st, st.preparer, (s) => getPaymentVouchers(s, { runId: runId() }));
+      expect(view.unmapped).toEqual([]);
+      const payments = await as(st, st.verifier, (s) => listPayments(s, { runId: runId() }));
+      const paid = payments
+        .filter((p) => p.status === 'paid')
+        .reduce((a, p) => a + T(p.amount!), 0n);
+      expect(paid).toBeGreaterThan(0n);
+      expect(view.entries.reduce((a, e) => a + T(e.total), 0n)).toBe(paid);
+      const made = await as(st, st.preparer, (s) =>
+        exportPaymentVouchers(s, { runId: runId(), format: 'tally' }, { store: store.store }),
+      );
+      const read = readTallyVouchers(await file(made.url));
+      expect(read.every((v) => v.type === 'Payment')).toBe(true);
+      expect(imbalanceOf(read)).toBe(0n);
+      expect(
+        await refusal(as(st, st.employees.asha, (s) => getPaymentVouchers(s, { runId: runId() }))),
+      ).toBeInstanceOf(AccessDeniedError);
+    });
+
+    it('posts a settlement on its own when the company chooses, and never twice', async () => {
+      const sep = st.runs.sep!;
+      for (const need of await as(st, st.preparer, (s) => mappingNeeds(s, { runId: sep }))) {
+        const view = await as(st, st.preparer, (s) => getJournal(s, { runId: sep }));
+        if (!view.unmapped.some((u) => u.key === need.key)) continue;
+        await as(st, st.preparer, (s) =>
+          saveMapping(s, {
+            key: need.key,
+            ledger: `Ledger ${need.key}`,
+            splitDepartment: false,
+            splitCostCentre: false,
+            effectiveFrom: '2026-04-01',
+          }),
+        );
+      }
+      const whole = await as(st, st.preparer, (s) => getJournal(s, { runId: sep }));
+      const settlementId = randomUUID();
+      // Stands in for the settlements module: this person's row of the run is their settlement.
+      registerSettlementRows(async () => [
+        { settlementId, personId: st.team.fx.persons.bala, paid: true },
+      ]);
+      try {
+        await settings({ settlementPosting: 'separate' });
+        const rest = await as(st, st.preparer, (s) => getJournal(s, { runId: sep }));
+        expect(rest.posting).toBe('separate');
+        expect(rest.settlements).toHaveLength(1);
+        expect(rest.totals!.balanced).toBe(true);
+        const own = await as(st, st.preparer, (s) =>
+          exportSettlementVoucher(
+            s,
+            { runId: sep, settlementId, format: 'tally' },
+            { store: store.store },
+          ),
+        );
+        const [voucher] = readTallyVouchers(await file(own.url));
+        expect(imbalanceOf([voucher!])).toBe(0n);
+        const debit = voucher!.entries
+          .filter((e) => e.side === 'debit')
+          .reduce((a, e) => a + e.amount, 0n);
+        // Nothing is lost or doubled: the run without them and their voucher make the whole run.
+        expect(T(rest.totals!.debit) + debit).toBe(T(whole.totals!.debit));
+        // The run keeps the choice its first file used, whatever the setting says later.
+        await settings({ settlementPosting: 'with_run' });
+        expect((await as(st, st.preparer, (s) => getJournal(s, { runId: sep }))).posting).toBe(
+          'separate',
+        );
+        // August's files were made posting with the run, so August stays that way.
+        await settings({ settlementPosting: 'separate' });
+        expect((await as(st, st.preparer, (s) => getJournal(s, { runId: runId() }))).posting).toBe(
+          'with_run',
+        );
+        expect(
+          (
+            await refusal(
+              as(st, st.preparer, (s) =>
+                exportSettlementVoucher(
+                  s,
+                  { runId: runId(), settlementId, format: 'csv' },
+                  { store: store.store },
+                ),
+              ),
+            )
+          )?.message,
+        ).toBe('errors.payrollOutputs.postedWithRun');
+      } finally {
+        registerSettlementRows(null);
+        await settings({});
+      }
     });
   });
 

@@ -1,0 +1,523 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Combobox,
+  DatePicker,
+  Dialog,
+  DialogContent,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  Skeleton,
+  StatTile,
+  toast,
+} from '@solarhr/ui';
+import { useLocale, useTranslations } from 'next-intl';
+import { useParams } from 'next/navigation';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
+import { DeviceDialog } from './device-dialog';
+import {
+  formatDay,
+  useClock,
+  useErrorText,
+  type DeviceReport,
+  type DeviceRow,
+  type DeviceUsers,
+} from './hooks';
+import { AttendanceSectionNav } from './section-nav';
+
+/** One device: bring its log in (dry run first), say who its user ids are, and what came in before. */
+export function DevicePage() {
+  const t = useTranslations('attendance.devices');
+  const errorText = useErrorText();
+  const params = useParams<{ id: string }>();
+  const deviceId = params.id;
+  const device = trpc.devices.get.useQuery({ deviceId }, { retry: false });
+  const [editing, setEditing] = useState(false);
+  const d = device.data;
+  return (
+    <Page>
+      <PageHeader
+        back={{ href: '/staff/attendance/devices', label: t('back') }}
+        title={d?.name ?? t('title')}
+        subtitle={d?.location}
+        actions={
+          d?.canManage ? (
+            <Button onClick={() => setEditing(true)} data-testid="edit-device">
+              {t('edit')}
+            </Button>
+          ) : undefined
+        }
+      />
+      <AttendanceSectionNav />
+      {device.isLoading && <Skeleton className="h-64" rounded="card" />}
+      {device.isError && <LoadError query={device} title={errorText(device.error)} />}
+      {d && (
+        <div className="flex flex-col gap-6">
+          {!d.active && <Banner tone="info" title={t('inactive')} />}
+          {d.canImport && d.active && <ImportCard device={d} />}
+          <People device={d} />
+          <History deviceId={d.id} />
+        </div>
+      )}
+      {editing && d && <DeviceDialog device={d} onClose={() => setEditing(false)} />}
+    </Page>
+  );
+}
+
+const TILES = [
+  'rows',
+  'toImport',
+  'already',
+  'repeats',
+  'unknownReads',
+  'closedReads',
+  'noEmployment',
+  'outsideAccess',
+  'future',
+  'unreadable',
+] as const;
+
+function ImportCard({ device }: { device: DeviceRow }) {
+  const t = useTranslations('attendance.devices.import');
+  const locale = useLocale();
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  const [report, setReport] = useState<{ of: 'file' | 'waiting'; data: DeviceReport } | null>(null);
+  const preview = trpc.devices.preview.useMutation({
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const run = trpc.devices.run.useMutation({
+    onSuccess: (done) => {
+      toast({ title: t('done', { count: done.toImport }), tone: 'positive' });
+      setReport(null);
+      void utils.devices.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const dryRun = (of: 'file' | 'waiting') => {
+    setReport(null);
+    preview.mutate(
+      { deviceId: device.id, ...(of === 'file' && file ? { file } : {}) },
+      { onSuccess: (data) => setReport({ of, data }) },
+    );
+  };
+  const r = report?.data;
+  const count: Record<(typeof TILES)[number], number> | null = r
+    ? {
+        rows: r.rows,
+        toImport: r.toImport,
+        already: r.already,
+        repeats: r.repeats,
+        unknownReads: r.unknown.reduce((n, x) => n + x.reads, 0),
+        closedReads: r.closed.reads,
+        noEmployment: r.noEmployment,
+        outsideAccess: r.outsideAccess,
+        future: r.future,
+        unreadable: r.unreadableCount,
+      }
+    : null;
+  return (
+    <Card padding="md" data-testid="device-import">
+      <h2 className="text-headline">{t('title')}</h2>
+      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      <div className="mt-3 flex flex-wrap items-end gap-3">
+        <Field label={t('file')}>
+          <input
+            type="file"
+            accept=".dat,.txt,.csv,text/plain,text/csv"
+            aria-label={t('file')}
+            className="text-callout"
+            data-testid="device-file"
+            onChange={async (e) => {
+              const chosen = e.target.files?.[0];
+              setReport(null);
+              setFile(chosen ? { name: chosen.name, text: await chosen.text() } : null);
+            }}
+          />
+        </Field>
+        <Button
+          variant="primary"
+          disabled={!file}
+          loading={preview.isPending && !!preview.variables?.file}
+          onClick={() => dryRun('file')}
+          data-testid="dry-run"
+        >
+          {t('dryRun')}
+        </Button>
+        {device.waiting > 0 && (
+          <Button
+            loading={preview.isPending && !preview.variables?.file}
+            onClick={() => dryRun('waiting')}
+            data-testid="check-waiting"
+          >
+            {t('rerun')}
+          </Button>
+        )}
+      </div>
+      {r && count && (
+        <div className="mt-4 flex flex-col gap-4" data-testid="dry-run-result">
+          <h3 className="text-headline">{t('result')}</h3>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            {TILES.map((key) => (
+              <div key={key} data-testid={`count-${key}`}>
+                <StatTile label={t(key)} value={count[key]} />
+              </div>
+            ))}
+          </div>
+          <p className="text-callout" data-testid="days-changing">
+            {t('daysChanging', { count: r.daysChanging })} {t('daysNew', { count: r.daysNew })}
+          </p>
+          {r.closed.dates.length > 0 && (
+            <div data-testid="closed-dates">
+              <Banner tone="warning" title={t('closedTitle')}>
+                <p>{r.closed.dates.map((d) => formatDay(d, locale)).join(', ')}</p>
+              </Banner>
+            </div>
+          )}
+          {r.unreadable.length > 0 && (
+            <Banner tone="warning" title={t('unreadableTitle')}>
+              <ul className="list-disc pl-5">
+                {r.unreadable.slice(0, 10).map((u) => (
+                  <li key={u.line}>
+                    {t('unreadableLine', { line: u.line, why: t(`problems.${u.code}`) })}
+                  </li>
+                ))}
+              </ul>
+            </Banner>
+          )}
+          {r.unknown.length > 0 && (
+            <div data-testid="unknown-ids">
+              <Banner tone="warning" title={t('unknownTitle')}>
+                <p>{t('unknownText')}</p>
+                <p className="mt-1">
+                  {r.unknown.map((u) => `${u.deviceUserId} (${u.reads})`).join(', ')}
+                </p>
+              </Banner>
+            </div>
+          )}
+          {r.people.length > 0 && (
+            <div className="overflow-x-auto">
+              <table
+                className="w-full min-w-[28rem] border-collapse text-callout"
+                aria-label={t('peopleTitle')}
+                data-testid="dry-run-people"
+              >
+                <thead>
+                  <tr className="text-left text-caption text-text-2">
+                    <th scope="col" className="py-2 pr-3">
+                      {t('userId')}
+                    </th>
+                    <th scope="col" className="px-3 py-2">
+                      {t('person')}
+                    </th>
+                    <th scope="col" className="px-3 py-2 text-right">
+                      {t('reads')}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.people.map((p) => (
+                    <tr key={p.deviceUserId} className="border-t border-border">
+                      <td className="num py-2 pr-3">{p.deviceUserId}</td>
+                      <td className="px-3 py-2">
+                        {p.name} <span className="text-text-2">{p.employeeCode}</span>
+                      </td>
+                      <td className="num px-3 py-2 text-right">{p.reads}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {r.tooMany && <Banner tone="negative" title={t('tooMany')} />}
+          {r.toImport === 0 && r.unknown.length === 0 && r.closed.reads === 0 && (
+            <p className="text-callout text-text-2">{t('nothing')}</p>
+          )}
+          <div>
+            <Button
+              variant="primary"
+              // Reads that must wait are kept by an import too, so they can be run again later.
+              disabled={r.tooMany || (r.toImport === 0 && r.unknown.length === 0)}
+              loading={run.isPending}
+              onClick={() =>
+                run.mutate({
+                  deviceId: device.id,
+                  ...(report.of === 'file' && file ? { file } : {}),
+                })
+              }
+              data-testid="import-commit"
+            >
+              {t('commit', { count: r.toImport })}
+            </Button>
+          </div>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function People({ device }: { device: DeviceRow }) {
+  const t = useTranslations('attendance.devices.users');
+  const locale = useLocale();
+  const errorText = useErrorText();
+  const users = trpc.devices.users.useQuery({ deviceId: device.id }, { retry: false });
+  const [matching, setMatching] = useState<string | null>(null);
+  const u: DeviceUsers | undefined = users.data;
+  return (
+    <Card padding="md" data-testid="device-users">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-headline">{t('title')}</h2>
+        {device.canManage && (
+          <Button size="sm" onClick={() => setMatching('')} data-testid="add-match">
+            {t('add')}
+          </Button>
+        )}
+      </div>
+      {users.isLoading && <Skeleton className="mt-3 h-24" rounded="card" />}
+      {users.isError && <LoadError query={users} title={errorText(users.error)} />}
+      {u && u.mapped.length === 0 && u.unknown.length === 0 && (
+        <p className="mt-3 text-callout text-text-2">{t('empty')}</p>
+      )}
+      {u && u.unknown.length > 0 && (
+        <ul className="mt-3 flex flex-col gap-2" data-testid="waiting-ids">
+          {u.unknown.map((x) => (
+            <li key={x.deviceUserId} className="flex flex-wrap items-center gap-3">
+              <span className="num font-medium">{x.deviceUserId}</span>
+              <Badge tone="warning">{t('unknownReads', { count: x.reads })}</Badge>
+              {device.canManage && (
+                <Button
+                  size="sm"
+                  onClick={() => setMatching(x.deviceUserId)}
+                  aria-label={t('mapNamed', { id: x.deviceUserId })}
+                >
+                  {t('map')}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {u && u.mapped.length > 0 && (
+        <div className="mt-3 overflow-x-auto">
+          <table
+            className="w-full min-w-[30rem] border-collapse text-callout"
+            aria-label={t('title')}
+          >
+            <thead>
+              <tr className="text-left text-caption text-text-2">
+                <th scope="col" className="py-2 pr-3">
+                  {t('userId')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('person')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('from')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('to')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {u.mapped.map((m) => (
+                <tr key={m.id} className="border-t border-border" data-testid="device-user-row">
+                  <td className="num py-2 pr-3">{m.deviceUserId}</td>
+                  <td className="px-3 py-2">
+                    {m.person ? (
+                      <>
+                        {m.person.name} <span className="text-text-2">{m.person.employeeCode}</span>
+                      </>
+                    ) : (
+                      <span className="text-text-2">{t('outside')}</span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-text-2">
+                    {m.effectiveFrom === '2000-01-01'
+                      ? t('fromStart')
+                      : formatDay(m.effectiveFrom, locale)}
+                  </td>
+                  <td className="px-3 py-2 text-text-2">
+                    {m.effectiveTo ? formatDay(m.effectiveTo, locale) : t('now')}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {matching !== null && (
+        <MatchDialog deviceId={device.id} userId={matching} onClose={() => setMatching(null)} />
+      )}
+    </Card>
+  );
+}
+
+function MatchDialog({
+  deviceId,
+  userId,
+  onClose,
+}: {
+  deviceId: string;
+  userId: string;
+  onClose: () => void;
+}) {
+  const t = useTranslations('attendance.devices.users');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const clock = useClock();
+  const people = trpc.devices.people.useQuery(undefined, { retry: false });
+  const [deviceUserId, setDeviceUserId] = useState(userId);
+  const [personId, setPersonId] = useState<string | null>(null);
+  const [from, setFrom] = useState<string | null>(null);
+  const save = trpc.devices.mapUser.useMutation({
+    onSuccess: () => {
+      toast({ title: t('saved'), tone: 'positive' });
+      void utils.devices.invalidate();
+      onClose();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        title={t('dialogTitle')}
+        description={t('dialogText')}
+        size="md"
+        footer={
+          <>
+            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              disabled={!personId || deviceUserId.trim() === ''}
+              loading={save.isPending}
+              onClick={() =>
+                save.mutate({
+                  deviceId,
+                  deviceUserId: deviceUserId.trim(),
+                  personId: personId!,
+                  ...(from ? { effectiveFrom: from } : {}),
+                })
+              }
+              data-testid="match-save"
+            >
+              {t('save')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Field label={t('deviceUserId')}>
+            <Input
+              value={deviceUserId}
+              onChange={(e) => setDeviceUserId(e.target.value)}
+              maxLength={32}
+              spellCheck={false}
+              autoComplete="off"
+              data-testid="match-id"
+            />
+          </Field>
+          {people.isError && <LoadError query={people} title={errorText(people.error)} />}
+          <Field label={t('employee')}>
+            <Combobox
+              aria-label={t('employee')}
+              placeholder={t('choose')}
+              value={personId}
+              onValueChange={setPersonId}
+              disabled={!people.data}
+              options={(people.data ?? []).map((p) => ({
+                value: p.personId,
+                label: p.name,
+                hint: p.employeeCode,
+                keywords: [p.employeeCode],
+              }))}
+            />
+          </Field>
+          <Field label={t('effectiveFrom')}>
+            {clock.today && <DatePicker value={from} onValueChange={setFrom} today={clock.today} />}
+          </Field>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function History({ deviceId }: { deviceId: string }) {
+  const t = useTranslations('attendance.devices.history');
+  const locale = useLocale();
+  const errorText = useErrorText();
+  const list = trpc.devices.imports.useQuery({ deviceId }, { retry: false });
+  const waiting = (c: Record<string, number>) =>
+    (c.unknown ?? 0) + (c.closed ?? 0) + (c.noEmployment ?? 0) + (c.outsideAccess ?? 0);
+  return (
+    <Card padding="md" data-testid="device-history">
+      <h2 className="text-headline">{t('title')}</h2>
+      {list.isLoading && <Skeleton className="mt-3 h-24" rounded="card" />}
+      {list.isError && <LoadError query={list} title={errorText(list.error)} />}
+      {list.data && list.data.length === 0 && (
+        <p className="mt-3 text-callout text-text-2">{t('empty')}</p>
+      )}
+      {list.data && list.data.length > 0 && (
+        <div className="mt-3 overflow-x-auto">
+          <table
+            className="w-full min-w-[40rem] border-collapse text-callout"
+            aria-label={t('title')}
+          >
+            <thead>
+              <tr className="text-left text-caption text-text-2">
+                <th scope="col" className="py-2 pr-3">
+                  {t('when')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('by')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('file')}
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">
+                  {t('imported')}
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">
+                  {t('waiting')}
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">
+                  {t('other')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.map((i) => (
+                <tr key={i.id} className="border-t border-border" data-testid="import-row">
+                  <td className="py-2 pr-3">{formatDay(i.at.slice(0, 10), locale)}</td>
+                  <td className="px-3 py-2">{i.by ?? ''}</td>
+                  <td className="px-3 py-2">
+                    <span className="break-all">{i.fileName ?? t('rerun')}</span>
+                    {i.sha256 && (
+                      <span className="num block text-caption text-text-2">
+                        {t('hash', { value: i.sha256.slice(0, 16) })}
+                      </span>
+                    )}
+                  </td>
+                  <td className="num px-3 py-2 text-right">{i.counts.imported ?? 0}</td>
+                  <td className="num px-3 py-2 text-right">{waiting(i.counts)}</td>
+                  <td className="num px-3 py-2 text-right">
+                    {(i.counts.already ?? 0) + (i.counts.repeats ?? 0)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}

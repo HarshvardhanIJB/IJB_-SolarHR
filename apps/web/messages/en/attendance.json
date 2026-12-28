@@ -13,7 +13,8 @@
     "codes": "Day codes",
     "muster": "Muster",
     "locations": "Locations",
-    "extraWork": "Extra work"
+    "extraWork": "Extra work",
+    "devices": "Devices"
   },
   "errors": {
     "approvals_subjectChecker": "This request is about you, so someone else has to decide it.",
@@ -87,7 +88,18 @@
     "dutyNoClaim": "The comp off claim for this day could not be raised (the holiday-work approval route is missing), so this cannot be approved yet.",
     "closeReason": "Say why, in 3 to 500 characters.",
     "dutyNotSentBack": "Only a request that has been sent back can be closed this way.",
-    "dutyNoClass": "You have no overtime class for that day, so extra work is not asked for here. Ask HR."
+    "dutyNoClass": "You have no overtime class for that day, so extra work is not asked for here. Ask HR.",
+    "deviceName": "Give the device a name.",
+    "deviceNameTaken": "Another device already has this name.",
+    "deviceTimeZone": "That time zone is not recognised. Use a name like Asia/Kolkata.",
+    "deviceRepeat": "The repeat time is between 0 and 3600 seconds.",
+    "deviceFormat": "The column settings are not complete.",
+    "deviceUserId": "A device user id is up to 32 letters, digits, dots or dashes.",
+    "deviceUserLater": "This id already stands for someone from a later date.",
+    "deviceInactive": "This device is not in use, so nothing can be imported from it.",
+    "deviceFileTooLarge": "The file is too large. Split it into parts of up to 100,000 lines.",
+    "deviceNoReads": "No line of this file could be read. Check the column settings of the device.",
+    "deviceTooMany": "One import makes at most 10,000 punches. Split the file and import it in parts."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -158,7 +170,8 @@
       "web": "Web",
       "phone": "Phone",
       "regularisation": "Correction",
-      "system": "Added automatically"
+      "system": "Added automatically",
+      "device": "Biometric device"
     },
     "kind": {
       "office": "Office",
@@ -272,7 +285,9 @@
     },
     "correctionUntil": "You can ask for a correction until {date}.",
     "correctionClosed": "The last day to ask for a correction was {date}.",
-    "checkIn": "Check-in"
+    "checkIn": "Check-in",
+    "origin": "{device}, file {file}, line {line}",
+    "originKept": "{device}, line {line}"
   },
   "explain": {
     "day_type": "This was a {type}.{label}",
@@ -787,6 +802,149 @@
     "unapprovedWhy": {
       "began_first": "Approved after the work began",
       "one_approver": "Approved by one person only"
+    }
+  },
+  "devices": {
+    "title": "Devices",
+    "subtitle": "Biometric devices and the attendance logs brought in from them.",
+    "add": "Add a device",
+    "emptyTitle": "No devices yet",
+    "emptyText": "Add a device, say which employee each of its user ids is, then import its log file.",
+    "inactive": "Not in use",
+    "waiting": "{count, plural, one {# read waiting} other {# reads waiting}}",
+    "lastImport": "Last import {when}",
+    "neverImported": "Nothing imported yet",
+    "open": "Open",
+    "openNamed": "Open {name}",
+    "back": "Devices",
+    "edit": "Change settings",
+    "onlyDays": {
+      "title": "Days resting on device reads alone",
+      "text": "Every punch of these days came from a device: nobody punched by phone or web, and no correction was approved.",
+      "month": "Month",
+      "empty": "No such day in this month.",
+      "date": "Date",
+      "person": "Employee",
+      "reads": "Reads"
+    },
+    "form": {
+      "addTitle": "Add a device",
+      "editTitle": "Device settings",
+      "name": "Name",
+      "site": "Site",
+      "timeZone": "Time zone of the device clock",
+      "format": "Start from a format",
+      "custom": "My own columns",
+      "unverified": "Not verified: this layout has not been checked against the maker’s specification or a real device. Compare the first dry run with what the device shows.",
+      "delimiter": "Columns are separated by",
+      "delimiters": {
+        "tab": "Tab",
+        "comma": "Comma",
+        "semicolon": "Semicolon",
+        "pipe": "Vertical bar",
+        "spaces": "Spaces"
+      },
+      "skipLines": "Heading lines to skip",
+      "userColumn": "Column of the user id",
+      "dateColumn": "Column of the date",
+      "timeColumn": "Column of the time",
+      "sameAsDate": "In the date column",
+      "dateFormat": "Date written as",
+      "directionColumn": "Column of in or out",
+      "noColumn": "The file does not say",
+      "inValues": "Values that mean in",
+      "outValues": "Values that mean out",
+      "valuesHint": "Separate several with commas.",
+      "column": "Column {n}",
+      "sample": "Sample file",
+      "sampleHint": "Choose a log file from the device to see how its lines split into columns. It is not stored.",
+      "sampleTable": "First lines of the sample, split into columns",
+      "directionRule": "Which way a read goes",
+      "rules": {
+        "alternate": "In and out take turns",
+        "first_last": "First read of the day in, later ones out",
+        "file": "As the file says"
+      },
+      "repeatSeconds": "Ignore a second read within (seconds)",
+      "active": "In use",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saved": "Device saved."
+    },
+    "import": {
+      "title": "Import a log file",
+      "text": "A dry run shows what would happen before anything is written. The same file imported again changes nothing.",
+      "file": "Log file",
+      "dryRun": "Dry run",
+      "rerun": "Check the waiting reads again",
+      "commit": "{count, plural, one {Import # punch} other {Import # punches}}",
+      "nothing": "Nothing new to import.",
+      "done": "{count, plural, =0 {Nothing new was imported.} one {# punch imported.} other {# punches imported.}}",
+      "result": "Dry run result",
+      "rows": "Lines read",
+      "toImport": "To import",
+      "already": "Imported before",
+      "repeats": "Repeated reads",
+      "unknownReads": "Unknown user ids",
+      "closedReads": "In a closed period",
+      "noEmployment": "Not employed that day",
+      "outsideAccess": "Outside your access",
+      "future": "Time in the future",
+      "unreadable": "Unreadable lines",
+      "daysChanging": "{count, plural, =0 {No day already worked out changes.} one {# day already worked out gets new punches and is worked out again.} other {# days already worked out get new punches and are worked out again.}}",
+      "daysNew": "{count, plural, =0 {No new day is added.} one {# day gets its first record.} other {# days get their first record.}}",
+      "closedTitle": "These dates are in a closed period, so their reads are not imported",
+      "unreadableTitle": "Lines that could not be read",
+      "unreadableLine": "Line {line}: {why}",
+      "problems": {
+        "FEW_COLUMNS": "fewer columns than the settings expect",
+        "NO_USER": "no user id",
+        "BAD_DATE": "the date is not written as set",
+        "BAD_TIME": "the time cannot be read"
+      },
+      "peopleTitle": "Punches by employee",
+      "userId": "User id",
+      "person": "Employee",
+      "reads": "Reads",
+      "unknownTitle": "User ids that stand for nobody yet",
+      "unknownText": "Say who they are, then run the dry run again. Reads already kept can be checked again without the file.",
+      "tooMany": "This would make more than 10,000 punches. Split the file and import it in parts."
+    },
+    "users": {
+      "title": "Who each user id is",
+      "empty": "No user id has been matched to an employee yet.",
+      "userId": "User id",
+      "person": "Employee",
+      "from": "From",
+      "to": "To",
+      "fromStart": "The start",
+      "now": "Now",
+      "outside": "Outside your access",
+      "map": "Match",
+      "mapNamed": "Match user id {id}",
+      "add": "Match a user id",
+      "unknownReads": "{count, plural, one {# read} other {# reads}} waiting",
+      "dialogTitle": "Match a user id",
+      "dialogText": "Reads of this id count for the chosen employee. A mistake cannot be undone for punches already imported.",
+      "deviceUserId": "User id on the device",
+      "employee": "Employee",
+      "choose": "Choose an employee",
+      "effectiveFrom": "From (leave empty for everything the device holds)",
+      "cancel": "Cancel",
+      "save": "Save",
+      "saved": "User id matched."
+    },
+    "history": {
+      "title": "Import history",
+      "empty": "Nothing has been imported from this device yet.",
+      "when": "When",
+      "by": "By",
+      "file": "File",
+      "imported": "Imported",
+      "waiting": "Left waiting",
+      "other": "Already or repeated",
+      "rerun": "Waiting reads checked again",
+      "hash": "SHA-256 {value}"
     }
   }
 }

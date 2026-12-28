@@ -58,6 +58,7 @@ import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
 import { decideLateArrivals, LATE_CASES, LATE_NAMES } from './late';
+import { DEVICE_DAYS, DEVICE_PEOPLE, devicesTold } from './devices';
 import { FIELD_PEOPLE, fieldDayTold, punchedDays, tellFieldDay } from './field-day';
 import { saveDemoCodes } from './muster';
 import { HR, HR_CHECKER, part, storyPersonIds, type Chapter } from './shared';
@@ -803,7 +804,11 @@ async function punchDays(
     .where(
       and(
         eq(attendancePunches.orgId, ctx.orgId),
-        like(attendancePunches.idempotencyKey, `${PUNCH_KEY}%`),
+        // The story's own punches, and days a device's log has since filled.
+        or(
+          like(attendancePunches.idempotencyKey, `${PUNCH_KEY}%`),
+          eq(attendancePunches.source, 'device'),
+        ),
         gte(attendancePunches.punchedAt, first),
         lte(attendancePunches.punchedAt, last),
       ),
@@ -1354,6 +1359,29 @@ export const timeChapter: Chapter = {
         if (told)
           for (const person of [duty, outside])
             special.days.set(`${person.personId}:${told}`, 'told');
+      }
+      // The gate device's people: their latest working days wait for its log (devices.ts).
+      const gate = DEVICE_PEOPLE.flatMap((name) => team.find((t) => t.fullName === name) ?? []);
+      if (isCurrent && gate.length === DEVICE_PEOPLE.length && !(await devicesTold(ctx))) {
+        const punched = await punchedDays(
+          ctx,
+          gate.map((p) => p.personId),
+          from,
+        );
+        const free = days.filter(
+          (d) =>
+            isWorkingDay(d, holidays) &&
+            gate.every(
+              (p) =>
+                d >= p.startDate &&
+                (!p.endDate || d <= p.endDate) &&
+                !punched.has(`${p.personId}:${d}`) &&
+                !taken.has(`${p.personId}:${d}`) &&
+                !special.days.has(`${p.personId}:${d}`),
+            ),
+        );
+        for (const date of free.slice(-DEVICE_DAYS))
+          for (const person of gate) special.days.set(`${person.personId}:${date}`, 'told');
       }
       ctx.clock.pin(ctx.clock.now);
       await tally.timed('punches', () =>

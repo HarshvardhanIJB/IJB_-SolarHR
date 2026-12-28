@@ -6,7 +6,11 @@ import {
   periodCloseSnapshots,
 } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
-import { attendancePermissions, registerPeriodLock } from '@solarhr/module-attendance';
+import {
+  attendancePermissions,
+  registerClosedDaysProvider,
+  registerPeriodLock,
+} from '@solarhr/module-attendance';
 import { personCondition } from '@solarhr/module-people';
 
 /*
@@ -145,6 +149,8 @@ export async function closedDatesOf(
 /** Registers the lock with attendance (idempotent). Called when the package is imported. */
 export function registerPeriodCloseLock(): void {
   registerPeriodLock((s, query) => isDayClosed(s, query));
+  // An import asks about many days at once, and holds the periods until it has written.
+  registerClosedDaysProvider((s, query) => closedDatesOf(s, { ...query, hold: true }));
 }
 
 /**

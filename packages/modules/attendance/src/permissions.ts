@@ -28,6 +28,11 @@ export const attendancePermissions = definePermissions({
   'attendance.late.read': 'See late arrivals and the deductions they would cost, in scope',
   'attendance.late.decide': 'Confirm or set aside a deduction for late arrivals, in scope',
   'attendance.late.reverse': 'Give back a confirmed deduction for late arrivals',
+  // Biometric devices (WP-63a).
+  'attendance.device.read':
+    'See biometric devices, whom their user ids stand for and their imports',
+  'attendance.device.manage': 'Add and change biometric devices and match their user ids',
+  'attendance.device.import': 'Bring a device’s attendance log in as punches',
 });
 export type AttendancePermission = keyof typeof attendancePermissions;
 const p = attendancePermissions;
@@ -48,6 +53,9 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'attendance.policy.read',
     'attendance.late.read',
     'attendance.location.view',
+    // Biometric devices (WP-63a): HR administrators get all three through their filter.
+    'attendance.device.read',
+    'attendance.device.import',
   ],
   payroll: [
     'attendance.record.read',
