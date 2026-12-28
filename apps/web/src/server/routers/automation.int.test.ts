@@ -37,6 +37,10 @@ const CASES: Record<string, Case> = {
   'rules.save': [[manage], (c) => c.rules.save({ name: 'x', definition: {} })],
   'rules.setEnabled': [[manage], (c) => c.rules.setEnabled({ ruleId: ID, on: true })],
   'rules.dryRun': [[manage], (c) => c.rules.dryRun({ definition: {} })],
+  'rules.closeSentBack': [
+    ['automation.rule.approve'],
+    (c) => c.rules.closeSentBack({ ruleId: ID, reason: 'why' }),
+  ],
   'webhooks.endpoints': [[read, webhooks], (c) => c.webhooks.endpoints()],
   'webhooks.deliveries': [[read, webhooks], (c) => c.webhooks.deliveries({})],
   'webhooks.create': [[webhooks], (c) => c.webhooks.create({ name: 'x', url: 'nonsense' })],

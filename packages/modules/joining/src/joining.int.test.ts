@@ -61,6 +61,7 @@ import {
   runLetterSweep,
   runUndertakingSweep,
   setArrangements,
+  fillArrangement,
   signAcknowledgement,
   signJoiningReport,
   undoMarkDidNotJoin,
@@ -267,6 +268,25 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     );
     expect(main.positionId).toBe(seat!.position_id);
     expect(list.find((j) => j.id === joiners.open!.joiningId)!.onboarding).toBe('open');
+  });
+
+  it('lets a rule fill one blank arrangement, written in the system’s name', async () => {
+    const id = joiners.open!.joiningId;
+    const rule = { ruleId: joiners.main!.joiningId, runId: joiners.main!.joiningId };
+    const fill = (name: string) => as(hr, (s) => fillArrangement(s, id, 'contactName', name, rule));
+    expect(await fill('Kavita Demo-Rao')).toBe('filled');
+    expect(await fill('Somebody Demo-Else')).toBe('already');
+    const [event] = await q<{ actor_id: string | null }>(
+      `select actor_id from joining_events where joining_id = $1 and kind = 'arrangements_set'`,
+      [id],
+    );
+    expect(event!.actor_id).toBeNull();
+    const [written] = await q<{ actor_type: string; actor_user_id: string | null }>(
+      `select actor_type, actor_user_id from audit_log
+        where action = 'joining.arrangements' and entity_id = $1`,
+      [id],
+    );
+    expect(written).toMatchObject({ actor_type: 'system', actor_user_id: null });
   });
 
   // ---------------------------------------------------------------------------- the tasks

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { hasPermission, type Actor } from '@solarhr/core';
 import {
+  closeSentBack,
   completeTask,
   createEndpoint,
   dryRun,
@@ -32,6 +33,7 @@ const definition = z.unknown();
 const read = permissionProcedure('automation.rule.read');
 const manage = permissionProcedure('automation.rule.manage');
 const webhooks = permissionProcedure('automation.webhook.manage');
+const approve = permissionProcedure('automation.rule.approve');
 const readAddresses = anyPermissionProcedure('automation.rule.read', 'automation.webhook.manage');
 
 /** What the screens offer the caller; every procedure checks again. */
@@ -48,10 +50,8 @@ export const automationRouter = router({
     get: read.input(z.object({ id })).query(({ ctx, input }) =>
       ctx.scope(async (s) => {
         const rule = await getRule(s, input.id);
-        const owner = rule.ownerIsMe
-          ? await ruleTasks(s, { id: rule.id, ownerUserId: ctx.actor.userId! })
-          : [];
-        return { ...rule, tasks: owner };
+        const tasks = await ruleTasks(s, rule.id);
+        return { ...rule, tasks };
       }),
     ),
     runs: read
@@ -73,6 +73,9 @@ export const automationRouter = router({
     setEnabled: manage
       .input(z.object({ ruleId: id, on: z.boolean() }))
       .mutation(({ ctx, input }) => ctx.scope((s) => setRuleEnabled(s, input))),
+    closeSentBack: approve
+      .input(z.object({ ruleId: id, reason: z.string().max(400) }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => closeSentBack(s, input))),
     dryRun: manage
       .input(z.object({ definition }))
       .mutation(({ ctx, input }) => ctx.scope((s) => dryRun(s, input.definition))),

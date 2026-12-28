@@ -51,6 +51,11 @@ export interface TriggerDef<P = Record<string, unknown>> {
    * they could not see for themselves. Empty only when there is no subject.
    */
   audience: readonly string[];
+  /**
+   * What a recipient must also hold (any of them) to be told a variable, checked for each variable
+   * the words use. A variable not listed is covered by the audience.
+   */
+  variableAudience?: Partial<Record<VariableName, readonly string[]>>;
   /** The person it is about is never told (an exit). */
   excludeSubject?: boolean;
   /**
@@ -81,7 +86,16 @@ export interface FieldDef {
   options?: readonly string[];
   /** What the screen asks for when there are no fixed values. */
   format?: 'text' | 'time';
-  apply(s: ScopedSession, recordId: string, value: string): Promise<'done' | 'already'>;
+  /**
+   * Writes through the module's own function, which records the change as the system acting for
+   * the rule. `gone`: the record has moved on and takes no change.
+   */
+  apply(
+    s: ScopedSession,
+    recordId: string,
+    value: string,
+    rule: { ruleId: string; runId: string },
+  ): Promise<'done' | 'already' | 'gone'>;
 }
 
 const triggers = new Map<string, TriggerDef<unknown>>();

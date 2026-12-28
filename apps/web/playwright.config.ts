@@ -2416,20 +2416,21 @@ export default defineConfig({
         actionTimeout: 20_000,
       },
     },
-    // ── Automation (WP-61b). `auto-setup` signs an administrator in; `auto` (1440 px) and `auto-phone`
-    // (360 px) write and switch on a rule, add a webhook address and open the task list. `auto-cleanup`
-    // (teardown) removes what was made. E2E_AUTO_ONLY=true skips the other packages' projects before it.
+    // ── Automation (WP-61b). `automation-setup` signs an administrator in; `automation` (1440 px) and
+    // `automation-phone` (360 px) write and switch on a rule, add a webhook address and open the task
+    // list. `automation-cleanup` (teardown) removes what was made. E2E_AUTOMATION_ONLY=true skips the
+    // other packages' projects before it.
     {
-      name: 'auto-setup',
+      name: 'automation-setup',
       testMatch: /automation\/setup\.spec\.ts/,
-      teardown: 'auto-cleanup',
-      dependencies: process.env.E2E_AUTO_ONLY ? [] : ['muster-keyboard'],
+      teardown: 'automation-cleanup',
+      dependencies: process.env.E2E_AUTOMATION_ONLY ? [] : ['muster-keyboard'],
     },
-    { name: 'auto-cleanup', testMatch: /automation\/cleanup\.spec\.ts/ },
+    { name: 'automation-cleanup', testMatch: /automation\/cleanup\.spec\.ts/ },
     {
-      name: 'auto',
+      name: 'automation',
       testMatch: /automation\/flow\.spec\.ts/,
-      dependencies: ['auto-setup'],
+      dependencies: ['automation-setup'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
@@ -2439,9 +2440,9 @@ export default defineConfig({
       },
     },
     {
-      name: 'auto-phone',
+      name: 'automation-phone',
       testMatch: /automation\/flow\.spec\.ts/,
-      dependencies: ['auto-setup'],
+      dependencies: ['automation-setup'],
       use: {
         ...devices['Desktop Chrome'],
         viewport: { width: 360, height: 780 },

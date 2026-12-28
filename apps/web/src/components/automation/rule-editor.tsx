@@ -617,6 +617,7 @@ function TryResult({
     total: number;
     matches: {
       personName: string | null;
+      hasPerson: boolean;
       date: string | null;
       actions: { kind: string; recipientName: string | null; skip: string | null }[];
     }[];
@@ -635,7 +636,8 @@ function TryResult({
           <li key={i}>
             <Card className="flex flex-col gap-1">
               <p className="text-body font-medium text-text">
-                {match.personName ?? t('detail.schedule')}
+                {match.personName ??
+                  t(match.hasPerson ? 'detail.someoneOutside' : 'detail.schedule')}
               </p>
               {match.actions.map((a, j) => (
                 <p key={j} className="text-callout text-text-2">

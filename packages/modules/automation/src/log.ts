@@ -14,9 +14,11 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { orgTimeZone } from './engine';
+import { findTrigger } from './catalogue';
 import { loadPeople } from './people-index';
 import { automationPermissions as p } from './permissions';
 import { localStamp } from './pure';
+import { createReach, mayName } from './reach';
 
 /*
  * What a rule did. The log holds ids; a person's name is read here, under the viewer's own scope,
@@ -104,6 +106,17 @@ export async function listRuns(
             .where(inArray(automationWebhookDeliveries.id, deliveryIds))
         ).map((d) => [d.id, { status: d.status, lastError: d.lastError }]),
   );
+  // Who each run was about, only for those the viewer could have been told about.
+  const reach = createReach(s);
+  const shown = new Map<string, string>();
+  for (const run of runs) {
+    const person = run.personId ? people?.byId.get(run.personId) : undefined;
+    const trigger = findTrigger(run.triggerKey);
+    if (!person || !trigger || !s.actor.userId || !people) continue;
+    if (await mayName(reach, s.actor.userId, trigger, person, people)) {
+      shown.set(run.id, person.name);
+    }
+  }
   return runs.map((run) => {
     const stamp = localStamp(run.ranAt, timeZone);
     return {
@@ -113,7 +126,7 @@ export async function listRuns(
       status: run.status as RunView['status'],
       missed: run.detail ?? null,
       triggerKey: run.triggerKey,
-      personName: run.personId ? (people?.byId.get(run.personId)?.name ?? null) : null,
+      personName: shown.get(run.id) ?? null,
       hasPerson: run.personId !== null,
       actions: actions
         .filter((a) => a.runId === run.id)

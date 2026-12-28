@@ -18,7 +18,7 @@ import {
   type Definition,
   type PersonalField,
 } from './pure';
-import { createReach, usersOfRole, type Reach } from './reach';
+import { createReach, usersOfRole, variableNeeds, type Reach } from './reach';
 
 /*
  * What a firing would do, worked out before anything is done: the dry run shows this list and the
@@ -80,6 +80,7 @@ export async function planActions(
   const recipients = async (
     to:
       { type: 'person'; userId: string } | { type: 'role'; roleKey: string } | { type: 'manager' },
+    texts: readonly string[],
   ): Promise<{ userId: string | null; skip: string | null }[]> => {
     let ids: string[];
     if (to.type === 'person') ids = [to.userId];
@@ -100,6 +101,7 @@ export async function planActions(
       }
       const told = await reach.told(userId, occurrence.person, {
         ...rules,
+        variableNeeds: variableNeeds(trigger, texts),
         asLineManager: to.type === 'manager' && trigger.lineManagerMayBeTold,
       });
       found.push({ userId, skip: told === 'yes' ? null : told });
@@ -110,7 +112,7 @@ export async function planActions(
   for (const [position, action] of definition.actions.entries()) {
     const base = { position, kind: action.kind };
     if (action.kind === 'notify') {
-      for (const who of await recipients(action.to)) {
+      for (const who of await recipients(action.to, [action.title, action.message])) {
         out.push({
           ...base,
           recipientUserId: who.userId,
@@ -134,7 +136,7 @@ export async function planActions(
         });
       }
     } else if (action.kind === 'task') {
-      for (const who of await recipients(action.to)) {
+      for (const who of await recipients(action.to, [action.title, ...action.items])) {
         out.push({
           ...base,
           recipientUserId: who.userId,
@@ -194,10 +196,14 @@ export async function planActions(
         ...(skip
           ? {}
           : {
-              run: async (inner: ScopedSession) =>
-                (await field!.apply(inner, record!.id, action.value)) === 'done'
-                  ? null
-                  : 'field_already_set',
+              run: async (inner: ScopedSession, runId: string) => {
+                const result = await field!.apply(inner, record!.id, action.value, {
+                  ruleId: context.ruleId,
+                  runId,
+                });
+                if (result === 'done') return null;
+                return result === 'already' ? 'field_already_set' : 'record_changed';
+              },
             }),
       });
     } else {

@@ -37,6 +37,8 @@ export const BACKOFF_MINUTES = [1, 5, 30, 120, 360] as const;
 export const MAX_ATTEMPTS = BACKOFF_MINUTES.length + 1;
 /** A delivery left "sending" this long was lost with its worker and is tried again. */
 const LEASE_MINUTES = 10;
+/** A batch starts nothing new after this long: the job runs again within a minute. */
+const BATCH_MS = 45_000;
 
 function requireManage(s: ScopedSession): void {
   if (!hasPermission(s.actor, p['automation.webhook.manage'])) throw new AccessDeniedError();
@@ -86,7 +88,8 @@ export async function createEndpoint(
     action: 'automation.webhook_endpoint.create',
     entityType: AUDIT.endpoint,
     entityId: row!.id,
-    after: { name, url: checked.url.href },
+    // The host only: a path or query often carries the receiver's token.
+    after: { name, host: checked.url.host },
   });
   // The only time the secret leaves the database.
   return { id: row!.id, secret };
@@ -102,6 +105,7 @@ export interface EndpointView {
 
 export async function listEndpoints(s: ScopedSession): Promise<EndpointView[]> {
   requireRead(s);
+  const whole = hasPermission(s.actor, p['automation.webhook.manage']);
   const rows = await s.tx
     .select()
     .from(automationWebhookEndpoints)
@@ -110,7 +114,8 @@ export async function listEndpoints(s: ScopedSession): Promise<EndpointView[]> {
   return rows.map((r) => ({
     id: r.id,
     name: r.name,
-    url: r.url,
+    // The whole address only for those who manage addresses.
+    url: whole ? r.url : `https://${new URL(r.url).host}`,
     active: r.active,
     createdAt: r.createdAt.toISOString(),
   }));
@@ -234,7 +239,11 @@ export async function listDeliveries(
 }
 
 export interface DeliveryOptions {
+  /** A fixed time, for tests. */
   now?: Date;
+  /** Read for each delivery, so that none is signed or scheduled with the batch's start time. */
+  clock?: () => Date;
+  batchMs?: number;
   /** A demo site sends nothing outside: anyone can sign in there as an administrator. */
   demo?: boolean;
   net?: WebhookNet;
@@ -308,19 +317,27 @@ export async function runWebhookDeliveries(
   db: Database,
   options: DeliveryOptions = {},
 ): Promise<DeliveryResult> {
-  const now = options.now ?? new Date();
+  const fixed = options.now;
+  const clock = options.clock ?? (fixed ? () => fixed : () => new Date());
+  const started = clock();
   const warn = options.warn ?? ((line: string) => console.warn(line));
   const t = automationWebhookDeliveries;
-  const open = and(inArray(t.status, ['queued', 'sending']), lte(t.nextAttemptAt, now));
+  const openAt = (at: Date) =>
+    and(inArray(t.status, ['queued', 'sending']), lte(t.nextAttemptAt, at));
   const due = await db
-    .select({ id: t.id, orgId: t.orgId })
+    .select({ id: t.id, orgId: t.orgId, endpointId: t.endpointId })
     .from(t)
-    .where(open)
+    .where(openAt(started))
     .orderBy(asc(t.nextAttemptAt))
     .limit(100);
+  // Addresses that did not answer in this batch: their other messages wait for the next one.
+  const silent = new Set<string>();
   const result: DeliveryResult = { delivered: 0, retried: 0, failed: 0, notSent: 0 };
 
   for (const item of due) {
+    const now = clock();
+    if (now.getTime() - started.getTime() >= (options.batchMs ?? BATCH_MS)) break;
+    if (silent.has(item.endpointId)) continue;
     try {
       const [claimed] = await db
         .update(t)
@@ -329,7 +346,7 @@ export async function runWebhookDeliveries(
           attempts: sql`${t.attempts} + 1`,
           nextAttemptAt: minutes(now, LEASE_MINUTES),
         })
-        .where(and(eq(t.id, item.id), open))
+        .where(and(eq(t.id, item.id), openAt(now)))
         .returning();
       if (!claimed) continue;
       // Claimed more often than it may be tried: earlier workers died holding it.
@@ -389,6 +406,7 @@ export async function runWebhookDeliveries(
         await gotThrough(db, claimed.runId);
         continue;
       }
+      if (sent.error === 'timeout' || sent.error === 'connection_failed') silent.add(target.id);
       // A refused address is not a passing fault: it is not tried again.
       const final = claimed.attempts >= MAX_ATTEMPTS || sent.error === 'address_refused';
       await db

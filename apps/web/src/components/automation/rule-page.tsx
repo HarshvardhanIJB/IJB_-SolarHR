@@ -26,7 +26,6 @@ import {
   messageKey,
   useErrorText,
   useRuleWords,
-  type EditorOptions,
   type RuleDetail,
   type Run,
   type Version,
@@ -42,23 +41,27 @@ const RUN_TONE = {
   missed: 'warning',
 } as const;
 
+/** A version in full: whoever approves it must read exactly what it will do. */
 function Summary({
   version,
   title,
-  options,
+  names,
 }: {
   version: Version;
   title: string;
-  options: EditorOptions | undefined;
+  names: RuleDetail['names'];
 }) {
   const t = useTranslations('automation');
-  const words = useRuleWords(options ?? {});
+  const words = useRuleWords({
+    staff: names.people,
+    roles: names.roles,
+    endpoints: names.endpoints.map((e) => ({ id: e.id, name: `${e.name} (${e.host})` })),
+  });
   const { definition } = version;
-  const valueName = (field: string, value: string) => {
-    if (field === 'employmentType') return t(`employmentTypes.${value}` as never);
-    const list = options?.conditionValues[field as keyof EditorOptions['conditionValues']] ?? [];
-    return list.find((v) => v.id === value)?.name ?? value;
-  };
+  const valueName = (field: string, value: string) =>
+    field === 'employmentType'
+      ? t(`employmentTypes.${value}` as never)
+      : (names.values.find((v) => v.id === value)?.name ?? value);
   return (
     <Card className="flex flex-col gap-3" data-testid="rule-summary">
       <p className="text-body font-medium text-text">{title}</p>
@@ -80,13 +83,30 @@ function Summary({
       )}
       <div>
         <p className="text-footnote text-text-2">{t('detail.then')}</p>
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-3">
           {definition.actions.map((a, i) => (
-            <li key={i} className="text-body text-text">
-              {words.action(a)}
-              {a.kind === 'webhook' && a.include.length > 0
-                ? ` · ${a.include.map((f) => t(`personalFields.${f}` as never)).join(', ')}`
-                : ''}
+            <li key={i} className="flex flex-col gap-1" data-testid="summary-action">
+              <span className="break-words text-body text-text">{words.action(a)}</span>
+              {a.kind === 'notify' && (
+                <span className="whitespace-pre-wrap break-words text-callout text-text-2">
+                  {t('detail.message', { text: a.message })}
+                </span>
+              )}
+              {a.kind === 'task' &&
+                a.items.map((item, j) => (
+                  <span key={j} className="break-words text-callout text-text-2">
+                    {t('detail.step', { text: item })}
+                  </span>
+                ))}
+              {a.kind === 'webhook' && (
+                <span className="text-callout text-text-2">
+                  {a.include.length > 0
+                    ? t('detail.sends', {
+                        list: a.include.map((f) => t(`personalFields.${f}` as never)).join(', '),
+                      })
+                    : t('detail.sendsIdsOnly')}
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -108,6 +128,7 @@ function Waiting({ rule }: { rule: RuleDetail }) {
   const [missing, setMissing] = useState(false);
   const done = async (title: string) => {
     setRefusing(false);
+    setClosing(false);
     await Promise.all([utils.automation.invalidate(), utils.approvals.inbox.invalidate()]);
     toast({ title, tone: 'positive' });
   };
@@ -120,6 +141,10 @@ function Waiting({ rule }: { rule: RuleDetail }) {
   const withdraw = trpc.approvals.request.withdraw.useMutation({
     onSuccess: () => done(t('withdrawn')),
   });
+  const close = trpc.automation.rules.closeSentBack.useMutation({
+    onSuccess: () => done(t('closed')),
+  });
+  const [closing, setClosing] = useState(false);
   const proposed = rule.proposed;
   if (!proposed) return null;
   const version = proposed.version;
@@ -160,6 +185,11 @@ function Waiting({ rule }: { rule: RuleDetail }) {
                 </Button>
               </>
             )}
+            {approval?.canClose && (
+              <Button size="sm" onClick={() => setClosing(true)} data-testid="rule-close">
+                {t('close')}
+              </Button>
+            )}
             {approval?.canWithdraw && (
               <Button
                 size="sm"
@@ -192,6 +222,32 @@ function Waiting({ rule }: { rule: RuleDetail }) {
         onConfirm={() => {
           if (!reason.trim()) return setMissing(true);
           if (approval) reject.mutate({ id: approval.requestId, comment: reason.trim() });
+        }}
+      >
+        <Field label={t('reason')} required error={missing ? t('reasonMissing') : undefined}>
+          <Textarea
+            rows={3}
+            value={reason}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setMissing(false);
+            }}
+          />
+        </Field>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={closing}
+        onOpenChange={setClosing}
+        title={t('closeTitle')}
+        description={t('closeText')}
+        confirmLabel={t('close')}
+        cancelLabel={t('cancel')}
+        destructive
+        confirmLoading={close.isPending}
+        error={close.error ? errorText(close.error) : undefined}
+        onConfirm={() => {
+          if (!reason.trim()) return setMissing(true);
+          close.mutate({ ruleId: rule.id, reason: reason.trim() });
         }}
       >
         <Field label={t('reason')} required error={missing ? t('reasonMissing') : undefined}>
@@ -304,11 +360,6 @@ export function RulePage({ ruleId }: { ruleId: string }) {
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const rule = trpc.automation.rules.get.useQuery({ id: ruleId }, { retry: false });
-  const manage = rule.data?.can.manage ?? false;
-  const options = trpc.automation.rules.options.useQuery(undefined, {
-    enabled: manage,
-    retry: false,
-  });
   // Past messages stay on the page even when the rule no longer calls a webhook.
   const sent = trpc.automation.webhooks.deliveries.useQuery({ ruleId }, { retry: false });
   const hasSent = (sent.data?.length ?? 0) > 0;
@@ -409,14 +460,14 @@ export function RulePage({ ruleId }: { ruleId: string }) {
           <Summary
             version={data.active}
             title={t('runningVersion', { version: data.active.version })}
-            options={options.data}
+            names={data.names}
           />
         )}
         {data.proposed && (
           <Summary
             version={data.proposed}
             title={t('proposedVersion', { version: data.proposed.version })}
-            options={options.data}
+            names={data.names}
           />
         )}
 

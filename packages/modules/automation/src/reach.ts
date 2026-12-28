@@ -9,7 +9,9 @@ import {
   ScopedSession,
   type Actor,
 } from '@solarhr/core';
-import type { PersonInfo } from './people-index';
+import type { TriggerDef } from './catalogue';
+import type { PeopleIndex, PersonInfo } from './people-index';
+import { placeholdersIn, type VariableName } from './pure';
 import { APPROVER_RESOLVER } from './permissions';
 
 /*
@@ -21,6 +23,8 @@ import { APPROVER_RESOLVER } from './permissions';
 export interface Audience {
   audience: readonly string[];
   alsoNeeds?: readonly string[] | undefined;
+  /** One group for each variable used that asks more: the recipient holds one of each. */
+  variableNeeds?: readonly (readonly string[])[] | undefined;
   excludeSubject?: boolean | undefined;
   /** The recipient is the person's line manager and the trigger lets them be told as such. */
   asLineManager?: boolean | undefined;
@@ -39,6 +43,17 @@ export function createReach(s: ScopedSession) {
     return actor;
   };
 
+  // One session for each recipient, so that their team is looked up once.
+  const sessions = new Map<string, ScopedSession>();
+  const sessionOf = (userId: string, actor: Actor) => {
+    let session = sessions.get(userId);
+    if (!session) {
+      session = new ScopedSession(s.tx, actor, getFieldCipher());
+      sessions.set(userId, session);
+    }
+    return session;
+  };
+
   return {
     actorOf,
     async told(userId: string, person: PersonInfo | null, rules: Audience): Promise<Told> {
@@ -50,7 +65,7 @@ export function createReach(s: ScopedSession) {
         if (self.includes(person.personId)) return 'subject_is_recipient';
       }
       if (rules.asLineManager) return 'yes';
-      const theirs = new ScopedSession(s.tx, actor, getFieldCipher());
+      const theirs = sessionOf(userId, actor);
       // The approval request's scope columns are exactly entity, department and person.
       const facts = {
         orgId: s.actor.orgId,
@@ -60,14 +75,13 @@ export function createReach(s: ScopedSession) {
       };
       const holds = (permission: string) =>
         theirs.allows(approvalRequestsResource, permission, facts);
-      let seen = false;
-      for (const permission of rules.audience) {
-        if (await holds(permission)) {
-          seen = true;
-          break;
-        }
+      const holdsOne = async (permissions: readonly string[]) => {
+        for (const permission of permissions) if (await holds(permission)) return true;
+        return false;
+      };
+      for (const group of [rules.audience, ...(rules.variableNeeds ?? [])]) {
+        if (!(await holdsOne(group))) return 'recipient_may_not_see';
       }
-      if (!seen) return 'recipient_may_not_see';
       for (const permission of rules.alsoNeeds ?? []) {
         if (!(await holds(permission))) return 'recipient_may_not_see';
       }
@@ -174,3 +188,34 @@ export async function roleCanSee(
 }
 
 export { APPROVER_RESOLVER };
+
+/** What the words of one action ask of a recipient, beyond the trigger's audience. */
+export function variableNeeds(
+  trigger: Pick<TriggerDef<unknown>, 'variableAudience'>,
+  texts: readonly string[],
+): (readonly string[])[] {
+  const used = new Set(texts.flatMap(placeholdersIn));
+  return [...used].flatMap((name) => {
+    const needs = trigger.variableAudience?.[name as VariableName];
+    return needs ? [needs] : [];
+  });
+}
+
+/**
+ * Whether a viewer may be shown who a firing was about: the same test as telling them, so that a
+ * reader of rules learns no more from the history than a notification would have told them.
+ */
+export async function mayName(
+  reach: Reach,
+  viewerId: string,
+  trigger: TriggerDef<unknown>,
+  person: PersonInfo,
+  people: PeopleIndex,
+): Promise<boolean> {
+  const told = await reach.told(viewerId, person, {
+    audience: trigger.audience,
+    excludeSubject: trigger.excludeSubject,
+    asLineManager: trigger.lineManagerMayBeTold && people.managerUserId(person) === viewerId,
+  });
+  return told === 'yes';
+}

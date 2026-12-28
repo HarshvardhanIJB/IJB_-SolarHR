@@ -64,7 +64,7 @@ export async function registerAutomationJobs(
     AUTOMATION_WEBHOOK_QUEUE,
     alone(AUTOMATION_WEBHOOK_QUEUE, async () => {
       const result = await runWebhookDeliveries(deps.db, {
-        now: deps.now(),
+        clock: deps.now,
         demo: getEnv().DEMO_MODE,
       });
       if (result.delivered || result.retried || result.failed) {

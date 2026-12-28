@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, desc, eq, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, sql } from '@solarhr/db/orm';
 import {
   auditLog,
   automationRules,
@@ -12,12 +12,17 @@ import {
   departments,
   helpdeskCases,
   notifications,
+  roleAssignments,
   rolePermissions,
+  roles,
   users,
 } from '@solarhr/db';
 import {
   approveRequest,
   businessDate,
+  createDelegation,
+  loadActor,
+  sendBackRequest,
   withScope,
   type Actor,
   type ScopedSession,
@@ -27,17 +32,19 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { listCategories, raiseCase } from '@solarhr/module-helpdesk';
+import { listCategories, raiseCase, raiseCasePriority } from '@solarhr/module-helpdesk';
 import { seedHelpdeskForTest } from '@solarhr/module-helpdesk/testing';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import { z } from 'zod';
 import {
+  closeSentBack,
   completeTask,
   createEndpoint,
   defineAutomationTrigger,
   dryRun,
   getRule,
   listDeliveries,
+  listEndpoints,
   listMyTasks,
   listRuns,
   MAX_ATTEMPTS,
@@ -53,7 +60,13 @@ import {
   spokenDate,
   validateDefinition,
 } from './index';
-import { addPerson, seedAutomationForTest, startReceiver, type Receiver } from './testing';
+import {
+  addLogin,
+  addPerson,
+  seedAutomationForTest,
+  startReceiver,
+  type Receiver,
+} from './testing';
 import { publicNet } from './webhook/send';
 
 /*
@@ -208,9 +221,9 @@ describe.skipIf(!gate.available)('automation (database)', () => {
       .from(automationTasks)
       .where(eq(automationTasks.assigneeUserId, hr.userId!));
     const owned = await rule(made!.ruleId);
-    expect(await as(hr, (s) => ruleTasks(s, owned))).toHaveLength(1);
+    expect(await as(hr, (s) => ruleTasks(s, owned.id))).toHaveLength(1);
     // Another administrator who may read the rule is told of no task, and cannot close it.
-    expect(await as(admin, (s) => ruleTasks(s, owned))).toEqual([]);
+    expect(await as(admin, (s) => ruleTasks(s, owned.id))).toEqual([]);
     expect((await as(admin, (s) => listMyTasks(s))).tasks).toEqual([]);
     expect(await code(as(admin, (s) => completeTask(s, made!.id)))).toBe(
       'errors.automation.taskNotFound',
@@ -241,28 +254,31 @@ describe.skipIf(!gate.available)('automation (database)', () => {
       reportsTo: manager.positionId,
       contractEndDate: businessDate(zone, new Date(Date.now() + 5 * DAY)),
     });
-    const saved = await save('Contract ending', {
+    const ends = {
       trigger: { key: 'person.contract_ending', days: 30 },
       conditions: [],
+      hourlyCap: 50,
+    };
+    const message = '{{personName}}’s contract ends on {{date}}.';
+    // A line manager's view of a profile holds no dates: the pairing is refused when saved.
+    expect(
+      await code(
+        as(hr, (s) => validateDefinition(s, { ...ends, actions: [{ ...notifyManager, message }] })),
+      ),
+    ).toBe('errors.automation.managerNeverSees');
+    const saved = await save('Contract ending', {
+      ...ends,
       actions: [
-        { ...notifyManager, message: '{{personName}}’s contract ends on {{date}}.' },
         {
           kind: 'notify',
           to: { type: 'person', userId: hr.userId },
           title: 'Contract ending',
-          message: '{{personName}}’s contract ends on {{date}}.',
+          message,
         },
       ],
-      hourlyCap: 50,
     });
     expect((await run(saved.ruleId)).runs).toBe(1);
-    const actions = await actionsOf(saved.ruleId);
-    // The line manager holds no right to another person's profile; HR does.
-    expect(actions.find((a) => a.to === manager.actor.userId)).toMatchObject({
-      outcome: 'skipped',
-      reason: 'recipient_may_not_see',
-    });
-    expect(actions.find((a) => a.to === hr.userId)).toMatchObject({ outcome: 'done' });
+    expect((await actionsOf(saved.ruleId)).map((a) => a.outcome)).toEqual(['done']);
     const [run1] = await runsOf(saved.ruleId);
     expect(run1?.personId).toBe(fixed.personId);
   });
@@ -528,6 +544,16 @@ describe.skipIf(!gate.available)('automation (database)', () => {
     expect(after?.priority).toBe('high');
     const history = await as(admin, (s) => listRuns(s, { ruleId: saved.ruleId }));
     expect(history[0]?.actions[0]).toMatchObject({ kind: 'set_field', outcome: 'done' });
+    // Written as the system acting for the rule, not as the person who wrote the rule.
+    const [written] = await db()
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'helpdesk.case.priority'), eq(auditLog.entityId, id)));
+    expect(written).toMatchObject({
+      actorType: 'system',
+      actorUserId: null,
+      metadata: { automationRuleId: saved.ruleId },
+    });
   });
 
   it('signs a webhook, logs each try, retries with a longer wait and gives up', async () => {
@@ -878,6 +904,258 @@ describe.skipIf(!gate.available)('automation (database)', () => {
     // History says what became of the message, not only that it was queued.
     const [history] = await as(admin, (s) => listRuns(s, { ruleId: saved.ruleId }));
     expect(history?.actions[0]?.delivery).toEqual({ status: 'failed', lastError: 'send_failed' });
+  });
+
+  /* ── Reach, what an approver sees, and handing a rule over ──────────────────────────────── */
+
+  /** A role made for one test: only the grants named. */
+  const role = async (key: string, grants: [string, 'team' | null][]) => {
+    const [made] = await db()
+      .insert(roles)
+      .values({ orgId: t.orgId, key, name: key })
+      .returning({ id: roles.id });
+    await db()
+      .insert(rolePermissions)
+      .values(
+        grants.map(([permission, scopeLimit]) => ({
+          orgId: t.orgId,
+          roleId: made!.id,
+          permission,
+          scopeLimit,
+        })),
+      );
+  };
+  const webhookRule = async (name: string) => {
+    const hook = await endpoint(`${name} address`);
+    const definition = joinedRule([{ kind: 'webhook', endpointId: hook.id, include: [] }]);
+    const saved = await as(admin, (s) => saveRule(s, { name, definition }));
+    return { ...saved, definition };
+  };
+
+  it('checks each variable: a name may be told where its date may not', async () => {
+    await role('basic_lead', [['people.profile.basic.read', 'team']]);
+    const lead = await addPerson(t, { name: 'Bina Demo-Lead', roleKey: 'basic_lead' });
+    await addPerson(t, {
+      name: 'Ravi Demo-Report',
+      reportsTo: lead.positionId,
+      startDate: dayAgo(1),
+    });
+    const outcome = async (name: string, message: string) => {
+      const saved = await save(name, joinedRule([{ ...notifyManager, message }]));
+      await run(saved.ruleId);
+      return (await actionsOf(saved.ruleId)).find((a) => a.to === lead.actor.userId);
+    };
+    expect(await outcome('Name only', '{{personName}} joined.')).toMatchObject({
+      outcome: 'done',
+    });
+    expect(await outcome('With the date', '{{personName}} joined on {{date}}.')).toMatchObject({
+      outcome: 'skipped',
+      reason: 'recipient_may_not_see',
+    });
+  });
+
+  it('names a person in the history only to someone who may see that about them', async () => {
+    await role('basic_reader', [
+      ['automation.rule.read', null],
+      ['people.profile.basic.read', null],
+    ]);
+    const reader = await addLogin(t, { name: 'Bela Demo-Reader', roleKey: 'basic_reader' });
+    const [contract] = await db()
+      .select({ id: automationRules.id })
+      .from(automationRules)
+      .where(eq(automationRules.name, 'Contract ending'));
+    const namesFor = async (actor: Actor) =>
+      (await as(actor, (s) => listRuns(s, { ruleId: contract!.id }))).filter((r) => r.hasPerson);
+    const theirs = await namesFor(reader);
+    expect(theirs.length).toBeGreaterThan(0);
+    expect(theirs.map((r) => r.personName)).toEqual(theirs.map(() => null));
+    expect((await namesFor(hr)).map((r) => r.personName)).toContain('Faiz Demo-Contract');
+  });
+
+  it('shows an approver where it sends, and the address itself only to who manages them', async () => {
+    const hook = await as(admin, (s) =>
+      createEndpoint(s, {
+        name: 'Token in the path',
+        url: 'https://hooks.receiver.example/in/invented-token-1234?k=abc',
+      }),
+    );
+    const saved = await as(admin, (s) =>
+      saveRule(s, {
+        name: 'Sends somewhere',
+        definition: joinedRule([{ kind: 'webhook', endpointId: hook.id, include: [] }]),
+      }),
+    );
+    const seen = await as(hr, (s) => getRule(s, saved.ruleId));
+    expect(seen.names.endpoints).toEqual([
+      { id: hook.id, name: 'Token in the path', host: 'hooks.receiver.example' },
+    ]);
+    const urlFor = async (actor: Actor) =>
+      (await as(actor, (s) => listEndpoints(s))).find((e) => e.id === hook.id)?.url;
+    expect(await urlFor(hr)).toBe('https://hooks.receiver.example');
+    expect(await urlFor(admin)).toContain('invented-token-1234');
+    const audit = await db().select({ after: auditLog.after }).from(auditLog);
+    expect(JSON.stringify(audit)).not.toContain('invented-token');
+    expect(JSON.stringify(seen)).not.toContain('invented-token');
+  });
+
+  it('refuses an approval through a delegate of the maker, and by the maker as a delegate', async () => {
+    const saved = await webhookRule('Delegated');
+    const requestId = await requestFor(saved.ruleId, hr);
+    const helper = await addLogin(t, { name: 'Dev Demo-Helper', roleKey: 'employee' });
+    const today = businessDate(zone);
+    const lasting = { startsOn: today, endsOn: businessDate(zone, new Date(Date.now() + DAY)) };
+    await as(admin, (s) => createDelegation(s, { delegateId: helper.userId, ...lasting }));
+    expect(
+      await code(as(helper, (s) => approveRequest(s, requestId, { onBehalfOf: admin.userId! }))),
+    ).not.toBeNull();
+    await as(hr, (s) => createDelegation(s, { delegateId: admin.userId!, ...lasting }));
+    expect(
+      await code(as(admin, (s) => approveRequest(s, requestId, { onBehalfOf: hr.userId! }))),
+    ).not.toBeNull();
+    expect((await rule(saved.ruleId)).activeVersionId).toBeNull();
+  });
+
+  it('lets an approver close a sent-back version whose author has gone', async () => {
+    const saved = await webhookRule('Stranded');
+    const requestId = await requestFor(saved.ruleId, hr);
+    await as(hr, (s) => sendBackRequest(s, requestId, { comment: 'Say what it is for.' }));
+    const again = () =>
+      as(hr, (s) =>
+        saveRule(s, {
+          ruleId: saved.ruleId,
+          name: 'Stranded',
+          definition: joinedRule([notifyManager]),
+        }),
+      );
+    expect(await code(again())).toBe('errors.automation.alreadyWaiting');
+    expect((await as(hr, (s) => getRule(s, saved.ruleId))).approval?.canClose).toBe(true);
+    await as(hr, (s) => closeSentBack(s, { ruleId: saved.ruleId, reason: 'Its author has left' }));
+    expect(await code(again())).toBeNull();
+    const audit = await db()
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'automation.rule.close_sent_back'));
+    expect(audit.map((a) => a.entityId)).toContain(saved.ruleId);
+  });
+
+  it('shows the tasks of a version only to whoever wrote it', async () => {
+    const task = {
+      kind: 'task',
+      to: { type: 'manager' },
+      title: 'Meet {{personName}}',
+      items: [],
+      dueInDays: 1,
+    };
+    const first = await save('Changes hands', joinedRule([task]));
+    await run(first.ruleId);
+    const seenBy = async (actor: Actor) => as(actor, (s) => ruleTasks(s, first.ruleId));
+    expect((await seenBy(hr)).length).toBeGreaterThan(0);
+    await as(admin, (s) =>
+      saveRule(s, {
+        ruleId: first.ruleId,
+        name: 'Changes hands',
+        definition: joinedRule([notifyManager]),
+      }),
+    );
+    expect((await rule(first.ruleId)).ownerUserId).toBe(admin.userId);
+    expect(await seenBy(admin)).toEqual([]);
+    expect((await seenBy(hr)).length).toBeGreaterThan(0);
+  });
+
+  it('tells nobody outside what the author can see', async () => {
+    const [here, there] = await db()
+      .select({ id: departments.id })
+      .from(departments)
+      .where(eq(departments.orgId, t.orgId))
+      .orderBy(asc(departments.code))
+      .limit(2);
+    const login = await addLogin(t, { name: 'Dia Demo-DeptHR', roleKey: 'hr_admin' });
+    await db()
+      .update(roleAssignments)
+      .set({ scopeType: 'department', scopeRef: here!.id })
+      .where(eq(roleAssignments.userId, login.userId));
+    const author = await loadActor(db(), { orgId: t.orgId, userId: login.userId });
+    const outside = await addPerson(t, {
+      name: 'Omar Demo-Elsewhere',
+      roleKey: 'director',
+      departmentId: there!.id,
+    });
+    const saved = await save(
+      'Department only',
+      joinedRule([
+        {
+          kind: 'notify',
+          to: { type: 'person', userId: outside.actor.userId },
+          title: 'Joined',
+          message: '{{personName}} joined.',
+        },
+      ]),
+      author,
+    );
+    expect((await run(saved.ruleId)).runs).toBeGreaterThan(0);
+    expect([...new Set((await actionsOf(saved.ruleId)).map((a) => a.reason))]).toEqual([
+      'recipient_outside_author',
+    ]);
+  });
+
+  it('signs each delivery at its own time, and bounds a batch', async () => {
+    const hook = await endpoint('Slow batch');
+    const clear = () =>
+      db().execute(
+        sql`update automation_webhook_deliveries set status = 'not_sent' where status in ('queued', 'sending')`,
+      );
+    await clear();
+    const start = new Date();
+    const queueTwo = async () => {
+      await as(admin, (s) => sendTest(s, hook.id, start));
+      await as(admin, (s) => sendTest(s, hook.id, start));
+    };
+    let ticks = 0;
+    const clock = () => new Date(start.getTime() + 20_000 * ticks++);
+    receiver.answer.status = 200;
+    receiver.requests.length = 0;
+
+    await queueTwo();
+    await runWebhookDeliveries(db(), { clock, net: receiver.net, batchMs: 600_000 });
+    const stamps = receiver.requests.map((r) => r.headers['x-solarhr-timestamp']);
+    expect(new Set(stamps).size).toBe(2);
+
+    await queueTwo();
+    ticks = 0;
+    expect(
+      await runWebhookDeliveries(db(), { clock, net: receiver.net, batchMs: 30_000 }),
+    ).toMatchObject({ delivered: 1 });
+
+    // An address that does not answer is tried once in a batch, not once for each message.
+    await clear();
+    await queueTwo();
+    const dead = await startReceiver();
+    await dead.close();
+    expect(
+      await runWebhookDeliveries(db(), { now: start, net: dead.net, warn: () => undefined }),
+    ).toMatchObject({ retried: 1, delivered: 0 });
+  });
+
+  it('never lowers a priority that was raised at the same moment', async () => {
+    const categories = await as(joiner.actor, (s) => listCategories(s));
+    const { id } = await as(joiner.actor, (s) =>
+      raiseCase(s, {
+        categoryId: categories.find((c) => c.key === 'leave')!.id,
+        priority: 'low',
+        subject: 'Another question',
+        body: 'When is it paid?',
+      }),
+    );
+    const client = await t.client.pool.connect();
+    await client.query('begin');
+    await client.query(`update helpdesk_cases set priority = 'urgent' where id = $1`, [id]);
+    const raising = as(admin, (s) => raiseCasePriority(s, id, 'high'));
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await client.query('commit');
+    client.release();
+    expect(await raising).toBe('already');
+    const [after] = await db().select().from(helpdeskCases).where(eq(helpdeskCases.id, id));
+    expect(after?.priority).toBe('urgent');
   });
 
   it('refuses a private or unencrypted address when it is added', async () => {

@@ -18,7 +18,9 @@ import {
   loadActor,
   notify,
   type Actor,
-  type ScopedSession,
+  getFieldCipher,
+  ScopedSession,
+  systemActor,
 } from '@solarhr/core';
 import { now as clockNow } from './clock';
 import { AUDIT, EVENTS, MAX_BODY_LENGTH } from './constants';
@@ -774,29 +776,51 @@ export async function openOrdinaryCases(s: ScopedSession): Promise<OpenCaseForRu
   }));
 }
 
-/** Raises the priority of an ordinary case the caller may work. It never lowers one. */
+/**
+ * Raises the priority of an open ordinary case the caller may work. It never lowers one: the write
+ * itself holds that, so an assignment made at the same moment is not undone. With `rule`, the
+ * caller's right is still what is checked, and the history names the system acting for that rule.
+ */
 export async function raiseCasePriority(
   s: ScopedSession,
   caseId: string,
   priority: 'high' | 'urgent',
-): Promise<'raised' | 'already'> {
+  rule?: { ruleId: string; runId: string },
+): Promise<'raised' | 'already' | 'closed'> {
   const me = actingUser(s);
   const loaded = await load(s, caseId);
   if (!loaded.worker || loaded.category.sensitive) {
     throw new NotFoundError('errors.helpdesk.notFound');
   }
-  const current = loaded.row.priority as Priority;
-  if (PRIORITIES.indexOf(current) >= PRIORITIES.indexOf(priority)) return 'already';
-  await s.tx
+  const lower = PRIORITIES.slice(0, PRIORITIES.indexOf(priority));
+  const [before] = await s.tx
+    .select({ priority: helpdeskCases.priority, status: helpdeskCases.status })
+    .from(helpdeskCases)
+    .where(eq(helpdeskCases.id, loaded.row.id))
+    .for('update');
+  if (before?.status !== 'open') return 'closed';
+  const changed = await s.tx
     .update(helpdeskCases)
-    .set({ priority, updatedBy: me })
-    .where(eq(helpdeskCases.id, loaded.row.id));
-  await s.audit({
+    .set({ priority, updatedBy: rule ? null : me })
+    .where(
+      and(
+        eq(helpdeskCases.id, loaded.row.id),
+        eq(helpdeskCases.status, 'open'),
+        inArray(helpdeskCases.priority, [...lower]),
+      ),
+    )
+    .returning({ id: helpdeskCases.id });
+  if (changed.length === 0) return 'already';
+  const writer = rule
+    ? new ScopedSession(s.tx, systemActor(s.actor.orgId, s.actor.request), getFieldCipher())
+    : s;
+  await writer.audit({
     action: 'helpdesk.case.priority',
     entityType: AUDIT.helpCase,
     entityId: loaded.row.id,
-    before: { priority: current },
+    before: { priority: before.priority },
     after: { priority },
+    ...(rule ? { metadata: { automationRuleId: rule.ruleId, automationRunId: rule.runId } } : {}),
   });
   return 'raised';
 }

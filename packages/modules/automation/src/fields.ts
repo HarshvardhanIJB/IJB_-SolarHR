@@ -15,9 +15,9 @@ defineAutomationField({
   permission: 'helpdesk.case.work',
   input: z.enum(['high', 'urgent']),
   options: ['high', 'urgent'],
-  async apply(s, recordId, value) {
-    const result = await raiseCasePriority(s, recordId, value as 'high' | 'urgent');
-    return result === 'raised' ? 'done' : 'already';
+  async apply(s, recordId, value, rule) {
+    const result = await raiseCasePriority(s, recordId, value as 'high' | 'urgent', rule);
+    return result === 'raised' ? 'done' : result === 'already' ? 'already' : 'gone';
   },
 });
 
@@ -33,8 +33,8 @@ const arrangement = (
     permission: 'joining.record.manage',
     input,
     format,
-    async apply(s, recordId, value) {
-      const result = await fillArrangement(s, recordId, field, value);
+    async apply(s, recordId, value, rule) {
+      const result = await fillArrangement(s, recordId, field, value, rule);
       return result === 'filled' ? 'done' : 'already';
     },
   });

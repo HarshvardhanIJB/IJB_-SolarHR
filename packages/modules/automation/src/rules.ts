@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, max } from '@solarhr/db/orm';
+import { and, asc, count, desc, eq, gt, inArray, max, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
@@ -22,8 +22,10 @@ import {
   NotFoundError,
   ScopedSession,
   submitForApproval,
+  systemActor,
   ValidationError,
   withdrawRequest,
+  withdrawRequestAsSystem,
 } from '@solarhr/core';
 import { activateVersion } from './approvals';
 import { findField, listFields, listTriggers } from './catalogue';
@@ -39,7 +41,7 @@ import {
   placeholdersIn,
   type Definition,
 } from './pure';
-import { managersCanSee, roleCanSee } from './reach';
+import { createReach, managersCanSee, mayName, roleCanSee, variableNeeds } from './reach';
 import { assertSendable } from './wording';
 
 /*
@@ -52,6 +54,11 @@ type VersionRow = typeof automationRuleVersions.$inferSelect;
 
 function must(s: ScopedSession, permission: keyof typeof p): void {
   if (!hasPermission(s.actor, p[permission])) throw new AccessDeniedError();
+}
+
+/** The approve permission for the whole company: a narrower grant decides nothing here. */
+function approvesForTheCompany(s: ScopedSession): boolean {
+  return grantsFor(s.actor, p['automation.rule.approve']).some((g) => g.scopeType === 'all');
 }
 
 function userId(s: ScopedSession): string {
@@ -102,7 +109,10 @@ export async function validateDefinition(s: ScopedSession, raw: unknown): Promis
       );
     if (!found) throw invalid('recipient');
   };
-  const recipient = async (to: { type: string; userId?: string; roleKey?: string }) => {
+  const recipient = async (
+    to: { type: string; userId?: string; roleKey?: string },
+    texts: readonly string[],
+  ) => {
     if (to.type === 'manager' && trigger.subject !== 'person') throw invalid('noManager');
     if (to.type === 'person') await person(to.userId!);
     if (to.type === 'role') {
@@ -112,37 +122,42 @@ export async function validateDefinition(s: ScopedSession, raw: unknown): Promis
         .where(and(eq(roles.orgId, s.actor.orgId), eq(roles.key, to.roleKey!)));
       if (!role) throw invalid('recipient');
     }
-    await couldBeTold(to);
+    await couldBeTold(to, [trigger.audience, ...variableNeeds(trigger, texts)]);
   };
   /* A pairing that can never work is refused here, not skipped at every run. */
-  const couldBeTold = async (to: { type: string; userId?: string; roleKey?: string }) => {
+  const couldBeTold = async (
+    to: { type: string; userId?: string; roleKey?: string },
+    /* One of each group is needed: the audience, then what each variable asks. */
+    groups: readonly (readonly string[])[],
+  ) => {
     // A schedule is about nobody: there is nothing a recipient must be able to see.
     if (trigger.audience.length === 0) return;
     if (to.type === 'manager') {
       if (trigger.lineManagerMayBeTold) return;
-      if (!(await managersCanSee(s.tx, s.actor.orgId, trigger.audience))) {
-        throw invalid('managerNeverSees');
+      for (const group of groups) {
+        if (!(await managersCanSee(s.tx, s.actor.orgId, group))) throw invalid('managerNeverSees');
       }
     } else if (to.type === 'role') {
-      if (!(await roleCanSee(s.tx, s.actor.orgId, to.roleKey!, trigger.audience))) {
-        throw invalid('roleNeverSees');
+      for (const group of groups) {
+        if (!(await roleCanSee(s.tx, s.actor.orgId, to.roleKey!, group))) {
+          throw invalid('roleNeverSees');
+        }
       }
     } else {
       const actor = await loadActor(s.tx, { orgId: s.actor.orgId, userId: to.userId! });
-      const sees = trigger.audience.some((permission) =>
-        grantsFor(actor, permission).some((grant) => grant.scopeType !== 'self'),
-      );
-      if (!sees) throw invalid('personNeverSees');
+      const sees = (permission: string) =>
+        grantsFor(actor, permission).some((grant) => grant.scopeType !== 'self');
+      if (!groups.every((group) => group.some(sees))) throw invalid('personNeverSees');
     }
   };
 
   for (const action of definition.actions) {
     if (action.kind === 'notify') {
-      await recipient(action.to);
+      await recipient(action.to, [action.title, action.message]);
       template(action.title);
       template(action.message);
     } else if (action.kind === 'task') {
-      await recipient(action.to);
+      await recipient(action.to, [action.title, ...action.items]);
       for (const text of [action.title, ...action.items]) template(text);
     } else if (action.kind === 'set_field') {
       const field = findField(action.field);
@@ -297,6 +312,40 @@ export async function saveRule(
   return { ruleId: rule.id, versionId: version!.id, waiting: approval };
 }
 
+/**
+ * A sent-back version is its author's to change or withdraw. When they cannot (they have left),
+ * an approver closes it with a reason, so that the rule can be edited again.
+ */
+export async function closeSentBack(
+  s: ScopedSession,
+  input: { ruleId: string; reason: string },
+): Promise<void> {
+  if (!approvesForTheCompany(s)) throw new AccessDeniedError('errors.automation.notApprover');
+  const me = userId(s);
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 300) throw invalid('reason');
+  assertNoSensitiveText('reason', reason);
+  const rule = await lockRule(s, input.ruleId);
+  const version = await latestVersion(s, rule.id);
+  const request = version ? await requestOf(s, version.id) : undefined;
+  if (version?.status !== 'sent_back' || request?.status !== 'sent_back') {
+    throw new ConflictError('errors.automation.notSentBack');
+  }
+  // Their own is theirs to withdraw, on the same screen.
+  if (request.makerId === me) throw new ConflictError('errors.automation.notSentBack');
+  const system = new ScopedSession(s.tx, systemActor(s.actor.orgId), getFieldCipher(), s.db);
+  await withdrawRequestAsSystem(system, request.id, {
+    comment: reason,
+    causedBy: { entityType: AUDIT.rule, entityId: rule.id },
+  });
+  await s.audit({
+    action: 'automation.rule.close_sent_back',
+    entityType: AUDIT.rule,
+    entityId: rule.id,
+    after: { versionId: version.id, reason },
+  });
+}
+
 export async function setRuleEnabled(
   s: ScopedSession,
   input: { ruleId: string; on: boolean },
@@ -423,6 +472,82 @@ export interface VersionView {
   createdOn: string;
 }
 
+/**
+ * Names for everything the shown versions refer to, so that whoever approves a version reads
+ * exactly what it does, whether or not they could have written it. An address is its host only.
+ */
+export interface RuleNames {
+  people: { id: string; name: string }[];
+  roles: { key: string; name: string }[];
+  endpoints: { id: string; name: string; host: string }[];
+  /** Companies, departments, locations and grades named by conditions. */
+  values: { id: string; name: string }[];
+}
+
+async function namesUsed(s: ScopedSession, definitions: readonly Definition[]): Promise<RuleNames> {
+  const userIds: string[] = [];
+  const roleKeys: string[] = [];
+  const endpointIds: string[] = [];
+  const valueIds: string[] = [];
+  for (const definition of definitions) {
+    for (const action of definition.actions) {
+      if (action.kind === 'notify' || action.kind === 'task') {
+        if (action.to.type === 'person') userIds.push(action.to.userId);
+        if (action.to.type === 'role') roleKeys.push(action.to.roleKey);
+      }
+      if (action.kind === 'webhook') endpointIds.push(action.endpointId);
+    }
+    for (const condition of definition.conditions) {
+      if (condition.field !== 'employmentType') valueIds.push(...condition.values);
+    }
+  }
+  const orgId = s.actor.orgId;
+  const people = [...(await names(s, userIds))].map(([id, name]) => ({ id, name }));
+  const roleRows = roleKeys.length
+    ? await s.tx
+        .select({ key: roles.key, name: roles.name })
+        .from(roles)
+        .where(and(eq(roles.orgId, orgId), inArray(roles.key, roleKeys)))
+    : [];
+  const endpoints = endpointIds.length
+    ? await s.tx
+        .select({
+          id: automationWebhookEndpoints.id,
+          name: automationWebhookEndpoints.name,
+          url: automationWebhookEndpoints.url,
+        })
+        .from(automationWebhookEndpoints)
+        .where(
+          and(
+            eq(automationWebhookEndpoints.orgId, orgId),
+            inArray(automationWebhookEndpoints.id, endpointIds),
+          ),
+        )
+    : [];
+  let values: RuleNames['values'] = [];
+  if (valueIds.length > 0) {
+    const ids = sql.join(
+      [...new Set(valueIds)].map((id) => sql`${id}::uuid`),
+      sql`, `,
+    );
+    const found = await s.tx.execute<{ id: string; name: string }>(sql`
+      select id, name from departments where org_id = ${orgId}::uuid and id in (${ids})
+      union all
+      select id, name from locations where org_id = ${orgId}::uuid and id in (${ids})
+      union all
+      select id, code as name from grades where org_id = ${orgId}::uuid and id in (${ids})
+      union all
+      select id, code as name from legal_entities where org_id = ${orgId}::uuid and id in (${ids})`);
+    values = found.rows;
+  }
+  return {
+    people,
+    roles: roleRows,
+    endpoints: endpoints.map((e) => ({ id: e.id, name: e.name, host: new URL(e.url).host })),
+    values,
+  };
+}
+
 export interface RuleDetail {
   id: string;
   name: string;
@@ -443,10 +568,13 @@ export interface RuleDetail {
     status: string;
     canDecide: boolean;
     canWithdraw: boolean;
+    /** An approver may close a sent-back version whose author cannot (they have left, say). */
+    canClose: boolean;
     /** Who is asked to decide: empty means it must be withdrawn and sent again, or reassigned. */
     approverNames: string[];
   } | null;
   can: { manage: boolean; webhooks: boolean };
+  names: RuleNames;
 }
 
 export async function getRule(
@@ -454,7 +582,7 @@ export async function getRule(
   ruleId: string,
   now: Date = new Date(),
 ): Promise<RuleDetail> {
-  must(s, 'automation.rule.read');
+  if (!hasPermission(s.actor, p['automation.rule.approve'])) must(s, 'automation.rule.read');
   const [rule] = await s.tx
     .select()
     .from(automationRules)
@@ -511,12 +639,18 @@ export async function getRule(
         status: request.status,
         canDecide: detail?.can.decide ?? false,
         canWithdraw: detail?.can.withdraw ?? false,
+        canClose:
+          request.status === 'sent_back' &&
+          request.makerId !== s.actor.userId &&
+          approvesForTheCompany(s),
         approverNames: [...approverNames.values()].sort(),
       };
     }
   }
 
+  const shown = [active, proposed].flatMap((v) => (v ? [view(v).definition] : []));
   return {
+    names: await namesUsed(s, shown),
     id: rule.id,
     name: rule.name,
     enabled: rule.enabled,
@@ -539,7 +673,9 @@ export async function getRule(
 }
 
 export interface DryRunMatch {
+  /** Null for a schedule, or for a person the caller may not be told about (`hasPerson`). */
   personName: string | null;
+  hasPerson: boolean;
   date: string | null;
   actions: { kind: string; recipientName: string | null; skip: string | null }[];
 }
@@ -575,14 +711,25 @@ export async function dryRun(
         sinceAt: new Date(now.getTime() - 30 * 86_400_000),
       });
       const matches: DryRunMatch[] = [];
+      const reach = createReach(session);
       for (const occurrence of found.occurrences.slice(0, DRY_RUN_SHOWN)) {
         const planned = await planActions(session, { ...found.context, ruleId: '' }, occurrence);
         const recipients = await names(
           session,
           planned.flatMap((a) => (a.recipientUserId ? [a.recipientUserId] : [])),
         );
+        const named =
+          occurrence.person !== null &&
+          (await mayName(
+            reach,
+            s.actor.userId!,
+            found.context.trigger,
+            occurrence.person,
+            found.people,
+          ));
         matches.push({
-          personName: occurrence.person?.name ?? null,
+          personName: named ? occurrence.person!.name : null,
+          hasPerson: occurrence.person !== null,
           date: occurrence.vars.date ?? null,
           actions: planned.map((a) => ({
             kind: a.kind,

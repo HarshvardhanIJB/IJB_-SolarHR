@@ -81,6 +81,7 @@ export async function addPerson(
     reportsTo?: string;
     startDate?: string;
     contractEndDate?: string;
+    departmentId?: string;
   },
 ): Promise<TestPerson> {
   const db = t.client.db;
@@ -121,7 +122,7 @@ export async function addPerson(
     effectiveFrom: '2020-01-01',
     status: 'active',
     title: 'Technician',
-    departmentId: department!.id,
+    departmentId: input.departmentId ?? department!.id,
     gradeId: grade!.id,
     legalEntityId: entity!.id,
     locationId: location!.id,
@@ -151,7 +152,7 @@ export async function addPerson(
   return {
     personId: person!.id,
     positionId: position!.id,
-    departmentId: department!.id,
+    departmentId: input.departmentId ?? department!.id,
     name: input.name,
     actor,
   };

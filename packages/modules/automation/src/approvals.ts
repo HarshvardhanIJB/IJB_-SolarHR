@@ -88,6 +88,8 @@ export function registerAutomationApprovals(): void {
     subject: 'none',
     noSubjectReason: 'A rule is about no one person: it says what to do for whoever matches it',
     readPermission: p['automation.rule.read'],
+    // A sent-back version whose author has left can be closed by an approver (rules.ts).
+    systemWithdrawable: true,
     // Whatever route brought the request here (fallback, reassignment, delegation).
     beforeApprove: async ({ session }) => {
       const holds = grantsFor(session.actor, p['automation.rule.approve']).some(

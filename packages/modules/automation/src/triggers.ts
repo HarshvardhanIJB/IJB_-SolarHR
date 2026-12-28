@@ -53,6 +53,8 @@ const none = z.strictObject({});
 const ALL_CONDITIONS = CONDITION_FIELDS;
 const PERSON_VARS: VariableName[] = ['personName', 'jobTitle', 'department'];
 const PROFILE_AUDIENCE = ['people.profile.read', 'people.profile.basic.read'];
+// The basic profile is name, title, department, grade and work contact: it holds no dates.
+const DATED_AUDIENCE = ['people.profile.read'];
 
 const personVars = (p: PersonInfo): Partial<Record<VariableName, string>> => ({
   personName: p.name,
@@ -68,6 +70,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: [...PERSON_VARS, 'date'],
   audience: ['people.celebrations.read', ...PROFILE_AUDIENCE],
+  variableAudience: { date: ['people.celebrations.read', ...DATED_AUDIENCE] },
   keepsForDays: () => 30,
   reads: [],
   params: none,
@@ -123,7 +126,7 @@ defineAutomationTrigger({
   subject: 'person',
   conditionFields: ALL_CONDITIONS,
   variables: [...PERSON_VARS, 'date', 'days'],
-  audience: PROFILE_AUDIENCE,
+  audience: DATED_AUDIENCE,
   keepsForDays: (params) => params.days,
   reads: [],
   params: byDays,
@@ -473,7 +476,7 @@ defineAutomationTrigger({
   subject: 'person',
   conditionFields: ALL_CONDITIONS,
   variables: [...PERSON_VARS, 'date'],
-  audience: PROFILE_AUDIENCE,
+  audience: DATED_AUDIENCE,
   keepsForDays: () => CATCH_UP_DAYS,
   reads: [],
   params: z.strictObject({

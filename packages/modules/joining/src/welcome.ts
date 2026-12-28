@@ -10,7 +10,14 @@ import {
 import { reportsOf } from '@solarhr/module-org';
 import { onboardingStatusFor } from '@solarhr/module-onboarding';
 import { z } from 'zod';
-import { addEvent, auditJoining, delegated, sessionToday, staffJoining } from './context';
+import {
+  addEvent,
+  auditJoining,
+  delegated,
+  sessionToday,
+  staffJoining,
+  trustedSession,
+} from './context';
 import { joinerAccess } from './joiner';
 import { isClockTime, pickPlan, welcomeIsOpen } from './logic';
 import { managerForSeat, personNames } from './lookup';
@@ -237,13 +244,15 @@ export type ArrangementField = 'reportPlace' | 'reportTime' | 'contactName';
 
 /**
  * Fills one arrangement that is still blank (what an automation rule may set, CORE-13). It never
- * replaces what somebody typed.
+ * replaces what somebody typed. With `rule`, the caller's right is still what is checked, and the
+ * timeline and the audit log name the system acting for that rule.
  */
 export async function fillArrangement(
   s: ScopedSession,
   joiningId: string,
   field: ArrangementField,
   value: string,
+  rule?: { ruleId: string; runId: string },
 ): Promise<'filled' | 'already'> {
   const row = await staffJoining(s, joiningId, p['joining.record.manage'], { lock: true });
   const parsed = arrangementsInput.partial().safeParse({
@@ -254,12 +263,14 @@ export async function fillArrangement(
   }
   if (row.status !== 'preparing') throw new ConflictError('errors.joining.notPreparing');
   if (row[field]) return 'already';
+  const writer = rule ? trustedSession(s) : s;
+  const by = rule ? { automationRuleId: rule.ruleId, automationRunId: rule.runId } : {};
   await s.tx
     .update(joinings)
-    .set({ [field]: value.trim(), updatedBy: s.actor.userId })
+    .set({ [field]: value.trim(), updatedBy: rule ? null : s.actor.userId })
     .where(eq(joinings.id, row.id));
-  await addEvent(s, { joiningId: row.id, kind: 'arrangements_set' });
-  await auditJoining(s, row.id, 'joining.arrangements', { field });
+  await addEvent(writer, { joiningId: row.id, kind: 'arrangements_set', detail: by });
+  await auditJoining(writer, row.id, 'joining.arrangements', { field, ...by });
   return 'filled';
 }
 

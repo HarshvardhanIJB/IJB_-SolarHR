@@ -1,5 +1,13 @@
 import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
-import { automationRules, automationTasks, orgs, users, type Executor } from '@solarhr/db';
+import {
+  automationRules,
+  automationRuleVersions,
+  automationRuns,
+  automationTasks,
+  orgs,
+  users,
+  type Executor,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   businessDate,
@@ -135,18 +143,30 @@ export async function completeTask(s: ScopedSession, taskId: string): Promise<vo
   });
 }
 
-/** The tasks a rule made, for its owner; anybody else is told of none. */
+/**
+ * The tasks of the versions the caller wrote. Their words were filled under that author's reach, so
+ * somebody who takes the rule over sees only what their own versions made.
+ */
 export async function ruleTasks(
   s: ScopedSession,
-  rule: { id: string; ownerUserId: string },
+  ruleId: string,
 ): Promise<(Omit<TaskView, 'ruleName' | 'overdue'> & { assigneeName: string })[]> {
-  if (rule.ownerUserId !== s.actor.userId) return [];
-  const rows = await s.tx
-    .select()
+  const userId = me(s);
+  const found = await s.tx
+    .select({ task: automationTasks })
     .from(automationTasks)
-    .where(and(eq(automationTasks.orgId, s.actor.orgId), eq(automationTasks.ruleId, rule.id)))
+    .innerJoin(automationRuns, eq(automationRuns.id, automationTasks.runId))
+    .innerJoin(automationRuleVersions, eq(automationRuleVersions.id, automationRuns.versionId))
+    .where(
+      and(
+        eq(automationTasks.orgId, s.actor.orgId),
+        eq(automationTasks.ruleId, ruleId),
+        eq(automationRuleVersions.createdBy, userId),
+      ),
+    )
     .orderBy(desc(automationTasks.createdAt))
     .limit(100);
+  const rows = found.map((r) => r.task);
   const ids = [...new Set(rows.map((r) => r.assigneeUserId))];
   const names = new Map(
     ids.length === 0

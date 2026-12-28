@@ -1,3 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer, type Server } from 'node:https';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { TLSSocket } from 'node:tls';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startReceiver, type Receiver } from '../testing';
 import { publicNet, sendSigned, signBody, type WebhookNet } from './send';
@@ -94,5 +101,81 @@ describe('sending a webhook', () => {
   it('says when a name does not exist', async () => {
     const net: WebhookNet = { ...publicNet, resolve: async () => [] };
     expect(await sendSigned(message, net)).toMatchObject({ error: 'name_not_found' });
+  });
+});
+
+/*
+ * The protection's central claim, on the real path: the name is resolved once, the socket goes to
+ * the address that was checked, and TLS and Host still speak the name. The only things added are
+ * this receiver's certificate and port, and the permission to reach loopback.
+ */
+describe('sending over TLS through the real transport', () => {
+  const host = 'hooks.receiver.example';
+  const seen: { servername: unknown; host: string | undefined; from: string | undefined }[] = [];
+  const resolved: string[] = [];
+  let folder: string;
+  let server: Server;
+  let net: WebhookNet;
+  let port: number;
+
+  beforeAll(async () => {
+    // Made now and thrown away: no key is kept in the repository.
+    folder = mkdtempSync(join(tmpdir(), 'webhook-tls-'));
+    const key = join(folder, 'key.pem');
+    const cert = join(folder, 'cert.pem');
+    execFileSync(
+      'openssl',
+      [
+        ...['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1'],
+        ...['-keyout', key, '-out', cert, '-subj', `/CN=${host}`],
+        ...['-addext', `subjectAltName=DNS:${host}`],
+      ],
+      { stdio: 'ignore' },
+    );
+    const ca = readFileSync(cert);
+    server = createServer({ key: readFileSync(key), cert: ca }, (request, response) => {
+      seen.push({
+        servername: (request.socket as TLSSocket).servername,
+        host: request.headers.host,
+        from: request.socket.remoteAddress,
+      });
+      response.writeHead(204);
+      response.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    port = (server.address() as AddressInfo).port;
+    net = {
+      resolve: async (name) => {
+        resolved.push(name);
+        return [{ address: '127.0.0.1', family: 4 }];
+      },
+      refused: (address) => address !== '127.0.0.1' && publicNet.refused(address),
+      request: (url, options, onResponse) =>
+        publicNet.request(url, { ...options, ca, port } as typeof options, onResponse),
+    };
+  }, 60_000);
+
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('connects to the checked address and speaks the name', async () => {
+    expect(await sendSigned({ ...message, url: `https://${host}/in` }, net)).toEqual({
+      ok: true,
+      status: 204,
+    });
+    // The name does not exist in DNS: only the address this lookup gave can have been reached.
+    expect(resolved).toEqual([host]);
+    expect(seen).toEqual([{ servername: host, host: `${host}:${port}`, from: '127.0.0.1' }]);
+  });
+
+  it('refuses a certificate made for another name', async () => {
+    const before = seen.length;
+    expect(
+      await sendSigned({ ...message, url: 'https://other.receiver.example/in' }, net),
+    ).toMatchObject({ ok: false, error: 'connection_failed' });
+    expect(seen).toHaveLength(before);
   });
 });
