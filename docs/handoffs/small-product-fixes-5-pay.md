@@ -1,0 +1,11 @@
+# Small product fixes 5: pay and access (needs the owner's word before it lands)
+
+**Loan instalment in a supplementary run.** A person left out of a month's regular run and paid it by a supplementary run now has that month's instalment taken. Example, a loan of ₹18,000 in three of ₹6,000 from August, left out of August: before, August was paid with nothing taken and September took ₹12,000; now August takes ₹6,000 and September ₹6,000. People added to a supplementary run for a one-off payment only are not touched. Travel advances, expenses and leave encashment are still taken by regular runs only.
+
+**Settlement pay group.** A settlement now uses the group whose run would pay the leaver that month, not the entity's first group by code. With one group per entity nothing changes. Where groups are split by grade or department, a leaver outside the first group could not be computed at all ("not employed in the period"), or, where groups overlap, was worked out on the other group's pay date and attendance rules. Settlements already opened keep the group they were opened with.
+
+**Who is handed an offer's approval.** Before: anyone who may read an offer (its hiring manager, a payroll reader) was given the reference of its approval, and the screen was then told "not found" when it opened it. After: only someone who may open the request (its maker, its approvers, holders of approval read) is given it, for offers, withdrawals and extensions alike. Nobody gains or loses the right to open a request. Each version's row still carries its request id; no screen reads it.
+
+**Giving oneself a training.** Before: a training manager could not give themself a training once an earlier round of it had been closed, even by the system (they left, no rule asked any more, two rounds folded). After: only a round a person took back blocks it, as before.
+
+**For the owner to choose (not changed).** A supplementary run takes in every member not yet paid for the month, including people HR left out on purpose, who must be left out again by hand. Either (A, recommended) list them as left out and let HR include the ones to pay; or (B) start the run empty and let HR add people; or (C) keep it as it is.
