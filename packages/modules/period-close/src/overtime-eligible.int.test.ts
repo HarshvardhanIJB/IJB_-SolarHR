@@ -6,6 +6,7 @@ import {
   attendanceDutyRequests,
   companyChangeRequests,
   personOvertimeClasses,
+  ruleFieldProvenance,
   ruleVersions,
 } from '@solarhr/db';
 import { approveRequest, withScope, type Actor } from '@solarhr/core';
@@ -323,10 +324,21 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     expect(facts!.standing).toMatchObject({ quarterLimitMinutes: 8640, limitVerified: false });
     await approve(lead, first.id, NOW);
     expect((await row(first.id)).status).toBe('approved');
-    await t.client.db
-      .update(ruleVersions)
-      .set({ verified: true })
+    // As a sign-off leaves it: every field verified, then the version.
+    const versions = await t.client.db
+      .select({ id: ruleVersions.id })
+      .from(ruleVersions)
       .where(and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.packKey, 'worker_protection')));
+    for (const version of versions) {
+      await t.client.db
+        .update(ruleFieldProvenance)
+        .set({ verification: 'verified', verifiedBy: other.userId, verifiedAt: NOW })
+        .where(eq(ruleFieldProvenance.versionId, version.id));
+      await t.client.db
+        .update(ruleVersions)
+        .set({ verified: true })
+        .where(eq(ruleVersions.id, version.id));
+    }
     const second = await ask('2026-11-10', NOW, 60);
     await expect(approve(lead, second.id, NOW)).rejects.toThrow(
       'errors.attendance.dutyOverQuarter',
