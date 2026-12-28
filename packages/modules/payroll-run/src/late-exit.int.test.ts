@@ -17,6 +17,7 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, reverseLossOfPay, setLeaveClockOverride } from '@solarhr/module-leave';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
 import { payableDays, setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import { SALARY_DAYS_WORKED } from './constants';
 import { loadEnv, loadRun, timeFactsOf } from './gather';
 import {
   addOneOffPeople,
@@ -244,11 +245,20 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
     }
   });
 
-  it('says an absence is owed the days to the last working day, and none after it', async () => {
-    // The record's days from 26 August to 10 September: six and ten.
+  it('says over which dates an absence is owed days, where the cycle is not the calendar month', async () => {
+    // The attendance period's days, 26 August to 10 September: six and ten. The run pays the pay
+    // month's, the ten: the list names its dates so that 16 beside 10 is no riddle.
     expect(await owed(team)).toEqual([
-      expect.objectContaining({ month: '2026-09-01', state: 'not_run', days: 16, unknown: 0 }),
+      expect.objectContaining({
+        month: '2026-09-01',
+        state: 'not_run',
+        days: 16,
+        from: '2026-08-26',
+        to: ASHA_LAST,
+        unknown: 0,
+      }),
     ]);
+    expect((await sheet('asha')).time).toMatchObject({ payableDays: '10' });
   });
 
   it('follows the last working day when it is withdrawn or corrected, and the run says it is stale', async () => {
@@ -295,7 +305,7 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
     const personIds = [person('asha')];
     expect(await as(preparer, (s) => addOneOffPeople(s, { runId: extra.id, personIds }))).toBe(1);
     const type = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
-      (x) => x.key === 'attendance_award',
+      (x) => x.key === SALARY_DAYS_WORKED.key,
     )!;
     const entered = await as(preparer, (s) =>
       requestAdjustment(s, {
@@ -319,7 +329,14 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
     );
     // ₹10,000 before deductions, and no salary a second time.
     expect(paid.totals.gross).toBe('1000000');
-    expect(BigInt(paid.totals.net)).toBeGreaterThan(0n);
+    const lines = paid.sections.flatMap((x) => x.lines);
+    // Named and treated as the salary it is: provident fund at 12 %, ₹1,200.
+    expect(lines.find((l) => l.code.startsWith('oneoff.'))).toMatchObject({
+      label: 'Salary for days worked',
+      amount: '1000000',
+      taxable: true,
+    });
+    expect(lines.find((l) => l.code === 'pf.employee')?.amount).toBe('120000');
     expect((await lock(extra.id)).status).toBe('locked');
   });
 
@@ -350,7 +367,14 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
     expect(paid.time).toMatchObject({ payableDays: '10', lopDays: '0' });
     expect(basic(paid)).toBe('1000000');
     expect(await owed(other)).toEqual([
-      expect.objectContaining({ month: '2026-09-01', state: 'not_run', days: 10, unknown: 0 }),
+      expect.objectContaining({
+        month: '2026-09-01',
+        state: 'not_run',
+        days: 10,
+        from: '2026-09-01',
+        to: ASHA_LAST,
+        unknown: 0,
+      }),
     ]);
   }, 300_000);
 });

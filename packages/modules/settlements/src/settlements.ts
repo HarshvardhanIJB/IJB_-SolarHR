@@ -1432,6 +1432,9 @@ export interface SettlementView extends SettlementListRow {
     month: string;
     state: OwedState;
     days: number;
+    /** The dates the days are counted over. */
+    from: string;
+    to: string;
     unknown: number;
     noRun: boolean;
   }[];
@@ -1596,6 +1599,8 @@ export async function getSettlement(
       month: o.month,
       state: o.state,
       days: o.days,
+      from: o.from,
+      to: o.to,
       unknown: o.unknown,
       noRun: o.noRun,
     })),

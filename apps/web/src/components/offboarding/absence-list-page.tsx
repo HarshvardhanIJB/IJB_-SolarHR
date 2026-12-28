@@ -104,6 +104,8 @@ export function OwedMonths({
     month: string;
     state: string;
     days: number;
+    from: string;
+    to: string;
     unknown: number;
     noRun: boolean;
   }[];
@@ -113,7 +115,8 @@ export function OwedMonths({
   const months = owed.map((o) => {
     const month = monthName.format(new Date(`${o.month}-01T00:00:00Z`));
     if (o.state === 'not_run') return t('owedNotRun', { month });
-    if (o.state === 'owed') return t('owedDays', { month, days: o.days });
+    if (o.state === 'owed')
+      return t('owedDays', { month, days: o.days, from: day(o.from), to: day(o.to) });
     if (o.noRun) return t('owedNoRun', { month });
     return o.unknown > 0
       ? t('owedUnknown', { month, days: o.unknown })

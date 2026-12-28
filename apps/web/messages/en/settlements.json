@@ -118,7 +118,7 @@
     "noticeWaivedBy": "Notice days waived by {name}: {reason}",
     "issuesTitle": "The calculation flagged",
     "owedTitle": "Still unpaid from the absence",
-    "owedMonth": "{month}: its pay run was locked without them, and {days, plural, one {# day is} other {# days are}} to be paid. Pay it by a supplementary run of that month.",
+    "owedMonth": "{month}: its pay run was locked without them, and {days, plural, one {# day is} other {# days are}} to be paid by its attendance from {from} to {to}. Pay it by a supplementary run of that month; the payslip counts the days of the month itself.",
     "owedNotRun": "{month}: the month's pay run has still to be locked.",
     "owedNoRun": "{month}: which pay run covers them cannot be told. Check their pay group for that month.",
     "owedNoRecord": "{month}: the closed attendance has no figure for them, so what is due cannot be told.",

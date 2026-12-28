@@ -189,6 +189,12 @@ export interface OwedMonth {
   state: OwedState;
   /** Paid days the close record of the month's attendance period gives them (0 when not known). */
   days: number;
+  /**
+   * The dates those days are counted over: the attendance period, within the employment. Where the
+   * cycle is not the calendar month they are not the pay month's, so a payslip counts others.
+   */
+  from: string;
+  to: string;
   /** Passed days of that period with no attendance record. */
   unknown: number;
   /** Which pay run covers them cannot be told: no pay group of the case's company takes them. */
@@ -304,6 +310,8 @@ export async function owedOfCases(
             month,
             state,
             days: (record.paidDaysMilli ?? 0) / 1000,
+            from,
+            to: job.to && job.to < record.to ? job.to : record.to,
             unknown,
             noRun: record.runLocked === null,
           });

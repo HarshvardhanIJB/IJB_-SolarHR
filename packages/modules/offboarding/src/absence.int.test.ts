@@ -1354,7 +1354,7 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
       )
     ).rows;
     decemberPaid = Number(was!.milli) / 1000;
-    const owed = `December 2026: ${decemberPaid} paid days, not paid: left out of the locked run`;
+    const owed = `December 2026: ${decemberPaid} paid days from 26 November to 25 December, not paid: left out of the locked run`;
     expect(await owedNamed()).toEqual([owed]);
     // Nothing to pay is the close record's to say: no paid day, and nothing is owed.
     const paidDays = async (milli: number) =>
@@ -1597,7 +1597,15 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     const held = await compute();
     expect(held.problems).toContain('LEFT_OUT_OWED');
     expect(held.owedMonths).toEqual([
-      { month: '2026-12-01', state: 'owed', days: decemberPaid, unknown: 0, noRun: false },
+      {
+        month: '2026-12-01',
+        state: 'owed',
+        days: decemberPaid,
+        from: '2026-11-26',
+        to: '2026-12-25',
+        unknown: 0,
+        noRun: false,
+      },
     ]);
     // The leaving month is the settlement's once there is one; cancelled, it is named again.
     const named = async () =>
