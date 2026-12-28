@@ -1,5 +1,5 @@
 import { and, asc, eq, inArray, lte } from '@solarhr/db/orm';
-import { loanInstalments, loanRecoveries, loans } from '@solarhr/db';
+import { loanInstalments, loanRecoveries, loans, payrollRunPeople } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
   registerPayrollInputSource,
@@ -17,7 +17,8 @@ import { outstandingByLoan } from './loans';
 import { instalmentCode, monthStart, parseLoanLine } from './pure';
 
 /*
- * Taking instalments through payroll (CMP-10). Each regular run asks this source for the instalments
+ * Taking instalments through payroll (CMP-10). Each regular run, and each supplementary run for the
+ * people it pays a month to (those the regular run left out), asks this source for the instalments
  * due: every scheduled instalment of a loan that was paid out, whose month has come (a skipped month
  * is therefore asked again, with the next). They go in as recoveries of type `loan`: the engine takes
  * what net pay and the deduction cap allow and carries the rest forward by its own rule, naming the
@@ -93,8 +94,8 @@ async function onLocked(s: ScopedSession, event: RunMoveEvent): Promise<void> {
       .orderBy(asc(loans.id))
       .for('update');
 
-  // 1. The instalments this run asked for (regular runs only): taken in full, or short.
-  if (event.kind === 'regular') {
+  // 1. The instalments this run asked for (rows that pay a month): taken in full, or short.
+  if (event.kind !== 'off_cycle') {
     const full = people.filter((x) => x.mode === 'full' && !x.afterExit);
     const due = await dueInstalments(
       t,
@@ -225,8 +226,25 @@ export function registerLoanPayrollSource(): void {
     label: PAYROLL_SOURCE_LABEL,
     async load(s, { run, people }) {
       const out = new Map<string, PayrollInputItem[]>();
-      if (run.kind !== 'regular') return out;
-      const personIds = people.filter((x) => !x.afterExit).map((x) => x.personId);
+      if (run.kind === 'off_cycle') return out;
+      let personIds = people.filter((x) => !x.afterExit).map((x) => x.personId);
+      if (run.kind === 'supplementary') {
+        // Only from a month's pay: someone added for a one-off payment has had the month's
+        // instalment from the run that paid the month.
+        const t = trustedSession(s);
+        const rows = await t.tx
+          .select({ personId: payrollRunPeople.personId })
+          .from(payrollRunPeople)
+          .where(
+            and(
+              eq(payrollRunPeople.orgId, s.actor.orgId),
+              eq(payrollRunPeople.runId, run.id),
+              eq(payrollRunPeople.mode, 'full'),
+            ),
+          );
+        const full = new Set(rows.map((r) => r.personId));
+        personIds = personIds.filter((id) => full.has(id));
+      }
       const due = await dueInstalments(trustedSession(s), run, personIds, false);
       for (const { inst, loan } of due) {
         const items = out.get(loan.personId) ?? [];
