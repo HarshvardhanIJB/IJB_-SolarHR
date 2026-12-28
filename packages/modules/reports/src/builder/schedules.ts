@@ -451,7 +451,7 @@ const stillMine = (id: string, claimedAt: Date) =>
   and(eq(reportSchedules.id, id), eq(reportSchedules.claimedAt, claimedAt));
 
 /** Which of the refusals that pause a schedule an error is, if any. */
-function pauseFor(error: unknown): PauseReason | null {
+function pauseFor(error: unknown): Exclude<PauseReason, 'ownerGone'> | null {
   if (error instanceof NotFoundError) return 'reportGone';
   if (error instanceof AccessDeniedError) {
     return error.code === 'errors.reports.hiddenColumn' ? 'hiddenColumn' : 'noAccess';

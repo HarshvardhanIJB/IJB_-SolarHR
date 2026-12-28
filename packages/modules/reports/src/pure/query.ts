@@ -348,7 +348,8 @@ function matches(type: FieldType, cell: DataCell, filter: FilterDef, today: stri
     return day >= range.from && day <= range.to;
   }
   const read = (value: string | number) => (type === 'money' ? BigInt(value) : Number(value));
-  const value = read(cell);
+  // Empty cells were answered above.
+  const value = read(cell as string | number);
   const a = read(first);
   switch (filter.op) {
     case 'eq':
