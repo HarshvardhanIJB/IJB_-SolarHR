@@ -1,7 +1,9 @@
 import { and, eq, gte, lte } from '@solarhr/db/orm';
-import { attendanceDutyRequests, periodClosePeriods } from '@solarhr/db';
+import { attendanceDutyRequests, periodClosePeriods, periodCloseSettings } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { overtimeClassesOn } from '@solarhr/module-people';
+import { toCycle } from './periods';
+import { periodContaining } from './pure';
 import { addDays } from './pure/dates';
 
 /** How far before the last day an unclosed month is still looked for. */
@@ -31,28 +33,39 @@ export async function openExtraWorkMonths(
       ),
     );
   if (work.length === 0) return [];
-  const periods = await t.tx
-    .select({
-      from: periodClosePeriods.fromDate,
-      to: periodClosePeriods.toDate,
-      status: periodClosePeriods.status,
-    })
-    .from(periodClosePeriods)
-    .where(
-      and(
-        eq(periodClosePeriods.orgId, orgId),
-        eq(periodClosePeriods.legalEntityId, input.legalEntityId),
-        gte(periodClosePeriods.toDate, since),
-      ),
-    );
+  const cycle = (
+    await t.tx
+      .select()
+      .from(periodCloseSettings)
+      .where(
+        and(
+          eq(periodCloseSettings.orgId, orgId),
+          eq(periodCloseSettings.legalEntityId, input.legalEntityId),
+        ),
+      )
+  ).map(toCycle);
+  const closed = new Set(
+    (
+      await t.tx
+        .select({ from: periodClosePeriods.fromDate })
+        .from(periodClosePeriods)
+        .where(
+          and(
+            eq(periodClosePeriods.orgId, orgId),
+            eq(periodClosePeriods.legalEntityId, input.legalEntityId),
+            eq(periodClosePeriods.status, 'closed'),
+            gte(periodClosePeriods.toDate, since),
+          ),
+        )
+    ).map((p) => p.from),
+  );
   const open = new Map<string, { from: string; to: string }>();
   for (const { date } of work) {
     const classes = await overtimeClassesOn(t.tx, orgId, [input.personId], date);
     if (classes.get(input.personId)?.overtimeClass !== 'eligible') continue;
-    const period = periods.find((x) => x.from <= date && date <= x.to);
-    if (period?.status === 'closed') continue;
-    const month = period ? { from: period.from, to: period.to } : { from: date, to: date };
-    open.set(month.from, month);
+    // The month is named by the cycle, whether or not its row has been made yet.
+    const month = periodContaining(cycle, date) ?? { from: date, to: date };
+    if (!closed.has(month.from)) open.set(month.from, { from: month.from, to: month.to });
   }
   return [...open.values()].sort((a, b) => a.from.localeCompare(b.from));
 }
