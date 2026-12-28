@@ -111,6 +111,9 @@ function ImportCard({ device }: { device: DeviceRow }) {
     );
   };
   const r = report?.data;
+  const waits = r
+    ? r.unknown.reduce((n, x) => n + x.reads, 0) + r.closed.reads + r.noEmployment + r.outsideAccess
+    : 0;
   const count: Record<(typeof TILES)[number], number> | null = r
     ? {
         rows: r.rows,
@@ -238,15 +241,15 @@ function ImportCard({ device }: { device: DeviceRow }) {
               </table>
             </div>
           )}
-          {r.tooMany && <Banner tone="negative" title={t('tooMany')} />}
-          {r.toImport === 0 && r.unknown.length === 0 && r.closed.reads === 0 && (
+          {r.later > 0 && <Banner tone="info" title={t('later', { count: r.later })} />}
+          {r.toImport === 0 && waits === 0 && (
             <p className="text-callout text-text-2">{t('nothing')}</p>
           )}
           <div>
             <Button
               variant="primary"
-              // Reads that must wait are kept by an import too, so they can be run again later.
-              disabled={r.tooMany || (r.toImport === 0 && r.unknown.length === 0)}
+              // A file's reads that must wait are kept by an import, so they can be run later.
+              disabled={r.toImport === 0 && (report.of === 'waiting' || waits === 0)}
               loading={run.isPending}
               onClick={() =>
                 run.mutate({
@@ -457,7 +460,11 @@ function History({ deviceId }: { deviceId: string }) {
   const errorText = useErrorText();
   const list = trpc.devices.imports.useQuery({ deviceId }, { retry: false });
   const waiting = (c: Record<string, number>) =>
-    (c.unknown ?? 0) + (c.closed ?? 0) + (c.noEmployment ?? 0) + (c.outsideAccess ?? 0);
+    (c.unknown ?? 0) +
+    (c.closed ?? 0) +
+    (c.noEmployment ?? 0) +
+    (c.outsideAccess ?? 0) +
+    (c.later ?? 0);
   return (
     <Card padding="md" data-testid="device-history">
       <h2 className="text-headline">{t('title')}</h2>
@@ -497,7 +504,7 @@ function History({ deviceId }: { deviceId: string }) {
             <tbody>
               {list.data.map((i) => (
                 <tr key={i.id} className="border-t border-border" data-testid="import-row">
-                  <td className="py-2 pr-3">{formatDay(i.at.slice(0, 10), locale)}</td>
+                  <td className="py-2 pr-3">{formatDay(i.on, locale)}</td>
                   <td className="px-3 py-2">{i.by ?? ''}</td>
                   <td className="px-3 py-2">
                     <span className="break-all">{i.fileName ?? t('rerun')}</span>

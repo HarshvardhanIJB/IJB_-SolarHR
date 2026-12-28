@@ -164,10 +164,6 @@ export {
   getJournalSettings,
   saveJournalSettings,
   type JournalSettings,
+  type JournalSettingsView,
   type SettlementPosting,
 } from './journal-settings';
-export {
-  registerSettlementRows,
-  type SettlementRow,
-  type SettlementRowsSource,
-} from './settlement-rows';

@@ -2,12 +2,20 @@ import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
 import {
   legalEntityBankAccounts,
+  orgs,
   payrollBankFiles,
   payrollLedgerMappings,
   payrollOutputFiles,
+  payrollPaymentEvents,
   payrollPayments,
 } from '@solarhr/db';
-import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  businessDate,
+  ConflictError,
+  NotFoundError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   exportToBuffer,
   type CellValue,
@@ -25,6 +33,7 @@ import {
   bankKey,
   buildJournal,
   buildPayments,
+  carriesSettlement,
   imbalanceOf,
   journalCsv,
   keysNeeded,
@@ -42,7 +51,6 @@ import {
   type TallyInput,
 } from './pure';
 import { loadRegisterPeople, storeOutputFile } from './register';
-import { settlementRowsFor } from './settlement-rows';
 
 /*
  * The accounting journal. The mapping from pay line codes to ledger names is effective-dated data:
@@ -52,7 +60,9 @@ import { settlementRowsFor } from './settlement-rows';
  *
  * WP-63a: the same vouchers as CSV; the payments recorded as paid as payment vouchers; a final
  * settlement as its own voucher when the company chooses that; and every file made is listed with
- * who made it, when and its SHA-256. The same run, mappings and names give the same bytes.
+ * who made it, when and its SHA-256. The same run, mappings and names give the same bytes. A
+ * payment goes into one payment file only, and whose pay a settlement voucher holds is read from
+ * the locked run, so nothing is booked twice by exporting again.
  */
 
 export interface MappingView {
@@ -205,7 +215,7 @@ export interface JournalView {
   } | null;
   /** How this run posts its final settlements, and those it posts on their own. */
   posting: SettlementPosting;
-  settlements: { settlementId: string; employeeCode: string; name: string; paid: boolean }[];
+  settlements: { personId: string; employeeCode: string; name: string; paid: boolean }[];
 }
 
 /** File kinds of a run's journal files, by what they post. */
@@ -255,19 +265,8 @@ async function build(s: ScopedSession, runId: string) {
   const mapping = await mappingOn(s, run.payDate);
   const { costBasis } = await journalSettings(s);
   const posting = await postingOf(s, runId);
-  const inRun = new Set(people.map((p) => p.personId));
-  const separate =
-    posting === 'separate'
-      ? (
-          await settlementRowsFor(s, {
-            id: run.id,
-            legalEntityId: runRow.legalEntityId,
-            periodFrom: run.periodFrom,
-            periodTo: run.periodTo,
-          })
-        ).filter((r) => inRun.has(r.personId))
-      : [];
-  const apart = new Set(separate.map((r) => r.personId));
+  const separate = posting === 'separate' ? people.filter(carriesSettlement) : [];
+  const apart = new Set(separate.map((p) => p.personId));
   const extras = await journalExtrasFor(s, {
     id: run.id,
     kind: run.kind,
@@ -318,12 +317,8 @@ const totalsView = (journal: Journal) => ({
 export async function getJournal(s: ScopedSession, input: { runId: string }): Promise<JournalView> {
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
-  const { run, people, journal, unmapped, unmappedExtras, posting, separate } = await build(
-    s,
-    input.runId,
-  );
+  const { run, journal, unmapped, unmappedExtras, posting, separate } = await build(s, input.runId);
   const names = await unitNames(s);
-  const byPerson = new Map(people.map((p) => [p.personId, p]));
   return {
     skipped: unmappedExtras.map((u) => ({ key: u.key, label: u.label, side: u.side })),
     run: {
@@ -337,11 +332,11 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
     lines: (journal?.lines ?? []).map(lineView(names)),
     totals: journal ? totalsView(journal) : null,
     posting,
-    settlements: separate.map((r) => ({
-      settlementId: r.settlementId,
-      employeeCode: byPerson.get(r.personId)?.employeeCode ?? '',
-      name: byPerson.get(r.personId)?.name ?? '',
-      paid: r.paid,
+    settlements: separate.map((p) => ({
+      personId: p.personId,
+      employeeCode: p.employeeCode ?? '',
+      name: p.name,
+      paid: run.status === 'paid',
     })),
   };
 }
@@ -395,45 +390,82 @@ export async function bankLedgerNeeds(
   return [...labels.keys()].sort().map((id) => bankNeed(id, labels));
 }
 
-/** What the run has recorded as paid, with the account it left and the person's allocation. */
-async function paidAmounts(s: ScopedSession, runId: string) {
-  const { run, people } = await loadRun(s, runId);
+interface Payment extends PaidAmount {
+  id: string;
+  /** False once a payment recorded paid has since come back. */
+  stillPaid: boolean;
+}
+
+/** Every payment of the run that was ever recorded paid, with the day it was. */
+async function paymentsOf(s: ScopedSession, runId: string) {
+  const { run, runRow, people } = await loadRun(s, runId);
   const { accountOfFile, labels } = await debitedAccounts(s, runId);
   const rows = await s.tx
     .select()
     .from(payrollPayments)
-    .where(
-      and(
-        eq(payrollPayments.orgId, s.actor.orgId),
-        eq(payrollPayments.runId, runId),
-        eq(payrollPayments.status, 'paid'),
-      ),
-    );
+    .where(and(eq(payrollPayments.orgId, s.actor.orgId), eq(payrollPayments.runId, runId)));
+  // The history is append-only, so the day a payment was recorded paid never moves afterwards.
+  const events = rows.length
+    ? await s.tx
+        .select({
+          paymentId: payrollPaymentEvents.paymentId,
+          date: payrollPaymentEvents.eventDate,
+        })
+        .from(payrollPaymentEvents)
+        .where(
+          and(
+            eq(payrollPaymentEvents.orgId, s.actor.orgId),
+            eq(payrollPaymentEvents.status, 'paid'),
+            inArray(
+              payrollPaymentEvents.paymentId,
+              rows.map((r) => r.id),
+            ),
+          ),
+        )
+        .orderBy(asc(payrollPaymentEvents.createdAt))
+    : [];
+  const paidOn = new Map(events.map((e) => [e.paymentId, e.date]));
   const files = await s.tx
     .select({ id: payrollBankFiles.id, valueDate: payrollBankFiles.valueDate })
     .from(payrollBankFiles)
     .where(eq(payrollBankFiles.runId, runId));
   const valueDates = new Map(files.map((f) => [f.id, f.valueDate]));
   const byPerson = new Map(people.map((p) => [p.personId, p]));
-  const paid: PaidAmount[] = [];
+  const payments: Payment[] = [];
   for (const r of rows) {
     const person = byPerson.get(r.personId);
-    if (!person) continue;
-    paid.push({
+    if (!person || !paidOn.has(r.id)) continue;
+    payments.push({
+      id: r.id,
+      stillPaid: r.status === 'paid',
       accountId: accountOfFile.get(r.bankFileId)!,
-      date: r.statusDate ?? valueDates.get(r.bankFileId)!,
+      date: paidOn.get(r.id) ?? valueDates.get(r.bankFileId)!,
       dims: person.dims,
       amount: await unsealJson<bigint>(s, SEAL.amount, r.amountEnc),
     });
   }
-  return { run, paid, labels };
+  return { run, runRow, payments, labels };
 }
 
+/**
+ * What the next payment file holds: the payments no file has yet, or, when every one is in a file,
+ * the last file's again (so it can be taken in the other format).
+ */
 async function buildPaymentEntries(s: ScopedSession, runId: string) {
-  const { run, paid, labels } = await paidAmounts(s, runId);
+  const { run, runRow, payments, labels } = await paymentsOf(s, runId);
+  const earlier = (await journalFiles(s, runId)).filter((f) => f.kind.startsWith('payment_'));
+  const idsOf = (f: (typeof earlier)[number]) => String(f.summary.payments ?? '').split(' ');
+  const taken = new Set(earlier.flatMap(idsOf));
+  const fresh = payments.filter((p) => p.stillPaid && !taken.has(p.id));
+  const last = Math.max(0, ...earlier.map((f) => Number(f.summary.batch ?? 0)));
+  const again = fresh.length === 0 && last > 0;
+  const lastIds = new Set(
+    again ? idsOf(earlier.find((f) => Number(f.summary.batch) === last)!) : [],
+  );
+  const chosen = again ? payments.filter((p) => lastIds.has(p.id)) : fresh;
   const mapping = await mappingOn(s, run.payDate);
   const { costBasis } = await journalSettings(s);
-  const { entries, unmapped } = buildPayments(paid, mapping, costBasis);
+  const { entries, unmapped } = buildPayments(chosen, mapping, costBasis);
   const words = new Map<string, KeyNeed>(
     unmapped.map((key) => [
       key,
@@ -442,7 +474,18 @@ async function buildPaymentEntries(s: ScopedSession, runId: string) {
         : bankNeed(key.slice('bank:'.length), labels),
     ]),
   );
-  return { run, entries, labels, unmapped: [...words.values()] };
+  return {
+    run,
+    runRow,
+    entries,
+    labels,
+    unmapped: [...words.values()],
+    batch: again ? last : last + 1,
+    paymentIds: chosen.map((p) => p.id).sort(),
+    again,
+    inFiles: taken.size,
+    cameBack: payments.filter((p) => taken.has(p.id) && !p.stillPaid).length,
+  };
 }
 
 export interface PaymentVouchersView {
@@ -453,6 +496,12 @@ export interface PaymentVouchersView {
     total: string;
     lines: JournalLineView[];
   }[];
+  /** True when nothing new is paid and the entries are the last file's again. */
+  again: boolean;
+  /** Payments already in a file. */
+  inFiles: number;
+  /** Payments in a file that have since been returned or failed: to be reversed in the books. */
+  cameBack: number;
 }
 
 export async function getPaymentVouchers(
@@ -461,7 +510,10 @@ export async function getPaymentVouchers(
 ): Promise<PaymentVouchersView> {
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
-  const { entries, labels, unmapped } = await buildPaymentEntries(s, input.runId);
+  const { entries, labels, unmapped, again, inFiles, cameBack } = await buildPaymentEntries(
+    s,
+    input.runId,
+  );
   const names = await unitNames(s);
   return {
     unmapped: unmapped.map((u) => ({ key: u.key, label: u.label, side: u.side })),
@@ -471,6 +523,9 @@ export async function getPaymentVouchers(
       total: T(e.journal.credit),
       lines: e.journal.lines.map(lineView(names)),
     })),
+    again,
+    inFiles,
+    cameBack,
   };
 }
 
@@ -517,8 +572,17 @@ export interface JournalExport {
   url: string;
   fileName: string;
   sha256: string;
-  /** Set when the last file of this kind for the same thing had other contents. */
+  /** The day of the last file of this kind for the same thing, when its contents were different. */
   changedSince: string | null;
+}
+
+/** The organisation's calendar date of an instant. */
+async function dayOf(s: ScopedSession): Promise<(at: Date) => string> {
+  const [org] = await s.tx
+    .select({ timezone: orgs.timezone })
+    .from(orgs)
+    .where(eq(orgs.id, s.actor.orgId));
+  return (at) => businessDate(org?.timezone ?? 'Asia/Kolkata', at);
 }
 
 /** Two exports of one run take turns, so both see the posting the first of them used. */
@@ -543,7 +607,8 @@ function voucherFile(
     throw new ConflictError('errors.payrollOutputs.journalUnbalanced');
   return format === 'tally'
     ? { text, extension: 'xml', mediaType: 'text/plain' }
-    : { text, extension: 'csv', mediaType: 'text/csv' };
+    : // The journal's document type takes text, not text/csv; the name keeps its .csv.
+      { text, extension: 'csv', mediaType: 'text/plain' };
 }
 
 /** Stores a journal file, records who made it with its hash, and answers with a short-lived link. */
@@ -559,8 +624,11 @@ async function keepFile(
     bytes: Uint8Array;
     lines: number;
     posting: SettlementPosting;
-    /** The settlement the file is of, when it is one's own voucher. */
-    settlementId?: string;
+    /** Whose settlement the file is, when it is one's own voucher. */
+    personId?: string;
+    /** A payment file: its number for the run and the payments it holds. */
+    batch?: number;
+    payments?: readonly string[];
   },
   deps: DocumentDeps,
 ): Promise<JournalExport> {
@@ -568,7 +636,9 @@ async function keepFile(
   const last = (await journalFiles(s, input.runId))
     .filter(
       (f) =>
-        f.kind === input.kind && (f.summary.settlementId ?? null) === (input.settlementId ?? null),
+        f.kind === input.kind &&
+        (f.summary.personId ?? null) === (input.personId ?? null) &&
+        (f.summary.batch ?? null) === (input.batch ?? null),
     )
     .at(0);
   const file = await storeOutputFile(
@@ -588,7 +658,8 @@ async function keepFile(
         sha256,
         fileName: input.fileName,
         posting: input.posting,
-        ...(input.settlementId ? { settlementId: input.settlementId } : {}),
+        ...(input.personId ? { personId: input.personId } : {}),
+        ...(input.batch ? { batch: input.batch, payments: (input.payments ?? []).join(' ') } : {}),
       },
     },
     deps,
@@ -607,7 +678,8 @@ async function keepFile(
       format: input.kind,
       lines: input.lines,
       sha256,
-      ...(input.settlementId ? { settlementId: input.settlementId } : {}),
+      ...(input.personId ? { personId: input.personId } : {}),
+      ...(input.batch ? { batch: input.batch, payments: (input.payments ?? []).length } : {}),
     },
   });
   // Excel files carry the time they were made, so their bytes are never compared.
@@ -617,9 +689,13 @@ async function keepFile(
     url: link.url,
     fileName: link.fileName,
     sha256,
-    changedSince: changed ? last.createdAt.toISOString() : null,
+    changedSince: changed ? (await dayOf(s))(last.createdAt) : null,
   };
 }
+
+/** The name inside Tally the company gave this legal entity, if any. */
+const companyOf = async (s: ScopedSession, legalEntityId: string): Promise<string | null> =>
+  (await journalSettings(s)).tallyCompanies[legalEntityId] ?? null;
 
 /** A run's journal files, newest first. */
 const journalFiles = (s: ScopedSession, runId: string) =>
@@ -671,7 +747,7 @@ export async function exportJournal(
         ? `; not included (posted on their own): final settlements ${view.settlements.map((x) => x.employeeCode).join(', ')}`
         : '',
     ].join('');
-    const company = input.company ?? (await journalSettings(s)).tallyCompany ?? run.entityName;
+    const company = input.company ?? (await companyOf(s, runRow.legalEntityId)) ?? run.entityName;
     const file = voucherFile(input.format, company, [
       {
         journal,
@@ -711,20 +787,22 @@ export async function exportPaymentVouchers(
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
   await lockRunJournal(s, input.runId);
-  const { run, entries, unmapped } = await buildPaymentEntries(s, input.runId);
+  const { run, runRow, entries, unmapped, batch, paymentIds } = await buildPaymentEntries(
+    s,
+    input.runId,
+  );
   if (unmapped.length > 0) throw new ConflictError('errors.payrollOutputs.unmapped');
   if (entries.length === 0) throw new ConflictError('errors.payrollOutputs.nothingPaid');
-  const runRow = await s.get(runsResource, input.runId);
   const names = await unitNames(s);
   const month = run.periodFrom.slice(0, 7);
-  const company = (await journalSettings(s)).tallyCompany ?? run.entityName;
+  const company = (await companyOf(s, runRow.legalEntityId)) ?? run.entityName;
   const file = voucherFile(
     input.format,
     company,
     entries.map((e, i) => ({
       journal: e.journal,
       voucherType: 'Payment' as const,
-      voucherNumber: `PMT/${month}/${run.id.slice(0, 4)}/${i + 1}`,
+      voucherNumber: `PMT/${month}/${run.id.slice(0, 4)}/${batch}-${i + 1}`,
       date: e.date,
       narration: `Salary paid ${runWords(run.periodFrom, run.kind)}`,
       costName: costNames(names),
@@ -737,47 +815,46 @@ export async function exportPaymentVouchers(
       legalEntityId: runRow.legalEntityId,
       kind: `payment_${input.format}`,
       title: `Salary payments ${monthLabel(run.periodFrom)}`,
-      fileName: `payments-${month}${suffixOf(run.kind)}.${file.extension}`,
+      fileName: `payments-${month}${suffixOf(run.kind)}-${batch}.${file.extension}`,
       mediaType: file.mediaType,
       bytes: Buffer.from(file.text, 'utf8'),
       lines: entries.reduce((n, e) => n + e.journal.lines.length, 0),
       posting: await postingOf(s, input.runId),
+      batch,
+      payments: paymentIds,
     },
     deps,
   );
 }
 
-/** A paid final settlement as its own voucher, when the run posts settlements on their own. */
+/** A final settlement the run has paid, as its own voucher, when the run posts them on their own. */
 export async function exportSettlementVoucher(
   s: ScopedSession,
-  input: { runId: string; settlementId: string; format: 'tally' | 'csv' },
+  input: { runId: string; personId: string; format: 'tally' | 'csv' },
   deps: DocumentDeps = {},
 ): Promise<JournalExport> {
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
   await lockRunJournal(s, input.runId);
-  const { run, runRow, people, mapping, costBasis, posting, separate } = await build(
-    s,
-    input.runId,
-  );
+  const { run, runRow, mapping, costBasis, posting, separate } = await build(s, input.runId);
   if (posting !== 'separate') throw new ConflictError('errors.payrollOutputs.postedWithRun');
-  const settled = separate.find((r) => r.settlementId === input.settlementId);
-  const person = settled && people.find((p) => p.personId === settled.personId);
-  if (!settled || !person) throw new NotFoundError();
-  if (!settled.paid) throw new ConflictError('errors.payrollOutputs.settlementNotPaid');
+  const person = separate.find((p) => p.personId === input.personId);
+  if (!person) throw new NotFoundError();
+  if (run.status !== 'paid') throw new ConflictError('errors.payrollOutputs.settlementNotPaid');
   const { journal, unmapped } = buildJournal([person], mapping, [], costBasis);
   if (unmapped.length > 0 || !journal) throw new ConflictError('errors.payrollOutputs.unmapped');
   if (!journal.balanced) throw new ConflictError('errors.payrollOutputs.journalUnbalanced');
   if (journal.lines.length === 0) throw new ConflictError('errors.payrollOutputs.nothingToPost');
   const names = await unitNames(s);
   const month = run.periodFrom.slice(0, 7);
-  const company = (await journalSettings(s)).tallyCompany ?? run.entityName;
+  const code = person.employeeCode ?? input.personId.slice(0, 6);
+  const company = (await companyOf(s, runRow.legalEntityId)) ?? run.entityName;
   const file = voucherFile(input.format, company, [
     {
       journal,
-      voucherNumber: `FNF/${month}/${input.settlementId.slice(0, 6)}`,
+      voucherNumber: `FNF/${month}/${run.id.slice(0, 4)}/${code}`,
       date: run.payDate,
-      narration: `Final settlement ${person.employeeCode ?? ''} ${runWords(run.periodFrom, run.kind)}`,
+      narration: `Final settlement ${code} ${runWords(run.periodFrom, run.kind)}`,
       costName: costNames(names),
     },
   ]);
@@ -788,12 +865,12 @@ export async function exportSettlementVoucher(
       legalEntityId: runRow.legalEntityId,
       kind: `settlement_${input.format}`,
       title: `Final settlement voucher ${monthLabel(run.periodFrom)}`,
-      fileName: `settlement-${month}-${(person.employeeCode ?? input.settlementId.slice(0, 6)).replace(/[^\w-]+/g, '-')}.${file.extension}`,
+      fileName: `settlement-${month}-${code.replace(/[^\w-]+/g, '-')}.${file.extension}`,
       mediaType: file.mediaType,
       bytes: Buffer.from(file.text, 'utf8'),
       lines: journal.lines.length,
       posting,
-      settlementId: input.settlementId,
+      personId: input.personId,
     },
     deps,
   );
@@ -804,7 +881,8 @@ export interface JournalFileView {
   kind: JournalFileKind;
   fileName: string;
   madeBy: string | null;
-  madeAt: string;
+  /** The organisation's date it was made. */
+  madeOn: string;
   /** Null for a file made before hashes were kept. */
   sha256: string | null;
 }
@@ -821,12 +899,13 @@ export async function journalHistory(
     s,
     rows.map((r) => r.createdBy),
   );
+  const day = await dayOf(s);
   return rows.map((r) => ({
     id: r.id,
     kind: r.kind as JournalFileKind,
     fileName: String(r.summary.fileName ?? ''),
     madeBy: r.createdBy ? (by.get(r.createdBy) ?? null) : null,
-    madeAt: r.createdAt.toISOString(),
+    madeOn: day(r.createdAt),
     sha256: r.summary.sha256 ? String(r.summary.sha256) : null,
   }));
 }

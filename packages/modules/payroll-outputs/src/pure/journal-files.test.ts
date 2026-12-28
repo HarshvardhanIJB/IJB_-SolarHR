@@ -4,6 +4,7 @@ import {
   bankKey,
   buildJournal,
   buildPayments,
+  carriesSettlement,
   keysNeeded,
   NET_PAYABLE_KEY,
   type Journal,
@@ -80,6 +81,19 @@ describe('journal files', () => {
     expect(tallyVoucher({ ...voucher(again), company: 'X' })).toBe(
       tallyVoucher({ ...voucher(journal!), company: 'X' }),
     );
+  });
+
+  it('knows a final settlement by the lines the run stored', () => {
+    const person = TEAM[0]!;
+    expect(carriesSettlement(person)).toBe(false);
+    for (const code of ['oneoff.src.settlement.gratuity', 'recovery.src.settlement.notice'])
+      expect(carriesSettlement({ ...person, lines: [{ ...person.lines[0]!, code }] })).toBe(true);
+    expect(
+      carriesSettlement({
+        ...person,
+        lines: [{ ...person.lines[0]!, code: 'oneoff.src.bonus.annual' }],
+      }),
+    ).toBe(false);
   });
 
   it('names the difference of a voucher that does not balance', () => {

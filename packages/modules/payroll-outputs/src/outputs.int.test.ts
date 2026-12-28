@@ -81,7 +81,9 @@ import {
   saveMapping,
 } from './ledger';
 import { saveJournalSettings } from './journal-settings';
-import { registerSettlementRows } from './settlement-rows';
+import { SEAL } from './constants';
+import { sealJson, unsealJson } from './context';
+import type { RegisterPerson } from './pure';
 import { costReport, costReportWorkbook, saveOutputSettings, type CostReportInput } from './cost';
 import { pdfPages, pdfText } from './pdf-text';
 import { amountInWords, imbalanceOf, readJournalCsv, readTallyVouchers } from './pure';
@@ -1086,7 +1088,7 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
     }) =>
       as(st, st.preparer, (s) =>
         saveJournalSettings(s, {
-          tallyCompany: null,
+          tallyCompanies: {},
           costBasis: 'as_mapped',
           settlementPosting: 'with_run',
           ...patch,
@@ -1145,27 +1147,97 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         );
       const view = await as(st, st.preparer, (s) => getPaymentVouchers(s, { runId: runId() }));
       expect(view.unmapped).toEqual([]);
+      expect(view).toMatchObject({ again: false, inFiles: 0 });
       const payments = await as(st, st.verifier, (s) => listPayments(s, { runId: runId() }));
       const paid = payments
         .filter((p) => p.status === 'paid')
         .reduce((a, p) => a + T(p.amount!), 0n);
       expect(paid).toBeGreaterThan(0n);
       expect(view.entries.reduce((a, e) => a + T(e.total), 0n)).toBe(paid);
-      const made = await as(st, st.preparer, (s) =>
-        exportPaymentVouchers(s, { runId: runId(), format: 'tally' }, { store: store.store }),
-      );
+      const make = () =>
+        as(st, st.preparer, (s) =>
+          exportPaymentVouchers(s, { runId: runId(), format: 'tally' }, { store: store.store }),
+        );
+      const made = await make();
       const read = readTallyVouchers(await file(made.url));
       expect(read.every((v) => v.type === 'Payment')).toBe(true);
       expect(imbalanceOf(read)).toBe(0n);
+      // A payment goes into one file: asked again, it is the same file, said to be so.
+      expect(
+        await as(st, st.preparer, (s) => getPaymentVouchers(s, { runId: runId() })),
+      ).toMatchObject({ again: true, inFiles: payments.filter((p) => p.status === 'paid').length });
+      expect((await make()).sha256).toBe(made.sha256);
       expect(
         await refusal(as(st, st.employees.asha, (s) => getPaymentVouchers(s, { runId: runId() }))),
       ).toBeInstanceOf(AccessDeniedError);
     });
 
-    it('posts a settlement on its own when the company chooses, and never twice', async () => {
-      const sep = st.runs.sep!;
-      for (const need of await as(st, st.preparer, (s) => mappingNeeds(s, { runId: sep }))) {
-        const view = await as(st, st.preparer, (s) => getJournal(s, { runId: sep }));
+    it('posts a settlement on its own from what the locked run holds, and keeps to that', async () => {
+      // A paid run of our own made of two of August's rows, one holding a settlement's line.
+      const [august] = await db().select().from(payrollRuns).where(eq(payrollRuns.id, runId()));
+      const rows = await db()
+        .select()
+        .from(payrollRegisterRows)
+        .where(
+          and(eq(payrollRegisterRows.runId, runId()), eq(payrollRegisterRows.state, 'included')),
+        )
+        .limit(2);
+      const [run] = await db()
+        .insert(payrollRuns)
+        .values({
+          orgId: t.orgId,
+          payGroupId: august!.payGroupId,
+          legalEntityId: august!.legalEntityId,
+          kind: 'supplementary',
+          periodFrom: august!.periodFrom,
+          periodTo: august!.periodTo,
+          payDate: august!.payDate,
+          status: 'paid',
+          paidBy: st.preparer.userId,
+          paidOn: august!.payDate,
+        })
+        .returning();
+      const leaver = rows[0]!;
+      await as(st, st.preparer, async (s) => {
+        const body = await unsealJson<RegisterPerson>(s, SEAL.row, leaver.rowEnc);
+        const amount = 250_000n;
+        const changed = {
+          ...body,
+          lines: [
+            ...body.lines,
+            {
+              code: 'oneoff.src.settlement.gratuity',
+              section: 'earnings',
+              effect: 'earning' as const,
+              label: 'Gratuity',
+              amount,
+              forPeriod: null,
+            },
+          ],
+          totals: {
+            ...body.totals,
+            gross: body.totals.gross + amount,
+            net: body.totals.net + amount,
+            employerCost: body.totals.employerCost + amount,
+          },
+          payNet: body.payNet + amount,
+          ownNet: body.ownNet + amount,
+        };
+        await db()
+          .insert(payrollRegisterRows)
+          .values([
+            {
+              ...leaver,
+              id: randomUUID(),
+              runId: run!.id,
+              rowEnc: await sealJson(s, SEAL.row, changed),
+            },
+            { ...rows[1]!, id: randomUUID(), runId: run!.id },
+          ]);
+      });
+      const id = run!.id;
+      for (const need of await as(st, st.preparer, (s) => mappingNeeds(s, { runId: id }))) {
+        const view = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
         if (!view.unmapped.some((u) => u.key === need.key)) continue;
         await as(st, st.preparer, (s) =>
           saveMapping(s, {
@@ -1177,22 +1249,20 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
           }),
         );
       }
-      const whole = await as(st, st.preparer, (s) => getJournal(s, { runId: sep }));
-      const settlementId = randomUUID();
-      // Stands in for the settlements module: this person's row of the run is their settlement.
-      registerSettlementRows(async () => [
-        { settlementId, personId: st.team.fx.persons.bala, paid: true },
-      ]);
+      const whole = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
+      expect(whole.settlements).toEqual([]);
       try {
         await settings({ settlementPosting: 'separate' });
-        const rest = await as(st, st.preparer, (s) => getJournal(s, { runId: sep }));
+        const rest = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
         expect(rest.posting).toBe('separate');
-        expect(rest.settlements).toHaveLength(1);
+        expect(rest.settlements.map((x) => [x.personId, x.paid])).toEqual([
+          [leaver.personId, true],
+        ]);
         expect(rest.totals!.balanced).toBe(true);
         const own = await as(st, st.preparer, (s) =>
           exportSettlementVoucher(
             s,
-            { runId: sep, settlementId, format: 'tally' },
+            { runId: id, personId: leaver.personId, format: 'tally' },
             { store: store.store },
           ),
         );
@@ -1205,7 +1275,7 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         expect(T(rest.totals!.debit) + debit).toBe(T(whole.totals!.debit));
         // The run keeps the choice its first file used, whatever the setting says later.
         await settings({ settlementPosting: 'with_run' });
-        expect((await as(st, st.preparer, (s) => getJournal(s, { runId: sep }))).posting).toBe(
+        expect((await as(st, st.preparer, (s) => getJournal(s, { runId: id }))).posting).toBe(
           'separate',
         );
         // August's files were made posting with the run, so August stays that way.
@@ -1219,7 +1289,7 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
               as(st, st.preparer, (s) =>
                 exportSettlementVoucher(
                   s,
-                  { runId: runId(), settlementId, format: 'csv' },
+                  { runId: runId(), personId: leaver.personId, format: 'csv' },
                   { store: store.store },
                 ),
               ),
@@ -1227,7 +1297,6 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
           )?.message,
         ).toBe('errors.payrollOutputs.postedWithRun');
       } finally {
-        registerSettlementRows(null);
         await settings({});
       }
     });

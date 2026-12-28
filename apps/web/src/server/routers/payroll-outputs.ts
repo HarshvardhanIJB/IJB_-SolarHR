@@ -226,7 +226,7 @@ const journal = router({
     .input(z.object({ runId: id, format: voucherFormat }))
     .mutation(({ ctx, input }) => ctx.scope((s) => exportPaymentVouchers(s, input))),
   exportSettlement: journalRead
-    .input(z.object({ runId: id, settlementId: id, format: voucherFormat }))
+    .input(z.object({ runId: id, personId: id, format: voucherFormat }))
     .mutation(({ ctx, input }) => ctx.scope((s) => exportSettlementVoucher(s, input))),
   history: journalRead
     .input(z.object({ runId: id }))
@@ -238,7 +238,7 @@ const journal = router({
   saveSettings: mappingManage
     .input(
       z.object({
-        tallyCompany: text(120).nullable(),
+        tallyCompanies: z.record(id, text(120)),
         costBasis: z.enum(COST_BASES),
         settlementPosting: z.enum(SETTLEMENT_POSTINGS),
       }),

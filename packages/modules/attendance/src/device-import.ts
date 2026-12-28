@@ -40,7 +40,7 @@ import {
  * (nobody mapped, period closed) waits and can be run again.
  */
 
-/** The most punches one import makes; a longer log is split into parts. */
+/** The most punches one import makes; the rest of a longer log waits and is run next. */
 export const IMPORT_PUNCH_LIMIT = 10_000;
 
 export interface DeviceImportInput {
@@ -72,11 +72,19 @@ export interface DeviceImportReport {
   daysNew: number;
   from: string | null;
   to: string | null;
-  tooMany: boolean;
+  /** Reads left waiting because one import makes at most 10,000 punches: run them next. */
+  later: number;
 }
 
 type Outcome =
-  'import' | 'repeat' | 'unknown' | 'closed' | 'noEmployment' | 'outsideAccess' | 'future';
+  | 'import'
+  | 'repeat'
+  | 'unknown'
+  | 'closed'
+  | 'noEmployment'
+  | 'outsideAccess'
+  | 'future'
+  | 'later';
 
 interface Candidate {
   line: number;
@@ -157,13 +165,17 @@ async function fromFile(
       deviceDate: read.date,
     });
   }
-  const all = [...seen.values()];
-  const times = all.map((c) => c.at.getTime());
+  const times = [...seen.values()].map((c) => c.at.getTime());
+  // Two days either side: a corrected device time zone moves every instant of the same file.
+  const margin = 2 * 86_400_000;
+  const first = times.reduce((a, b) => Math.min(a, b));
+  const lastTime = times.reduce((a, b) => Math.max(a, b));
   const kept = await s.tx
     .select({
       id: attendanceDeviceLines.id,
       userId: attendanceDeviceLines.deviceUserId,
       at: attendanceDeviceLines.occurredAt,
+      writtenAs: attendanceDeviceLines.writtenAs,
       status: attendanceDeviceLines.status,
     })
     .from(attendanceDeviceLines)
@@ -171,15 +183,17 @@ async function fromFile(
       and(
         eq(attendanceDeviceLines.orgId, s.actor.orgId),
         eq(attendanceDeviceLines.deviceId, device.id),
-        gte(attendanceDeviceLines.occurredAt, new Date(Math.min(...times))),
-        lte(attendanceDeviceLines.occurredAt, new Date(Math.max(...times))),
+        gte(attendanceDeviceLines.occurredAt, new Date(first - margin)),
+        lte(attendanceDeviceLines.occurredAt, new Date(lastTime + margin)),
       ),
     );
   const byKey = new Map(kept.map((k) => [`${k.userId}|${k.at.getTime()}`, k]));
+  // The same read as written is the same read, whatever instant the settings now make of it.
+  const byText = new Map(kept.map((k) => [`${k.userId}|${k.writtenAs}`, k]));
   let already = 0;
   const candidates: Candidate[] = [];
   for (const [key, candidate] of seen) {
-    const was = byKey.get(key);
+    const was = byKey.get(key) ?? byText.get(`${candidate.userId}|${candidate.writtenAs}`);
     if (was && was.status !== 'waiting') already += 1;
     else candidates.push({ ...candidate, keptId: was?.id ?? null });
   }
@@ -244,6 +258,11 @@ async function resolve(
       ),
     );
   for (const c of candidates) {
+    // A time still to come is a wrong device clock, whoever it names: it is never kept.
+    if (c.at.getTime() > at.getTime()) {
+      c.outcome = 'future';
+      continue;
+    }
     const mapping = mappings.find(
       (m) =>
         m.deviceUserId === c.userId &&
@@ -255,11 +274,8 @@ async function resolve(
   }
   const ids = [...new Set(candidates.flatMap((c) => (c.personId ? [c.personId] : [])))];
   const inScope = await peopleInScope(s, ids, p['attendance.device.import']);
-  for (const c of candidates) {
-    if (c.outcome) continue;
-    if (!inScope.has(c.personId!)) c.outcome = 'outsideAccess';
-    else if (c.at.getTime() > at.getTime()) c.outcome = 'future';
-  }
+  for (const c of candidates)
+    if (!c.outcome && !inScope.has(c.personId!)) c.outcome = 'outsideAccess';
   const open = candidates.filter((c) => !c.outcome);
   if (open.length === 0) return;
   const people = [...new Set(open.map((c) => c.personId!))];
@@ -314,9 +330,14 @@ async function resolve(
   }
   const gap = device.repeatSeconds * 1000;
   const byFile = device.directionRule === 'file';
-  for (const c of seated
-    .filter((x) => !x.outcome)
-    .sort((a, b) => a.at.getTime() - b.at.getTime())) {
+  let made = 0;
+  const inOrder = seated.filter((x) => !x.outcome).sort((a, b) => a.at.getTime() - b.at.getTime());
+  for (const c of inOrder) {
+    // In time order, so what waits is what came last and its turn finds the earlier punches.
+    if (made >= IMPORT_PUNCH_LIMIT) {
+      c.outcome = 'later';
+      continue;
+    }
     const list = listOf(c.personId!);
     const ms = c.at.getTime();
     const repeated = list.some(
@@ -332,6 +353,7 @@ async function resolve(
       list.filter((e) => e.date === c.workDate),
     );
     c.outcome = 'import';
+    made += 1;
     list.push({ ms, direction: c.as, date: c.workDate! });
     list.sort((a, b) => a.ms - b.ms);
   }
@@ -422,7 +444,7 @@ async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promi
       daysNew: days.size - changing,
       from: seenDates[0] ?? null,
       to: seenDates.at(-1) ?? null,
-      tooMany: imports.length > IMPORT_PUNCH_LIMIT,
+      later: of('later').length,
     },
   };
 }
@@ -447,7 +469,6 @@ export async function runDeviceImport(
     sql`select pg_advisory_xact_lock(hashtext(${`attendance:device-import:${s.actor.orgId}`}))`,
   );
   const { device, candidates, report } = await plan(s, input, at);
-  if (report.tooMany) throw new ValidationError('errors.attendance.deviceTooMany');
   const sha256 = input.file
     ? createHash('sha256').update(input.file.text, 'utf8').digest('hex')
     : null;
@@ -462,6 +483,7 @@ export async function runDeviceImport(
     noEmployment: report.noEmployment,
     outsideAccess: report.outsideAccess,
     future: report.future,
+    later: report.later,
     unreadable: report.unreadableCount,
     daysChanged: report.daysChanging,
   };

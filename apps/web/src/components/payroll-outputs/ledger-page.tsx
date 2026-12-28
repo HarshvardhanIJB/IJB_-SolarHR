@@ -232,7 +232,8 @@ function BookingForm({
   canEdit,
 }: {
   saved: {
-    tallyCompany: string | null;
+    tallyCompanies: Record<string, string>;
+    entities: { id: string; name: string }[];
     costBasis: (typeof BASES)[number];
     settlementPosting: (typeof POSTINGS)[number];
   };
@@ -241,7 +242,7 @@ function BookingForm({
   const t = useTranslations('payrollOutputs.ledgers.booking');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
-  const [company, setCompany] = useState(saved.tallyCompany ?? '');
+  const [companies, setCompanies] = useState(saved.tallyCompanies);
   const [basis, setBasis] = useState(saved.costBasis);
   const [posting, setPosting] = useState(saved.settlementPosting);
   const save = trpc.payrollOutputs.journal.saveSettings.useMutation({
@@ -255,14 +256,20 @@ function BookingForm({
     <Card padding="md" className="mt-6" data-testid="booking">
       <h2 className="text-headline">{t('title')}</h2>
       <div className="mt-3 grid gap-4 sm:grid-cols-3">
-        <Field label={t('company')} hint={t('companyHint')}>
-          <Input
-            value={company}
-            maxLength={120}
-            disabled={!canEdit}
-            onChange={(e) => setCompany(e.target.value)}
-          />
-        </Field>
+        {saved.entities.map((entity) => (
+          <Field
+            key={entity.id}
+            label={t('company', { entity: entity.name })}
+            hint={t('companyHint')}
+          >
+            <Input
+              value={companies[entity.id] ?? ''}
+              maxLength={120}
+              disabled={!canEdit}
+              onChange={(e) => setCompanies((was) => ({ ...was, [entity.id]: e.target.value }))}
+            />
+          </Field>
+        ))}
         <Field label={t('costBasis')}>
           <Select
             aria-label={t('costBasis')}
@@ -288,7 +295,7 @@ function BookingForm({
           loading={save.isPending}
           onClick={() =>
             save.mutate({
-              tallyCompany: company.trim() || null,
+              tallyCompanies: companies,
               costBasis: basis,
               settlementPosting: posting,
             })

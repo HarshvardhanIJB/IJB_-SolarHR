@@ -70,14 +70,14 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'payrollOutputs.journal.exportPayments': (c) =>
     c.payrollOutputs.journal.exportPayments({ runId: ID, format: 'tally' }),
   'payrollOutputs.journal.exportSettlement': (c) =>
-    c.payrollOutputs.journal.exportSettlement({ runId: ID, settlementId: ID, format: 'csv' }),
+    c.payrollOutputs.journal.exportSettlement({ runId: ID, personId: ID, format: 'csv' }),
   'payrollOutputs.journal.history': (c) => c.payrollOutputs.journal.history({ runId: ID }),
   'payrollOutputs.journal.download': (c) =>
     c.payrollOutputs.journal.download({ runId: ID, fileId: ID }),
   'payrollOutputs.journal.settings': (c) => c.payrollOutputs.journal.settings(),
   'payrollOutputs.journal.saveSettings': (c) =>
     c.payrollOutputs.journal.saveSettings({
-      tallyCompany: null,
+      tallyCompanies: {},
       costBasis: 'as_mapped',
       settlementPosting: 'with_run',
     }),

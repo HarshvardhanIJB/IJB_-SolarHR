@@ -12,6 +12,7 @@ import {
   users,
 } from '@solarhr/db';
 import {
+  businessDate,
   ConflictError,
   defineResource,
   NotFoundError,
@@ -80,7 +81,8 @@ export interface DeviceView {
   active: boolean;
   /** Reads kept that are not punches yet. */
   waiting: number;
-  lastImportAt: string | null;
+  /** The organisation's date of the last import. */
+  lastImportOn: string | null;
   canManage: boolean;
   canImport: boolean;
 }
@@ -117,6 +119,7 @@ async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<Devi
       ),
     )
     .groupBy(attendanceDeviceImports.deviceId);
+  const timeZone = await orgTimeZone(s);
   const out: DeviceView[] = [];
   for (const r of rows) {
     const seen = last.find((x) => x.deviceId === r.id)?.at;
@@ -132,7 +135,7 @@ async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<Devi
       repeatSeconds: r.repeatSeconds,
       active: r.active,
       waiting: waiting.find((x) => x.deviceId === r.id)?.n ?? 0,
-      lastImportAt: seen ? new Date(seen).toISOString() : null,
+      lastImportOn: seen ? businessDate(timeZone, new Date(seen)) : null,
       canManage: await s.allows(devicesResource, p['attendance.device.manage'], r),
       canImport: await s.allows(importableDevicesResource, p['attendance.device.import'], r),
     });
@@ -444,7 +447,8 @@ export interface DeviceImportView {
   firstDate: string | null;
   lastDate: string | null;
   by: string | null;
-  at: string;
+  /** The organisation's date of the import. */
+  on: string;
 }
 
 export async function deviceImports(
@@ -464,6 +468,7 @@ export async function deviceImports(
     )
     .orderBy(desc(attendanceDeviceImports.importedAt))
     .limit(100);
+  const timeZone = await orgTimeZone(s);
   return rows.map(({ row, by }) => ({
     id: row.id,
     kind: row.kind as DeviceImportView['kind'],
@@ -473,7 +478,7 @@ export async function deviceImports(
     firstDate: row.firstDate,
     lastDate: row.lastDate,
     by,
-    at: row.importedAt.toISOString(),
+    on: businessDate(timeZone, row.importedAt),
   }));
 }
 

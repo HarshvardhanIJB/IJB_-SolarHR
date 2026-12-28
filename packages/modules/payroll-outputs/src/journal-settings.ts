@@ -1,14 +1,14 @@
 import { eq } from '@solarhr/db/orm';
 import { payrollOutputSettings } from '@solarhr/db';
-import { ValidationError, type ScopedSession } from '@solarhr/core';
+import { legalEntitiesResource, ValidationError, type ScopedSession } from '@solarhr/core';
 import { AUDIT } from './constants';
-import { can, require_ } from './context';
+import { can, delegated, require_ } from './context';
 import type { CostBasis } from './pure';
 
 /*
- * How the company books its salary journal (WP-63a): the company's name inside Tally, what a cost
- * centre is, and whether a final settlement is posted with the run or on its own. Company data,
- * kept beside the other output settings.
+ * How the company books its salary journal (WP-63a): each legal entity's company name inside
+ * Tally, what a cost centre is, and whether a final settlement is posted with the run or on its
+ * own. Company data, kept beside the other output settings.
  */
 
 export const SETTLEMENT_POSTINGS = ['with_run', 'separate'] as const;
@@ -16,8 +16,8 @@ export type SettlementPosting = (typeof SETTLEMENT_POSTINGS)[number];
 export const COST_BASES = ['as_mapped', 'department', 'site'] as const;
 
 export interface JournalSettings {
-  /** Null: the run's legal entity name is written into the file. */
-  tallyCompany: string | null;
+  /** By legal entity id; an entity without one is written by its legal name. */
+  tallyCompanies: Record<string, string>;
   costBasis: CostBasis;
   settlementPosting: SettlementPosting;
 }
@@ -28,25 +28,41 @@ export async function journalSettings(s: ScopedSession): Promise<JournalSettings
     .from(payrollOutputSettings)
     .where(eq(payrollOutputSettings.orgId, s.actor.orgId));
   return {
-    tallyCompany: row?.tallyCompany ?? null,
+    tallyCompanies: row?.tallyCompanies ?? {},
     costBasis: (row?.journalCostBasis as CostBasis | undefined) ?? 'as_mapped',
     settlementPosting: (row?.settlementPosting as SettlementPosting | undefined) ?? 'with_run',
   };
 }
 
-export async function getJournalSettings(s: ScopedSession): Promise<JournalSettings> {
+/** The settings and the entities a company name can be given for. */
+export interface JournalSettingsView extends JournalSettings {
+  entities: { id: string; name: string }[];
+}
+
+const entitiesOf = async (s: ScopedSession) =>
+  (await delegated(s, ['core.entity.read']).list(legalEntitiesResource))
+    .map((e) => ({ id: e.id, name: e.legalName }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+export async function getJournalSettings(s: ScopedSession): Promise<JournalSettingsView> {
   if (!can(s, 'payroll.mapping.manage')) require_(s, 'payroll.journal.read');
-  return journalSettings(s);
+  return { ...(await journalSettings(s)), entities: await entitiesOf(s) };
 }
 
 export async function saveJournalSettings(
   s: ScopedSession,
   input: JournalSettings,
-): Promise<JournalSettings> {
+): Promise<JournalSettingsView> {
   require_(s, 'payroll.mapping.manage');
-  const tallyCompany = input.tallyCompany?.trim() || null;
-  if (tallyCompany && tallyCompany.length > 120)
-    throw new ValidationError('errors.payrollOutputs.tallyCompany');
+  const known = new Set((await entitiesOf(s)).map((e) => e.id));
+  const tallyCompanies: Record<string, string> = {};
+  for (const [entityId, name] of Object.entries(input.tallyCompanies)) {
+    const text = name.trim();
+    if (!text) continue;
+    if (text.length > 120 || !known.has(entityId))
+      throw new ValidationError('errors.payrollOutputs.tallyCompany');
+    tallyCompanies[entityId] = text;
+  }
   if (
     !COST_BASES.includes(input.costBasis) ||
     !SETTLEMENT_POSTINGS.includes(input.settlementPosting)
@@ -54,7 +70,7 @@ export async function saveJournalSettings(
     throw new ValidationError('errors.payrollOutputs.journalSetting');
   const before = await journalSettings(s);
   const after = {
-    tallyCompany,
+    tallyCompanies,
     journalCostBasis: input.costBasis,
     settlementPosting: input.settlementPosting,
   };
@@ -71,7 +87,11 @@ export async function saveJournalSettings(
     entityType: AUDIT.settings,
     entityId: s.actor.orgId,
     before: { ...before },
-    after: { tallyCompany, costBasis: input.costBasis, settlementPosting: input.settlementPosting },
+    after: {
+      tallyCompanies,
+      costBasis: input.costBasis,
+      settlementPosting: input.settlementPosting,
+    },
   });
-  return journalSettings(s);
+  return getJournalSettings(s);
 }

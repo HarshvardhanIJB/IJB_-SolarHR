@@ -60,8 +60,8 @@ export function DevicesPage() {
                 <p className="text-headline">{d.name}</p>
                 <p className="text-callout text-text-2">
                   {d.location} ·{' '}
-                  {d.lastImportAt
-                    ? t('lastImport', { when: formatDay(d.lastImportAt.slice(0, 10), locale) })
+                  {d.lastImportOn
+                    ? t('lastImport', { when: formatDay(d.lastImportOn, locale) })
                     : t('neverImported')}
                 </p>
               </div>

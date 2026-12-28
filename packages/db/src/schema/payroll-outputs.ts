@@ -348,8 +348,11 @@ export const payrollOutputSettings = pgTable(
     releaseAccessDays: integer('release_access_days')
       .notNull()
       .default(RELEASE_ACCESS_DAYS_DEFAULT),
-    /** The company name inside Tally; null: the run's legal entity name is written. */
-    tallyCompany: text('tally_company'),
+    /** The company name inside Tally, by legal entity id; absent: the entity's name is written. */
+    tallyCompanies: jsonb('tally_companies')
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
     /** What a journal's cost centre is: as each ledger is mapped, the department, or the site. */
     journalCostBasis: text('journal_cost_basis').notNull().default('as_mapped'),
     /** Whether a final settlement is posted inside the run's journal or as its own voucher. */

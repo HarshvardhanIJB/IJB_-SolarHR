@@ -78,7 +78,7 @@ CREATE TABLE "attendance_devices" (
 ALTER TABLE "attendance_devices" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "attendance_punches" DROP CONSTRAINT "attendance_punches_source_ck";--> statement-breakpoint
 ALTER TABLE "payroll_output_files" DROP CONSTRAINT "payroll_output_files_kind_ck";--> statement-breakpoint
-ALTER TABLE "payroll_output_settings" ADD COLUMN "tally_company" text;--> statement-breakpoint
+ALTER TABLE "payroll_output_settings" ADD COLUMN "tally_companies" jsonb DEFAULT '{}'::jsonb NOT NULL;--> statement-breakpoint
 ALTER TABLE "payroll_output_settings" ADD COLUMN "journal_cost_basis" text DEFAULT 'as_mapped' NOT NULL;--> statement-breakpoint
 ALTER TABLE "payroll_output_settings" ADD COLUMN "settlement_posting" text DEFAULT 'with_run' NOT NULL;--> statement-breakpoint
 ALTER TABLE "attendance_device_imports" ADD CONSTRAINT "attendance_device_imports_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

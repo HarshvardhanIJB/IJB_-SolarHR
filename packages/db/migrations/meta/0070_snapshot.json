@@ -1,5 +1,5 @@
 {
-  "id": "e8dd108f-8340-4e93-b17f-03a416bf35fd",
+  "id": "a741fe98-3544-4548-9648-88aeb7dd832b",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -43530,11 +43530,12 @@
           "notNull": true,
           "default": 14
         },
-        "tally_company": {
-          "name": "tally_company",
-          "type": "text",
+        "tally_companies": {
+          "name": "tally_companies",
+          "type": "jsonb",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true,
+          "default": "'{}'::jsonb"
         },
         "journal_cost_basis": {
           "name": "journal_cost_basis",

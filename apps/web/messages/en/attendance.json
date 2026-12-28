@@ -98,8 +98,7 @@
     "deviceUserLater": "This id already stands for someone from a later date.",
     "deviceInactive": "This device is not in use, so nothing can be imported from it.",
     "deviceFileTooLarge": "The file is too large. Split it into parts of up to 100,000 lines.",
-    "deviceNoReads": "No line of this file could be read. Check the column settings of the device.",
-    "deviceTooMany": "One import makes at most 10,000 punches. Split the file and import it in parts."
+    "deviceNoReads": "No line of this file could be read. Check the column settings of the device."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -908,7 +907,7 @@
       "reads": "Reads",
       "unknownTitle": "User ids that stand for nobody yet",
       "unknownText": "Say who they are, then run the dry run again. Reads already kept can be checked again without the file.",
-      "tooMany": "This would make more than 10,000 punches. Split the file and import it in parts."
+      "later": "{count, plural, one {# read is left waiting: one import makes at most 10,000 punches. Check the waiting reads again after this.} other {# reads are left waiting: one import makes at most 10,000 punches. Check the waiting reads again after this.}}"
     },
     "users": {
       "title": "Who each user id is",

@@ -207,6 +207,28 @@ describe.skipIf(!gate.available)('device log import (database)', () => {
     expect(await record(five(), '2026-11-16')).toEqual(before.day);
   });
 
+  it('knows the same reads again after the device’s time zone is corrected', async () => {
+    const [device] = await as(kavita, (s) => listDevices(s));
+    const saved = (timeZone: string) =>
+      as(kavita, (s) =>
+        saveDevice(s, {
+          id: device!.id,
+          name: device!.name,
+          locationId: device!.locationId,
+          timeZone,
+          format: device!.format,
+          definition: device!.definition,
+          directionRule: device!.directionRule,
+          repeatSeconds: device!.repeatSeconds,
+          active: true,
+        }),
+      );
+    await saved('Asia/Dubai');
+    const again = await as(kavita, (s) => previewDeviceImport(s, { deviceId, file }, { now: NOW }));
+    expect(again).toMatchObject({ toImport: 0, already: 5 });
+    await saved(TZ);
+  });
+
   it('holds an unknown id’s reads until it is matched, then runs them without the file', async () => {
     const users = await as(kavita, (s) => deviceUsers(s, deviceId));
     expect(users.unknown.map((u) => [u.deviceUserId, u.reads])).toEqual([['99', 1]]);
@@ -230,13 +252,15 @@ describe.skipIf(!gate.available)('device log import (database)', () => {
         read('5', '2026-11-18 09:00:00', '0'),
         read('5', '2026-11-18 18:00:00', '1'),
         read('5', '2026-11-25 09:00:00', '0'),
+        read('888', '2026-11-25 09:00:00', '0'),
       ].join('\n'),
     };
     const done = await as(kavita, (s) => runDeviceImport(s, { deviceId, file: two }, { now: NOW }));
     expect(done).toMatchObject({
       toImport: 2,
       closed: { reads: 1, dates: ['2026-11-17'] },
-      future: 1,
+      future: 2,
+      later: 0,
     });
     expect(await record(five(), '2026-11-17')).toBeUndefined();
     // A time still to come is not kept at all.

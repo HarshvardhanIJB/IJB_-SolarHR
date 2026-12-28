@@ -76,6 +76,13 @@ export interface KeyNeed {
   kind: 'earning' | 'deduction' | 'employer' | 'employer_payable' | 'net' | 'held_release' | 'bank';
 }
 
+/**
+ * True when a person's row in a run holds lines of their final settlement. Read from the run's own
+ * stored lines, which never change once the run is locked.
+ */
+export const carriesSettlement = (person: RegisterPerson): boolean =>
+  person.lines.some((line) => /(^|\.)src\.settlement\./.test(line.code));
+
 /** Every mapping key the people of a run need, with its words. */
 export function keysNeeded(people: readonly RegisterPerson[]): KeyNeed[] {
   const out = new Map<string, KeyNeed>();

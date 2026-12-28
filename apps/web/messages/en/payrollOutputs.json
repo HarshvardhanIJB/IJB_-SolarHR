@@ -76,7 +76,7 @@
     "nothingPaid": "No payment is recorded as paid yet.",
     "postedWithRun": "This run posts its final settlements inside its journal.",
     "settlementNotPaid": "The settlement is not paid yet.",
-    "tallyCompany": "The company name is too long.",
+    "tallyCompany": "A company name in Tally is up to 120 characters, for a legal entity of this organisation.",
     "journalSetting": "Choose one of the listed settings."
   },
   "me": {
@@ -445,12 +445,15 @@
     },
     "payments": {
       "title": "Payment vouchers",
-      "text": "Salary recorded as paid: net salary payable is debited and the bank account credited, one voucher for each day and account.",
+      "text": "Salary recorded as paid: net salary payable is debited and the bank account credited, one voucher for each day and account. A payment goes into one file only.",
       "empty": "No payment is recorded as paid yet.",
       "unmapped": "Map these before making payment vouchers",
       "entry": "{date} from {account}",
       "tally": "Tally file",
-      "csv": "CSV"
+      "csv": "CSV",
+      "again": "Every payment recorded as paid is already in a file. A file made now holds the last one’s vouchers again, so do not import both.",
+      "inFiles": "{count, plural, one {# payment is already in an earlier file and is left out.} other {# payments are already in earlier files and are left out.}}",
+      "cameBack": "{count, plural, one {# payment in a file has since come back. Reverse it in your books.} other {# payments in files have since come back. Reverse them in your books.}}"
     }
   },
   "reports": {
@@ -571,7 +574,7 @@
     },
     "booking": {
       "title": "How the journal is booked",
-      "company": "Company name in Tally",
+      "company": "Company name in Tally for {entity}",
       "companyHint": "Leave empty to use the legal entity’s name.",
       "costBasis": "Cost centres",
       "bases": {

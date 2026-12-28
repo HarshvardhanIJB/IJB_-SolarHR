@@ -53,7 +53,7 @@ export function SeparateSettlements({
       <p className="mt-1 text-callout text-text-2">{t('separateText')}</p>
       <ul className="mt-3 flex flex-col gap-2">
         {settlements.map((x) => (
-          <li key={x.settlementId} className="flex flex-wrap items-center gap-3">
+          <li key={x.personId} className="flex flex-wrap items-center gap-3">
             <span className="min-w-0 flex-1 basis-48">
               {x.name} <span className="text-text-2">{x.employeeCode}</span>
             </span>
@@ -64,10 +64,10 @@ export function SeparateSettlements({
                   size="sm"
                   loading={
                     make.isPending &&
-                    make.variables?.settlementId === x.settlementId &&
+                    make.variables?.personId === x.personId &&
                     make.variables.format === format
                   }
-                  onClick={() => make.mutate({ runId, settlementId: x.settlementId, format })}
+                  onClick={() => make.mutate({ runId, personId: x.personId, format })}
                   aria-label={t('voucherFor', {
                     format: t(format === 'tally' ? 'voucherTally' : 'voucherCsv'),
                     name: x.name,
@@ -127,6 +127,15 @@ export function PaymentVouchers({ runId }: { runId: string }) {
             </ul>
           </Banner>
         </div>
+      )}
+      {p && p.cameBack > 0 && (
+        <div className="mt-3" data-testid="payments-came-back">
+          <Banner tone="warning" title={t('cameBack', { count: p.cameBack })} />
+        </div>
+      )}
+      {p && p.again && <p className="mt-3 text-callout text-text-2">{t('again')}</p>}
+      {p && !p.again && p.inFiles > 0 && (
+        <p className="mt-3 text-callout text-text-2">{t('inFiles', { count: p.inFiles })}</p>
       )}
       {p && p.unmapped.length === 0 && p.entries.length === 0 && (
         <p className="mt-3 text-callout text-text-2">{t('empty')}</p>
@@ -214,7 +223,7 @@ export function JournalHistory({ runId }: { runId: string }) {
             <tbody>
               {list.data.map((f) => (
                 <tr key={f.id} className="border-t border-border" data-testid="journal-file">
-                  <td className="py-2 pr-3">{day(f.madeAt)}</td>
+                  <td className="py-2 pr-3">{day(f.madeOn)}</td>
                   <td className="px-3 py-2">{f.madeBy ?? ''}</td>
                   <td className="px-3 py-2 break-all">{f.fileName || t('unnamed')}</td>
                   <td className="num px-3 py-2 text-text-2" title={f.sha256 ?? undefined}>
