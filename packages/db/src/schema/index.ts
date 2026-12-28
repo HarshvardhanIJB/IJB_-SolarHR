@@ -54,3 +54,4 @@ export * from './reports';
 export * from './tax-declarations';
 export * from './opening-pay';
 export * from './vault';
+export * from './automation';

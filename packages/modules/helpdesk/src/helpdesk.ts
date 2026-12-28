@@ -730,6 +730,73 @@ export async function assignCase(
   });
 }
 
+/* ── What automation reads and sets (CORE-13) ──────────────────────────────────────────────────── */
+
+export interface OpenCaseForRules {
+  id: string;
+  reference: string;
+  priority: Priority;
+  openedAt: Date;
+  requesterUserId: string;
+}
+
+/**
+ * Open ordinary cases waiting on the desk that the caller may work, never their own and never one of
+ * a sensitive category: what an automation rule's "waiting" trigger reads. Nothing of the matter.
+ */
+export async function openOrdinaryCases(s: ScopedSession): Promise<OpenCaseForRules[]> {
+  const me = actingUser(s);
+  if (!hasPermission(s.actor, p['helpdesk.case.work'])) throw new AccessDeniedError();
+  const rows = await s.tx
+    .select({ row: helpdeskCases })
+    .from(helpdeskCases)
+    .innerJoin(helpdeskCategories, eq(helpdeskCategories.id, helpdeskCases.categoryId))
+    .where(
+      and(
+        eq(helpdeskCases.orgId, s.actor.orgId),
+        eq(helpdeskCases.status, 'open'),
+        eq(helpdeskCategories.sensitive, false),
+        sql`${helpdeskCases.requesterUserId} <> ${me}`,
+      ),
+    )
+    .orderBy(asc(helpdeskCases.openedAt))
+    .limit(2000);
+  return rows.map(({ row }) => ({
+    id: row.id,
+    reference: row.reference,
+    priority: row.priority as Priority,
+    openedAt: row.openedAt,
+    requesterUserId: row.requesterUserId,
+  }));
+}
+
+/** Raises the priority of an ordinary case the caller may work. It never lowers one. */
+export async function raiseCasePriority(
+  s: ScopedSession,
+  caseId: string,
+  priority: 'high' | 'urgent',
+): Promise<'raised' | 'already'> {
+  const me = actingUser(s);
+  const loaded = await load(s, caseId);
+  if (!loaded.worker || loaded.category.sensitive) {
+    throw new NotFoundError('errors.helpdesk.notFound');
+  }
+  const current = loaded.row.priority as Priority;
+  if (PRIORITIES.indexOf(current) >= PRIORITIES.indexOf(priority)) return 'already';
+  await s.tx
+    .update(helpdeskCases)
+    .set({ priority, updatedBy: me })
+    .where(eq(helpdeskCases.id, loaded.row.id));
+  await s.audit({
+    action: 'helpdesk.case.priority',
+    entityType: AUDIT.helpCase,
+    entityId: loaded.row.id,
+    before: { priority: current },
+    after: { priority },
+  });
+  return 'raised';
+}
+
 /* ── FAQ ───────────────────────────────────────────────────────────────────────────────────────── */
 
 export interface FaqView {

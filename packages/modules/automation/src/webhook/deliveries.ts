@@ -1,0 +1,341 @@
+import { randomBytes } from 'node:crypto';
+import { and, asc, desc, eq, inArray, lte, sql } from '@solarhr/db/orm';
+import {
+  automationRuns,
+  automationWebhookDeliveries,
+  automationWebhookEndpoints,
+  type Database,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  getFieldCipher,
+  hasPermission,
+  NotFoundError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
+import { codeOf } from '../errors';
+import { AUDIT, automationPermissions as p, SECRET_PURPOSE } from '../permissions';
+import { LIMITS } from '../pure';
+import { checkWebhookUrl } from './address';
+import { publicNet, sendSigned, type WebhookNet } from './send';
+
+/*
+ * Webhook endpoints and the delivery log. An endpoint's address and secret never change. The worker
+ * sends what is queued and retries with a longer wait each time; the log keeps the status, the number
+ * of tries and the last error as a code, never a body or a secret.
+ */
+
+/** Minutes to wait after the first, second, … failed try; after the last one the delivery fails. */
+export const BACKOFF_MINUTES = [1, 5, 30, 120, 360] as const;
+export const MAX_ATTEMPTS = BACKOFF_MINUTES.length + 1;
+/** A delivery left "sending" this long was lost with its worker and is tried again. */
+const LEASE_MINUTES = 10;
+
+function requireManage(s: ScopedSession): void {
+  if (!hasPermission(s.actor, p['automation.webhook.manage'])) throw new AccessDeniedError();
+}
+
+function requireRead(s: ScopedSession): void {
+  if (
+    !hasPermission(s.actor, p['automation.rule.read']) &&
+    !hasPermission(s.actor, p['automation.webhook.manage'])
+  ) {
+    throw new AccessDeniedError();
+  }
+}
+
+export async function createEndpoint(
+  s: ScopedSession,
+  input: { name: string; url: string },
+): Promise<{ id: string; secret: string }> {
+  requireManage(s);
+  const name = input.name.trim();
+  if (!name || name.length > LIMITS.name) throw new ValidationError('errors.automation.name');
+  const url = input.url.trim();
+  if (url.length > 500) throw new ValidationError('errors.automation.url.invalid');
+  const checked = checkWebhookUrl(url);
+  if ('problem' in checked) {
+    throw new ValidationError(`errors.automation.url.${checked.problem}`);
+  }
+  const secret = `whsec_${randomBytes(32).toString('base64url')}`;
+  const secretEnc = await getFieldCipher().encrypt(secret, {
+    orgId: s.actor.orgId,
+    purpose: SECRET_PURPOSE,
+  });
+  const [row] = await s.tx
+    .insert(automationWebhookEndpoints)
+    .values({
+      orgId: s.actor.orgId,
+      name,
+      url: checked.url.href,
+      secretEnc,
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })
+    .returning({ id: automationWebhookEndpoints.id });
+  await s.audit({
+    action: 'automation.webhook_endpoint.create',
+    entityType: AUDIT.endpoint,
+    entityId: row!.id,
+    after: { name, url: checked.url.href },
+  });
+  // The only time the secret leaves the database.
+  return { id: row!.id, secret };
+}
+
+export interface EndpointView {
+  id: string;
+  name: string;
+  url: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export async function listEndpoints(s: ScopedSession): Promise<EndpointView[]> {
+  requireRead(s);
+  const rows = await s.tx
+    .select()
+    .from(automationWebhookEndpoints)
+    .where(eq(automationWebhookEndpoints.orgId, s.actor.orgId))
+    .orderBy(asc(automationWebhookEndpoints.createdAt));
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    url: r.url,
+    active: r.active,
+    createdAt: r.createdAt.toISOString(),
+  }));
+}
+
+async function endpoint(s: ScopedSession, id: string) {
+  const [row] = await s.tx
+    .select()
+    .from(automationWebhookEndpoints)
+    .where(
+      and(
+        eq(automationWebhookEndpoints.orgId, s.actor.orgId),
+        eq(automationWebhookEndpoints.id, id),
+      ),
+    );
+  if (!row) throw new NotFoundError('errors.automation.endpointNotFound');
+  return row;
+}
+
+export async function setEndpointActive(
+  s: ScopedSession,
+  input: { id: string; active: boolean },
+): Promise<void> {
+  requireManage(s);
+  const row = await endpoint(s, input.id);
+  if (row.active === input.active) return;
+  await s.tx
+    .update(automationWebhookEndpoints)
+    .set({ active: input.active, updatedBy: s.actor.userId })
+    .where(eq(automationWebhookEndpoints.id, row.id));
+  await s.audit({
+    action: 'automation.webhook_endpoint.update',
+    entityType: AUDIT.endpoint,
+    entityId: row.id,
+    before: { active: row.active },
+    after: { active: input.active },
+  });
+}
+
+/** Queues a message that carries nothing but its name, so the receiver can check the signature. */
+export async function sendTest(
+  s: ScopedSession,
+  id: string,
+  now: Date = new Date(),
+): Promise<{ deliveryId: string }> {
+  requireManage(s);
+  const row = await endpoint(s, id);
+  if (!row.active) throw new ValidationError('errors.automation.endpointOff');
+  const [delivery] = await s.tx
+    .insert(automationWebhookDeliveries)
+    .values({
+      orgId: s.actor.orgId,
+      endpointId: row.id,
+      event: 'automation.test',
+      payload: { event: 'automation.test', occurredAt: now.toISOString() },
+      nextAttemptAt: now,
+    })
+    .returning({ id: automationWebhookDeliveries.id });
+  await s.audit({
+    action: 'automation.webhook.test',
+    entityType: AUDIT.delivery,
+    entityId: delivery!.id,
+    after: { endpointId: row.id },
+  });
+  return { deliveryId: delivery!.id };
+}
+
+export interface DeliveryView {
+  id: string;
+  endpointName: string;
+  event: string;
+  status: 'queued' | 'sending' | 'delivered' | 'failed' | 'not_sent';
+  attempts: number;
+  responseStatus: number | null;
+  lastError: string | null;
+  createdAt: string;
+  deliveredAt: string | null;
+  nextAttemptAt: string | null;
+}
+
+export async function listDeliveries(
+  s: ScopedSession,
+  filter: { ruleId?: string | undefined; limit?: number | undefined } = {},
+): Promise<DeliveryView[]> {
+  requireRead(s);
+  const rows = await s.tx
+    .select({ d: automationWebhookDeliveries, name: automationWebhookEndpoints.name })
+    .from(automationWebhookDeliveries)
+    .innerJoin(
+      automationWebhookEndpoints,
+      eq(automationWebhookEndpoints.id, automationWebhookDeliveries.endpointId),
+    )
+    .where(
+      and(
+        eq(automationWebhookDeliveries.orgId, s.actor.orgId),
+        filter.ruleId
+          ? inArray(
+              automationWebhookDeliveries.runId,
+              s.tx
+                .select({ id: automationRuns.id })
+                .from(automationRuns)
+                .where(eq(automationRuns.ruleId, filter.ruleId)),
+            )
+          : undefined,
+      ),
+    )
+    .orderBy(desc(automationWebhookDeliveries.createdAt))
+    .limit(filter.limit ?? 50);
+  return rows.map(({ d, name }) => ({
+    id: d.id,
+    endpointName: name,
+    event: d.event,
+    status: d.status as DeliveryView['status'],
+    attempts: d.attempts,
+    responseStatus: d.responseStatus,
+    lastError: d.lastError,
+    createdAt: d.createdAt.toISOString(),
+    deliveredAt: d.deliveredAt?.toISOString() ?? null,
+    nextAttemptAt: d.status === 'queued' ? d.nextAttemptAt.toISOString() : null,
+  }));
+}
+
+export interface DeliveryOptions {
+  now?: Date;
+  /** A demo site sends nothing outside: anyone can sign in there as an administrator. */
+  demo?: boolean;
+  net?: WebhookNet;
+  warn?: (line: string) => void;
+}
+
+export interface DeliveryResult {
+  delivered: number;
+  retried: number;
+  failed: number;
+  notSent: number;
+}
+
+const minutes = (at: Date, n: number) => new Date(at.getTime() + n * 60_000);
+
+/** Sends what is due, across companies. Each delivery is claimed first, then sent outside any transaction. */
+export async function runWebhookDeliveries(
+  db: Database,
+  options: DeliveryOptions = {},
+): Promise<DeliveryResult> {
+  const now = options.now ?? new Date();
+  const warn = options.warn ?? ((line: string) => console.warn(line));
+  const t = automationWebhookDeliveries;
+  const open = and(inArray(t.status, ['queued', 'sending']), lte(t.nextAttemptAt, now));
+  const due = await db
+    .select({ id: t.id, orgId: t.orgId })
+    .from(t)
+    .where(open)
+    .orderBy(asc(t.nextAttemptAt))
+    .limit(100);
+  const result: DeliveryResult = { delivered: 0, retried: 0, failed: 0, notSent: 0 };
+
+  for (const item of due) {
+    try {
+      const [claimed] = await db
+        .update(t)
+        .set({
+          status: 'sending',
+          attempts: sql`${t.attempts} + 1`,
+          nextAttemptAt: minutes(now, LEASE_MINUTES),
+        })
+        .where(and(eq(t.id, item.id), open))
+        .returning();
+      if (!claimed) continue;
+      const [target] = await db
+        .select()
+        .from(automationWebhookEndpoints)
+        .where(eq(automationWebhookEndpoints.id, claimed.endpointId));
+
+      if (options.demo || !target?.active) {
+        await db
+          .update(t)
+          .set({
+            status: 'not_sent',
+            attempts: claimed.attempts - 1,
+            lastError: options.demo ? 'demo_site' : 'endpoint_off',
+          })
+          .where(eq(t.id, claimed.id));
+        result.notSent += 1;
+        continue;
+      }
+
+      const secret = await getFieldCipher().decrypt(target.secretEnc, {
+        orgId: claimed.orgId,
+        purpose: SECRET_PURPOSE,
+      });
+      const sent = await sendSigned(
+        {
+          url: target.url,
+          secret,
+          body: JSON.stringify({ id: claimed.id, ...claimed.payload }),
+          deliveryId: claimed.id,
+          event: claimed.event,
+          at: now,
+        },
+        options.net ?? publicNet,
+      );
+      if (sent.ok) {
+        await db
+          .update(t)
+          .set({
+            status: 'delivered',
+            responseStatus: sent.status,
+            lastError: null,
+            deliveredAt: now,
+          })
+          .where(eq(t.id, claimed.id));
+        result.delivered += 1;
+        continue;
+      }
+      // A refused address is not a passing fault: it is not tried again.
+      const final = claimed.attempts >= MAX_ATTEMPTS || sent.error === 'address_refused';
+      await db
+        .update(t)
+        .set({
+          status: final ? 'failed' : 'queued',
+          responseStatus: sent.status,
+          lastError: sent.error,
+          nextAttemptAt: minutes(now, BACKOFF_MINUTES[claimed.attempts - 1] ?? 0),
+        })
+        .where(eq(t.id, claimed.id));
+      if (final) {
+        result.failed += 1;
+        warn(`[worker] webhook org=${claimed.orgId} delivery=${claimed.id} code=${sent.error}`);
+      } else result.retried += 1;
+    } catch (error) {
+      // The lease brings it back; the line names the delivery and the kind of failure only.
+      warn(`[worker] webhook org=${item.orgId} delivery=${item.id} code=${codeOf(error)}`);
+    }
+  }
+  return result;
+}

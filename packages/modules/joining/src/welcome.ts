@@ -233,6 +233,36 @@ export const arrangementsInput = z.strictObject({
 });
 export type ArrangementsInput = z.input<typeof arrangementsInput>;
 
+export type ArrangementField = 'reportPlace' | 'reportTime' | 'contactName';
+
+/**
+ * Fills one arrangement that is still blank (what an automation rule may set, CORE-13). It never
+ * replaces what somebody typed.
+ */
+export async function fillArrangement(
+  s: ScopedSession,
+  joiningId: string,
+  field: ArrangementField,
+  value: string,
+): Promise<'filled' | 'already'> {
+  const row = await staffJoining(s, joiningId, p['joining.record.manage'], { lock: true });
+  const parsed = arrangementsInput.partial().safeParse({
+    [field === 'reportPlace' ? 'place' : field === 'reportTime' ? 'time' : 'contactName']: value,
+  });
+  if (!parsed.success || !value.trim()) {
+    throw new ValidationError('errors.joining.invalidArrangements');
+  }
+  if (row.status !== 'preparing') throw new ConflictError('errors.joining.notPreparing');
+  if (row[field]) return 'already';
+  await s.tx
+    .update(joinings)
+    .set({ [field]: value.trim(), updatedBy: s.actor.userId })
+    .where(eq(joinings.id, row.id));
+  await addEvent(s, { joiningId: row.id, kind: 'arrangements_set' });
+  await auditJoining(s, row.id, 'joining.arrangements', { field });
+  return 'filled';
+}
+
 /** HR says where and when the joiner reports on the first day, and whom to ask for. */
 export async function setArrangements(
   s: ScopedSession,

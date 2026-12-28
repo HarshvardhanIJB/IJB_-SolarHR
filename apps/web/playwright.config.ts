@@ -8,6 +8,7 @@ import { ADMIN_STATE as RULES_ADMIN_STATE } from './e2e/rules/env';
 import { HR_STATE } from './e2e/people/env';
 import { HIRING_ADMIN_STATE } from './e2e/hiring/env';
 import { PIPELINE_HR_STATE } from './e2e/pipeline/env';
+import { AUTO_ADMIN_STATE } from './e2e/automation/env';
 import { INTERVIEWS_HR_STATE } from './e2e/interviews/env';
 import { MAKER_STATE as COMP_MAKER_STATE } from './e2e/compensation/env';
 import { ATTENDANCE_CLOCK_FILE, HR_STATE as ATTENDANCE_HR_STATE } from './e2e/attendance/env';
@@ -2412,6 +2413,42 @@ export default defineConfig({
         ...devices['Desktop Chrome'],
         viewport: { width: 1440, height: 900 },
         reducedMotion: 'reduce',
+        actionTimeout: 20_000,
+      },
+    },
+    // ── Automation (WP-61b). `auto-setup` signs an administrator in; `auto` (1440 px) and `auto-phone`
+    // (360 px) write and switch on a rule, add a webhook address and open the task list. `auto-cleanup`
+    // (teardown) removes what was made. E2E_AUTO_ONLY=true skips the other packages' projects before it.
+    {
+      name: 'auto-setup',
+      testMatch: /automation\/setup\.spec\.ts/,
+      teardown: 'auto-cleanup',
+      dependencies: process.env.E2E_AUTO_ONLY ? [] : ['muster-keyboard'],
+    },
+    { name: 'auto-cleanup', testMatch: /automation\/cleanup\.spec\.ts/ },
+    {
+      name: 'auto',
+      testMatch: /automation\/flow\.spec\.ts/,
+      dependencies: ['auto-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 1440, height: 900 },
+        reducedMotion: 'reduce',
+        storageState: AUTO_ADMIN_STATE,
+        actionTimeout: 20_000,
+      },
+    },
+    {
+      name: 'auto-phone',
+      testMatch: /automation\/flow\.spec\.ts/,
+      dependencies: ['auto-setup'],
+      use: {
+        ...devices['Desktop Chrome'],
+        viewport: { width: 360, height: 780 },
+        deviceScaleFactor: 2,
+        hasTouch: true,
+        reducedMotion: 'reduce',
+        storageState: AUTO_ADMIN_STATE,
         actionTimeout: 20_000,
       },
     },

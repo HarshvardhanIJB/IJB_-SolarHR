@@ -94,6 +94,7 @@ const probes: Record<string, (c: Caller) => Promise<unknown>> = {
   'help-queue': (c) => c.helpdesk.cases.queue(),
   'help-settings': (c) => c.helpdesk.categories.list({ all: true }),
   committees: (c) => c.helpdesk.confidential.committee.changes(),
+  automation: (c) => c.automation.rules.list(),
   confidential: (c) => c.helpdesk.confidential.matters.list(),
   'my-review': (c) => c.performance.reviews.mine(),
   'my-feedback': (c) => c.performance.feedback.mine(),

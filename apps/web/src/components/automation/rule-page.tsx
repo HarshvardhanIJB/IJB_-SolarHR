@@ -1,0 +1,406 @@
+'use client';
+
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  Field,
+  Page,
+  PageHeader,
+  SectionHeader,
+  Skeleton,
+  Switch,
+  Textarea,
+  toast,
+} from '@solarhr/ui';
+import Link from 'next/link';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../trpc/client';
+import { dayFirst, whenText } from '../helpdesk/hooks';
+import { LoadError } from '../load-error';
+import {
+  messageKey,
+  useErrorText,
+  useRuleWords,
+  type EditorOptions,
+  type RuleDetail,
+  type Run,
+  type Version,
+} from './hooks';
+import { DeliveryLog } from './webhooks-page';
+
+const RUN_TONE = { done: 'positive', partial: 'warning', failed: 'negative' } as const;
+
+function Summary({
+  version,
+  title,
+  options,
+}: {
+  version: Version;
+  title: string;
+  options: EditorOptions | undefined;
+}) {
+  const t = useTranslations('automation');
+  const words = useRuleWords(options ?? {});
+  const { definition } = version;
+  const valueName = (field: string, value: string) => {
+    if (field === 'employmentType') return t(`employmentTypes.${value}` as never);
+    const list = options?.conditionValues[field as keyof EditorOptions['conditionValues']] ?? [];
+    return list.find((v) => v.id === value)?.name ?? value;
+  };
+  return (
+    <Card className="flex flex-col gap-3" data-testid="rule-summary">
+      <p className="text-body font-medium text-text">{title}</p>
+      <div>
+        <p className="text-footnote text-text-2">{t('detail.when')}</p>
+        <p className="text-body text-text">{words.trigger(definition.trigger)}</p>
+      </div>
+      {definition.conditions.length > 0 && (
+        <div>
+          <p className="text-footnote text-text-2">{t('detail.onlyIf')}</p>
+          {definition.conditions.map((c, i) => (
+            <p key={i} className="text-body text-text">
+              {t(`conditionFields.${c.field}` as never)}{' '}
+              {t(c.op === 'in' ? 'editor.in' : 'editor.notIn').toLowerCase()}:{' '}
+              {c.values.map((v) => valueName(c.field, v)).join(', ')}
+            </p>
+          ))}
+        </div>
+      )}
+      <div>
+        <p className="text-footnote text-text-2">{t('detail.then')}</p>
+        <ul className="flex flex-col gap-1">
+          {definition.actions.map((a, i) => (
+            <li key={i} className="text-body text-text">
+              {words.action(a)}
+              {a.kind === 'webhook' && a.include.length > 0
+                ? ` · ${a.include.map((f) => t(`personalFields.${f}` as never)).join(', ')}`
+                : ''}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <p className="text-footnote text-text-2">
+        {t('detail.cap', { count: definition.hourlyCap })}
+      </p>
+    </Card>
+  );
+}
+
+/** The waiting version: who can approve it, and the buttons of whoever may act on it. */
+function Waiting({ rule }: { rule: RuleDetail }) {
+  const t = useTranslations('automation.detail');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [refusing, setRefusing] = useState(false);
+  const [reason, setReason] = useState('');
+  const done = async (title: string) => {
+    setRefusing(false);
+    await Promise.all([utils.automation.invalidate(), utils.approvals.inbox.invalidate()]);
+    toast({ title, tone: 'positive' });
+  };
+  const approve = trpc.approvals.request.approve.useMutation({
+    onSuccess: () => done(t('approved')),
+  });
+  const reject = trpc.approvals.request.reject.useMutation({
+    onSuccess: () => done(t('refused')),
+  });
+  const withdraw = trpc.approvals.request.withdraw.useMutation({
+    onSuccess: () => done(t('withdrawn')),
+  });
+  const proposed = rule.proposed;
+  if (!proposed) return null;
+  const version = proposed.version;
+
+  if (proposed.status === 'rejected' || proposed.status === 'withdrawn') {
+    return proposed.status === 'rejected' ? (
+      <Banner tone="negative" title={t('rejectedTitle', { version })}>
+        {t('rejectedText')}
+      </Banner>
+    ) : (
+      <Banner tone="info" title={t('withdrawnTitle', { version })} />
+    );
+  }
+  const approval = rule.approval;
+  const failed = approve.error ?? withdraw.error;
+  const names = approval?.approverNames ?? [];
+  const sentBack = proposed.status === 'sent_back';
+  return (
+    <div data-testid="rule-waiting" className="flex flex-col gap-2">
+      <Banner
+        tone="warning"
+        title={t(sentBack ? 'sentBackTitle' : 'waitingTitle', { version })}
+        action={
+          <span className="flex flex-wrap gap-2">
+            {approval?.canDecide && (
+              <>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  loading={approve.isPending}
+                  onClick={() => approve.mutate({ id: approval.requestId })}
+                  data-testid="rule-approve"
+                >
+                  {t('approve')}
+                </Button>
+                <Button size="sm" onClick={() => setRefusing(true)} data-testid="rule-reject">
+                  {t('reject')}
+                </Button>
+              </>
+            )}
+            {approval?.canWithdraw && (
+              <Button
+                size="sm"
+                loading={withdraw.isPending}
+                onClick={() => withdraw.mutate({ id: approval.requestId })}
+              >
+                {t('withdraw')}
+              </Button>
+            )}
+          </span>
+        }
+      >
+        {sentBack
+          ? t('sentBackText')
+          : names.length === 0
+            ? t('waitingNobody')
+            : t(rule.active ? 'waitingFor' : 'waitingFirst', { names: names.join(', ') })}
+      </Banner>
+      {failed && <Banner tone="negative" title={errorText(failed)} />}
+      <ConfirmDialog
+        open={refusing}
+        onOpenChange={setRefusing}
+        title={t('rejectTitle')}
+        description={t('rejectText')}
+        confirmLabel={t('reject')}
+        cancelLabel={t('cancel')}
+        destructive
+        confirmLoading={reject.isPending}
+        error={reject.error ? errorText(reject.error) : undefined}
+        onConfirm={() => {
+          if (approval && reason.trim()) {
+            reject.mutate({ id: approval.requestId, comment: reason.trim() });
+          }
+        }}
+      >
+        <Field label={t('reason')} required>
+          <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+      </ConfirmDialog>
+    </div>
+  );
+}
+
+function RunItem({ run }: { run: Run }) {
+  const t = useTranslations('automation');
+  return (
+    <li>
+      <Card className="flex flex-col gap-1" data-testid="run-row">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-body font-medium text-text">
+            {run.personName ?? t(run.hasPerson ? 'detail.someoneOutside' : 'detail.schedule')}
+          </span>
+          <span className="flex items-center gap-2">
+            <span className="text-callout text-text-2">
+              {dayFirst(run.on)}, {run.time}
+            </span>
+            <Badge tone={RUN_TONE[run.status]}>{t(`detail.status.${run.status}`)}</Badge>
+          </span>
+        </div>
+        {run.actions.map((a, i) => (
+          <p key={i} className="text-callout text-text-2" data-testid="run-action">
+            {t(`actions.${a.kind}` as never)}
+            {a.recipientName ? ` · ${a.recipientName}` : ''} · {t(`detail.outcome.${a.outcome}`)}
+            {a.reasonCode
+              ? ` · ${
+                  t.has(`reasons.${a.reasonCode}` as never)
+                    ? t(`reasons.${a.reasonCode}` as never)
+                    : t('reasons.failed', { code: a.reasonCode })
+                }`
+              : ''}
+          </p>
+        ))}
+      </Card>
+    </li>
+  );
+}
+
+function History({ ruleId }: { ruleId: string }) {
+  const t = useTranslations('automation.detail');
+  const errorText = useErrorText();
+  const runs = trpc.automation.rules.runs.useQuery({ ruleId }, { retry: false });
+  return (
+    <section className="flex flex-col gap-3" aria-label={t('history')}>
+      <SectionHeader title={t('history')} />
+      {runs.isError && !runs.data ? (
+        <LoadError query={runs} title={errorText(runs.error)}>
+          {t('historyError')}
+        </LoadError>
+      ) : !runs.data ? (
+        <div role="status" aria-busy="true">
+          <Skeleton className="h-20" rounded="card" />
+        </div>
+      ) : runs.data.length === 0 ? (
+        <EmptyState compact title={t('noRunsTitle')} description={t('noRunsText')} />
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {runs.data.map((run) => (
+            <RunItem key={run.id} run={run} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** One rule: whether it runs, what it says, and everything it has done. */
+export function RulePage({ ruleId }: { ruleId: string }) {
+  const t = useTranslations('automation.detail');
+  const problems = useTranslations('automation.problems');
+  const triggers = useTranslations('automation.triggers');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const rule = trpc.automation.rules.get.useQuery({ id: ruleId }, { retry: false });
+  const manage = rule.data?.can.manage ?? false;
+  const options = trpc.automation.rules.options.useQuery(undefined, {
+    enabled: manage,
+    retry: false,
+  });
+  const setEnabled = trpc.automation.rules.setEnabled.useMutation({
+    onSuccess: async (_, input) => {
+      await utils.automation.invalidate();
+      toast({ title: t(input.on ? 'switchedOn' : 'switchedOff'), tone: 'positive' });
+    },
+  });
+
+  if (rule.isError && !rule.data) {
+    return (
+      <Page width="reading">
+        <PageHeader
+          title={t('back')}
+          back={{ href: '/staff/settings/automation', label: t('back') }}
+        />
+        <LoadError query={rule} title={errorText(rule.error)}>
+          {t('loadError')}
+        </LoadError>
+      </Page>
+    );
+  }
+  if (!rule.data) {
+    return (
+      <Page width="reading">
+        <div role="status" aria-busy="true" className="flex flex-col gap-3">
+          <Skeleton className="h-12" rounded="card" />
+          <Skeleton className="h-40" rounded="card" />
+          <Skeleton className="h-20" rounded="card" />
+        </div>
+      </Page>
+    );
+  }
+  const data = rule.data;
+  const shown = data.active ?? data.proposed;
+  return (
+    <Page width="reading">
+      <PageHeader
+        title={data.name}
+        subtitle={shown ? triggers(messageKey(shown.definition.trigger.key) as never) : ''}
+        back={{ href: '/staff/settings/automation', label: t('back') }}
+        actions={
+          data.can.manage && (
+            <Button asChild>
+              <Link href={`/staff/settings/automation/${data.id}/edit`} data-testid="rule-edit">
+                {t('edit')}
+              </Link>
+            </Button>
+          )
+        }
+      />
+      <div className="flex flex-col gap-6" data-testid="rule-page">
+        <Card className="flex flex-col gap-2">
+          <Switch
+            label={t('switch')}
+            description={t('everyFive')}
+            checked={data.enabled}
+            disabled={!data.can.manage || !data.active || setEnabled.isPending}
+            onCheckedChange={(on) => setEnabled.mutate({ ruleId: data.id, on })}
+            data-testid="rule-enabled"
+          />
+          <p className="text-footnote text-text-2">
+            {t('owner', { name: data.ownerName })}{' '}
+            {data.lastCheckedAt
+              ? t('lastChecked', { when: whenText(data.lastCheckedAt) })
+              : t('neverChecked')}
+          </p>
+          {setEnabled.isError && <Banner tone="negative" title={errorText(setEnabled.error)} />}
+        </Card>
+
+        {data.lastErrorCode && (
+          <Banner tone="negative" title={t('problemTitle')}>
+            {data.lastErrorCode === 'errors.automation.ownerLostAccess'
+              ? problems('ownerLostAccess')
+              : data.lastErrorCode === 'errors.core.accessDenied'
+                ? problems('accessDenied')
+                : problems('other', { code: data.lastErrorCode })}
+          </Banner>
+        )}
+        {data.cappedAt && (
+          <Banner tone="warning" title={t('cappedTitle')}>
+            {t('cappedText', { when: whenText(data.cappedAt) })}
+          </Banner>
+        )}
+        <Waiting rule={data} />
+
+        {data.active && (
+          <Summary
+            version={data.active}
+            title={t('runningVersion', { version: data.active.version })}
+            options={options.data}
+          />
+        )}
+        {data.proposed && (
+          <Summary
+            version={data.proposed}
+            title={t('proposedVersion', { version: data.proposed.version })}
+            options={options.data}
+          />
+        )}
+
+        <History ruleId={data.id} />
+
+        {data.tasks.length > 0 && (
+          <section className="flex flex-col gap-3" aria-label={t('tasks')}>
+            <SectionHeader title={t('tasks')} />
+            <ul className="flex flex-col gap-2">
+              {data.tasks.map((task) => (
+                <li key={task.id}>
+                  <Card className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="min-w-0">
+                      <span className="block break-words text-body text-text">{task.title}</span>
+                      <span className="text-callout text-text-2">
+                        {t('taskFor', { name: task.assigneeName, date: dayFirst(task.dueDate) })}
+                      </span>
+                    </span>
+                    <Badge tone={task.status === 'done' ? 'positive' : 'neutral'}>
+                      {t(task.status === 'done' ? 'taskDone' : 'taskOpen')}
+                    </Badge>
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {shown?.definition.actions.some((a) => a.kind === 'webhook') && (
+          <section className="flex flex-col gap-3" aria-label={t('deliveries')}>
+            <SectionHeader title={t('deliveries')} />
+            <DeliveryLog ruleId={data.id} />
+          </section>
+        )}
+      </div>
+    </Page>
+  );
+}

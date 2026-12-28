@@ -7,6 +7,7 @@ import { expenseWork } from '@solarhr/module-expenses';
 import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
 import { confidentialWork, helpdeskWork } from '@solarhr/module-helpdesk';
+import { myTaskSummary } from '@solarhr/module-automation';
 import { performanceWork } from '@solarhr/module-performance';
 import {
   balancesFor,
@@ -45,6 +46,7 @@ import {
   payrollRows,
   performanceRows,
   helpdeskRows,
+  automationTaskRows,
   probationRows,
   taskRows,
   verificationRows,
@@ -501,6 +503,9 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const exits = await settle(() => exitNeeds(s));
   const performance = await settle(() => performanceNeeds(s));
   const help = await settle(() => helpdeskNeeds(s));
+  const ruleTaskRows = await settle(async () =>
+    automationTaskRows(await myTaskSummary(s, day.today)),
+  );
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? {
@@ -526,6 +531,7 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(exits ?? []),
     ...(performance ?? []),
     ...(help ?? []),
+    ...(ruleTaskRows ?? []),
   ];
   return {
     today: day.today,

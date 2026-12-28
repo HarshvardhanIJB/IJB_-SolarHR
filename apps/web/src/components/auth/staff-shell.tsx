@@ -56,6 +56,7 @@ import {
   MessageCircleQuestion,
   LayoutDashboard,
   Table2,
+  Workflow,
 } from 'lucide-react';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
@@ -179,6 +180,7 @@ const ICONS: Record<string, ReactNode> = {
   'help-settings': <LifeBuoy />,
   confidential: <Lock />,
   committees: <Scale />,
+  automation: <Workflow />,
 };
 
 /**

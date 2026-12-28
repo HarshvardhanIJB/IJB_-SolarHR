@@ -168,6 +168,11 @@ export interface JoinerSummary {
   positionTitle: string;
   departmentName: string;
   locationName: string | null;
+  /** The seat's ids, for a reader that filters by them. */
+  departmentId: string;
+  gradeId: string;
+  legalEntityId: string | null;
+  locationId: string | null;
   joiningDate: string;
   daysToJoining: number;
   status: 'preparing' | 'joined' | 'did_not_join';
@@ -241,6 +246,10 @@ export async function listJoiners(
       positionTitle: facts.positionTitle ?? '',
       departmentName: facts.departmentName ?? '',
       locationName: facts.locationName ?? null,
+      departmentId: row.departmentId,
+      gradeId: row.gradeId,
+      legalEntityId: row.legalEntityId,
+      locationId: row.locationId,
       joiningDate: row.joiningDate,
       daysToJoining: daysBetween(today, row.joiningDate),
       status: row.status as JoinerSummary['status'],
