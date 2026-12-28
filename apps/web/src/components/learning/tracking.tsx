@@ -284,6 +284,7 @@ export function TrackingPage() {
             // On a phone the whole card is one button, so it opens the record and holds no link.
             {...(phone
               ? {
+                  rowHref: (row: TrackingRow) => `/staff/learning/people/${row.personId}`,
                   onRowOpen: (row: TrackingRow) =>
                     router.push(`/staff/learning/people/${row.personId}`),
                 }

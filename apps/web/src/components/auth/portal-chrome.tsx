@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, PortalShell } from '@solarhr/ui';
+import { Button, PortalShell, requestLeave } from '@solarhr/ui';
 import { LogOut } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
@@ -31,7 +31,8 @@ export function SignedInPortal({
           size="sm"
           leading={<LogOut aria-hidden="true" />}
           loading={pending}
-          onClick={() => void signOut()}
+          // A form with unsaved changes asks first, as the staff shell's sign-out does.
+          onClick={() => requestLeave(() => void signOut())}
         >
           {t('landing.signOut')}
         </Button>

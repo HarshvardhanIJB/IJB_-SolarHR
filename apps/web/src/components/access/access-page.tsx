@@ -246,6 +246,7 @@ export function AccessPage() {
               label={t('title')}
               selectable={false}
               searchPlaceholder={t('search')}
+              rowHref={(r) => `/staff/settings/access/${r.userId}`}
               onRowOpen={(r) => router.push(`/staff/settings/access/${r.userId}`)}
               empty={<EmptyState illustration="people" title={t('emptyTitle')} />}
               renderMobileRow={(r) => (

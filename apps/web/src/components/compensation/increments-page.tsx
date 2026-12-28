@@ -140,6 +140,7 @@ export function IncrementsPage() {
               loading={!list.data}
               searchPlaceholder={t('search')}
               selectable={false}
+              rowHref={(r) => `/staff/compensation/increments/${r.id}`}
               onRowOpen={(r) => router.push(`/staff/compensation/increments/${r.id}`)}
               renderMobileRow={(r) => (
                 <span className="flex items-center gap-3">

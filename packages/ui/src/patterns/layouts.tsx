@@ -227,6 +227,16 @@ export const WIZARD_FOOTER_CLASS =
   'flex flex-wrap-reverse items-center justify-between gap-2 border-t border-border px-5 py-4 md:px-8 ' +
   '[&>:last-child]:ml-auto';
 
+/** The sticky header's height: a card whose top is above this line is hidden under it. */
+const HEADER_PX = 80;
+
+/** Scrolls a new step's top into view when the one before it left the page further down. */
+export function revealStep(
+  card: Pick<HTMLElement, 'getBoundingClientRect' | 'scrollIntoView'> | null,
+) {
+  if (card && card.getBoundingClientRect().top < HEADER_PX) card.scrollIntoView({ block: 'start' });
+}
+
 /** Wizard: stepper, one decision per step, live summary alongside. */
 export function WizardPage({
   header,
@@ -250,6 +260,7 @@ export function WizardPage({
     [...(card.current?.querySelectorAll<HTMLElement>('[data-step]') ?? [])]
       .find((el) => el.dataset.step === stepKey)
       ?.focus({ preventScroll: true });
+    revealStep(card.current);
   }, [stepKey]);
   return (
     <Page>
@@ -258,7 +269,7 @@ export function WizardPage({
       <div className={cn('grid gap-6', summary && 'lg:grid-cols-[minmax(0,1fr)_380px]')}>
         <section
           ref={card}
-          className="flex min-w-0 flex-col rounded-hero border border-border bg-surface shadow-card"
+          className="flex min-w-0 scroll-mt-20 flex-col rounded-hero border border-border bg-surface shadow-card"
         >
           <div className="relative min-h-[360px] overflow-hidden p-5 md:p-8">
             <AnimatePresence mode="popLayout" initial={false} custom={direction}>

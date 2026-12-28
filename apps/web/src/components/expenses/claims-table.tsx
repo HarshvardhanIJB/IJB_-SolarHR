@@ -121,6 +121,7 @@ export function ClaimsTable({
       getRowId={(r) => r.id}
       label={label}
       selectable={false}
+      rowHref={(r) => hrefOf(r.id)}
       onRowOpen={(r) => router.push(hrefOf(r.id))}
       empty={empty}
       renderMobileRow={(r) => (
