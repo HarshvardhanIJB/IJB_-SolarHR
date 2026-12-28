@@ -190,7 +190,7 @@ describe.skipIf(!gate.available)('device log import (database)', () => {
       .from(auditLog)
       .where(eq(auditLog.action, 'attendance.punch'));
     expect(audits).toHaveLength(4);
-    expect(audits.every((a) => a.actorId === kavita.userId)).toBe(true);
+    expect(audits.every((a) => a.actorUserId === kavita.userId)).toBe(true);
     const [history] = await as(kavita, (s) => deviceImports(s, deviceId));
     expect(history).toMatchObject({
       kind: 'file',

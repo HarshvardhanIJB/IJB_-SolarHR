@@ -115,7 +115,7 @@ function DeviceOnlyDays() {
             value={month}
             onValueChange={setPicked}
             clearable={false}
-            today={clock.today ?? undefined}
+            {...(clock.today ? { today: clock.today } : {})}
           />
         )}
       </div>

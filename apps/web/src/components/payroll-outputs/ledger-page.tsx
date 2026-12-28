@@ -222,9 +222,16 @@ const POSTINGS = ['with_run', 'separate'] as const;
 function Booking({ canEdit }: { canEdit: boolean }) {
   const errorText = useErrorText();
   const settings = trpc.payrollOutputs.journal.settings.useQuery(undefined, { retry: false });
-  if (settings.isError) return <LoadError query={settings} title={errorText(settings.error)} />;
+  if (settings.isLoadingError)
+    return <LoadError query={settings} title={errorText(settings.error)} />;
   if (!settings.data) return <Skeleton className="mt-6 h-48" rounded="card" />;
-  return <BookingForm saved={settings.data} canEdit={canEdit} />;
+  return (
+    <>
+      {/* A refresh that failed leaves the settings on screen with the error above them. */}
+      {settings.isError && <LoadError query={settings} title={errorText(settings.error)} />}
+      <BookingForm saved={settings.data} canEdit={canEdit} />
+    </>
+  );
 }
 
 function BookingForm({
