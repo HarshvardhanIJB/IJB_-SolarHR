@@ -163,8 +163,12 @@ export function ExtraWorkPage() {
                   <span className="block text-body">{work.name}</span>
                   <span className="block text-callout text-text-2">
                     {formatDay(work.date, locale)} · {t(work.kind)} · {formatMinutes(work.minutes)}
+                    {work.week
+                      ? ` · ${t('weekTotal', { total: formatMinutes(work.week.workedMinutes) })}`
+                      : ''}
                   </span>
                 </span>
+                {work.week?.pastStatutory && <Badge tone="negative">{t('pastStatutory')}</Badge>}
                 <Badge tone="warning">
                   {work.why
                     ? t(`unapprovedWhy.${work.why}`)

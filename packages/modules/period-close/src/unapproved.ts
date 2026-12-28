@@ -3,27 +3,36 @@ import { attendanceDailyRecords, attendanceDutyRequests, employments, people } f
 import type { ScopedSession } from '@solarhr/core';
 import {
   countingDutyRequests,
+  dailyRecords,
   policyBook as attendanceBook,
   readGradePolicy,
   recordsResource,
 } from '@solarhr/module-attendance';
 import { overtimeClassesOn } from '@solarhr/module-people';
 import { trustedSession } from './context';
-import { policyBook, readOvertimePolicy } from './policy';
+import { policyBook, readOvertimePolicy, readStatutoryRules, type StatutoryRules } from './policy';
+import { weekOf } from './pure/statutory';
 
 /*
  * Extra work nobody approved beforehand: recorded, shown, and earning nothing. Only for people with an
  * overtime class (the unclassed are treated as before): a weekly off or holiday worked, by anyone
  * classed, and for the eligible also a working day run over by the overtime policy's minimum. An
  * exempt person's longer working day earns nothing with or without approval, so it is not listed.
+ *
+ * Unapproved hours earn nothing, and are never out of sight: for the eligible, each line says what
+ * the week came to and whether it passed the statutory hours, and a week that passed them with
+ * nothing else to show for it gets a line of its own.
  */
 
 export interface UnapprovedWork {
   personId: string;
   name: string;
   date: string;
-  kind: 'overtime' | 'off_day';
+  /** `week`: a week past the statutory hours that no single day's line accounts for. */
+  kind: 'overtime' | 'off_day' | 'week';
   minutes: number;
+  /** For the eligible: what the week came to, and whether that passed the statutory hours. */
+  week?: { workedMinutes: number; pastStatutory: boolean };
   /** The day was approved for fewer minutes than were worked over: these are the rest. */
   beyondApproved: boolean;
   /** Why an approval that exists gives nothing: given after the work began, or by one person. */
@@ -86,7 +95,9 @@ export async function unapprovedWork(
   });
   const records = found.slice(0, limit);
   const truncated = found.length > limit;
-  if (records.length === 0) return none;
+  const overtime = await policyBook(s);
+  const weeks = await eligibleWeeks(t, overtime, input, eligible);
+  if (records.length === 0 && weeks.size === 0) return none;
   const ids = [...new Set(records.map((r) => r.personId))];
   const approvals = await countingDutyRequests(t, ids, input.from, input.to);
   const given = new Map(
@@ -122,7 +133,6 @@ export async function unapprovedWork(
     }
     return day.get(personId)?.overtimeClass ?? null;
   };
-  const overtime = await policyBook(s);
   const attendance = await attendanceBook(t);
   const listed: Omit<UnapprovedWork, 'name'>[] = [];
   for (const r of records) {
@@ -151,6 +161,28 @@ export async function unapprovedWork(
       why: approved ? null : (given.get(`${r.personId}|${r.workDate}|${kind}`) ?? null),
     });
   }
+  const seen = new Set<string>();
+  for (const line of listed) {
+    const rules = weeks.first;
+    if (!rules) break;
+    const key = `${line.personId}|${weekOf(line.date, rules.firstWeekday).from}`;
+    const week = weeks.get(key);
+    if (!week) continue;
+    seen.add(key);
+    line.week = { workedMinutes: week.workedMinutes, pastStatutory: week.past };
+  }
+  for (const [key, week] of weeks) {
+    if (seen.has(key) || week.unapprovedMinutes <= 0) continue;
+    listed.push({
+      personId: week.personId,
+      date: week.date,
+      kind: 'week',
+      minutes: week.unapprovedMinutes,
+      beyondApproved: false,
+      why: null,
+      week: { workedMinutes: week.workedMinutes, pastStatutory: true },
+    });
+  }
   if (listed.length === 0) return { items: [], truncated };
   const names = new Map(
     (
@@ -171,4 +203,54 @@ export async function unapprovedWork(
       .sort((a, b) => b.date.localeCompare(a.date) || a.name.localeCompare(b.name)),
     truncated,
   };
+}
+
+interface EligibleWeek {
+  personId: string;
+  /** The week's last day, or the last day asked for. */
+  date: string;
+  workedMinutes: number;
+  past: boolean;
+  /** Of the hours past the statutory week, those nobody approved. */
+  unapprovedMinutes: number;
+}
+
+/** What each week of each eligible person came to, keyed `person|week start`. */
+async function eligibleWeeks(
+  t: ScopedSession,
+  book: Awaited<ReturnType<typeof policyBook>>,
+  input: { from: string; to: string },
+  eligible: readonly string[],
+): Promise<Map<string, EligibleWeek> & { first?: StatutoryRules }> {
+  const out: Map<string, EligibleWeek> & { first?: StatutoryRules } = new Map();
+  const rules = readStatutoryRules(book, input.to);
+  if (!rules || eligible.length === 0) return out;
+  out.first = rules;
+  const from = weekOf(input.from, rules.firstWeekday).from;
+  const records = await dailyRecords(t, { personIds: eligible, from, to: input.to });
+  const approvals = await countingDutyRequests(t, eligible, from, input.to);
+  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, eligible, input.to);
+  const approved = new Map<string, number>();
+  for (const [key, approval] of approvals) {
+    const [personId, date] = key.split('|') as [string, string];
+    const week = `${personId}|${weekOf(date, rules.firstWeekday).from}`;
+    approved.set(week, (approved.get(week) ?? 0) + approval.minutes);
+  }
+  for (const r of records) {
+    if (classes.get(r.personId)?.overtimeClass !== 'eligible') continue;
+    const span = weekOf(r.workDate, rules.firstWeekday);
+    const key = `${r.personId}|${span.from}`;
+    const week = out.get(key) ?? {
+      personId: r.personId,
+      date: span.to < input.to ? span.to : input.to,
+      workedMinutes: 0,
+      past: false,
+      unapprovedMinutes: 0,
+    };
+    week.workedMinutes += r.workedMinutes;
+    week.past = week.workedMinutes > rules.weeklyMinutes;
+    week.unapprovedMinutes = week.workedMinutes - rules.weeklyMinutes - (approved.get(key) ?? 0);
+    out.set(key, week);
+  }
+  return out;
 }

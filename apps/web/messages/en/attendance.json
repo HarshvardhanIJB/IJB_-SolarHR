@@ -807,7 +807,10 @@
     "accept": "Accept",
     "decline": "Decline",
     "accepted": "Accepted",
-    "declined": "Declined"
+    "declined": "Declined",
+    "week": "week past the legal hours",
+    "weekTotal": "{total} worked that week",
+    "pastStatutory": "Week past the legal hours"
   },
   "restDays": {
     "title": "Rest days for weekly offs worked",
