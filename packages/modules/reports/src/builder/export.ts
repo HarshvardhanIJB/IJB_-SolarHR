@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { ScopedSession } from '@solarhr/core';
 import { AUDIT_EXPORT } from '../constants';
 import { fieldsUsed, type QueryDef } from '../pure/query';
-import { builtBytes, builtFileName, MEDIA_TYPES, shortWords, type BuiltFormat } from './files';
+import { builtBytes, builtFileName, MEDIA_TYPES, shortNotice, type BuiltFormat } from './files';
 import { FILE_ROWS, runDataset, type BuiltResult, type BuildOptions } from './run';
 import { need, runSaved } from './saved';
 
@@ -19,6 +19,8 @@ export interface BuiltFile {
   base64: string;
   rows: number;
   truncated: BuiltResult['truncated'];
+  /** The file is not the whole report: its first line says what is missing. */
+  short: boolean;
 }
 
 export async function exportBuilt(
@@ -44,7 +46,7 @@ export async function exportBuilt(
     title: name,
     columns: result.columns,
     rows: result.rows,
-    notice: shortWords(result.truncated, result.rows.length),
+    notice: shortNotice(result),
   });
   await s.audit({
     action: 'reports.export',
@@ -58,6 +60,7 @@ export async function exportBuilt(
       columns: [...fieldsUsed(result.query)],
       rows: result.rows.length,
       truncated: result.truncated !== null,
+      notes: result.notes,
       delivery: 'download',
     },
   });
@@ -67,5 +70,6 @@ export async function exportBuilt(
     base64: bytes.toString('base64'),
     rows: result.rows.length,
     truncated: result.truncated,
+    short: result.truncated !== null || result.notes.length > 0,
   };
 }

@@ -17,7 +17,7 @@ const yes = (value: boolean) => (value ? 'Yes' : 'No');
 registerDataset({
   id: 'attendance_days',
   title: 'Attendance days',
-  note: 'One row for each person for each day in the period. Your own days are not listed.',
+  note: 'One row for each day in the period for each person in service today. Those who have since left are not listed, nor are your own days.',
   group: 'time',
   anyOf: [p['attendance.record.read']],
   period: { label: 'Days', maxDays: MAX_RANGE_DAYS },
@@ -33,7 +33,7 @@ registerDataset({
     { key: 'missedOut', label: 'Missed check-out', type: 'choice', initial: false },
     { key: 'hours', label: 'Hours worked', type: 'decimal' },
   ],
-  load: async ({ s, period, limit, check }) => {
+  load: async ({ s, today, period, limit, check }) => {
     const data = await teamGrid(s, { from: period!.from, to: period!.to });
     check();
     const rows: DataRow[] = [];
@@ -63,6 +63,8 @@ registerDataset({
     return {
       rows: rows.slice(0, limit),
       truncated: rows.length > limit || data.people.length * data.days.length >= 100_000,
+      // The team view reads who is in service now, whatever days are asked for.
+      notes: period!.from < today ? ['People who have left since these days are not listed.'] : [],
     };
   },
 });

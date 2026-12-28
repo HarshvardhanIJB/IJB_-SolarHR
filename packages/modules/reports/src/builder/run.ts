@@ -78,6 +78,10 @@ export interface BuiltResult {
   query: QueryDef;
   /** A column the report shows, totals or sorts by was left out for this viewer. */
   dropped: boolean;
+  /** A grouped report's count and totals over every group, those past the cap included. */
+  totals: Record<string, Cell>;
+  /** What the rows leave out, in words. */
+  notes: string[];
 }
 
 export function openDataset(s: ScopedSession, id: string): Dataset {
@@ -101,6 +105,23 @@ export function planFor(s: ScopedSession, dataset: Dataset, query: QueryDef) {
     throw new ValidationError(`errors.reports.${error.problem}`);
   }
 }
+
+/**
+ * The dates a run covers, or a refusal: a range that runs backwards or is longer than the dataset
+ * reads. Checked when a report is saved and scheduled as well as when it runs.
+ */
+export function periodOf(dataset: Dataset, query: QueryDef, today: string): Range | null {
+  if (!dataset.period) return null;
+  const asked = query.period ?? { preset: 'this_month' as const };
+  const period = 'preset' in asked ? resolveRange(asked.preset, today) : asked;
+  if (period.from > period.to || daysBetween(period.from, period.to) >= dataset.period.maxDays) {
+    throw new ValidationError('errors.reports.period');
+  }
+  return period;
+}
+
+const unseenWords = (rows: number): string =>
+  `${rows.toLocaleString('en-IN')} ${rows === 1 ? 'row is' : 'rows are'} left out: a value this report filters on is not shown to you.`;
 
 const isCancelled = (error: unknown): boolean => {
   for (let e = error as { code?: string; cause?: unknown } | undefined; e; e = e.cause as never) {
@@ -127,14 +148,7 @@ export async function runDataset(
   const today = businessDate(timeZone, options.now ?? new Date());
   const { visible, query, dropped } = planFor(s, dataset, input.query);
 
-  let period: Range | null = null;
-  if (dataset.period) {
-    const asked = query.period ?? { preset: 'this_month' as const };
-    period = 'preset' in asked ? resolveRange(asked.preset, today) : asked;
-    if (period.from > period.to || daysBetween(period.from, period.to) >= dataset.period.maxDays) {
-      throw new ValidationError('errors.reports.period');
-    }
-  }
+  const period = periodOf(dataset, query, today);
 
   const uses = fieldsUsed(query);
   const budget = options.timeoutMs ?? TIMEOUT_MS;
@@ -178,6 +192,8 @@ export async function runDataset(
     truncated: sourceCut ? 'source' : made.rows.length > cap ? 'result' : null,
     query,
     dropped,
+    totals: made.totals,
+    notes: [...(loaded.notes ?? []), ...(made.excluded > 0 ? [unseenWords(made.excluded)] : [])],
   };
 
   // Pay figures that were shown, filtered on, totalled or sorted by: one entry for the run.

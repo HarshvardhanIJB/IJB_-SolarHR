@@ -73,3 +73,26 @@ export function nextRun(rule: Recurrence, timeZone: string, after: Date): Date {
   }
   throw new Error('No run within ten weeks: the schedule is not valid');
 }
+
+/**
+ * The slots that have come due: `first`, and every later one up to `now`, oldest first. After a long
+ * stop only the latest is run and the others are recorded as missed; at most `keep` of the latest
+ * are returned.
+ */
+export function dueSlots(
+  rule: Recurrence,
+  timeZone: string,
+  first: Date,
+  now: Date,
+  keep = 13,
+): Date[] {
+  const slots = [first];
+  let last = first;
+  for (let i = 0; i < 2000; i++) {
+    last = nextRun(rule, timeZone, last);
+    if (last > now) break;
+    slots.push(last);
+    if (slots.length > keep) slots.shift();
+  }
+  return slots;
+}

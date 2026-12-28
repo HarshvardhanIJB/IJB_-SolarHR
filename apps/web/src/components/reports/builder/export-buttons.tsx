@@ -18,8 +18,8 @@ export function ExportButtons({ source }: { source: Source }) {
     onSuccess: (file) => {
       saveBase64(file.base64, file.fileName, file.mediaType);
       toast({
-        title: t(file.truncated ? 'downloadedShort' : 'downloaded', { count: file.rows }),
-        tone: file.truncated ? 'warning' : 'positive',
+        title: t(file.short ? 'downloadedShort' : 'downloaded', { count: file.rows }),
+        tone: file.short ? 'warning' : 'positive',
       });
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),

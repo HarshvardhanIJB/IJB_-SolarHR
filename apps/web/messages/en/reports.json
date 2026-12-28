@@ -51,7 +51,10 @@
     "hidden": "You may not see one of the columns chosen.",
     "timeout": "This took too long and was stopped, so nothing is shown. Choose fewer months or add a filter.",
     "share": "You can only share with the roles and people listed.",
-    "gone": "The report this belongs to has been removed."
+    "gone": "The report this belongs to has been removed.",
+    "blocked": "This report can no longer run as saved, so it cannot be saved over. Open it as a copy.",
+    "confirmRemoved": "Saving would leave parts of the report out. Open it in the builder to see which and agree.",
+    "definition": "This report can no longer be read as it was saved."
   },
   "dashboard": {
     "title": "Dashboard",
@@ -218,7 +221,7 @@
     "delete": "Delete",
     "edit": "Edit",
     "deleteTitle": "Delete this report?",
-    "deleteHint": "It goes for everyone it is shared with, and schedules on it stop. Files already delivered stay until they expire.",
+    "deleteHint": "It goes for everyone it is shared with. Schedules on it stop and say so, and files already delivered from it can no longer be downloaded.",
     "schedule": "Send me this report",
     "scheduleHint": "A file is made with your access at that moment and a notification tells you it is ready. Only you receive it.",
     "frequency": "How often",
@@ -253,7 +256,11 @@
       "noAccess": "Paused: you may no longer read what it lists.",
       "reportGone": "Paused: the report was removed or is no longer shared with you.",
       "hiddenColumn": "Paused: it filters or groups on a column you may no longer see.",
-      "ownerGone": "Paused: its owner has left."
+      "ownerGone": "Paused: its owner has left.",
+      "columnGone": "Paused: it uses a column that no longer exists.",
+      "period": "Paused: its range of dates is not one these records can be read for.",
+      "tooMany": "Paused: there are more records than can be listed for one day.",
+      "definition": "Paused: the report can no longer be read as it was saved."
     },
     "pause": "Pause",
     "resume": "Resume",
@@ -269,7 +276,12 @@
       "hiddenColumn": "Not delivered: it uses a column you may no longer see.",
       "ownerGone": "Not delivered: its owner has left.",
       "timeout": "Timed out: the file has no rows and says so.",
-      "failed": "Could not be made."
+      "failed": "Could not be made.",
+      "columnGone": "Not delivered: it uses a column that no longer exists.",
+      "period": "Not delivered: its range of dates cannot be read for these records.",
+      "tooMany": "Not delivered: there are more records than can be listed for one day.",
+      "definition": "Not delivered: the report can no longer be read as it was saved.",
+      "missed": "Missed: nothing was running at that time."
     },
     "boardName": "Name of the new dashboard",
     "newBoard": "Make dashboard",
@@ -295,7 +307,13 @@
       "not_shared": "This tile's report has not been shared with you.",
       "no_access": "You may not read what this tile lists.",
       "hidden": "This tile uses a column you may not see.",
-      "timeout": "This tile took too long to work out."
+      "timeout": "This tile took too long to work out.",
+      "column_gone": "This tile's report uses a column that no longer exists.",
+      "period": "This tile's report has a range of dates that cannot be read.",
+      "too_many": "There are more records than can be listed for this tile.",
+      "broken": "This tile's report can no longer be read as it was saved.",
+      "measure_gone": "Its report no longer has the figure this tile shows. The owner has to choose again.",
+      "partial": "There were too many records to read, so no single figure is shown."
     },
     "openReport": "Open {name}",
     "report": "Saved report",
@@ -310,6 +328,22 @@
     },
     "measure": "Figure",
     "chartNeedsGroup": "A chart needs a report that is grouped.",
-    "tileTitle": "Title"
+    "tileTitle": "Title",
+    "openCopy": "Open as a copy",
+    "blocked": "This report cannot run as saved: it filters, groups or names a column you can no longer see, or one that is gone.",
+    "copyRemoved": "This copy leaves out parts of the original. The original is not changed.",
+    "willRemove": "Saving will remove these from the report",
+    "saveAndRemove": "Save without them",
+    "unfinished": "Not finished, so it is not applied. Finish it or remove it.",
+    "notApplied": "{count, plural, one {# filter is not finished and was not applied} other {# filters are not finished and were not applied}}",
+    "finishFirst": "Finish or remove the filters and dates marked above before saving.",
+    "mySchedules": "Your scheduled reports",
+    "removedReport": "A removed report",
+    "tileCut": "Showing {shown} of {total} rows{columns, plural, =0 {} one { and leaving out # column} other { and leaving out # columns}}.",
+    "chartOmitted": "{count, plural, one {# more group is} other {# more groups are}} not drawn.",
+    "chartHidden": "{count, plural, one {# group has a figure} other {# groups have figures}} not shown to you.",
+    "chartEmpty": "{count, plural, one {# group has} other {# groups have}} no figure.",
+    "tileShort": "Not the whole report: open it to see what is missing.",
+    "sharedPartly": "The dashboard is shared, but these reports could not be: {reports}. Try again."
   }
 }

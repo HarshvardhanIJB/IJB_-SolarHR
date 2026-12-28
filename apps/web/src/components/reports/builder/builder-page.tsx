@@ -1,7 +1,19 @@
 'use client';
 
-import type { QueryDef } from '@solarhr/module-reports/client';
-import { Button, Card, Field, Input, Page, PageHeader, Select, Skeleton, toast } from '@solarhr/ui';
+import { isComplete, isPeriodComplete, type QueryDef } from '@solarhr/module-reports/client';
+import {
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  Field,
+  Input,
+  Page,
+  PageHeader,
+  Select,
+  Skeleton,
+  toast,
+} from '@solarhr/ui';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
@@ -13,11 +25,16 @@ import { QueryEditor, readyQuery, startQuery } from './query-editor';
 import { ResultTable } from './result-table';
 import type { DatasetView, SavedView } from './types';
 
-/** Build a new report, or change one of your own (`?id=`). */
+/**
+ * Build a new report, change one of your own (`?id=`), or start a copy of one (`?id=&copy=1`). A
+ * report that can no longer run as saved is only ever copied: saving over it would widen it.
+ */
 export function BuilderPage() {
   const t = useTranslations('reports.builder');
   const errorText = useErrorText();
-  const id = useSearchParams().get('id');
+  const search = useSearchParams();
+  const id = search.get('id');
+  const asCopy = search.get('copy') !== null;
   const datasets = trpc.reports.builder.datasets.useQuery(undefined, { retry: false });
   const saved = trpc.reports.saved.get.useQuery(
     { id: id ?? '' },
@@ -25,10 +42,11 @@ export function BuilderPage() {
   );
   const loading = datasets.isLoading || (id !== null && saved.isLoading);
   const failed = datasets.isError ? datasets : saved.isError ? saved : null;
+  const copying = id !== null && (asCopy || saved.data?.blocked === true);
   return (
     <Page>
       <PageHeader
-        title={t(id ? 'editTitle' : 'newTitle')}
+        title={t(id && !copying ? 'editTitle' : 'newTitle')}
         subtitle={t('builderHint')}
         back={{ href: '/staff/reports', label: t('back') }}
       />
@@ -36,13 +54,26 @@ export function BuilderPage() {
       {failed && <LoadError query={failed} title={errorText(failed.error)} />}
       {datasets.data && datasets.data.length === 0 && <p className="text-body">{t('noData')}</p>}
       {datasets.data && datasets.data.length > 0 && !loading && !failed && (
-        <Builder key={id ?? 'new'} datasets={datasets.data} saved={id ? saved.data : undefined} />
+        <Builder
+          key={`${id ?? 'new'}-${copying}`}
+          datasets={datasets.data}
+          saved={id ? saved.data : undefined}
+          copying={copying}
+        />
       )}
     </Page>
   );
 }
 
-function Builder({ datasets, saved }: { datasets: DatasetView[]; saved: SavedView | undefined }) {
+function Builder({
+  datasets,
+  saved,
+  copying,
+}: {
+  datasets: DatasetView[];
+  saved: SavedView | undefined;
+  copying: boolean;
+}) {
   const t = useTranslations('reports.builder');
   const errorText = useErrorText();
   const router = useRouter();
@@ -52,13 +83,26 @@ function Builder({ datasets, saved }: { datasets: DatasetView[]; saved: SavedVie
   const [datasetId, setDatasetId] = useState(first.id);
   const dataset = datasets.find((d) => d.id === datasetId) ?? first;
   const [query, setQuery] = useState<QueryDef>(() => saved?.query ?? startQuery(first));
-  const [name, setName] = useState(saved?.name ?? '');
+  const [name, setName] = useState(
+    saved ? (copying ? t('copyOf', { name: saved.name }) : saved.name) : '',
+  );
+  const [confirming, setConfirming] = useState(false);
+  // The report being changed; a copy is a new one.
+  const target = copying ? undefined : saved;
+  const removed = saved?.removed ?? [];
+  const unfinished =
+    query.filters.filter((f) => !isComplete(f)).length + (isPeriodComplete(query.period) ? 0 : 1);
   const preview = trpc.reports.builder.preview.useMutation();
-  const [ran, setRan] = useState<{ datasetId: string; query: QueryDef } | null>(null);
+  const [ran, setRan] = useState<{
+    datasetId: string;
+    query: QueryDef;
+    /** Filters not finished, so not applied. */
+    skipped: number;
+  } | null>(null);
 
   const run = (of: string, what: QueryDef) => {
     const ready = readyQuery(what);
-    setRan({ datasetId: of, query: ready });
+    setRan({ datasetId: of, query: ready, skipped: what.filters.length - ready.filters.length });
     preview.mutate({ datasetId: of, query: ready });
   };
   // One look when the page opens, so the filter lists have their choices; after that, on asking.
@@ -80,14 +124,28 @@ function Builder({ datasets, saved }: { datasets: DatasetView[]; saved: SavedVie
     onError: failed,
   });
   const update = trpc.reports.saved.update.useMutation({
-    onSuccess: () => done(saved!.id),
+    onSuccess: () => done(target!.id),
     onError: failed,
   });
+  const submit = () => {
+    const body = { name: name.trim(), query };
+    if (target) update.mutate({ id: target.id, ...body, confirmRemoved: removed });
+    else create.mutate({ datasetId, ...body });
+  };
   const data = preview.data;
   const current = data && ran?.datasetId === datasetId ? data : undefined;
 
   return (
     <div className="flex flex-col gap-4">
+      {removed.length > 0 && (
+        <Banner tone="warning" title={t(copying ? 'copyRemoved' : 'willRemove')}>
+          <ul data-testid="removed-list">
+            {removed.map((part) => (
+              <li key={part}>{part}</li>
+            ))}
+          </ul>
+        </Banner>
+      )}
       <Card padding="md">
         <Field label={t('dataset')} hint={dataset.note}>
           <Select
@@ -124,8 +182,14 @@ function Builder({ datasets, saved }: { datasets: DatasetView[]; saved: SavedVie
         >
           {t('preview')}
         </Button>
-        {current && ran && <ExportButtons source={ran} />}
+        {/* A file made while a filter is left out would be wider than what was asked. */}
+        {current && ran && ran.skipped === 0 && (
+          <ExportButtons source={{ datasetId: ran.datasetId, query: ran.query }} />
+        )}
       </div>
+      {current && ran && ran.skipped > 0 && (
+        <Banner tone="warning" title={t('notApplied', { count: ran.skipped })} />
+      )}
 
       {preview.isError && (
         <p role="alert" className="text-body text-negative">
@@ -140,9 +204,9 @@ function Builder({ datasets, saved }: { datasets: DatasetView[]; saved: SavedVie
           className="flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
             e.preventDefault();
-            const body = { name: name.trim(), query: readyQuery(query) };
-            if (saved) update.mutate({ id: saved.id, ...body });
-            else create.mutate({ datasetId, ...body });
+            if (unfinished > 0) return;
+            if (target && removed.length > 0) setConfirming(true);
+            else submit();
           }}
         >
           <Field label={t('name')}>
@@ -157,14 +221,31 @@ function Builder({ datasets, saved }: { datasets: DatasetView[]; saved: SavedVie
           <Button
             type="submit"
             variant="primary"
-            disabled={name.trim() === ''}
+            disabled={name.trim() === '' || unfinished > 0}
             loading={create.isPending || update.isPending}
             data-testid="builder-save"
           >
-            {t(saved ? 'saveChanges' : 'save')}
+            {t(target ? 'saveChanges' : 'save')}
           </Button>
+          {unfinished > 0 && (
+            <p role="alert" className="text-callout text-negative">
+              {t('finishFirst')}
+            </p>
+          )}
         </form>
       </Card>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t('willRemove')}
+        description={removed.join(', ')}
+        confirmLabel={t('saveAndRemove')}
+        destructive
+        onConfirm={() => {
+          setConfirming(false);
+          submit();
+        }}
+      />
     </div>
   );
 }

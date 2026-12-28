@@ -393,6 +393,13 @@ export interface QueryOutput {
   columns: OutColumn[];
   /** Cells are ready to show: a hidden one reads "Not shown to you". */
   rows: Record<string, Cell>[];
+  /**
+   * Of a grouped report, the count and each total over every group, however few are shown. A total
+   * of nothing is empty, never zero.
+   */
+  totals: Record<string, Cell>;
+  /** Rows left out only because a cell a filter reads is not shown to this viewer. */
+  excluded: number;
 }
 
 function total(type: FieldType, cells: DataCell[]): DataCell {
@@ -446,11 +453,18 @@ export function runQuery(input: {
     if (!found) throw new QueryError('hidden');
     return found;
   };
-  const kept = input.rows.filter((row) =>
-    query.filters.every((filter) =>
-      matches(field(filter.field).type, row[filter.field] ?? null, filter, today),
-    ),
-  );
+  let excluded = 0;
+  const kept = input.rows.filter((row) => {
+    let unseen = false;
+    for (const filter of query.filters) {
+      const cell = row[filter.field] ?? null;
+      if (typeof cell === 'symbol') unseen = true;
+      else if (!matches(field(filter.field).type, cell, filter, today)) return false;
+    }
+    // It passed every filter that could be read: say that it is missing, do not just drop it.
+    if (unseen) excluded += 1;
+    return !unseen;
+  });
 
   let columns: OutColumn[];
   let rows: DataRow[];
@@ -534,7 +548,72 @@ export function runQuery(input: {
       }),
     ),
   ) as DataRow[];
-  return { columns, rows: out(shown) };
+  const totals: DataRow =
+    query.groups.length === 0
+      ? {}
+      : {
+          [COUNT_KEY]: kept.length,
+          ...Object.fromEntries(
+            query.sums.map((name) => [
+              sumKey(name),
+              total(
+                field(name).type,
+                kept.map((r) => r[name] ?? null),
+              ),
+            ]),
+          ),
+        };
+  return { columns, rows: out(shown), totals: out([totals])[0]!, excluded };
+}
+
+/** Whether a filter has all it needs: one half filled in is never run or saved as if it were not there. */
+export function isComplete(filter: FilterDef): boolean {
+  if (filter.op === 'is_empty' || filter.op === 'is_not_empty') return true;
+  const wanted = filter.op === 'between' ? 2 : 1;
+  return filter.values.length >= wanted && filter.values.every((v) => v !== '');
+}
+
+export const isPeriodComplete = (period: PeriodDef | undefined): boolean =>
+  !period || 'preset' in period || (period.from !== '' && period.to !== '');
+
+export interface ChartPoints {
+  points: { label: string; value: string }[];
+  /** Groups with a figure that are not drawn. */
+  omitted: number;
+  /** Groups whose figure this viewer may not see, and groups with no figure at all. */
+  hidden: number;
+  empty: number;
+}
+
+/** The first groups of a grouped result as points, with everything left off counted. */
+export function chartPoints(
+  result: { rows: Record<string, Cell>[]; total: number },
+  label: string,
+  measure: string,
+  most: number,
+): ChartPoints {
+  let hidden = 0;
+  let empty = 0;
+  const points: ChartPoints['points'] = [];
+  for (const row of result.rows) {
+    const value = row[measure];
+    if (value === HIDDEN_WORDS) hidden += 1;
+    else if (value === null || value === undefined || value === '') empty += 1;
+    else {
+      const name = row[label];
+      points.push({
+        label: name === null || name === undefined ? '—' : String(name),
+        value: String(value),
+      });
+    }
+  }
+  return {
+    points: points.slice(0, most),
+    // Groups past the screen's cap are not in `rows` at all.
+    omitted: Math.max(0, points.length - most) + (result.total - result.rows.length),
+    hidden,
+    empty,
+  };
 }
 
 /** The values a `choice` column holds in the rows the viewer sees, for the filter's list. */

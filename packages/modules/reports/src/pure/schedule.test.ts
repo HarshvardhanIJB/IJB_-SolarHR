@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nextRun } from './schedule';
+import { dueSlots, nextRun } from './schedule';
 
 const ZONE = 'Asia/Kolkata';
 const after = (iso: string) => new Date(iso);
@@ -29,5 +29,31 @@ describe('the next run', () => {
     const rule = { frequency: 'monthly', monthDay: 31, at: '18:00' } as const;
     expect(next(rule, ZONE, after('2027-02-01T00:00:00Z'))).toBe('2027-02-28T12:30:00.000Z');
     expect(next(rule, ZONE, after('2027-02-28T13:00:00Z'))).toBe('2027-03-31T12:30:00.000Z');
+  });
+});
+
+describe('after a stop', () => {
+  const weekly = { frequency: 'weekly', weekDay: 1, at: '09:00' } as const;
+
+  it('gives every slot that has come due, the latest last', () => {
+    const first = new Date('2026-12-07T03:30:00Z');
+    const slots = dueSlots(weekly, ZONE, first, new Date('2026-12-22T00:00:00Z'));
+    expect(slots.map((d) => d.toISOString().slice(0, 10))).toEqual([
+      '2026-12-07',
+      '2026-12-14',
+      '2026-12-21',
+    ]);
+    expect(dueSlots(weekly, ZONE, first, first)).toEqual([first]);
+  });
+
+  it('keeps only the latest few of a long one', () => {
+    const slots = dueSlots(
+      { frequency: 'daily', at: '09:00' },
+      ZONE,
+      new Date('2026-01-01T03:30:00Z'),
+      new Date('2026-12-01T04:00:00Z'),
+    );
+    expect(slots).toHaveLength(13);
+    expect(slots.at(-1)!.toISOString()).toBe('2026-12-01T03:30:00.000Z');
   });
 });

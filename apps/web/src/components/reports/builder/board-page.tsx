@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  COUNT_KEY,
-  HIDDEN_WORDS,
-  showCell,
-  sumKey,
-  type FieldType,
-} from '@solarhr/module-reports/client';
+import { COUNT_KEY, showCell, sumKey, type FieldType } from '@solarhr/module-reports/client';
 import {
   Button,
   Card,
@@ -34,6 +28,7 @@ import { trpc } from '../../../trpc/client';
 import { LoadError } from '../../load-error';
 import { useErrorText } from '../hooks';
 import { ShareDialog, type SharesValue } from './share-dialog';
+import { shareTileReports } from './share-tiles';
 import type { BoardView, KeptTile, TileData } from './types';
 
 /** One dashboard. Each tile is its own report, run as the person looking. */
@@ -89,28 +84,29 @@ function Board({ board }: { board: BoardView }) {
     onError: failed,
   });
   const share = trpc.reports.boards.share.useMutation({ onError: failed });
-  const shareReport = trpc.reports.saved.share.useMutation({ onError: failed });
+  const shareReport = trpc.reports.saved.share.useMutation();
 
   /** Sharing a dashboard shares no report; this adds the same people to your own ones if ticked. */
   const shareAll = async (value: SharesValue) => {
     try {
       await share.mutateAsync({ id: board.id, ...value });
-      if (alsoReports) {
-        for (const reportId of new Set(tiles.map((tile) => tile.reportId))) {
-          const report = await utils.reports.saved.get.fetch({ id: reportId }).catch(() => null);
-          if (!report?.shares) continue;
-          await shareReport.mutateAsync({
-            id: reportId,
-            roleIds: [...new Set([...report.shares.roleIds, ...value.roleIds])],
-            userIds: [...new Set([...report.shares.userIds, ...value.userIds])],
-          });
-        }
-      }
-      setSharing(false);
-      void utils.reports.boards.get.invalidate({ id: board.id });
-      toast({ title: t('sharedDone'), tone: 'positive' });
     } catch {
-      // Said by the mutation that failed.
+      return; // Said by the mutation that failed.
+    }
+    const missed = alsoReports
+      ? await shareTileReports(tiles, value, {
+          fetch: (id) => utils.reports.saved.get.fetch({ id }),
+          share: (input) => shareReport.mutateAsync(input),
+        })
+      : [];
+    void utils.reports.boards.get.invalidate({ id: board.id });
+    void utils.reports.saved.get.invalidate();
+    if (missed.length === 0) {
+      setSharing(false);
+      toast({ title: t('sharedDone'), tone: 'positive' });
+    } else {
+      // Left open, to try again.
+      toast({ title: t('sharedPartly', { reports: missed.join(', ') }), tone: 'warning' });
     }
   };
 
@@ -272,6 +268,15 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
           </tbody>
         </table>
       )}
+      {data.kind === 'table' && (data.total > data.rows.length || data.moreColumns > 0) && (
+        <p className="text-callout text-text-2" data-testid="tile-cut">
+          {t('tileCut', {
+            shown: data.rows.length,
+            total: data.total,
+            columns: data.moreColumns,
+          })}
+        </p>
+      )}
       {(data.kind === 'bar' || data.kind === 'line') && (
         <SeriesChart
           kind={data.kind}
@@ -284,17 +289,32 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
       {data.kind === 'donut' && (
         <DonutChart
           title={data.title}
-          data={data.points
-            .filter((p) => p.value !== HIDDEN_WORDS)
-            .map((p, i) => ({
-              key: String(i),
-              label: p.label,
-              value: plotted(data.type, p.value),
-            }))}
+          data={data.points.map((p, i) => ({
+            key: String(i),
+            label: p.label,
+            value: plotted(data.type, p.value),
+          }))}
           format={format}
         />
       )}
-      {data.truncated && <p className="text-callout text-warning">{t('cutSource')}</p>}
+      {(data.kind === 'bar' || data.kind === 'line' || data.kind === 'donut') &&
+        (data.omitted > 0 || data.hidden > 0 || data.empty > 0) && (
+          <p className="text-callout text-text-2" data-testid="tile-cut">
+            {[
+              data.omitted > 0 ? t('chartOmitted', { count: data.omitted }) : null,
+              data.hidden > 0 ? t('chartHidden', { count: data.hidden }) : null,
+              data.empty > 0 ? t('chartEmpty', { count: data.empty }) : null,
+            ]
+              .filter(Boolean)
+              .join(' ')}
+          </p>
+        )}
+      {data.truncated && <p className="text-callout text-warning">{t('tileShort')}</p>}
+      {data.notes.map((note) => (
+        <p key={note} className="text-callout text-warning">
+          {note}
+        </p>
+      ))}
       <Link
         href={`/staff/reports/saved/${data.reportId}`}
         className="text-callout text-accent hover:underline"
@@ -378,6 +398,8 @@ function AddTile({ saving, onAdd }: { saving: boolean; onAdd: (tile: KeptTile) =
       <div className="flex flex-col gap-4">
         {list.isError && <LoadError query={list} title={errorText(list.error)} />}
         {list.data?.length === 0 && <p className="text-body">{t('noSavedHint')}</p>}
+        {report.isError && <LoadError query={report} title={errorText(report.error)} />}
+        {datasets.isError && <LoadError query={datasets} title={errorText(datasets.error)} />}
         <Field label={t('report')}>
           <Select
             aria-label={t('report')}

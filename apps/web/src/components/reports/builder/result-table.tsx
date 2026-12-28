@@ -64,6 +64,9 @@ export function ResultTable({
       {data.truncated && (
         <Banner tone="warning" title={t(data.truncated === 'result' ? 'cutResult' : 'cutSource')} />
       )}
+      {data.notes.map((note) => (
+        <Banner key={note} tone="warning" title={note} />
+      ))}
       {shared && <Banner tone="info" title={t('ownAccess')} />}
       {!shared && data.dropped && <Banner tone="info" title={t('dropped')} />}
       <p className="text-callout text-text-2" data-testid="builder-count">

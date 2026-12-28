@@ -42,6 +42,8 @@ export interface LoadContext {
 export interface Loaded {
   rows: DataRow[];
   truncated?: boolean;
+  /** What the rows leave out, in words: shown with the result and written on a file's first line. */
+  notes?: string[];
 }
 
 export interface Dataset {

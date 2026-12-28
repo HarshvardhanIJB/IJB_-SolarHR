@@ -39,13 +39,19 @@ export async function registerReportsJobs(
   // A schedule is claimed by a conditional update too, so the same holds.
   await boss.createQueue(REPORT_SCHEDULES_QUEUE, { policy: 'stately', retryLimit: 0 });
   await boss.work(REPORT_SCHEDULES_QUEUE, async () => {
-    const result = await runScheduleSweep(deps.db, { now: deps.now() });
-    if (result.delivered || result.failed || result.expired) {
-      console.info(
-        `[worker] scheduled reports delivered=${result.delivered} failed=${result.failed} expired=${result.expired}`,
-      );
+    try {
+      const result = await runScheduleSweep(deps.db, { now: deps.now() });
+      if (result.delivered || result.failed || result.expired || result.removalFailed) {
+        console.info(
+          `[worker] scheduled reports delivered=${result.delivered} failed=${result.failed} expired=${result.expired} removalFailed=${result.removalFailed}`,
+        );
+      }
+      return result;
+    } catch (error) {
+      // The pass itself failed (no database, say). The name only: a message can carry values.
+      console.error(`[worker] scheduled reports pass failed: ${(error as Error).name}`);
+      throw error;
     }
-    return result;
   });
   if (deps.schedules) {
     await boss.schedule(REPORT_EXPORTS_QUEUE, deps.schedules.reportExports ?? '* * * * *');

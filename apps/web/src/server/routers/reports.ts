@@ -90,7 +90,15 @@ const savedRouter = router({
     .input(z.object({ name, datasetId, query: queryDefSchema }))
     .mutation(({ ctx, input }) => ctx.scope((s) => createSaved(s, input))),
   update: save
-    .input(z.object({ id: z.uuid(), name, query: queryDefSchema }))
+    .input(
+      z.object({
+        id: z.uuid(),
+        name,
+        query: queryDefSchema,
+        // What the owner was shown would be left out, and agreed to.
+        confirmRemoved: z.array(z.string().max(200)).max(60).optional(),
+      }),
+    )
     .mutation(({ ctx, input }) => ctx.scope((s) => updateSaved(s, input))),
   remove: save.input(id).mutation(({ ctx, input }) => ctx.scope((s) => removeSaved(s, input.id))),
   duplicate: save

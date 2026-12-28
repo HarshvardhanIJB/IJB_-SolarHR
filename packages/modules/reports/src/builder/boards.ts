@@ -9,9 +9,9 @@ import {
 import { z } from 'zod';
 import { AUDIT_BOARD } from '../constants';
 import type { Cell } from '../pure/format';
-import { COUNT_KEY, HIDDEN_WORDS, type OutColumn } from '../pure/query';
+import { chartPoints, COUNT_KEY, type ChartPoints, type OutColumn } from '../pure/query';
 import { roleIdsOf } from './people';
-import { ReportTimeoutError, type BuiltResult, type BuildOptions } from './run';
+import { ReportTimeoutError, type BuildOptions } from './run';
 import {
   checkedShares,
   nameSchema,
@@ -35,6 +35,7 @@ export type TileKind = (typeof TILE_KINDS)[number];
 export const MAX_TILES = 12;
 /** A tile shows this much of its report; "open" shows the rest. */
 export const TILE_ROWS = 8;
+export const TILE_COLUMNS = 4;
 export const CHART_POINTS = 12;
 
 export const tileSchema = z.object({
@@ -244,33 +245,53 @@ export async function shareBoard(s: ScopedSession, input: { id: string } & Share
   });
 }
 
+/** Why a tile shows nothing: each has its own words. */
+export type TileProblem =
+  | 'not_shared'
+  | 'no_access'
+  | 'hidden'
+  | 'timeout'
+  | 'column_gone'
+  | 'period'
+  | 'too_many'
+  | 'broken'
+  /** The report no longer has the figure this tile was made to show. */
+  | 'measure_gone'
+  /** The records could not all be read, so a single figure would be wrong. */
+  | 'partial';
+
 export type TileData =
-  | { status: 'not_shared' | 'no_access' | 'hidden' | 'timeout' }
+  | { status: TileProblem }
   | ({
       status: 'ok';
       title: string;
       reportId: string;
       reportName: string;
       truncated: boolean;
+      /** What the report's rows leave out, in words. */
+      notes: string[];
     } & (
       | { kind: 'number'; type: OutColumn['type']; value: Cell }
-      | { kind: 'table'; columns: OutColumn[]; rows: Record<string, Cell>[]; total: number }
       | {
+          kind: 'table';
+          columns: OutColumn[];
+          rows: Record<string, Cell>[];
+          total: number;
+          /** Columns of the report the tile does not show. */
+          moreColumns: number;
+        }
+      | ({
           kind: 'bar' | 'line' | 'donut';
           type: OutColumn['type'];
           measure: string;
-          points: { label: string; value: string }[];
-        }
+        } & ChartPoints)
     ));
 
-function totalOf(result: BuiltResult, column: OutColumn): Cell {
-  const cells = result.rows.map((r) => r[column.key]);
-  if (cells.includes(HIDDEN_WORDS)) return HIDDEN_WORDS;
-  const values = cells.filter((v): v is string | number => v !== null && v !== undefined);
-  if (column.type === 'money')
-    return values.reduce<bigint>((sum, v) => sum + BigInt(v), 0n).toString();
-  return Math.round(values.reduce<number>((n, v) => n + Number(v), 0) * 10_000) / 10_000;
-}
+const PROBLEMS: Record<string, TileProblem> = {
+  'errors.reports.unknownColumn': 'column_gone',
+  'errors.reports.period': 'period',
+  'errors.reports.tooMany': 'too_many',
+};
 
 /**
  * One tile, run as the person looking. Each is its own request: one that fails or is slow does not
@@ -293,8 +314,7 @@ export async function tileData(
       return { status: error.code === 'errors.reports.hiddenColumn' ? 'hidden' : 'no_access' };
     }
     if (error instanceof ReportTimeoutError) return { status: 'timeout' };
-    // The report no longer fits its dataset.
-    if (error instanceof ValidationError) return { status: 'no_access' };
+    if (error instanceof ValidationError) return { status: PROBLEMS[error.code] ?? 'broken' };
     throw error;
   }
   const head = {
@@ -303,37 +323,40 @@ export async function tileData(
     reportId: tile.reportId,
     reportName: result.name,
     truncated: result.truncated !== null,
+    notes: result.notes,
   };
   if (tile.kind === 'table') {
+    const columns = result.columns.slice(0, TILE_COLUMNS);
     return {
       ...head,
       kind: 'table',
-      columns: result.columns.slice(0, 4),
+      columns,
       rows: result.rows.slice(0, TILE_ROWS),
       total: result.total,
+      moreColumns: result.columns.length - columns.length,
     };
   }
   const grouped = result.query.groups.length > 0;
-  const measure = result.columns.find((c) => c.key === (tile.measure ?? COUNT_KEY));
+  const wanted = tile.measure ?? COUNT_KEY;
+  const measure = result.columns.find((c) => c.key === wanted);
   if (tile.kind === 'number') {
-    if (!grouped) return { ...head, kind: 'number', type: 'integer', value: result.total };
-    // A total this viewer does not get is not replaced by another figure.
-    if (!measure) return { status: 'hidden' };
-    return { ...head, kind: 'number', type: measure.type, value: totalOf(result, measure) };
+    if (result.truncated === 'source') return { status: 'partial' };
+    if (!grouped) {
+      // A total chosen for a grouped report is never replaced by a count of rows.
+      return wanted === COUNT_KEY
+        ? { ...head, kind: 'number', type: 'integer', value: result.total }
+        : { status: 'measure_gone' };
+    }
+    if (!measure) return { status: 'measure_gone' };
+    // Over every group, not only those a screen would list.
+    return { ...head, kind: 'number', type: measure.type, value: result.totals[wanted] ?? null };
   }
-  if (!grouped || !measure) return { status: 'hidden' };
-  const first = result.columns[0]!;
+  if (!grouped || !measure) return { status: 'measure_gone' };
   return {
     ...head,
     kind: tile.kind,
     type: measure.type,
     measure: measure.label,
-    points: result.rows
-      .filter((r) => r[measure.key] !== HIDDEN_WORDS)
-      .slice(0, CHART_POINTS)
-      .map((r) => ({
-        label: r[first.key] === null || r[first.key] === undefined ? '—' : String(r[first.key]),
-        value: String(r[measure.key] ?? 0),
-      })),
+    ...chartPoints(result, result.columns[0]!.key, measure.key, CHART_POINTS),
   };
 }

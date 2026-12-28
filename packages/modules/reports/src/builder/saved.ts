@@ -3,6 +3,7 @@ import { and, desc, eq, inArray, or, sql, type SQL } from '@solarhr/db/orm';
 import {
   AccessDeniedError,
   businessDate,
+  ConflictError,
   hasPermission,
   NotFoundError,
   ValidationError,
@@ -10,12 +11,13 @@ import {
 } from '@solarhr/core';
 import { z } from 'zod';
 import { AUDIT_SAVED } from '../constants';
-import { emptyQuery, queryDefSchema, type QueryDef } from '../pure/query';
+import { COUNT_KEY, emptyQuery, queryDefSchema, type QueryDef } from '../pure/query';
 import { findDataset, mayUse, visibleFields, type Dataset } from './datasets';
 import { roleIdsOf, staffHolding } from './people';
 import {
   openDataset,
   orgZone,
+  periodOf,
   planFor,
   runDataset,
   type BuiltResult,
@@ -45,7 +47,11 @@ export async function todayOf(s: ScopedSession, now: Date = new Date()): Promise
 
 export type SavedRow = typeof savedReports.$inferSelect;
 
-export const queryOf = (row: SavedRow): QueryDef => queryDefSchema.parse(row.query);
+export function queryOf(row: SavedRow): QueryDef {
+  const read = queryDefSchema.safeParse(row.query);
+  if (!read.success) throw new ValidationError('errors.reports.definition');
+  return read.data;
+}
 
 /** My own, and those shared with me or with a role I hold today. */
 async function mineOrShared(s: ScopedSession, now: Date): Promise<SQL> {
@@ -131,27 +137,60 @@ export async function listSaved(
 }
 
 /**
- * The definition as this person may hold it: every column they may not see taken out, filters on
- * one with its values. `blocked` when it filters or groups on such a column, so it cannot run.
+ * What of a definition this person cannot keep: every part that reads a column they may not see or
+ * that is gone, named. `blocked` when it cannot be run or saved as it stands: it filters or groups
+ * on such a column, or names one that no longer exists.
  */
+function lostFrom(s: ScopedSession, dataset: Dataset, query: QueryDef) {
+  const visible = new Set(visibleFields(s.actor, dataset).map((f) => f.key));
+  const exists = new Set(dataset.fields.map((f) => f.key));
+  const source = (key: string) => (key.startsWith('sum_') ? key.slice(4) : key);
+  const label = (key: string) =>
+    dataset.fields.find((f) => f.key === key)?.label ?? `${key} (no longer in these records)`;
+  const has = (key: string) => visible.has(key);
+  const sorts = (entry: { field: string }) => entry.field === COUNT_KEY || has(source(entry.field));
+
+  const removed = [
+    ...query.filters.filter((f) => !has(f.field)).map((f) => `Filter on ${label(f.field)}`),
+    ...query.groups.filter((g) => !has(g.field)).map((g) => `Grouping by ${label(g.field)}`),
+    ...query.columns.filter((c) => !has(c)).map((c) => `Column ${label(c)}`),
+    ...query.sums.filter((c) => !has(c)).map((c) => `Total of ${label(c)}`),
+    ...query.sort.filter((x) => !sorts(x)).map((x) => `Sorting by ${label(source(x.field))}`),
+  ];
+  const named = [
+    ...query.columns,
+    ...query.sums,
+    ...query.sort.filter((x) => x.field !== COUNT_KEY).map((x) => source(x.field)),
+  ];
+  const kept: QueryDef = {
+    columns: query.columns.filter(has),
+    filters: query.filters.filter((f) => has(f.field)),
+    groups: query.groups.filter((g) => has(g.field)),
+    sums: query.sums.filter(has),
+    sort: query.sort.filter(sorts),
+    ...(query.period ? { period: query.period } : {}),
+  };
+  const blocked =
+    query.filters.some((f) => !has(f.field)) ||
+    query.groups.some((g) => !has(g.field)) ||
+    named.some((key) => !exists.has(key));
+  return { kept, removed: [...new Set(removed)], blocked };
+}
+
+/** The definition as this person may hold it, and what was taken out of it for them. */
 function definitionFor(
   s: ScopedSession,
   dataset: Dataset,
   query: QueryDef,
-): { query: QueryDef; blocked: boolean } {
+): { query: QueryDef; blocked: boolean; removed: string[] } {
+  const lost = lostFrom(s, dataset, query);
+  if (lost.blocked) return { query: lost.kept, blocked: true, removed: lost.removed };
   try {
-    return { query: planFor(s, dataset, query).query, blocked: false };
+    return { query: planFor(s, dataset, query).query, blocked: false, removed: lost.removed };
   } catch (error) {
-    if (!(error instanceof AccessDeniedError) && !(error instanceof ValidationError)) throw error;
-    const seen = new Set(visibleFields(s.actor, dataset).map((f) => f.key));
-    return {
-      query: {
-        ...emptyQuery(),
-        columns: query.columns.filter((c) => seen.has(c)),
-        ...(query.period ? { period: query.period } : {}),
-      },
-      blocked: true,
-    };
+    // A condition that no longer fits its column.
+    if (!(error instanceof ValidationError)) throw error;
+    return { query: lost.kept, blocked: true, removed: lost.removed };
   }
 }
 
@@ -169,6 +208,8 @@ export interface SavedView {
   mine: boolean;
   query: QueryDef;
   blocked: boolean;
+  /** What saving or copying would leave out. Told to the owner only. */
+  removed: string[];
   /** Told to the owner only. */
   shares: Shares | null;
 }
@@ -198,12 +239,22 @@ export async function getSaved(
     datasetTitle: dataset.title,
     ownerName: owner?.name ?? '',
     mine,
-    ...definitionFor(s, dataset, queryOf(row)),
+    ...heldBy(s, dataset, row, mine),
     shares: shares && {
       roleIds: shares.flatMap((x) => (x.roleId ? [x.roleId] : [])),
       userIds: shares.flatMap((x) => (x.userId ? [x.userId] : [])),
     },
   };
+}
+
+/** A stored definition that cannot even be read is shown as blocked, so it can be removed. */
+function heldBy(s: ScopedSession, dataset: Dataset, row: SavedRow, mine: boolean) {
+  const read = queryDefSchema.safeParse(row.query);
+  const held = read.success
+    ? definitionFor(s, dataset, read.data)
+    : { query: emptyQuery(), blocked: true, removed: ['The whole definition'] };
+  // Which columns are hidden is not said to someone the report was shared with.
+  return mine ? held : { ...held, removed: [] };
 }
 
 export interface SaveInput {
@@ -217,6 +268,7 @@ export async function createSaved(s: ScopedSession, input: SaveInput): Promise<{
   const dataset = openDataset(s, input.datasetId);
   // Stored as the maker may run it: a column they cannot see never gets into it.
   const { query } = planFor(s, dataset, input.query);
+  periodOf(dataset, query, await todayOf(s));
   const [row] = await s.tx
     .insert(savedReports)
     .values({
@@ -255,11 +307,19 @@ async function ownReport(s: ScopedSession, id: string): Promise<SavedRow> {
 
 export async function updateSaved(
   s: ScopedSession,
-  input: { id: string; name: string; query: QueryDef },
+  input: { id: string; name: string; query: QueryDef; confirmRemoved?: string[] | undefined },
 ): Promise<void> {
   need(s, 'reports.saved.manage');
   const row = await ownReport(s, input.id);
-  const { query } = planFor(s, openDataset(s, row.datasetId), input.query);
+  const dataset = openDataset(s, row.datasetId);
+  // Saving over it would quietly widen it for everyone it is shared with, and for its schedules.
+  const stored = heldBy(s, dataset, row, true);
+  if (stored.blocked) throw new ConflictError('errors.reports.blocked');
+  const agreed = new Set(input.confirmRemoved ?? []);
+  if (stored.removed.some((part) => !agreed.has(part)))
+    throw new ConflictError('errors.reports.confirmRemoved');
+  const { query } = planFor(s, dataset, input.query);
+  periodOf(dataset, query, await todayOf(s));
   await s.tx
     .update(savedReports)
     .set({ name: nameSchema.parse(input.name), query })
@@ -291,8 +351,11 @@ export async function duplicateSaved(
 ): Promise<{ id: string }> {
   need(s, 'reports.saved.manage');
   const { row, dataset } = await visibleReport(s, input.id);
-  // Copying a report that filters on a hidden column would quietly answer a wider question.
+  // Copying a report that filters on a hidden column would quietly answer a wider question, and an
+  // owner is shown what would go before a copy leaves it out (the builder does that).
   const { query } = planFor(s, dataset, queryOf(row));
+  if (row.ownerId === userOf(s) && lostFrom(s, dataset, queryOf(row)).removed.length > 0)
+    throw new ConflictError('errors.reports.confirmRemoved');
   return createSaved(s, { name: input.name, datasetId: dataset.id, query });
 }
 

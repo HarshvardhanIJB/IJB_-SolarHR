@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  Banner,
   Button,
   ConfirmDialog,
   Dialog,
@@ -65,6 +66,8 @@ export function SavedReportPage({ id }: { id: string }) {
     onError: failed,
   });
   const view = saved.data;
+  // Copying leaves out what can no longer be read, so it goes through the builder, which lists it.
+  const lossy = view !== undefined && view.mine && (view.blocked || view.removed.length > 0);
 
   return (
     <Page>
@@ -78,15 +81,24 @@ export function SavedReportPage({ id }: { id: string }) {
           view ? (
             <>
               {run.data && <ExportButtons source={{ reportId: id }} />}
-              <Button
-                variant="secondary"
-                leading={<Copy />}
-                disabled={view.blocked}
-                onClick={() => setCopyName(t('copyOf', { name: view.name }))}
-                data-testid="saved-duplicate"
-              >
-                {t('duplicate')}
-              </Button>
+              {lossy ? (
+                <Button asChild variant="secondary">
+                  <Link href={`/staff/reports/builder?id=${id}&copy=1`} data-testid="saved-copy">
+                    <Copy aria-hidden="true" />
+                    {t('openCopy')}
+                  </Link>
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  leading={<Copy />}
+                  disabled={view.blocked}
+                  onClick={() => setCopyName(t('copyOf', { name: view.name }))}
+                  data-testid="saved-duplicate"
+                >
+                  {t('duplicate')}
+                </Button>
+              )}
               {view.mine && (
                 <>
                   <Button
@@ -104,12 +116,14 @@ export function SavedReportPage({ id }: { id: string }) {
                   >
                     {t('delete')}
                   </Button>
-                  <Button asChild variant="primary">
-                    <Link href={`/staff/reports/builder?id=${id}`} data-testid="saved-edit">
-                      <Pencil aria-hidden="true" />
-                      {t('edit')}
-                    </Link>
-                  </Button>
+                  {!view.blocked && (
+                    <Button asChild variant="primary">
+                      <Link href={`/staff/reports/builder?id=${id}`} data-testid="saved-edit">
+                        <Pencil aria-hidden="true" />
+                        {t('edit')}
+                      </Link>
+                    </Button>
+                  )}
                 </>
               )}
             </>
@@ -120,8 +134,9 @@ export function SavedReportPage({ id }: { id: string }) {
         {(saved.isLoading || run.isLoading) && <Skeleton className="h-64" rounded="card" />}
         {saved.isError && <LoadError query={saved} title={errorText(saved.error)} />}
         {run.isError && <LoadError query={run} title={errorText(run.error)} />}
+        {view?.blocked && <Banner tone="warning" title={t('blocked')} />}
         {run.data && <ResultTable data={run.data} label={run.data.name} shared={!run.data.mine} />}
-        {view && !view.blocked && <SchedulePanel reportId={id} />}
+        {view && <SchedulePanel reportId={id} canAdd={!view.blocked} />}
       </div>
 
       {view?.shares && (

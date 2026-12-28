@@ -32,6 +32,16 @@ export function shortWords(truncated: BuiltResult['truncated'], rows: number): s
   return null;
 }
 
+/** Everything a result leaves out, as one line for a file or a message; null when it is whole. */
+export function shortNotice(result: {
+  truncated: BuiltResult['truncated'];
+  rows: readonly unknown[];
+  notes: readonly string[];
+}): string | null {
+  const words = [shortWords(result.truncated, result.rows.length), ...result.notes];
+  return words.filter(Boolean).join(' ') || null;
+}
+
 export interface Sheet {
   title: string;
   columns: readonly OutColumn[];

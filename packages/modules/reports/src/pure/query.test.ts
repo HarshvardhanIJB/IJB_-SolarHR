@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  chartPoints,
   choicesOf,
   emptyQuery,
   HIDDEN,
   HIDDEN_WORDS,
+  isComplete,
+  isPeriodComplete,
   planQuery,
   QueryError,
   resolveRange,
@@ -155,5 +158,65 @@ describe('relative dates', () => {
       to: '2027-03-31',
     });
     expect(range('last_financial_year')).toEqual({ from: '2025-04-01', to: '2026-03-31' });
+  });
+});
+
+describe('what is missing is said', () => {
+  it('counts the rows a filter could not judge, and only those', () => {
+    const paid = run(where('pay', 'gte', '0'));
+    expect(paid.rows.map((r) => r.name)).toEqual(['Asha', 'Bala']);
+    // Chetan's pay is hidden. Dev's is empty: left out by the filter, as anyone's would be.
+    expect(paid.excluded).toBe(1);
+    // A row another filter rejects anyway is not "missing".
+    const def = query({
+      columns: ['name'],
+      filters: [
+        { field: 'pay', op: 'gte', values: ['0'] },
+        { field: 'department', op: 'in', values: ['Sales'] },
+      ],
+    });
+    expect(run(def).excluded).toBe(0);
+    expect(run(where('name', 'contains', 'a')).excluded).toBe(0);
+  });
+
+  it('totals every group, hidden said and nothing left empty rather than zero', () => {
+    const grouped = query({ groups: [{ field: 'name' }], sums: ['days', 'pay'] });
+    expect(run(grouped).totals).toEqual({ _count: 4, sum_days: 1.8, sum_pay: HIDDEN_WORDS });
+    const none = query({
+      groups: [{ field: 'name' }],
+      sums: ['pay'],
+      filters: [{ field: 'name', op: 'is', values: ['Dev'] }],
+    });
+    expect(run(none).totals).toEqual({ _count: 1, sum_pay: null });
+  });
+
+  it('counts the groups a chart does not draw', () => {
+    const made = run(query({ groups: [{ field: 'name' }], sums: ['pay'] }));
+    const chart = chartPoints({ rows: made.rows, total: 6 }, 'name', 'sum_pay', 1);
+    expect(chart).toEqual({
+      points: [{ label: 'Asha', value: '5000000' }],
+      // Bala past the limit, and two groups past the screen's cap.
+      omitted: 3,
+      hidden: 1,
+      empty: 1,
+    });
+  });
+});
+
+describe('a filter half filled in', () => {
+  it('is not complete', () => {
+    const filter = (op: QueryDef['filters'][number]['op'], ...values: string[]) => ({
+      field: 'days',
+      op,
+      values,
+    });
+    expect(isComplete(filter('in'))).toBe(false);
+    expect(isComplete(filter('between', '1', ''))).toBe(false);
+    expect(isComplete(filter('between', '1'))).toBe(false);
+    expect(isComplete(filter('eq', ''))).toBe(false);
+    expect(isComplete(filter('between', '1', '2'))).toBe(true);
+    expect(isComplete(filter('is_empty'))).toBe(true);
+    expect(isPeriodComplete({ from: '', to: '2026-12-01' })).toBe(false);
+    expect(isPeriodComplete({ preset: 'today' })).toBe(true);
   });
 });

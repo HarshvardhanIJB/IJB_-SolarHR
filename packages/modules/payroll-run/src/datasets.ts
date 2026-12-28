@@ -164,6 +164,8 @@ registerDataset({
       );
     const rows: DataRow[] = [];
     let truncated = false;
+    let uncalculated = 0;
+    let blocked = 0;
     for (const run of runs) {
       if (truncated) break;
       const mine = members.filter((m) => m.runId === run.id && m.state !== 'excluded');
@@ -176,7 +178,11 @@ registerDataset({
         (who.get(a.personId)?.name ?? '').localeCompare(who.get(b.personId)?.name ?? ''),
       );
       for (const member of mine) {
-        if (!member.resultEnc) continue;
+        // Not computed yet, added since the last compute, or blocked before a result was made.
+        if (!member.resultEnc) {
+          uncalculated += 1;
+          continue;
+        }
         if (rows.length >= limit) {
           truncated = true;
           break;
@@ -193,6 +199,7 @@ registerDataset({
           reversals: (extras?.time.reversals ?? []).map((l) => l.payPeriodFrom),
         };
         const person = who.get(member.personId);
+        if (result.status !== 'ok') blocked += 1;
         for (const line of result.lines) {
           const cause =
             line.section === 'arrears'
@@ -220,6 +227,12 @@ registerDataset({
         }
       }
     }
-    return { rows, truncated };
+    const people = (n: number) => `${n.toLocaleString('en-IN')} ${n === 1 ? 'person' : 'people'}`;
+    const notes: string[] = [];
+    if (uncalculated > 0)
+      notes.push(`Not listed: ${people(uncalculated)} in these runs with no calculated pay.`);
+    if (blocked > 0)
+      notes.push(`Listed but blocked, so not payable as they stand: ${people(blocked)}.`);
+    return { rows, truncated, notes };
   },
 });

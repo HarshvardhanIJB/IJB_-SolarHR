@@ -13,13 +13,21 @@ import {
   roleAssignments,
   rolePermissions,
   roles,
+  savedReports,
 } from '@solarhr/db';
-import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
+import {
+  approveRequest,
+  loadActor,
+  withScope,
+  type Actor,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import type { ObjectStore } from '@solarhr/core/storage';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import {
   addEmployeeLogin,
@@ -32,6 +40,7 @@ import {
 import { recordNoEarlierPay } from '@solarhr/module-opening-pay';
 import { seedOpeningPay } from '@solarhr/module-opening-pay/seed';
 import { addDebitAccount, lockAugust, startStory } from '@solarhr/module-payroll-outputs/testing';
+import { createRun } from '@solarhr/module-payroll-run';
 import {
   createBoard,
   createSaved,
@@ -44,12 +53,16 @@ import {
   listDeliveries,
   listSaved,
   listSchedules,
+  removeSaved,
   runDataset,
   runSaved,
   runScheduleSweep,
   shareBoard,
   shareSaved,
   tileData,
+  updateBoard,
+  updateSaved,
+  updateSchedule,
   type SaveInput,
 } from '@solarhr/module-reports';
 import { emptyQuery, HIDDEN_WORDS, type QueryDef } from '@solarhr/module-reports/pure';
@@ -403,6 +416,255 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
     });
   });
 
+  describe('nothing goes missing without a word', () => {
+    const storeWith = (change: Partial<ObjectStore>): ObjectStore =>
+      Object.assign(Object.create(objects.store) as ObjectStore, change);
+    const scheduleRow = async (id: string) =>
+      (await t.client.db.select().from(reportSchedules).where(eq(reportSchedules.id, id)))[0]!;
+
+    it('delivers a report whose name the notification guard refuses, without the name', async () => {
+      for (const name of ['Salary register 2026', 'Employee code list 2026']) {
+        const id = await shared({ ...EMPLOYEES, name });
+        const { id: scheduleId } = await weekly(lead, id);
+        expect(await sweep(scheduleId)).toMatchObject({ delivered: 1, failed: 0 });
+        expect((await deliveriesOf(scheduleId))[0]).toMatchObject({
+          status: 'ready',
+          reportName: name,
+        });
+      }
+      const titles = (await noticesOf(lead)).map((n) => n.title);
+      expect(titles.filter((x) => x === 'Your scheduled report is ready')).toHaveLength(2);
+    });
+
+    it('records a failed delivery and logs it, whatever went wrong, and does not spin', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'Store is down' });
+      const { id: scheduleId } = await weekly(lead, id);
+      const lines: string[] = [];
+      const result = await runScheduleSweep(t.client.db, {
+        now: LATER,
+        scheduleIds: [scheduleId],
+        log: (line) => lines.push(line),
+        deps: {
+          store: storeWith({
+            put: async () => {
+              throw new Error(`no room for ${fx.names.asha}`);
+            },
+          }),
+        },
+      });
+      expect(result).toMatchObject({ delivered: 0, failed: 1 });
+      expect((await deliveriesOf(scheduleId))[0]).toMatchObject({
+        status: 'failed',
+        errorCode: 'failed',
+        documentId: null,
+      });
+      expect((await scheduleRow(scheduleId)).nextRunAt > LATER).toBe(true);
+      expect(lines.join('\n')).toContain(scheduleId);
+      expect(lines.join('\n')).not.toContain(fx.names.asha);
+    });
+
+    it('keeps a time the owner chose while a run was going', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'Changed under way' });
+      const { id: scheduleId } = await weekly(lead, id);
+      await runScheduleSweep(t.client.db, {
+        now: LATER,
+        scheduleIds: [scheduleId],
+        deps: {
+          store: storeWith({
+            put: async (...args) => {
+              await as(lead, (s) =>
+                updateSchedule(
+                  s,
+                  { id: scheduleId, frequency: 'daily', at: '18:00', format: 'csv' },
+                  { now: LATER },
+                ),
+              );
+              await objects.store.put(...args);
+            },
+          }),
+        },
+      });
+      const row = await scheduleRow(scheduleId);
+      expect(row.nextRunAt).toEqual(ist('2026-12-22', '18:00'));
+      expect(row.claimedAt).toBeNull();
+    });
+
+    it('runs the latest slot after a stop and lists the ones missed', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'After a stop' });
+      const { id: scheduleId } = await weekly(lead, id);
+      await runScheduleSweep(t.client.db, {
+        now: ist('2027-01-05', '10:00'),
+        scheduleIds: [scheduleId],
+        deps: { store: objects.store },
+      });
+      const rows = await deliveriesOf(scheduleId);
+      expect(rows.map((r) => r.errorCode ?? r.status).sort()).toEqual([
+        'missed',
+        'missed',
+        'ready',
+      ]);
+    });
+
+    it('lists a schedule and its history after the report is gone', async () => {
+      const { id } = await as(lead, (s) => createSaved(s, { ...EMPLOYEES, name: 'Short lived' }));
+      const { id: scheduleId } = await weekly(lead, id);
+      await sweep(scheduleId);
+      await as(lead, (s) => removeSaved(s, id));
+      await runScheduleSweep(t.client.db, {
+        now: ist('2026-12-29', '10:00'),
+        scheduleIds: [scheduleId],
+        deps: { store: objects.store },
+      });
+      const mine = await as(lead, (s) => listSchedules(s));
+      expect(mine.find((x) => x.id === scheduleId)).toMatchObject({
+        status: 'paused',
+        pausedReason: 'reportGone',
+      });
+      const history = (await as(lead, (s) => listDeliveries(s, {}, { now: LATER }))).filter(
+        (x) => x.reportId === id,
+      );
+      expect(history.length).toBeGreaterThan(0);
+      expect(history.every((x) => !x.hasFile)).toBe(true);
+    });
+
+    it('logs and counts a file it cannot remove', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'Old file' });
+      const { id: scheduleId } = await weekly(lead, id);
+      await sweep(scheduleId);
+      await t.client.db
+        .update(reportDeliveries)
+        .set({ expiresAt: NOW })
+        .where(eq(reportDeliveries.scheduleId, scheduleId));
+      const lines: string[] = [];
+      const result = await runScheduleSweep(t.client.db, {
+        now: LATER,
+        scheduleIds: [scheduleId],
+        log: (line) => lines.push(line),
+        deps: {
+          store: storeWith({
+            delete: async () => {
+              throw new Error('refused');
+            },
+          }),
+        },
+      });
+      expect(result.removalFailed).toBeGreaterThan(0);
+      expect(lines.some((l) => l.includes('removing a file'))).toBe(true);
+    });
+
+    it('will not save over, or quietly narrow, a report whose column is now hidden', async () => {
+      const [made] = await t.client.db
+        .insert(roles)
+        .values({ orgId: t.orgId, key: 'sees_accounts', name: 'Sees accounts' })
+        .returning({ id: roles.id });
+      await t.client.db
+        .insert(rolePermissions)
+        .values({ orgId: t.orgId, roleId: made!.id, permission: 'people.bank.read' });
+      await t.client.db.insert(roleAssignments).values({
+        orgId: t.orgId,
+        userId: lead.userId!,
+        roleId: made!.id,
+        scopeType: 'all',
+        effectiveFrom: '2024-04-01',
+      });
+      const withBank = await loadActor(t.client.db, { orgId: t.orgId, userId: lead.userId! });
+      const save = (name: string, part: Partial<QueryDef>) =>
+        as(withBank, (s) =>
+          createSaved(s, {
+            name,
+            datasetId: 'people',
+            query: query({ columns: ['name'], ...part }),
+          }),
+        );
+      const filtered = await save('With accounts', {
+        filters: [{ field: 'bank', op: 'is_not_empty', values: [] }],
+      });
+      const shown = await save('Accounts column', { columns: ['name', 'bank'] });
+      await t.client.db.delete(roleAssignments).where(eq(roleAssignments.roleId, made!.id));
+
+      const view = await as(lead, (s) => getSaved(s, filtered.id));
+      expect(view).toMatchObject({ blocked: true, removed: ['Filter on Bank account'] });
+      await expect(
+        as(lead, (s) =>
+          updateSaved(s, { id: filtered.id, name: 'With accounts', query: view.query }),
+        ),
+      ).rejects.toMatchObject({ code: 'errors.reports.blocked' });
+      const [stored] = await t.client.db
+        .select()
+        .from(savedReports)
+        .where(eq(savedReports.id, filtered.id));
+      expect((stored!.query as unknown as QueryDef).filters).toHaveLength(1);
+
+      const narrower = await as(lead, (s) => getSaved(s, shown.id));
+      expect(narrower).toMatchObject({ blocked: false, removed: ['Column Bank account'] });
+      const change = { id: shown.id, name: 'Accounts column', query: narrower.query };
+      await expect(as(lead, (s) => updateSaved(s, change))).rejects.toMatchObject({
+        code: 'errors.reports.confirmRemoved',
+      });
+      await as(lead, (s) => updateSaved(s, { ...change, confirmRemoved: narrower.removed }));
+      expect((await as(lead, (s) => getSaved(s, shown.id))).removed).toEqual([]);
+    });
+
+    it('refuses dates the records cannot be read for, and pauses a report that no longer fits', async () => {
+      await expect(
+        as(hr, (s) =>
+          createSaved(s, {
+            name: 'A year of days',
+            datasetId: 'attendance_days',
+            query: query({ period: { from: '2026-01-01', to: '2026-12-01' } }),
+          }),
+        ),
+      ).rejects.toMatchObject({ code: 'errors.reports.period' });
+
+      const id = await shared({ ...EMPLOYEES, name: 'Column went' });
+      const { id: scheduleId } = await weekly(lead, id);
+      await t.client.db
+        .update(savedReports)
+        .set({ query: query({ columns: ['name', 'shoe_size'] }) })
+        .where(eq(savedReports.id, id));
+      await sweep(scheduleId);
+      expect(await scheduleRow(scheduleId)).toMatchObject({
+        status: 'paused',
+        pausedReason: 'columnGone',
+      });
+      expect((await deliveriesOf(scheduleId))[0]).toMatchObject({ errorCode: 'columnGone' });
+    });
+
+    it('says people who left are not in past attendance', async () => {
+      const result = await as(hr, (s) =>
+        runDataset(
+          s,
+          { datasetId: 'attendance_days', query: query({ period: { preset: 'last_month' } }) },
+          { now: NOW },
+        ),
+      );
+      expect(result.notes.join(' ')).toContain('have left');
+    });
+
+    it('shows no figure on a tile rather than a zero or a different one', async () => {
+      const leave: SaveInput = {
+        name: 'Leave by type',
+        datasetId: 'leave_requests',
+        query: query({ groups: [{ field: 'type' }], sums: ['days'] }),
+      };
+      const reportId = await shared(leave);
+      const { id: boardId } = await as(lead, (s) =>
+        createBoard(s, {
+          name: 'Days',
+          tiles: [{ key: 'a', reportId, kind: 'number', title: 'Days', measure: 'sum_days' }],
+        }),
+      );
+      const tile = () => as(lead, (s) => tileData(s, { boardId, key: 'a' }, { now: NOW }));
+      // The team has asked for no leave: nothing to total is empty, not nought.
+      await expect(tile()).resolves.toMatchObject({ status: 'ok', value: null });
+      await as(hr, (s) =>
+        updateSaved(s, { id: reportId, name: leave.name, query: query({ columns: ['name'] }) }),
+      );
+      await expect(tile()).resolves.toEqual({ status: 'measure_gone' });
+      await as(lead, (s) => updateBoard(s, { id: boardId, name: 'Days', tiles: [] }));
+    });
+  });
+
   describe('pay figures', () => {
     let runsOnly: Actor;
 
@@ -423,6 +685,14 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       );
       await addDebitAccount(story);
       await lockAugust(story);
+      // September is made and not computed: its people have no figures yet.
+      await as(story.preparer, (s) =>
+        createRun(s, {
+          payGroupId: story.team.payGroupId,
+          kind: 'regular',
+          month: '2026-09',
+        }),
+      );
       pinClocks(() => NOW);
 
       // Someone who may open pay runs and reports, and may not see amounts.
@@ -499,7 +769,8 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       const file = await as(payroll, (s) => exportBuilt(s, { reportId: id }, 'xlsx', { now: NOW }));
       const book = new ExcelJS.Workbook();
       await book.xlsx.load(Buffer.from(file.base64, 'base64') as never);
-      expect(book.worksheets[0]!.rowCount).toBe(look.total + 1);
+      // The heading, the rows, and a first line when something is left out.
+      expect(book.worksheets[0]!.rowCount).toBe(look.total + (look.notes.length > 0 ? 2 : 1));
       expect(await reveals(id)).toHaveLength(2);
       const { id: scheduleId } = await weekly(payroll, id);
       expect(await sweep(scheduleId)).toMatchObject({ delivered: 1 });
@@ -514,6 +785,18 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
           rows: look.total,
         });
       }
+      // A run not yet computed is said to be missing, not left out of the totals in silence.
+      const september = await as(payroll, (s) =>
+        runDataset(s, {
+          datasetId: 'pay_lines',
+          query: query({
+            columns: ['name', 'amount'],
+            period: { from: '2026-09-01', to: '2026-09-30' },
+          }),
+        }),
+      );
+      expect(september.notes.join(' ')).toContain('no calculated pay');
+
       // The pay dataset is not offered to someone without pay access.
       expect((await as(runsOnly, async (s) => listDatasets(s))).map((d) => d.id)).not.toContain(
         'pay_lines',

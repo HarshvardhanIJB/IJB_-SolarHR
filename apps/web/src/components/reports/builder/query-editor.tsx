@@ -2,6 +2,7 @@
 
 import {
   COUNT_KEY,
+  isComplete,
   isSummable,
   OPERATORS,
   RELATIVE_RANGES,
@@ -37,15 +38,12 @@ const emptyValues = (op: Operator): string[] => {
   return [''];
 };
 
-/** A filter still being filled in is left out of the run rather than refused. */
+/**
+ * For a preview only: a filter still being filled in is left out of the run, and the screen says
+ * so. A save never leaves one out: it waits until each is finished or removed.
+ */
 export function readyQuery(query: QueryDef): QueryDef {
-  return {
-    ...query,
-    filters: query.filters.filter((f) => {
-      if (f.op === 'is_empty' || f.op === 'is_not_empty') return true;
-      return f.values.length > 0 && f.values.every((v) => v !== '');
-    }),
-  };
+  return { ...query, filters: query.filters.filter(isComplete) };
 }
 
 /** A new report of a dataset: its usual columns, nothing filtered. */
@@ -303,6 +301,14 @@ export function QueryEditor({
                   icon={<X />}
                   onClick={() => set({ filters: query.filters.filter((_, i) => i !== index) })}
                 />
+                {!isComplete(filter) && (
+                  <p
+                    className="basis-full text-callout text-negative"
+                    data-testid={`filter-${index}-unfinished`}
+                  >
+                    {t('unfinished')}
+                  </p>
+                )}
               </div>
             );
           })}

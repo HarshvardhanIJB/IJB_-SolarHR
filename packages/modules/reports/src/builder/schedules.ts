@@ -17,10 +17,12 @@ import {
   loadActor,
   NotFoundError,
   notify,
+  SensitiveContentError,
   systemActor,
   ValidationError,
   withScope,
   type Actor,
+  type NotificationEvent,
   type ScopedSession,
 } from '@solarhr/core';
 import {
@@ -40,20 +42,20 @@ import {
 } from '../constants';
 import { delegated, rightsOf } from '../file-access';
 import { fieldsUsed } from '../pure/query';
-import { FREQUENCIES, nextRun, type Recurrence } from '../pure/schedule';
+import { dueSlots, FREQUENCIES, nextRun, type Recurrence } from '../pure/schedule';
 import { reportNotDelivered, reportOwnerGone, reportReady } from './events';
 import {
   BUILT_FORMATS,
   builtBytes,
   builtFileName,
   MEDIA_TYPES,
-  shortWords,
+  shortNotice,
   type BuiltFormat,
   type Sheet,
 } from './files';
 import { staffHolding } from './people';
-import { FILE_ROWS, orgZone, planFor, ReportTimeoutError, runDataset } from './run';
-import { need, queryOf, userOf, visibleReport } from './saved';
+import { FILE_ROWS, orgZone, periodOf, planFor, ReportTimeoutError, runDataset } from './run';
+import { need, queryOf, todayOf, userOf, visibleReport } from './saved';
 
 /*
  * Scheduled reports (WP-61a). A schedule belongs to the person who made it, and only they are sent
@@ -74,9 +76,19 @@ export const scheduleSchema = z
   .refine((v) => v.frequency !== 'monthly' || v.monthDay !== undefined);
 export type ScheduleInput = z.infer<typeof scheduleSchema>;
 
-export const PAUSE_REASONS = ['noAccess', 'reportGone', 'hiddenColumn', 'ownerGone'] as const;
+/** Why a schedule stops itself: it cannot work again until somebody changes something. */
+export const PAUSE_REASONS = [
+  'noAccess',
+  'reportGone',
+  'hiddenColumn',
+  'ownerGone',
+  'columnGone',
+  'period',
+  'tooMany',
+  'definition',
+] as const;
 export type PauseReason = (typeof PAUSE_REASONS)[number];
-export type DeliveryError = PauseReason | 'timeout' | 'failed';
+export type DeliveryError = PauseReason | 'timeout' | 'failed' | 'missed';
 
 type ScheduleRow = typeof reportSchedules.$inferSelect;
 
@@ -158,7 +170,7 @@ export async function listSchedules(
 /** The report must run for its owner today, or there is nothing to schedule. */
 async function runnable(s: ScopedSession, reportId: string): Promise<void> {
   const { row, dataset } = await visibleReport(s, reportId);
-  planFor(s, dataset, queryOf(row));
+  periodOf(dataset, planFor(s, dataset, queryOf(row)).query, await todayOf(s));
 }
 
 export async function createSchedule(
@@ -288,8 +300,9 @@ export async function listDeliveries(
   mayHave(s);
   const now = options.now ?? new Date();
   const rows = await s.tx
-    .select()
+    .select({ row: reportDeliveries, live: savedReports.id })
     .from(reportDeliveries)
+    .leftJoin(savedReports, eq(savedReports.id, reportDeliveries.reportId))
     .where(
       and(
         eq(reportDeliveries.orgId, s.actor.orgId),
@@ -299,7 +312,7 @@ export async function listDeliveries(
     )
     .orderBy(desc(reportDeliveries.ranAt))
     .limit(30);
-  return rows.map((r) => {
+  return rows.map(({ row: r, live }) => {
     const expired = r.expiresAt !== null && r.expiresAt <= now;
     return {
       id: r.id,
@@ -311,7 +324,7 @@ export async function listDeliveries(
       truncated: r.truncated,
       errorCode: r.errorCode as DeliveryError | null,
       ranAt: r.ranAt.toISOString(),
-      hasFile: !expired && r.documentId !== null && r.status !== 'expired',
+      hasFile: !expired && live !== null && r.documentId !== null && r.status !== 'expired',
     };
   });
 }
@@ -365,12 +378,34 @@ export interface ScheduleSweepOptions {
   scheduleIds?: readonly string[];
   rowLimit?: number;
   timeoutMs?: number;
+  /** Where a failure is written: ids and the error's name or code, never anything from a report. */
+  log?: (line: string) => void;
 }
 
 export interface ScheduleSweepResult {
   delivered: number;
   failed: number;
   expired: number;
+  /** Files past their days that could not be removed; tried again next pass. */
+  removalFailed: number;
+}
+
+/** The code or the name of an error: a message can carry values from a report. */
+function errorLabel(error: unknown): string {
+  const e = error as { code?: unknown; name?: unknown; cause?: { code?: unknown } } | undefined;
+  return String(e?.cause?.code ?? e?.code ?? e?.name ?? 'unknown');
+}
+
+function logFailure(
+  options: ScheduleSweepOptions,
+  what: string,
+  ids: Record<string, string>,
+  error: unknown,
+): void {
+  const where = Object.entries(ids)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(' ');
+  (options.log ?? console.warn)(`[reports] ${what} failed ${where} error=${errorLabel(error)}`);
 }
 
 const STALE_CLAIM_MS = 15 * 60_000;
@@ -383,7 +418,11 @@ const OWN_FILES = [
 ] as const;
 
 /** Removes every delivered file no live delivery points at: expired, or left by a stopped worker. */
-async function removeLeftFiles(db: Database, deps: DocumentDeps): Promise<void> {
+async function removeLeftFiles(
+  db: Database,
+  options: ScheduleSweepOptions,
+  result: ScheduleSweepResult,
+): Promise<void> {
   const left = await db
     .select({ documentId: documents.id, orgId: documents.orgId, createdAt: documents.createdAt })
     .from(documents)
@@ -402,6 +441,8 @@ async function removeLeftFiles(db: Database, deps: DocumentDeps): Promise<void> 
         ),
       ),
     )
+    // Oldest first: the longest overdue are not passed over.
+    .orderBy(asc(documents.createdAt))
     .limit(200);
   for (const file of left) {
     try {
@@ -409,7 +450,7 @@ async function removeLeftFiles(db: Database, deps: DocumentDeps): Promise<void> 
         await removeGeneratedDocument(
           delegated(s, OWN_FILES),
           { documentId: file.documentId, reason: 'Report file no longer kept' },
-          deps,
+          options.deps ?? {},
         );
         await s.audit({
           action: 'reports.delivery.removed',
@@ -418,8 +459,10 @@ async function removeLeftFiles(db: Database, deps: DocumentDeps): Promise<void> 
           metadata: {},
         });
       });
-    } catch {
+    } catch (error) {
       // Tried again next pass; one file must not hold up everybody's.
+      result.removalFailed += 1;
+      logFailure(options, 'removing a file', { org: file.orgId, document: file.documentId }, error);
     }
   }
 }
@@ -439,49 +482,119 @@ interface Due {
   timezone: string;
 }
 
-const REASON_WORDS: Record<Exclude<DeliveryError, 'ownerGone'>, string> = {
+const REASON_WORDS: Record<Exclude<DeliveryError, 'ownerGone' | 'missed'>, string> = {
   noAccess: 'You may no longer read what it lists. The schedule is paused.',
   reportGone: 'The report was removed or is no longer shared with you. The schedule is paused.',
   hiddenColumn: 'It filters or groups on a column you may no longer see. The schedule is paused.',
+  columnGone: 'It uses a column that no longer exists. The schedule is paused.',
+  period: 'Its range of dates is not one these records can be read for. The schedule is paused.',
+  tooMany: 'There are more records than can be listed for one day. The schedule is paused.',
+  definition: 'The report can no longer be read as it was saved. The schedule is paused.',
   timeout: 'It took too long and was stopped, so there are no rows. It will run again next time.',
   failed: 'Something went wrong while making it. It will run again next time.',
 };
 
+/** What a message says instead of a name the notification guard will not carry. */
+const NEUTRAL_REPORT = 'Your scheduled report';
+
+/**
+ * Sends one message in a transaction of its own, so that one that cannot be sent never undoes the
+ * record of the run. A report's name is free text, and the guard refuses some ("Salary register
+ * 2026" reads as a figure): the message then goes without the name, which the screen still shows.
+ */
+async function tell(
+  db: Database,
+  due: Due,
+  message: {
+    event: NotificationEvent;
+    recipients: string[];
+    vars: { reportName: string; [name: string]: string };
+    path: string;
+  },
+  options: ScheduleSweepOptions,
+): Promise<void> {
+  const { row } = due;
+  try {
+    await withScope(db, systemActor(row.orgId), async (s) => {
+      const send = (vars: Record<string, string>) =>
+        notify(s, {
+          event: message.event,
+          recipients: message.recipients,
+          vars,
+          link: { path: message.path },
+        });
+      try {
+        await send(message.vars);
+      } catch (error) {
+        // Refused before anything is written, so the transaction is still good.
+        if (!(error instanceof SensitiveContentError)) throw error;
+        await send({
+          ...message.vars,
+          reportName: NEUTRAL_REPORT,
+          ...('ownerName' in message.vars ? { ownerName: 'The owner' } : {}),
+        });
+      }
+    });
+  } catch (error) {
+    logFailure(options, 'telling about a run', { schedule: row.id, org: row.orgId }, error);
+  }
+}
+
 const stillMine = (id: string, claimedAt: Date) =>
   and(eq(reportSchedules.id, id), eq(reportSchedules.claimedAt, claimedAt));
 
-/** Which of the refusals that pause a schedule an error is, if any. */
+/** Which of the refusals that pause a schedule an error from making the file is, if any. */
 function pauseFor(error: unknown): Exclude<PauseReason, 'ownerGone'> | null {
   if (error instanceof NotFoundError) return 'reportGone';
   if (error instanceof AccessDeniedError) {
     return error.code === 'errors.reports.hiddenColumn' ? 'hiddenColumn' : 'noAccess';
   }
-  // A column that no longer exists in the dataset: it will not run until it is changed.
-  if (error instanceof ValidationError && error.code === 'errors.reports.unknownColumn')
-    return 'reportGone';
-  return null;
+  if (!(error instanceof ValidationError)) return null;
+  // Each of these is the same next time, until the report is changed.
+  const causes: Record<string, Exclude<PauseReason, 'ownerGone'>> = {
+    'errors.reports.unknownColumn': 'columnGone',
+    'errors.reports.period': 'period',
+    'errors.reports.tooMany': 'tooMany',
+    'errors.reports.filter': 'definition',
+    'errors.reports.definition': 'definition',
+  };
+  return causes[error.code] ?? null;
 }
 
-/** The next time and the release of the claim, or a pause. */
-const after = (due: Due, now: Date, pause: PauseReason | null) => ({
-  lastRunAt: now,
-  claimedAt: null,
-  ...(pause
-    ? { status: 'paused' as const, pausedReason: pause }
-    : { nextRunAt: nextRun(ruleOf(due.row), due.timezone, now) }),
-});
-
-/** The owner is gone: nothing is made, the schedule pauses and an administrator is told. */
-async function orphaned(db: Database, due: Due, name: string, now: Date, today: string) {
+/**
+ * Releases the claim and moves the schedule on, or pauses it. False when the claim is no longer
+ * ours. A schedule its owner changed while the run was going keeps the time they chose.
+ */
+async function release(
+  s: ScopedSession,
+  due: Due,
+  now: Date,
+  pause: PauseReason | null,
+): Promise<boolean> {
   const { row } = due;
-  await withScope(db, systemActor(row.orgId), async (s) => {
-    const released = await s.tx
-      .update(reportSchedules)
-      .set(after(due, now, 'ownerGone'))
-      .where(stillMine(row.id, now))
-      .returning({ id: reportSchedules.id });
-    if (released.length === 0) return;
-    await s.tx.insert(reportDeliveries).values({
+  const released = await s.tx
+    .update(reportSchedules)
+    .set({ lastRunAt: now, claimedAt: null })
+    .where(stillMine(row.id, now))
+    .returning({ id: reportSchedules.id });
+  if (released.length === 0) return false;
+  await s.tx
+    .update(reportSchedules)
+    .set(
+      pause
+        ? { status: 'paused', pausedReason: pause }
+        : { nextRunAt: nextRun(ruleOf(row), due.timezone, now) },
+    )
+    .where(and(eq(reportSchedules.id, row.id), eq(reportSchedules.nextRunAt, row.nextRunAt)));
+  return true;
+}
+
+/** The owner's list shows the slots that passed while nothing ran. */
+async function recordMissed(s: ScopedSession, due: Due, name: string, missed: Date[]) {
+  const { row } = due;
+  if (missed.length === 0) return;
+  await s.tx.insert(reportDeliveries).values(
+    missed.map((slot) => ({
       orgId: row.orgId,
       ownerId: row.ownerId,
       scheduleId: row.id,
@@ -489,27 +602,72 @@ async function orphaned(db: Database, due: Due, name: string, now: Date, today: 
       reportName: name,
       status: 'failed',
       format: row.format,
-      errorCode: 'ownerGone',
-      ranAt: now,
-    });
+      errorCode: 'missed',
+      ranAt: slot,
+    })),
+  );
+}
+
+/** A run with no file: recorded for the owner to see, and paused when it cannot work again. */
+async function recordFailure(
+  s: ScopedSession,
+  due: Due,
+  name: string,
+  code: DeliveryError,
+  now: Date,
+) {
+  const { row } = due;
+  await s.tx.insert(reportDeliveries).values({
+    orgId: row.orgId,
+    ownerId: row.ownerId,
+    scheduleId: row.id,
+    reportId: row.reportId ?? row.id,
+    reportName: name,
+    status: 'failed',
+    format: row.format,
+    errorCode: code,
+    ranAt: now,
+  });
+  await s.audit({
+    action: 'reports.delivery.refused',
+    entityType: AUDIT_DELIVERY,
+    entityId: row.id,
+    metadata: { reportId: row.reportId, ownerId: row.ownerId, reason: code },
+  });
+}
+
+/** The owner is gone: nothing is made, the schedule pauses and an administrator is told. */
+async function orphaned(
+  db: Database,
+  due: Due,
+  name: string,
+  now: Date,
+  today: string,
+  options: ScheduleSweepOptions,
+) {
+  const { row } = due;
+  const found = await withScope(db, systemActor(row.orgId), async (s) => {
+    if (!(await release(s, due, now, 'ownerGone'))) return null;
+    await recordFailure(s, due, name, 'ownerGone', now);
     const [owner] = await s.tx
       .select({ name: users.name })
       .from(users)
       .where(eq(users.id, row.ownerId));
     const admins = await staffHolding(s.tx, row.orgId, 'core.user.manage', today);
-    await notify(s, {
-      event: reportOwnerGone,
-      recipients: [...new Set(admins.map((a) => a.id))],
-      vars: { reportName: name, ownerName: owner?.name ?? 'The owner' },
-      link: { path: '/staff/reports' },
-    });
-    await s.audit({
-      action: 'reports.delivery.refused',
-      entityType: AUDIT_DELIVERY,
-      entityId: row.id,
-      metadata: { reportId: row.reportId, ownerId: row.ownerId, reason: 'ownerGone' },
-    });
+    return { owner: owner?.name ?? 'The owner', admins: [...new Set(admins.map((a) => a.id))] };
   });
+  if (!found) return;
+  await tell(
+    db,
+    due,
+    {
+      event: reportOwnerGone,
+      recipients: found.admins,
+      vars: { reportName: name, ownerName: found.owner },
+      path: '/staff/reports',
+    },
+    options,
+  );
 }
 
 interface Made {
@@ -532,6 +690,7 @@ async function make(
   name: string,
   options: ScheduleSweepOptions,
   now: Date,
+  slot: Date,
 ): Promise<Made> {
   const { row } = due;
   return withScope(db, actor, async (s) => {
@@ -542,7 +701,8 @@ async function make(
       s,
       { datasetId: dataset.id, query: queryOf(saved) },
       {
-        now,
+        // The dates are the slot's own: a run made late reports the month it was due for.
+        now: slot,
         reportId: saved.id,
         rowLimit: options.rowLimit ?? FILE_ROWS,
         ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
@@ -552,14 +712,14 @@ async function make(
       title: name,
       columns: result.columns,
       rows: result.rows,
-      notice: shortWords(result.truncated, result.rows.length),
+      notice: shortNotice(result),
     };
     return {
       sheet,
       bytes: await builtBytes(s, row.format as BuiltFormat, sheet),
       today: result.today,
       rows: result.rows.length,
-      truncated: result.truncated !== null,
+      truncated: result.truncated !== null || result.notes.length > 0,
       rights: await rightsOf(s, dataset),
       columns: [...fieldsUsed(result.query)],
       dataset: dataset.id,
@@ -567,7 +727,7 @@ async function make(
   });
 }
 
-/** Stores the file, records the delivery and tells the owner, all as the owner. */
+/** Stores the file, records the delivery and tells the owner. False when another pass has it. */
 async function deliver(
   db: Database,
   actor: Actor,
@@ -575,9 +735,10 @@ async function deliver(
   name: string,
   made: Made,
   errorCode: 'timeout' | null,
-  deps: DocumentDeps,
+  missed: Date[],
   now: Date,
-): Promise<void> {
+  options: ScheduleSweepOptions,
+): Promise<boolean> {
   const { row } = due;
   const format = row.format as BuiltFormat;
   const documentId = await withScope(db, actor, async (s) => {
@@ -593,123 +754,111 @@ async function deliver(
         bytes: made.bytes,
         source: 'generated',
       },
-      deps,
+      options.deps ?? {},
     );
     return stored.document.id;
   });
-  try {
-    await withScope(db, actor, async (s) => {
-      const released = await s.tx
-        .update(reportSchedules)
-        .set(after(due, now, null))
-        .where(stillMine(row.id, now))
-        .returning({ id: reportSchedules.id });
-      if (released.length === 0) throw new ConflictError('errors.reports.superseded');
-      const [delivery] = await s.tx
-        .insert(reportDeliveries)
-        .values({
-          orgId: row.orgId,
-          ownerId: row.ownerId,
-          scheduleId: row.id,
-          reportId: row.reportId!,
-          reportName: name,
-          status: errorCode ? 'failed' : 'ready',
-          format,
-          rowCount: made.rows,
-          truncated: made.truncated,
-          errorCode,
-          rights: made.rights,
-          documentId,
-          ranAt: now,
-          expiresAt: new Date(now.getTime() + DELIVERY_KEEP_DAYS * 86_400_000),
-        })
-        .returning({ id: reportDeliveries.id });
-      const count = made.rows.toLocaleString('en-IN');
-      await notify(s, {
-        event: errorCode ? reportNotDelivered : reportReady,
-        recipients: [row.ownerId],
-        vars: errorCode
-          ? { reportName: name, reason: REASON_WORDS.timeout }
-          : {
-              reportName: name,
-              detail: [
-                made.truncated
-                  ? `Not the whole report: the file says what is missing and holds ${count} rows.`
-                  : `${count} ${made.rows === 1 ? 'row' : 'rows'}.`,
-                `It can be downloaded for ${DELIVERY_KEEP_DAYS} days.`,
-              ].join(' '),
-            },
-        link: { path: `/staff/reports/saved/${row.reportId}` },
-      });
-      await s.audit({
-        action: 'reports.delivery',
-        entityType: AUDIT_DELIVERY,
-        entityId: delivery!.id,
-        metadata: {
-          reportId: row.reportId,
-          scheduleId: row.id,
-          ownerId: row.ownerId,
-          dataset: made.dataset,
-          format,
-          columns: made.columns,
-          rows: made.rows,
-          truncated: made.truncated,
-          timedOut: errorCode === 'timeout',
-        },
-      });
+  // A file nothing comes to point at is removed by a later pass.
+  const recorded = await withScope(db, actor, async (s) => {
+    if (!(await release(s, due, now, null))) return false;
+    await recordMissed(s, due, name, missed);
+    const [delivery] = await s.tx
+      .insert(reportDeliveries)
+      .values({
+        orgId: row.orgId,
+        ownerId: row.ownerId,
+        scheduleId: row.id,
+        reportId: row.reportId!,
+        reportName: name,
+        status: errorCode ? 'failed' : 'ready',
+        format,
+        rowCount: made.rows,
+        truncated: made.truncated,
+        errorCode,
+        rights: made.rights,
+        documentId,
+        ranAt: now,
+        expiresAt: new Date(now.getTime() + DELIVERY_KEEP_DAYS * 86_400_000),
+      })
+      .returning({ id: reportDeliveries.id });
+    await s.audit({
+      action: 'reports.delivery',
+      entityType: AUDIT_DELIVERY,
+      entityId: delivery!.id,
+      metadata: {
+        reportId: row.reportId,
+        scheduleId: row.id,
+        ownerId: row.ownerId,
+        dataset: made.dataset,
+        format,
+        columns: made.columns,
+        rows: made.rows,
+        truncated: made.truncated,
+        timedOut: errorCode === 'timeout',
+      },
     });
-  } catch (error) {
-    // Nothing points at the file: a later pass removes it.
-    if (error instanceof ConflictError) return;
-    throw error;
-  }
+    return true;
+  });
+  if (!recorded) return false;
+  const count = made.rows.toLocaleString('en-IN');
+  await tell(
+    db,
+    due,
+    {
+      event: errorCode ? reportNotDelivered : reportReady,
+      recipients: [row.ownerId],
+      vars: errorCode
+        ? { reportName: name, reason: REASON_WORDS.timeout }
+        : {
+            reportName: name,
+            detail: [
+              made.truncated
+                ? `Not the whole report: the file says what is missing and holds ${count} rows.`
+                : `${count} ${made.rows === 1 ? 'row' : 'rows'}.`,
+              `It can be downloaded for ${DELIVERY_KEEP_DAYS} days.`,
+            ].join(' '),
+          },
+      path: `/staff/reports/saved/${row.reportId}`,
+    },
+    options,
+  );
+  return true;
 }
 
-/** A run that produced no file: recorded, the owner told, and paused when it cannot work again. */
+/** Records a run that produced no file, then tells the owner why. */
 async function refuse(
   db: Database,
-  actor: Actor,
   due: Due,
   name: string,
-  code: Exclude<DeliveryError, 'ownerGone'>,
+  code: keyof typeof REASON_WORDS,
   pause: PauseReason | null,
+  missed: Date[],
   now: Date,
+  options: ScheduleSweepOptions,
 ): Promise<void> {
   const { row } = due;
   // The system writes this one: the owner may have lost the very rights a session would ask for.
-  await withScope(db, systemActor(row.orgId), async (s) => {
-    const released = await s.tx
-      .update(reportSchedules)
-      .set(after(due, now, pause))
-      .where(stillMine(row.id, now))
-      .returning({ id: reportSchedules.id });
-    if (released.length === 0) return;
-    await s.tx.insert(reportDeliveries).values({
-      orgId: row.orgId,
-      ownerId: row.ownerId,
-      scheduleId: row.id,
-      reportId: row.reportId ?? row.id,
-      reportName: name,
-      status: 'failed',
-      format: row.format,
-      errorCode: code,
-      ranAt: now,
-    });
-    await notify(s, {
-      event: reportNotDelivered,
-      recipients: [actor.userId!],
-      vars: { reportName: name, reason: REASON_WORDS[code] },
-      link: { path: '/staff/reports' },
-    });
-    await s.audit({
-      action: 'reports.delivery.refused',
-      entityType: AUDIT_DELIVERY,
-      entityId: row.id,
-      metadata: { reportId: row.reportId, ownerId: row.ownerId, reason: code },
-    });
+  const recorded = await withScope(db, systemActor(row.orgId), async (s) => {
+    if (!(await release(s, due, now, pause))) return false;
+    await recordMissed(s, due, name, missed);
+    await recordFailure(s, due, name, code, now);
+    return true;
   });
+  if (!recorded) return;
+  await tell(
+    db,
+    due,
+    {
+      event: reportNotDelivered,
+      recipients: [row.ownerId],
+      vars: { reportName: name, reason: REASON_WORDS[code] },
+      path: '/staff/reports',
+    },
+    options,
+  );
 }
 
+/** One due schedule. Whatever goes wrong, its owner finds a record of it. */
 async function runOne(
   db: Database,
   due: Due,
@@ -717,55 +866,65 @@ async function runOne(
   now: Date,
 ): Promise<boolean> {
   const { row, timezone } = due;
-  const today = businessDate(timezone, now);
-  const [saved] = row.reportId
-    ? await db
-        .select({ name: savedReports.name })
-        .from(savedReports)
-        .where(and(eq(savedReports.orgId, row.orgId), eq(savedReports.id, row.reportId)))
-    : [];
-  const name = saved?.name ?? 'A removed report';
-  const actor = await loadActor(db, { orgId: row.orgId, userId: row.ownerId, on: today });
-  if (!actor.active || (await hasLeft(db, row.orgId, row.ownerId, today))) {
-    await orphaned(db, due, name, now, today);
-    return false;
-  }
-  let made: Made;
-  let errorCode: 'timeout' | null = null;
+  const ids = { schedule: row.id, org: row.orgId };
+  let name = 'A removed report';
+  let missed: Date[] = [];
   try {
-    made = await make(db, actor, due, name, options, now);
-  } catch (error) {
-    if (!(error instanceof ReportTimeoutError)) {
-      const pause = pauseFor(error);
-      await refuse(db, actor, due, name, pause ?? 'failed', pause, now);
+    const today = businessDate(timezone, now);
+    const [saved] = row.reportId
+      ? await db
+          .select({ name: savedReports.name })
+          .from(savedReports)
+          .where(and(eq(savedReports.orgId, row.orgId), eq(savedReports.id, row.reportId)))
+      : [];
+    name = saved?.name ?? name;
+    const actor = await loadActor(db, { orgId: row.orgId, userId: row.ownerId, on: today });
+    if (!actor.active || (await hasLeft(db, row.orgId, row.ownerId, today))) {
+      await orphaned(db, due, name, now, today, options);
       return false;
     }
-    // Never a short file that looks whole: one line that says there is nothing in it.
-    errorCode = 'timeout';
-    const sheet: Sheet = {
-      title: name,
-      columns: [{ key: 'note', label: 'Note', type: 'text' }],
-      rows: [],
-      notice: TIMED_OUT,
-    };
-    made = {
-      sheet,
-      bytes: await withScope(db, actor, (s) => builtBytes(s, row.format as BuiltFormat, sheet)),
-      today,
-      rows: 0,
-      truncated: true,
-      rights: null,
-      columns: [],
-      dataset: null,
-    };
-  }
-  try {
-    await deliver(db, actor, due, name, made, errorCode, options.deps ?? {}, now);
-  } catch {
-    await refuse(db, actor, due, name, 'failed', null, now);
+    // After a stop, the latest slot is run and the earlier ones are recorded as missed.
+    const slots = dueSlots(ruleOf(row), timezone, row.nextRunAt, now);
+    const slot = slots.at(-1)!;
+    missed = slots.slice(0, -1);
+    let made: Made;
+    let errorCode: 'timeout' | null = null;
+    try {
+      made = await make(db, actor, due, name, options, now, slot);
+    } catch (error) {
+      if (!(error instanceof ReportTimeoutError)) {
+        logFailure(options, 'making a report', ids, error);
+        const pause = pauseFor(error);
+        await refuse(db, due, name, pause ?? 'failed', pause, missed, now, options);
+        return false;
+      }
+      logFailure(options, 'making a report in time', ids, error);
+      // Never a short file that looks whole: one line that says there is nothing in it.
+      errorCode = 'timeout';
+      const sheet: Sheet = {
+        title: name,
+        columns: [{ key: 'note', label: 'Note', type: 'text' }],
+        rows: [],
+        notice: TIMED_OUT,
+      };
+      made = {
+        sheet,
+        bytes: await withScope(db, actor, (s) => builtBytes(s, row.format as BuiltFormat, sheet)),
+        today: businessDate(timezone, slot),
+        rows: 0,
+        truncated: true,
+        rights: null,
+        columns: [],
+        dataset: null,
+      };
+    }
+    const delivered = await deliver(db, actor, due, name, made, errorCode, missed, now, options);
+    return delivered && errorCode === null;
+  } catch (error) {
+    logFailure(options, 'a scheduled run', ids, error);
+    await refuse(db, due, name, 'failed', null, missed, now, options);
     return false;
   }
-  return errorCode === null;
 }
 
 /** The worker's pass: removes files no longer kept, then delivers what is due. Safe to repeat. */
@@ -774,7 +933,7 @@ export async function runScheduleSweep(
   options: ScheduleSweepOptions = {},
 ): Promise<ScheduleSweepResult> {
   const now = options.now ?? new Date();
-  const result: ScheduleSweepResult = { delivered: 0, failed: 0, expired: 0 };
+  const result: ScheduleSweepResult = { delivered: 0, failed: 0, expired: 0, removalFailed: 0 };
 
   const old = await db
     .update(reportDeliveries)
@@ -787,7 +946,7 @@ export async function runScheduleSweep(
     )
     .returning({ id: reportDeliveries.id });
   result.expired = old.length;
-  await removeLeftFiles(db, options.deps ?? {});
+  await removeLeftFiles(db, options, result);
 
   // A worker that stopped half way leaves a claim behind: it is taken again.
   await db
@@ -826,9 +985,16 @@ export async function runScheduleSweep(
     try {
       if (await runOne(db, item, options, now)) result.delivered += 1;
       else result.failed += 1;
-    } catch {
-      // Left claimed; taken again once the claim is stale. One schedule must not stop the rest.
+    } catch (error) {
+      // Even the record failed: left claimed, taken again once the claim is stale. One schedule
+      // must not stop the rest.
       result.failed += 1;
+      logFailure(
+        options,
+        'recording a scheduled run',
+        { schedule: item.row.id, org: item.row.orgId },
+        error,
+      );
     }
   }
   return result;
