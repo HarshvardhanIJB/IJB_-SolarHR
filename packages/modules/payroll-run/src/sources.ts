@@ -1,3 +1,5 @@
+import { and, eq } from '@solarhr/db/orm';
+import { payrollRunPeople } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 
 /*
@@ -43,6 +45,34 @@ export interface PayrollSourcePerson {
   personId: string;
   employmentId: string;
   afterExit?: boolean;
+}
+
+/**
+ * The people of a run whom it pays a month to, for a source whose items go with a month's pay:
+ * everyone in a regular run; in a supplementary run those HR included as a whole month (someone added
+ * for a one-off payment has had the month, and what goes with it, from the run that paid the month).
+ * Nobody in an off-cycle run, and nobody paid after exit.
+ */
+export async function paidTheMonth(
+  s: ScopedSession,
+  run: Pick<PayrollSourceRun, 'id' | 'kind'>,
+  people: readonly PayrollSourcePerson[],
+): Promise<string[]> {
+  if (run.kind === 'off_cycle') return [];
+  const ids = people.filter((x) => !x.afterExit).map((x) => x.personId);
+  if (run.kind === 'regular') return ids;
+  const rows = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRunPeople.runId, run.id),
+        eq(payrollRunPeople.mode, 'full'),
+      ),
+    );
+  const full = new Set(rows.map((r) => r.personId));
+  return ids.filter((id) => full.has(id));
 }
 
 /**

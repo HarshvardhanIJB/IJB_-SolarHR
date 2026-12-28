@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, lte } from '@solarhr/db/orm';
-import { loanInstalments, loanRecoveries, loans, payrollRunPeople } from '@solarhr/db';
+import { loanInstalments, loanRecoveries, loans } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
+  paidTheMonth,
   registerPayrollInputSource,
   registerCarriedNamer,
   registerCarriedOwedCheck,
@@ -227,24 +228,7 @@ export function registerLoanPayrollSource(): void {
     async load(s, { run, people }) {
       const out = new Map<string, PayrollInputItem[]>();
       if (run.kind === 'off_cycle') return out;
-      let personIds = people.filter((x) => !x.afterExit).map((x) => x.personId);
-      if (run.kind === 'supplementary') {
-        // Only from a month's pay: someone added for a one-off payment has had the month's
-        // instalment from the run that paid the month.
-        const t = trustedSession(s);
-        const rows = await t.tx
-          .select({ personId: payrollRunPeople.personId })
-          .from(payrollRunPeople)
-          .where(
-            and(
-              eq(payrollRunPeople.orgId, s.actor.orgId),
-              eq(payrollRunPeople.runId, run.id),
-              eq(payrollRunPeople.mode, 'full'),
-            ),
-          );
-        const full = new Set(rows.map((r) => r.personId));
-        personIds = personIds.filter((id) => full.has(id));
-      }
+      const personIds = await paidTheMonth(trustedSession(s), run, people);
       const due = await dueInstalments(trustedSession(s), run, personIds, false);
       for (const { inst, loan } of due) {
         const items = out.get(loan.personId) ?? [];
