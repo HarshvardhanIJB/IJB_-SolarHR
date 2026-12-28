@@ -280,16 +280,11 @@ export const COMPUTE_ABANDONED_AFTER_MINUTES = 10;
 
 /** Puts runs a dead worker left `running` back in the queue, so they are computed or cancelled. */
 async function requeueAbandoned(db: Database): Promise<void> {
+  const old = sql`${payrollRuns.updatedAt} < now() - make_interval(mins => ${COMPUTE_ABANDONED_AFTER_MINUTES})`;
   const left = await db
     .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
     .from(payrollRuns)
-    .where(
-      and(
-        eq(payrollRuns.computeState, 'running'),
-        eq(payrollRuns.status, 'draft'),
-        sql`${payrollRuns.updatedAt} < now() - make_interval(mins => ${COMPUTE_ABANDONED_AFTER_MINUTES})`,
-      ),
-    );
+    .where(and(eq(payrollRuns.computeState, 'running'), eq(payrollRuns.status, 'draft'), old));
   for (const run of left) {
     await withScope(db, systemActor(run.orgId), async (t) => {
       const free = await t.tx.execute<{ free: boolean }>(
@@ -299,7 +294,9 @@ async function requeueAbandoned(db: Database): Promise<void> {
       const back = await t.tx
         .update(payrollRuns)
         .set({ computeState: 'queued', computeDone: 0 })
-        .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'running')))
+        // The age again: another sweep may have taken it back and claimed it since the read, and
+        // its compute may not hold the lock yet.
+        .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'running'), old))
         .returning({ id: payrollRuns.id });
       if (back.length === 0) return;
       await t.audit({

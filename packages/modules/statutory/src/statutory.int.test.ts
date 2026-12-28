@@ -956,11 +956,15 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
           sql`select id, name from leave_types where org_id = ${t.orgId} and code = 'CL'`,
         )
       ).rows;
-      // Two days brought in before August, one taken back in it, and five that only come after.
-      for (const [effectiveOn, milliDays] of [
-        ['2026-07-01', 2000],
-        ['2026-08-10', -1000],
-        ['2026-09-01', 5000],
+      // Two days brought in before August, one taken back in it and one earned; five added, four
+      // earned and half a day taken only after it.
+      for (const [effectiveOn, milliDays, kind, sourceType] of [
+        ['2026-07-01', 2000, 'adjustment', 'adjustment'],
+        ['2026-08-10', -1000, 'adjustment', 'adjustment'],
+        ['2026-08-02', 1000, 'credit', 'accrual'],
+        ['2026-09-01', 5000, 'adjustment', 'adjustment'],
+        ['2026-09-02', 4000, 'credit', 'accrual'],
+        ['2026-09-03', -500, 'debit', 'adjustment'],
       ] as const)
         await db()
           .insert(leaveLedgerEntries)
@@ -968,10 +972,10 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
             orgId: t.orgId,
             personId,
             leaveTypeId: type!.id,
-            kind: 'adjustment',
+            kind,
             milliDays,
             effectiveOn,
-            sourceType: 'adjustment',
+            sourceType,
             idempotencyKey: `register-test:${effectiveOn}`,
           });
       const register = await as(st, st.preparer, (s) =>
@@ -979,7 +983,7 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
       );
       expect(
         register.rows.find((r) => r.name === st.team.fx.names.bala && r.leave_type === type!.name),
-      ).toMatchObject({ opening: '2', closing: '1' });
+      ).toMatchObject({ opening: '2', accrued_year: '1', taken_year: '0', closing: '2' });
     });
 
     it('draws a register on the page its template declares: a landscape register prints landscape', async () => {

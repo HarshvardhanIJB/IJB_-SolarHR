@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { payrollRuns } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { dailyRecords, dayCodesFor } from '@solarhr/module-attendance';
-import { balancesFor, periodBalances } from '@solarhr/module-leave';
+import { balancesFor, leaveYearOf, periodBalances, readLeaveSettings } from '@solarhr/module-leave';
 import { loadRegisterPeople, type RegisterPerson } from '@solarhr/module-payroll-outputs';
 import { payableDays } from '@solarhr/module-period-close';
 import { runsResource } from '@solarhr/module-payroll-run';
@@ -190,32 +190,36 @@ export async function registerData(
       rows.push(row);
     }
   } else {
-    // What each balance was at the start of the month and at its end, by the ledger's own dates:
-    // `balancesFor` answers with every entry, later ones included.
-    const month = new Map(
-      (
-        await periodBalances(delegated(s, ['leave.balance.read']), {
-          personIds: ordered.map((m) => m[0]!.personId),
-          from: input.month,
-          to,
-        })
-      ).map((b) => [`${b.personId}|${b.leaveTypeId}`, b]),
-    );
+    // By the ledger's own dates, up to the month's end: `balancesFor` answers with every entry, later
+    // ones included, so it only says here which leave types keep a balance.
+    const since = async (from: string) =>
+      new Map(
+        (
+          await periodBalances(delegated(s, ['leave.balance.read']), {
+            personIds: ordered.map((m) => m[0]!.personId),
+            from,
+            to,
+          })
+        ).map((b) => [`${b.personId}|${b.leaveTypeId}`, b]),
+      );
+    const month = await since(input.month);
+    const year = await since(leaveYearOf(to, (await readLeaveSettings(s)).yearStarts).from);
     for (const mine of ordered) {
       const first = mine[0]!;
-      const year = await balancesFor(delegated(s, ['leave.balance.read']), {
+      const types = await balancesFor(delegated(s, ['leave.balance.read']), {
         personId: first.personId,
         asOf: to,
       });
-      for (const type of year.filter((c) => c.tracked)) {
+      for (const type of types.filter((c) => c.tracked)) {
         const moved = month.get(`${first.personId}|${type.leaveTypeId}`);
+        const sofar = year.get(`${first.personId}|${type.leaveTypeId}`);
         rows.push({
           employee_code: first.employeeCode ?? '',
           name: first.name,
           leave_type: type.name,
           opening: days(moved?.openingMilli ?? 0),
-          accrued_year: days(type.accruedYearMilli),
-          taken_year: days(type.takenYearMilli),
+          accrued_year: days(sofar?.creditedMilli ?? 0),
+          taken_year: days(sofar?.takenMilli ?? 0),
           closing: days(moved?.closingMilli ?? 0),
         });
       }

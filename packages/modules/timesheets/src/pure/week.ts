@@ -30,7 +30,8 @@ export const NOTE_MAX = 300;
 
 /** The notes of two parts shown as one line: both are kept where they differ. */
 export const joinNotes = (a: string | null, b: string | null): string | null =>
-  !a ? b : !b || a === b ? a : `${a}; ${b}`.slice(0, NOTE_MAX);
+  // Trimmed after the cut: the screen's text comes back trimmed and must still be this.
+  !a ? b : !b || a === b ? a : `${a}; ${b}`.slice(0, NOTE_MAX).trimEnd();
 
 export function validateWeek(input: {
   entries: readonly EntryInput[];
