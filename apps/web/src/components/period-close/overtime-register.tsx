@@ -71,6 +71,9 @@ export function OvertimeRegister({ periodId }: { periodId: string }) {
                 normal: formatMinutes(line.normalMinutes),
                 overtime: formatMinutes(line.overtimeMinutes),
               })}
+              {line.statutoryMinutes === null
+                ? ''
+                : ` · ${t('byStatute', { hours: formatMinutes(line.statutoryMinutes) })}`}
               {line.basis ? ` · ${t(line.basis)}` : ''}
               {line.approvedByNames.length > 0
                 ? ` · ${t('approvedBy', { names: line.approvedByNames.join(', ') })}`

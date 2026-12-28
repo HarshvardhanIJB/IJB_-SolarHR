@@ -57,10 +57,14 @@ export const REGISTER_SOURCES: Record<RegisterKind, readonly string[]> = {
     'date',
     'normal_hours',
     'overtime_hours',
+    'statutory_hours',
     'basis',
     'paid_as',
     'rate',
     'amount',
+    'holiday_amount',
+    'statutory_amount',
+    'difference',
     'approved_by',
     'consent',
     'rest_day',
@@ -135,6 +139,9 @@ const MONEY_SOURCES = new Set([
   'employer_contributions',
   'amount',
   'rate',
+  'holiday_amount',
+  'statutory_amount',
+  'difference',
 ]);
 const COUNT_SOURCES = new Set([
   'present',
@@ -145,6 +152,7 @@ const COUNT_SOURCES = new Set([
   'payable',
   'normal_hours',
   'overtime_hours',
+  'statutory_hours',
 ]);
 
 /** Lays rows keyed by source out in a template's columns, with the total row the template asks for. */

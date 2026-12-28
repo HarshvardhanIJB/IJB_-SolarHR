@@ -78,9 +78,9 @@ async function approversOf(
 }
 
 /**
- * The register's lines, in a stable order. An eligible person's hours are the statutory ones (or the
- * company's count where that is more), with a week's weekly-basis top-up on the last day of the week;
- * anyone else's are the company's count. An exempt person has none.
+ * The register's lines, in a stable order: the hours counted for pay and, for someone eligible, the
+ * statutory count beside them, with a week's weekly-basis top-up on the last day of the week. An
+ * exempt person has none.
  */
 export async function registerEntries(
   t: ScopedSession,
@@ -144,22 +144,26 @@ export async function registerEntries(
   for (const personId of [...ids].sort()) {
     const classed = classes.get(personId)?.overtimeClass ?? null;
     if (classed === 'exempt') continue;
-    const minutes = new Map<string, { minutes: number; basis: 'daily' | 'weekly' | null }>();
-    const work = statutory?.people.get(personId)?.result;
+    const person = statutory?.people.get(personId);
+    const work = person?.result;
+    const byStatute = new Map<string, { minutes: number; basis: 'daily' | 'weekly' }>();
     for (const day of work?.days ?? [])
-      minutes.set(day.date, { minutes: day.minutes, basis: 'daily' });
-    for (const row of counted.filter((r) => r.personId === personId))
-      for (const day of row.days) {
-        const statutoryMinutes = minutes.get(day.date)?.minutes ?? 0;
-        if (day.countedMinutes > statutoryMinutes)
-          minutes.set(day.date, { minutes: day.countedMinutes, basis: null });
-      }
+      byStatute.set(day.date, { minutes: day.minutes, basis: 'daily' });
     for (const week of work?.weeks ?? []) {
       if (week.topUpMinutes === 0 || week.to > period.toDate || week.to < period.fromDate) continue;
-      const own = minutes.get(week.to)?.minutes ?? 0;
-      minutes.set(week.to, { minutes: own + week.topUpMinutes, basis: 'weekly' });
+      const own = byStatute.get(week.to)?.minutes ?? 0;
+      byStatute.set(week.to, { minutes: own + week.topUpMinutes, basis: 'weekly' });
     }
-    for (const [date, line] of [...minutes].sort(([a], [b]) => a.localeCompare(b))) {
+    const company = new Map<string, number>();
+    for (const row of counted.filter((r) => r.personId === personId))
+      for (const day of row.days)
+        if (day.countedMinutes > 0) company.set(day.date, day.countedMinutes);
+    const dates = [...new Set([...company.keys(), ...byStatute.keys()])].sort();
+    for (const date of dates) {
+      const statute = byStatute.get(date);
+      const paid = person?.figures.statutoryHours
+        ? (statute?.minutes ?? 0)
+        : (company.get(date) ?? 0);
       const record = records.get(personId)?.find((r) => r.workDate === date);
       const worked = record?.workedMinutes ?? 0;
       const kind = !record || record.dayType === 'working' ? 'overtime' : 'off_day';
@@ -169,9 +173,10 @@ export async function registerEntries(
       entries.push({
         personId,
         date,
-        normalMinutes: Math.max(0, worked - line.minutes),
-        overtimeMinutes: line.minutes,
-        basis: line.basis,
+        normalMinutes: Math.max(0, worked - paid),
+        overtimeMinutes: paid,
+        statutoryMinutes: person ? (statute?.minutes ?? 0) : null,
+        basis: statute?.basis ?? null,
         approvedBy: request ? (approvers.get(request.id)?.join(',') ?? null) : null,
         consentAt: request?.consentAt?.toISOString() ?? null,
         restDayDueBy:

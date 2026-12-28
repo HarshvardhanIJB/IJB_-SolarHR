@@ -98,6 +98,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'payrollRun.holds.lift': (c) => c.payrollRun.holds.lift({ holdId: ID }),
   'payrollRun.holds.select': (c) => c.payrollRun.holds.select({ runId: ID, holdId: ID }),
   'payrollRun.holds.unselect': (c) => c.payrollRun.holds.unselect({ runId: ID, personId: ID }),
+  'payrollRun.overtimeComparison': (c) => c.payrollRun.overtimeComparison({ periodId: ID }),
 };
 
 /** What HR (read only) may call: the id is not a run, so "not found" rather than "forbidden". */

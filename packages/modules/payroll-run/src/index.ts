@@ -92,6 +92,11 @@ export {
 } from './holds';
 export { getVariance, type VarianceRowView } from './variance-service';
 export {
+  overtimeComparisons,
+  runOvertimeComparisons,
+  type OvertimeComparisonRow,
+} from './overtime-comparison';
+export {
   getPersonSheet,
   listRunPeople,
   runPeopleLocked,

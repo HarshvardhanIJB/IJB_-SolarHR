@@ -35,6 +35,8 @@ import {
   type OvertimeStatus,
 } from './hooks';
 import { LoadError } from '../load-error';
+import { useRunAccess } from '../payroll-run/hooks';
+import { OvertimeComparison } from './overtime-comparison';
 import { OvertimeRegister } from './overtime-register';
 import { PeriodPicker, PeriodStatusBadge } from './period-picker';
 
@@ -69,6 +71,7 @@ export function OvertimePage() {
     { enabled: period !== null && access.overtimeCompute, retry: false },
   );
   const attendance = useAttendanceAccess();
+  const payroll = useRunAccess();
   const compute = trpc.periodClose.overtime.compute.useMutation({
     onSuccess: (r) => {
       toast({ title: t('computedToast', { submitted: r.submitted }), tone: 'positive' });
@@ -167,6 +170,7 @@ export function OvertimePage() {
         </>
       )}
       {period && access.overtime && <OvertimeRegister periodId={period.id} />}
+      {period && payroll.results && <OvertimeComparison periodId={period.id} />}
       {open && <OvertimeSheet row={open} onClose={() => setOpen(null)} />}
     </Page>
   );

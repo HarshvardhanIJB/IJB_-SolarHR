@@ -545,7 +545,11 @@ export interface OvertimeRegisterEntry {
   personId: string;
   date: string;
   normalMinutes: number;
+  /** The overtime counted for pay. */
   overtimeMinutes: number;
+  /** For the eligible, the statutory count beside it; null for anyone else. */
+  statutoryMinutes: number | null;
+  /** The basis of the statutory count. */
   basis: 'daily' | 'weekly' | null;
   approvedBy: string | null;
   consentAt: string | null;

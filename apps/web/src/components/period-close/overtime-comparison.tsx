@@ -1,0 +1,51 @@
+'use client';
+
+import { Card, CardHeader } from '@solarhr/ui';
+import { useTranslations } from 'next-intl';
+import { trpc } from '../../trpc/client';
+import { LoadError } from '../load-error';
+import { useMoney } from '../payroll-run/hooks';
+import { formatMinutes, useErrorText } from './hooks';
+
+/**
+ * What each eligible person is paid for overtime beside what the statutory rule would give. For HR
+ * to read: it refuses nothing and appears on no payslip. Shown only to those who may see pay.
+ */
+export function OvertimeComparison({ periodId }: { periodId: string }) {
+  const t = useTranslations('periodClose.comparison');
+  const money = useMoney();
+  const errorText = useErrorText();
+  const list = trpc.payrollRun.overtimeComparison.useQuery({ periodId }, { retry: false });
+  // A failed refresh is said above what is already loaded, which stays.
+  const error = list.isError && <LoadError query={list} title={errorText(list.error)} />;
+  if (!list.data || list.data.length === 0) return <>{error}</>;
+  return (
+    <Card className="mt-6">
+      {error}
+      <CardHeader title={t('title')} subtitle={t('note')} />
+      <ul className="flex flex-col divide-y divide-border" data-testid="overtime-comparison">
+        {list.data.map((row) => (
+          <li key={row.personId} className="flex flex-col gap-1 py-3">
+            <span className="text-body">{row.personName}</span>
+            <span className="text-callout text-text-2">
+              {t(row.final ? 'paid' : 'wouldPay', {
+                amount: money(row.overtime),
+                hours: formatMinutes(row.paidMinutes),
+              })}
+              {row.weeklyOffHoliday === '0'
+                ? ''
+                : ` ${t('holiday', { amount: money(row.weeklyOffHoliday) })}`}
+            </span>
+            <span className="text-callout text-text-2">
+              {t('statutory', {
+                amount: money(row.statutory),
+                hours: formatMinutes(row.statutoryMinutes),
+              })}{' '}
+              {t('difference', { amount: money(row.difference) })}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}

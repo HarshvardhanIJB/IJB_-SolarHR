@@ -23,6 +23,7 @@ import {
   listRuns,
   lockRun,
   markReviewed,
+  overtimeComparisons,
   payrollRunNow,
   payGroupMembers,
   payrollRunToday,
@@ -304,4 +305,8 @@ export const payrollRun = router({
   stages,
   adjustments,
   holds,
+  /** For HR: overtime paid beside the statutory figure, for an attendance period. */
+  overtimeComparison: resultRead
+    .input(z.object({ periodId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => overtimeComparisons(s, input))),
 });
