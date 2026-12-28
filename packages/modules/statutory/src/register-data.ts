@@ -2,7 +2,7 @@ import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { payrollRuns } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { dailyRecords, dayCodesFor } from '@solarhr/module-attendance';
-import { balancesFor } from '@solarhr/module-leave';
+import { balancesFor, periodBalances } from '@solarhr/module-leave';
 import { loadRegisterPeople, type RegisterPerson } from '@solarhr/module-payroll-outputs';
 import { payableDays } from '@solarhr/module-period-close';
 import { runsResource } from '@solarhr/module-payroll-run';
@@ -190,27 +190,33 @@ export async function registerData(
       rows.push(row);
     }
   } else {
-    const before = addDaysIso(input.month, -1);
+    // What each balance was at the start of the month and at its end, by the ledger's own dates:
+    // `balancesFor` answers with every entry, later ones included.
+    const month = new Map(
+      (
+        await periodBalances(delegated(s, ['leave.balance.read']), {
+          personIds: ordered.map((m) => m[0]!.personId),
+          from: input.month,
+          to,
+        })
+      ).map((b) => [`${b.personId}|${b.leaveTypeId}`, b]),
+    );
     for (const mine of ordered) {
       const first = mine[0]!;
-      const closing = await balancesFor(delegated(s, ['leave.balance.read']), {
+      const year = await balancesFor(delegated(s, ['leave.balance.read']), {
         personId: first.personId,
         asOf: to,
       });
-      const opening = await balancesFor(delegated(s, ['leave.balance.read']), {
-        personId: first.personId,
-        asOf: before,
-      });
-      for (const type of closing.filter((c) => c.tracked)) {
-        const open = opening.find((o) => o.leaveTypeId === type.leaveTypeId);
+      for (const type of year.filter((c) => c.tracked)) {
+        const moved = month.get(`${first.personId}|${type.leaveTypeId}`);
         rows.push({
           employee_code: first.employeeCode ?? '',
           name: first.name,
           leave_type: type.name,
-          opening: days(open?.balanceMilli ?? 0),
+          opening: days(moved?.openingMilli ?? 0),
           accrued_year: days(type.accruedYearMilli),
           taken_year: days(type.takenYearMilli),
-          closing: days(type.balanceMilli),
+          closing: days(moved?.closingMilli ?? 0),
         });
       }
     }

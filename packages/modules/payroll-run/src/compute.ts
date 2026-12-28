@@ -270,6 +270,50 @@ async function progress(db: Database, orgId: string, runId: string, done: number
 }
 
 /**
+ * Held by a compute for as long as its transaction lives: a run left `running` with this lock free
+ * belongs to a worker that died.
+ */
+const computeLock = (runId: string) => sql`hashtextextended(${`payroll.compute:${runId}`}, 0)`;
+
+/** How long a claimed run is left alone: a claim takes the lock only once its compute has begun. */
+export const COMPUTE_ABANDONED_AFTER_MINUTES = 10;
+
+/** Puts runs a dead worker left `running` back in the queue, so they are computed or cancelled. */
+async function requeueAbandoned(db: Database): Promise<void> {
+  const left = await db
+    .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
+    .from(payrollRuns)
+    .where(
+      and(
+        eq(payrollRuns.computeState, 'running'),
+        eq(payrollRuns.status, 'draft'),
+        sql`${payrollRuns.updatedAt} < now() - make_interval(mins => ${COMPUTE_ABANDONED_AFTER_MINUTES})`,
+      ),
+    );
+  for (const run of left) {
+    await withScope(db, systemActor(run.orgId), async (t) => {
+      const free = await t.tx.execute<{ free: boolean }>(
+        sql`select pg_try_advisory_xact_lock(${computeLock(run.id)}) as free`,
+      );
+      if (!free.rows[0]?.free) return;
+      const back = await t.tx
+        .update(payrollRuns)
+        .set({ computeState: 'queued', computeDone: 0 })
+        .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'running')))
+        .returning({ id: payrollRuns.id });
+      if (back.length === 0) return;
+      await t.audit({
+        action: 'payroll.run.compute_requeued',
+        entityType: AUDIT.run,
+        entityId: run.id,
+        before: { computeState: 'running' },
+        after: { computeState: 'queued' },
+      });
+    });
+  }
+}
+
+/**
  * Computes a queued run (the job). The run must already be claimed (`computeState = 'running'`).
  * Works under the session of the person who asked, with only the extra grants each read needs.
  */
@@ -287,6 +331,7 @@ export async function runCompute(
     const actor = await loadActor(db, { orgId: input.orgId, userId: row.computedBy });
     return await withScope(db, actor, async (s) => {
       require_(s, p['payroll.run.prepare']);
+      await s.tx.execute(sql`select pg_advisory_xact_lock(${computeLock(input.runId)})`);
       const run = await loadRun(s, input.runId);
       if (run.status !== 'draft') throw new Error('errors.payrollRun.notDraft');
       const summary = await computeInTransaction(s, run, {
@@ -317,6 +362,7 @@ export async function runComputeSweep(
   db: Database,
   options: { now?: Date } = {},
 ): Promise<{ computed: number; failed: number }> {
+  await requeueAbandoned(db);
   const queued = await db
     .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
     .from(payrollRuns)

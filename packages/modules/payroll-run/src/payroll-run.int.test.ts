@@ -366,7 +366,15 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
       expect(
         (await rejection(as(preparer, (s) => queueCompute(s, { runId }, { now: clock }))))?.message,
       ).toBe('errors.payrollRun.computing');
-      await runComputeSweep(db(), { now: clock });
+      // A worker claims the run and dies: once the claim is old the next sweep takes it back.
+      await db().execute(
+        sql`update payroll_runs set compute_state = 'running', updated_at = now() where id = ${runId}`,
+      );
+      expect((await runComputeSweep(db(), { now: clock })).computed).toBe(0);
+      await db().execute(
+        sql`update payroll_runs set updated_at = now() - interval '11 minutes' where id = ${runId}`,
+      );
+      expect((await runComputeSweep(db(), { now: clock })).computed).toBe(1);
       const done = await as(preparer, (s) => getRun(s, { runId }));
       expect(done.compute).toMatchObject({ state: 'done', error: null, done: 7, total: 7 });
       expect(done.stale).toEqual([]);
@@ -1067,6 +1075,8 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
 
     it('is sent for checking; the verifier must mark the flagged people as looked at first', async () => {
       await as(preparer, (s) => sendForVerification(s, { runId: run2Id }));
+      // September is written as every screen writes it.
+      expect((await approvalOf('payroll.run_verification', run2Id)).title).toContain('Sept 2026');
       expect((await rejection(as(verifier, (s) => verifyRun(s, { runId: run2Id }))))?.message).toBe(
         'errors.payrollRun.flaggedNotReviewed',
       );
