@@ -63,10 +63,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function validateDefinition(s: ScopedSession, raw: unknown): Promise<Definition> {
   const parsed = definitionSchema.safeParse(raw);
   if (!parsed.success) throw invalid('invalidRule');
-  const definition = parsed.data;
-  const { trigger, params } = triggerOf(definition);
+  const { trigger, params } = triggerOf(parsed.data);
   // What is stored is what was checked, nothing else the caller sent.
-  definition.trigger = { key: trigger.key, ...(params as Record<string, unknown>) };
+  const definition: Definition = {
+    ...parsed.data,
+    trigger: { key: trigger.key, ...(params as Omit<Definition['trigger'], 'key'>) },
+  };
 
   for (const condition of definition.conditions) {
     if (!trigger.conditionFields.includes(condition.field)) throw invalid('conditionNotHere');

@@ -153,7 +153,7 @@ export function definitionOf(draft: RuleDraft, options: EditorOptions) {
   return {
     trigger,
     conditions: person
-      ? draft.conditions.filter((c) => about.conditionFields.includes(c.field as never))
+      ? draft.conditions.filter((c) => about?.conditionFields.includes(c.field as never) === true)
       : [],
     actions: draft.actions.map((a) => {
       const to =

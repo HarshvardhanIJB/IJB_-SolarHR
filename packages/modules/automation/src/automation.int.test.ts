@@ -546,7 +546,12 @@ describe.skipIf(!gate.available)('automation (database)', () => {
 
     // The secret is in no audit row.
     const audit = await db().select().from(auditLog);
-    expect(JSON.stringify(audit)).not.toContain(hook.secret);
+    // The rows carry a BigInt sequence number, which plain JSON cannot write.
+    const written = JSON.stringify(audit, (_key, value: unknown) =>
+      typeof value === 'bigint' ? String(value) : value,
+    );
+    expect(written).toContain('automation.webhook');
+    expect(written).not.toContain(hook.secret);
 
     receiver.answer.status = 500;
     const { deliveryId } = await as(admin, (s) => sendTest(s, hook.id, start));

@@ -69,7 +69,21 @@ const days = z.number().int().min(0).max(LIMITS.days);
  * (triggers.ts), which other modules add to.
  */
 export const triggerSchema = z.looseObject({ key: z.string().min(1).max(60) });
-export type TriggerConfig = z.infer<typeof triggerSchema>;
+
+/**
+ * A stored trigger as code reads it: the name and the parameters of the built-in triggers. It has
+ * no catch-all key on purpose: one would flatten `key` to "unknown" in the API's output types.
+ */
+export type TriggerConfig = {
+  key: string;
+  days?: number;
+  field?: string;
+  offsetDays?: number;
+  every?: 'day' | 'week' | 'month';
+  time?: string;
+  weekday?: number;
+  dayOfMonth?: number;
+};
 
 export const conditionSchema = z.strictObject({
   field: z.enum(CONDITION_FIELDS),
@@ -123,7 +137,9 @@ export const definitionSchema = z.strictObject({
   actions: z.array(actionSchema).min(1).max(LIMITS.actions),
   hourlyCap: z.number().int().min(1).max(LIMITS.hourlyCap),
 });
-export type Definition = z.infer<typeof definitionSchema>;
+export type Definition = Omit<z.infer<typeof definitionSchema>, 'trigger'> & {
+  trigger: TriggerConfig;
+};
 
 /** A rule that changes a field or sends data outside needs a second person. */
 export function needsApproval(definition: Definition): boolean {
