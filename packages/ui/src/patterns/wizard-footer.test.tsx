@@ -46,6 +46,14 @@ describe('a new wizard step', () => {
     }
   });
 
+  it('is brought into view also when the step has taken the focus itself', () => {
+    const source = readFileSync(new URL('./layouts.tsx', import.meta.url), 'utf8');
+    const reveal = source.indexOf('revealStep(card.current);');
+    // Before the early return that leaves the focus alone.
+    expect(reveal).toBeGreaterThan(0);
+    expect(reveal).toBeLessThan(source.indexOf("!at.closest('footer')) return;"));
+  });
+
   it('leaves the page where it is when the top already shows', () => {
     const c = card(200);
     revealStep(c);

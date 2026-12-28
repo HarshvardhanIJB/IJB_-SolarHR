@@ -273,12 +273,17 @@ async function progress(db: Database, orgId: string, runId: string, done: number
  * Held by a compute for as long as its transaction lives: a run left `running` with this lock free
  * belongs to a worker that died.
  */
-const computeLock = (runId: string) => sql`hashtextextended(${`payroll.compute:${runId}`}, 0)`;
+export const computeLock = (runId: string) =>
+  sql`hashtextextended(${`payroll.compute:${runId}`}, 0)`;
 
 /** How long a claimed run is left alone: a claim takes the lock only once its compute has begun. */
 export const COMPUTE_ABANDONED_AFTER_MINUTES = 10;
 
-/** Puts runs a dead worker left `running` back in the queue, so they are computed or cancelled. */
+/**
+ * Takes back runs a dead worker left `running`. The first time, the run goes back in the queue. A
+ * compute left a second time is as likely as not what kills the worker: it is marked failed, so HR
+ * can try again or cancel, and the worker is not taken down for ever.
+ */
 async function requeueAbandoned(db: Database): Promise<void> {
   const old = sql`${payrollRuns.updatedAt} < now() - make_interval(mins => ${COMPUTE_ABANDONED_AFTER_MINUTES})`;
   const left = await db
@@ -291,20 +296,36 @@ async function requeueAbandoned(db: Database): Promise<void> {
         sql`select pg_try_advisory_xact_lock(${computeLock(run.id)}) as free`,
       );
       if (!free.rows[0]?.free) return;
+      // Counted since the calculation was last asked for: HR asking again starts afresh.
+      const earlier = await t.tx.execute<{ n: number }>(sql`
+        select count(*)::int as n from payroll_run_events
+         where run_id = ${run.id}::uuid and action = 'compute_requeued'
+           and at > coalesce((select max(at) from payroll_run_events
+                               where run_id = ${run.id}::uuid and action = 'compute_queued'),
+                             '-infinity')`);
+      const again = (earlier.rows[0]?.n ?? 0) === 0;
+      const next = again ? 'queued' : 'failed';
       const back = await t.tx
         .update(payrollRuns)
-        .set({ computeState: 'queued', computeDone: 0 })
+        .set({
+          computeState: next,
+          computeDone: 0,
+          computeError: again ? null : 'errors.payrollRun.computeStopped',
+        })
         // The age again: another sweep may have taken it back and claimed it since the read, and
         // its compute may not hold the lock yet.
         .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'running'), old))
         .returning({ id: payrollRuns.id });
       if (back.length === 0) return;
+      if (again) await event(t, run.id, 'compute_requeued');
       await t.audit({
-        action: 'payroll.run.compute_requeued',
+        action: again ? 'payroll.run.compute_requeued' : 'payroll.run.compute_failed',
         entityType: AUDIT.run,
         entityId: run.id,
         before: { computeState: 'running' },
-        after: { computeState: 'queued' },
+        after: again
+          ? { computeState: next }
+          : { computeState: next, code: 'errors.payrollRun.computeStopped' },
       });
     });
   }

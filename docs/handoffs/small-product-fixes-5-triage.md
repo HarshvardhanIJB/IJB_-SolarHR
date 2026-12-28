@@ -12,7 +12,7 @@ Rows "Small fixes 3" and "Found in passing, not placed", checked against `main` 
 | Loaded lists hidden by a failed refresh; lists with no error or retry; untitled load error | Already fixed (`small-product-fixes-3.md`, `refresh-failure.test.ts`) |
 | Weekday names west of UTC; "Sep" and "Sept" on screens | Already fixed; the run's approval titles fixed here. Printed settlement statements keep "Sep" |
 | Payment dialog date; bank-file dialog with no failed state | Already fixed (`small-product-fixes-3.md`) |
-| Org chart speed tests fail at exactly 100 ms | Fixed: best of three passes, same limit |
+| Org chart speed tests fail at exactly 100 ms | Fixed: the median of three passes is judged, same limit |
 | Joining browser tests rely on the attendance clock of other groups | Fixed: pinned and restored in `joining/flow.spec.ts` |
 | Period close confirmer, settlement references, queued run cancel, seat-move letter, bank ordinal, bonus lock order, late asset clearance, held pay after access ends, second hold, release slips, missing item after exit, contract ends, knock-out rules, company page round trip | Already fixed (`small-product-fixes-3-pay.md`) |
 | Refusal texts on interviews, assessments and offers; "Closed by HR"; menu shortcut contrast; "Submit application" at 360 px | Already fixed (`small-product-fixes-3.md`) |
@@ -31,7 +31,7 @@ Rows "Small fixes 3" and "Found in passing, not placed", checked against `main` 
 | Seeding in every test file is slow | Left: a package of its own |
 | Approvals never routed to the HR executive | Left: owner |
 | "Issue employee code" covers the heading at 360 px | Fixed |
-| A run left `running` by a dead worker | Fixed: queued again after 10 minutes if no compute holds it |
+| A run left `running` by a dead worker | Fixed: queued again once after 10 minutes if no compute holds it; failed, with words, if left again |
 | Reading periods creates past months | Left: needs a decision on the first month |
 | Upgrade test for the demo story | Left: nightly test infrastructure |
 | Saved pictures within tolerance are stale | Left: needs one regeneration |

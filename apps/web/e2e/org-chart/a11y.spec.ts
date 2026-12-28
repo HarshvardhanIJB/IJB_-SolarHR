@@ -43,6 +43,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto(`/staff/organisation/headcount/seats?show=open&asOf=${AS_OF}`);
     await page.getByRole('heading', { name: 'Open positions' }).waitFor();
     await ready(page);
+    // The sweep must not pass on a list that has no rows yet.
+    await expect(page.locator('[data-row-enter]').filter({ visible: true }).first()).toBeVisible();
     await expectNoAxeViolations(page, `headcount list ${theme}`);
   });
 

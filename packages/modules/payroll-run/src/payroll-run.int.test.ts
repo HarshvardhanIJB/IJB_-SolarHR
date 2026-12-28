@@ -77,6 +77,7 @@ import {
 } from './index';
 import { computeEmployee, fromJson, salaryTaxCalculator } from '@solarhr/payroll';
 import { clearRuleBookCache, reopenField, verifyField } from '@solarhr/module-rules';
+import { computeLock } from './compute';
 import { SEAL } from './constants';
 import { loadEnv } from './gather';
 import { fullMonthInput } from './pure';
@@ -367,13 +368,30 @@ describe.skipIf(!gate.available)('payroll run (database)', () => {
         (await rejection(as(preparer, (s) => queueCompute(s, { runId }, { now: clock }))))?.message,
       ).toBe('errors.payrollRun.computing');
       // A worker claims the run and dies: once the claim is old the next sweep takes it back.
-      await db().execute(
-        sql`update payroll_runs set compute_state = 'running', updated_at = now() where id = ${runId}`,
-      );
+      const claimed = (age: string) =>
+        db().execute(
+          sql`update payroll_runs set compute_state = 'running', updated_at = now() - ${age}::interval where id = ${runId}`,
+        );
+      const computeOf = async () => (await as(preparer, (s) => getRun(s, { runId }))).compute;
+      await claimed('0 minutes');
       expect((await runComputeSweep(db(), { now: clock })).computed).toBe(0);
-      await db().execute(
-        sql`update payroll_runs set updated_at = now() - interval '11 minutes' where id = ${runId}`,
-      );
+      // An old claim whose compute still runs (it holds the lock) is left alone.
+      await claimed('11 minutes');
+      await db().transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(${computeLock(runId)})`);
+        expect((await runComputeSweep(db(), { now: clock })).computed).toBe(0);
+        expect((await computeOf()).state).toBe('running');
+      });
+      expect((await runComputeSweep(db(), { now: clock })).computed).toBe(1);
+      // Left a second time without anyone asking again: failed, and not tried again.
+      await claimed('11 minutes');
+      expect((await runComputeSweep(db(), { now: clock })).computed).toBe(0);
+      expect(await computeOf()).toMatchObject({
+        state: 'failed',
+        error: 'errors.payrollRun.computeStopped',
+      });
+      // HR asks again, and it is computed.
+      await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
       expect((await runComputeSweep(db(), { now: clock })).computed).toBe(1);
       const done = await as(preparer, (s) => getRun(s, { runId }));
       expect(done.compute).toMatchObject({ state: 'done', error: null, done: 7, total: 7 });

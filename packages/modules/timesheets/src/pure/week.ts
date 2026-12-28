@@ -28,10 +28,15 @@ export interface WeekProblem {
 
 export const NOTE_MAX = 300;
 
-/** The notes of two parts shown as one line: both are kept where they differ. */
+/**
+ * The notes of two parts shown as one line: both are kept whole where they differ, never cut. A
+ * joined note over `NOTE_MAX` is refused with words when its day is next saved or sent.
+ */
 export const joinNotes = (a: string | null, b: string | null): string | null =>
-  // Trimmed after the cut: the screen's text comes back trimmed and must still be this.
-  !a ? b : !b || a === b ? a : `${a}; ${b}`.slice(0, NOTE_MAX).trimEnd();
+  !a ? b : !b || a === b ? a : `${a}; ${b}`;
+
+/** The longest note two full ones make, which a screen may send back for a day it cannot change. */
+export const JOINED_NOTE_MAX = 2 * NOTE_MAX + 2;
 
 export function validateWeek(input: {
   entries: readonly EntryInput[];

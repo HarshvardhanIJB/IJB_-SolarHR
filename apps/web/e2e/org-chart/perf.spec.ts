@@ -73,17 +73,19 @@ for (const seats of [51, 500]) {
   test(`pan and zoom ${seats} generated seats without long tasks over 100 ms`, async ({
     page,
   }, info) => {
-    test.setTimeout(420_000);
-    // A pause the chart causes is there every time; one caused by whatever else the machine is doing
-    // is not. So the best of three passes is judged, against the same limit.
-    let r = await measure(page, seats);
-    for (let pass = 1; pass < 3 && r.longestTask >= 100; pass += 1) {
-      const again = await measure(page, seats);
-      if (again.longestTask < r.longestTask) r = again;
+    // Three passes, each allowed the 180 s one pass was.
+    test.setTimeout(3 * 180_000);
+    // The median of the three is judged, so two of them must be under the limit: a pause the chart
+    // causes shows in most passes, one from whatever else the machine is doing does not.
+    const longest: number[] = [];
+    for (let pass = 1; pass <= 3; pass += 1) {
+      const r = await measure(page, seats);
+      const line = `PERF seats=${seats} pass=${pass} longTasks=${r.longTasks} longest=${r.longestTask.toFixed(0)}ms frames=${r.frames} p50=${r.p50.toFixed(1)}ms p95=${r.p95.toFixed(1)}ms worst=${r.worst.toFixed(0)}ms rendered=${r.domSeats}`;
+      console.log(line);
+      await info.attach(`perf-${pass}`, { body: line });
+      longest.push(r.longestTask);
     }
-    const line = `PERF seats=${seats} longTasks=${r.longTasks} longest=${r.longestTask.toFixed(0)}ms frames=${r.frames} p50=${r.p50.toFixed(1)}ms p95=${r.p95.toFixed(1)}ms worst=${r.worst.toFixed(0)}ms rendered=${r.domSeats}`;
-    console.log(line);
-    await info.attach('perf', { body: line });
-    expect(r.longestTask).toBeLessThan(100);
+    const median = [...longest].sort((x, y) => x - y)[1]!;
+    expect(median, `longest task of each pass: ${longest.join(', ')} ms`).toBeLessThan(100);
   });
 }

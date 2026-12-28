@@ -254,13 +254,14 @@ export function WizardPage({
   useEffect(() => {
     if (shownStep.current === stepKey) return;
     shownStep.current = stepKey;
+    // Also when the new step has already taken the focus: focusing need not bring its top into view.
+    revealStep(card.current);
     const at = document.activeElement;
     // Leave focus alone when the new step has already taken it, or it is elsewhere on the page.
     if (at && at !== document.body && !at.closest('footer')) return;
     [...(card.current?.querySelectorAll<HTMLElement>('[data-step]') ?? [])]
       .find((el) => el.dataset.step === stepKey)
       ?.focus({ preventScroll: true });
-    revealStep(card.current);
   }, [stepKey]);
   return (
     <Page>

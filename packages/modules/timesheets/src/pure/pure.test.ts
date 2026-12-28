@@ -12,6 +12,7 @@ import {
 } from './report';
 import {
   compareWithAttendance,
+  JOINED_NOTE_MAX,
   oneLineEach,
   sameDay,
   unsentHours,
@@ -347,13 +348,22 @@ describe('hours typed on a day that closed before they were sent', () => {
     expect(cell).toMatchObject({ minutes: 90, note: 'Survey; Extra hour on the roof' });
   });
 
-  it('cuts two long notes to a note the screen sends back unchanged', () => {
+  it('keeps two long notes whole, and refuses the week with words rather than cutting them', () => {
     const [cell] = oneLineEach([
-      line('2026-08-27', 60, 'A', 'x'.repeat(298)),
-      line('2026-08-27', 30, 'A', 'y y'),
+      line('2026-12-07', 60, 'A', 'x'.repeat(200)),
+      line('2026-12-07', 30, 'A', 'y'.repeat(200)),
     ]);
-    expect(cell!.note!.length).toBeLessThanOrEqual(300);
-    expect(cell!.note).toBe(cell!.note!.trim());
+    expect(cell!.note).toBe(`${'x'.repeat(200)}; ${'y'.repeat(200)}`);
+    expect(cell!.note!.length).toBeLessThanOrEqual(JOINED_NOTE_MAX);
+    const problems = validateWeek({
+      entries: [cell!],
+      breaks: [],
+      dates: WEEK,
+      today: '2026-12-13',
+      employed: new Set(WEEK),
+      maxDayMinutes: 960,
+    });
+    expect(problems.map((p) => p.code)).toEqual(['noteTooLong']);
   });
 
   it('shows the two as one cell, and compares only what counts', () => {
