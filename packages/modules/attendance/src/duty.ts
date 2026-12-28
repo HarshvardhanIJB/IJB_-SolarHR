@@ -387,12 +387,12 @@ export async function requestDuty(
 }
 
 /**
- * A verified statutory ceiling refuses an approval that would take an eligible person past it in the
- * quarter. One not yet verified is shown to the approver and listed for HR, and does not refuse.
+ * The statutory hours are shown to the approver and listed for HR. An approval past one is refused
+ * only where the company has chosen to make that figure bind.
  */
-async function assertWithinQuarter(
+async function assertWithinLimits(
   t: ScopedSession,
-  row: { personId: string; workDate: string; plannedMinutes: number },
+  row: { personId: string; workDate: string; kind: string; plannedMinutes: number },
   at: Date,
 ): Promise<void> {
   const zone = await timeZoneOf(t.tx, t.actor.orgId);
@@ -401,11 +401,18 @@ async function assertWithinQuarter(
     date: row.workDate,
     today: businessDate(zone, at),
   });
+  if (!standing) return;
   if (
-    standing?.limitVerified &&
+    standing.ceilingBinds &&
     standing.quarterUsedMinutes + row.plannedMinutes > standing.quarterLimitMinutes
   )
     throw new ConflictError('errors.attendance.dutyOverQuarter');
+  // Work on a day off has no shift under it.
+  const day = (row.kind === 'off_day' ? 0 : standing.dayRosteredMinutes) + row.plannedMinutes;
+  if (standing.dailyBinds && day > standing.dailyMinutes)
+    throw new ConflictError('errors.attendance.dutyOverDay');
+  if (standing.weeklyBinds && standing.weekOtherMinutes + day > standing.weeklyMinutes)
+    throw new ConflictError('errors.attendance.dutyOverWeek');
 }
 
 export const dutyProposalSchema = dutyRequestSchema.extend({ personId: z.uuid() });
@@ -465,7 +472,7 @@ export async function proposeDuty(
   if (!classes.has(input.personId)) throw new ConflictError('errors.attendance.dutyNoClass');
   if (await isPeriodLocked(system, { personId: input.personId, date: input.workDate }))
     throw new ConflictError('errors.attendance.dutyPeriodClosed');
-  await assertWithinQuarter(system, input, at);
+  await assertWithinLimits(system, input, at);
   const [row] = await system.tx
     .insert(attendanceDutyRequests)
     .values({
@@ -574,7 +581,7 @@ export async function answerDutyProposal(
     await submitDuty(s, late, at);
     return;
   }
-  await assertWithinQuarter(system, row, at);
+  await assertWithinLimits(system, row, at);
   await answered({ status: 'approved', consentAt: at, decidedAt: at, workStartAt: start ?? null });
   await applyApproval(system, row, at);
 }
@@ -747,7 +754,7 @@ async function beforeDutyApproval(
   if (!row) return;
   if (await isPeriodLocked(c.trusted, { personId: row.personId, date: row.workDate }))
     throw new ConflictError('errors.attendance.dutyPeriodClosed');
-  await assertWithinQuarter(c.trusted, row, c.at);
+  await assertWithinLimits(c.trusted, row, c.at);
   if (row.late) return;
   const zone = await timeZoneOf(c.trusted.tx, orgId);
   const starts = await workStarts(c.trusted, [row], zone);

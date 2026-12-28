@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
 import { attendanceDutyRequests, periodCloseOvertime } from '@solarhr/db';
-import { ConflictError, type ScopedSession } from '@solarhr/core';
-import { recomputeDays } from '@solarhr/module-attendance';
+import { ConflictError, overtimeRulesOn, type ScopedSession } from '@solarhr/core';
+import { recomputeDays, restDaysOwedTo } from '@solarhr/module-attendance';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
 import { approvedUncounted } from './overtime';
@@ -36,6 +36,7 @@ export type CheckKey =
   | 'approved_uncounted'
   | 'duty_waiting'
   | 'register_unverified'
+  | 'rest_day_overdue'
   | 'missing_punches'
   | 'joined_or_left';
 
@@ -158,6 +159,27 @@ export function evaluateChecks(
       date: null,
       kind: 'register_unverified',
     })),
+  );
+  // Recorded and shown always; holds the close only where the company has chosen that it does.
+  const binds = (await overtimeRulesOn(t.tx, t.actor.orgId, state.period.toDate)).restDayBinds;
+  add(
+    'rest_day_overdue',
+    true,
+    (binds
+      ? await restDaysOwedTo(
+          t,
+          state.people.map((x) => x.personId),
+          { now: clockNow() },
+        )
+      : []
+    )
+      .filter((o) => o.overdue)
+      .map((o) => ({
+        personId: o.personId,
+        personName: o.name,
+        date: o.workedOn,
+        kind: 'rest_day_overdue',
+      })),
   );
   const gaveNothing = (missing: boolean) =>
     uncounted

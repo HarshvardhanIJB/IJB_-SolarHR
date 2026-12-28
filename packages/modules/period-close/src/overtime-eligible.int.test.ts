@@ -6,10 +6,14 @@ import {
   attendanceDutyRequests,
   companyChangeRequests,
   personOvertimeClasses,
-  ruleFieldProvenance,
-  ruleVersions,
 } from '@solarhr/db';
-import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import {
+  approveRequest,
+  DEFAULT_OVERTIME_RULES,
+  withScope,
+  type Actor,
+  type OvertimeRules,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -120,6 +124,26 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     (await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }))).checks.find(
       (c) => c.key === 'register_unverified',
     )!.count;
+
+  /** The company's choices from September: what is given, over everything off. */
+  const choose = async (choices: Partial<OvertimeRules>) => {
+    const [chosen] = await t.client.db
+      .insert(companyChangeRequests)
+      .values({
+        orgId: t.orgId,
+        subject: 'setting',
+        kind: 'update',
+        label: 'Overtime rules',
+        payload: { overtimeRules: { ...DEFAULT_OVERTIME_RULES, ...choices } },
+        effectiveOn: '2026-09-01',
+        createdBy: (await t.actor('admin')).userId,
+      })
+      .returning({ id: companyChangeRequests.id });
+    await t.client.db
+      .update(companyChangeRequests)
+      .set({ status: 'approved', decidedAt: new Date(), decidedBy: hr.userId })
+      .where(eq(companyChangeRequests.id, chosen!.id));
+  };
 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
@@ -239,29 +263,7 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   });
 
   it('holds the close for a verified register, never verified by an approver of it', async () => {
-    const [chosen] = await t.client.db
-      .insert(companyChangeRequests)
-      .values({
-        orgId: t.orgId,
-        subject: 'setting',
-        kind: 'update',
-        label: 'Overtime rules',
-        payload: {
-          overtimeRules: {
-            weeklyOffMoney: 'larger',
-            holidayRestDay: false,
-            rateMultipleHundredths: 200,
-            registerRequired: true,
-          },
-        },
-        effectiveOn: '2026-09-01',
-        createdBy: (await t.actor('admin')).userId,
-      })
-      .returning({ id: companyChangeRequests.id });
-    await t.client.db
-      .update(companyChangeRequests)
-      .set({ status: 'approved', decidedAt: at('2026-09-01', '12:00'), decidedBy: hr.userId })
-      .where(eq(companyChangeRequests.id, chosen!.id));
+    await choose({ registerRequired: true });
     expect(await waiting()).toBeGreaterThan(0);
     // HR passed a late request above, so another person verifies.
     await expect(
@@ -304,7 +306,7 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     expect(await waiting()).toBeGreaterThan(0);
   });
 
-  it('warns past the quarterly ceiling, and refuses once the figure is verified', async () => {
+  it('only shows the statutory hours, and refuses past one the company has made bind', async () => {
     // 144 hours approved for days still to come.
     for (let d = 2; d <= 7; d += 1)
       await t.client.db.insert(attendanceDutyRequests).values({
@@ -321,28 +323,19 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     const first = await ask('2026-11-09', NOW, 60);
     const facts = await as(hr, (s) => dutyRequestFacts(s, first.id, { now: NOW }));
     expect(facts!.standing!.quarterUsedMinutes).toBeGreaterThanOrEqual(8640);
-    expect(facts!.standing).toMatchObject({ quarterLimitMinutes: 8640, limitVerified: false });
+    expect(facts!.standing).toMatchObject({ quarterLimitMinutes: 8640, ceilingBinds: false });
     await approve(lead, first.id, NOW);
     expect((await row(first.id)).status).toBe('approved');
-    // As a sign-off leaves it: every field verified, then the version.
-    const versions = await t.client.db
-      .select({ id: ruleVersions.id })
-      .from(ruleVersions)
-      .where(and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.packKey, 'worker_protection')));
-    for (const version of versions) {
-      await t.client.db
-        .update(ruleFieldProvenance)
-        .set({ verification: 'verified', verifiedBy: other.userId, verifiedAt: NOW })
-        .where(eq(ruleFieldProvenance.versionId, version.id));
-      await t.client.db
-        .update(ruleVersions)
-        .set({ verified: true })
-        .where(eq(ruleVersions.id, version.id));
-    }
+    await choose({ ceilingBinds: true });
     const second = await ask('2026-11-10', NOW, 60);
     await expect(approve(lead, second.id, NOW)).rejects.toThrow(
       'errors.attendance.dutyOverQuarter',
     );
     expect((await row(second.id)).status).toBe('pending');
+    // The hours of a day and of a week, each only once the company binds it.
+    await choose({ dailyHoursBind: true });
+    await expect(approve(lead, second.id, NOW)).rejects.toThrow('errors.attendance.dutyOverDay');
+    await choose({ weeklyHoursBind: true });
+    await expect(approve(lead, second.id, NOW)).resolves.toBeDefined();
   });
 });

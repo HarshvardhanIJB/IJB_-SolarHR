@@ -240,6 +240,7 @@ const WORDED = new Set([
   'claim_missing',
   'approved_uncounted',
   'register_unverified',
+  'rest_day_overdue',
 ]);
 
 function CheckCard({ check, locale }: { check: CheckRow; locale: string }) {

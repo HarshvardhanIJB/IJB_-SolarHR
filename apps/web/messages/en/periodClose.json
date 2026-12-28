@@ -257,6 +257,10 @@
       "register_unverified": {
         "title": "Overtime register not verified",
         "text": "The company asks HR to verify it before the month closes. Verify it under Overtime."
+      },
+      "rest_day_overdue": {
+        "title": "Rest days overdue",
+        "text": "The company holds the close until each is given. Record them under Extra work."
       }
     },
     "itemKind": {
@@ -279,7 +283,8 @@
       "no_policy": "No policy for the grade",
       "exempt": "Exempt: overtime is not counted",
       "began_first": "Approved after the work began",
-      "register_unverified": "overtime to verify"
+      "register_unverified": "overtime to verify",
+      "rest_day_overdue": "weekly off worked"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",
