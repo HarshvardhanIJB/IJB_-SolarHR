@@ -50,6 +50,10 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       reason: 'Router test proposal',
     }),
   'attendance.duty.answer': (c) => c.attendance.duty.answer({ id: ID, accept: false }),
+  'attendance.duty.restDays': (c) => c.attendance.duty.restDays(),
+  'attendance.duty.giveRestDay': (c) =>
+    c.attendance.duty.giveRestDay({ personId: ID, workedOn: DAY, takenOn: '2026-11-25' }),
+  'attendance.duty.cancelRestDay': (c) => c.attendance.duty.cancelRestDay({ id: ID }),
   'attendance.duty.minimum': (c) => c.attendance.duty.minimum({ date: DAY }),
   'attendance.duty.request': (c) =>
     c.attendance.duty.request({
@@ -142,6 +146,8 @@ const employeeMay = new Set([
   'attendance.duty.reports',
   'attendance.duty.proposed',
   'attendance.duty.answer',
+  // Their own rest days only.
+  'attendance.duty.restDays',
   // Their own day and photo only: the services refuse anyone else's.
   'attendance.places.day',
   'attendance.places.photo',

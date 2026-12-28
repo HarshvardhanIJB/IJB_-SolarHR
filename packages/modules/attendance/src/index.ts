@@ -27,6 +27,7 @@ export * from './pure/plot';
 export * from './regularisation';
 export * from './holiday-work';
 export * from './duty';
+export * from './rest-days';
 export * from './events';
 export * from './roster';
 export * from './records';

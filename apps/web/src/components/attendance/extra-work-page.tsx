@@ -21,6 +21,7 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { extraWorkState } from './extra-work-state';
 import { ProposeWork } from './propose-work';
+import { RestDays } from './rest-days-card';
 import { formatDay, formatMinutes, useAccess, useClock, useErrorText } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -136,6 +137,7 @@ export function ExtraWorkPage() {
       )}
       {access.punch && <ProposeWork />}
       {access.dutyClose && <SentBack />}
+      {access.restRead && <RestDays mayRecord={access.restRecord} />}
       {clock.failed && <LoadError query={clock} title={errorText(clock.error)} />}
       {unapproved.isLoadingError && (
         <LoadError query={unapproved} title={errorText(unapproved.error)} />

@@ -27,6 +27,7 @@ export const AUDIT = {
   regularisation: 'attendance.regularisation',
   claim: 'attendance.holiday_work',
   duty: 'attendance.duty_request',
+  restDay: 'attendance.rest_day',
   selfie: 'attendance.selfie',
   codeSet: 'attendance.code_set',
   late: 'attendance.late_deduction',

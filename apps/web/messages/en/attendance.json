@@ -89,7 +89,12 @@
     "dutyNotSentBack": "Only a request that has been sent back can be closed this way.",
     "dutyNoClass": "You have no overtime class for that day, so extra work is not asked for here. Ask HR.",
     "dutyOverQuarter": "This would pass the legal limit of overtime for the quarter.",
-    "dutyNotProposed": "This has already been answered."
+    "dutyNotProposed": "This has already been answered.",
+    "badRestDay": "Choose a day after the weekly off that was worked.",
+    "restDayNotOwed": "No rest day is owed for that date.",
+    "restDayNotWorkingDay": "Choose a working day with no leave and no work recorded.",
+    "restDayWeekFull": "No more rest days can be given in that week.",
+    "restDayTaken": "A rest day is already recorded on that date or for that work."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -803,5 +808,19 @@
     "decline": "Decline",
     "accepted": "Accepted",
     "declined": "Declined"
+  },
+  "restDays": {
+    "title": "Rest days for weekly offs worked",
+    "note": "A rest day is owed for each approved weekly off worked. It is given as a day off, never paid instead.",
+    "workedBy": "Worked {worked} · give by {due}",
+    "owed": "Owed",
+    "overdue": "Overdue",
+    "given": "Given",
+    "takenOn": "Rest day for {name}",
+    "give": "Record rest day",
+    "saved": "Rest day recorded",
+    "cancelled": "Taken back. It is owed again.",
+    "givenFor": "{taken}, for work on {worked}",
+    "takeBack": "Take back"
   }
 }

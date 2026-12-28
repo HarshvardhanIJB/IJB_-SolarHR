@@ -51,6 +51,10 @@ import {
   sentBackDutyRequests,
   ROSTER_TARGETS,
   answerDutyProposal,
+  cancelRestDay,
+  giveRestDay,
+  restDays,
+  restDaySchema,
   dutyProposalSchema,
   dutyRequestSchema,
   myDutyProposals,
@@ -427,6 +431,16 @@ const duty = router({
     .input(dutyProposalSchema)
     .mutation(({ ctx, input }) => ctx.scope((s) => proposeDuty(s, input, { now: serverNow() }))),
   proposed: punchProcedure.query(({ ctx }) => ctx.scope((s) => myDutyProposals(s))),
+  /** Rest days owed for weekly offs worked and those given; HR records and takes back. */
+  restDays: permissionProcedure('attendance.holiday_work.read').query(({ ctx }) =>
+    ctx.scope((s) => restDays(s, { now: serverNow() })),
+  ),
+  giveRestDay: permissionProcedure('attendance.rest_day.record')
+    .input(restDaySchema)
+    .mutation(({ ctx, input }) => ctx.scope((s) => giveRestDay(s, input, { now: serverNow() }))),
+  cancelRestDay: permissionProcedure('attendance.rest_day.record')
+    .input(z.object({ id: z.uuid() }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => cancelRestDay(s, input, { now: serverNow() }))),
   /** The worker's own answer to a proposal. */
   answer: punchProcedure
     .input(z.object({ id: z.uuid(), accept: z.boolean() }))

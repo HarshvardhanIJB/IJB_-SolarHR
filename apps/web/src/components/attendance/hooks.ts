@@ -64,6 +64,8 @@ export function useAccess() {
       ready: me.isSuccess,
       punch: has('attendance.punch.self'),
       dutyClose: has('attendance.duty.close'),
+      restRead: has('attendance.holiday_work.read'),
+      restRecord: has('attendance.rest_day.record'),
       record: has('attendance.record.read'),
       team: wide('attendance.record.read'),
       regularisations: has('attendance.regularisation.read'),

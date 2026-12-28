@@ -5,6 +5,7 @@ import { and, asc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
 import {
   attendanceDailyRecords,
   attendanceDayMarkers,
+  attendanceRestDays,
   attendancePunches,
   attendanceRosterAssignments,
   attendanceShiftVersions,
@@ -393,6 +394,23 @@ export async function recomputeDays(
         lte(attendanceDayMarkers.workDate, to),
       ),
     );
+  // A rest day given for a weekly off worked is a weekly off itself.
+  const restGiven = new Set(
+    (
+      await s.tx
+        .select({ personId: attendanceRestDays.personId, date: attendanceRestDays.takenOn })
+        .from(attendanceRestDays)
+        .where(
+          and(
+            eq(attendanceRestDays.orgId, orgId),
+            inArray(attendanceRestDays.personId, personIds),
+            isNull(attendanceRestDays.cancelledAt),
+            gte(attendanceRestDays.takenOn, input.from),
+            lte(attendanceRestDays.takenOn, to),
+          ),
+        )
+    ).map((r) => `${r.personId}|${r.date}`),
+  );
   const existingRows = await s.tx
     .select()
     .from(attendanceDailyRecords)
@@ -496,7 +514,9 @@ export async function recomputeDays(
         now: at.toISOString(),
         shift: roster.shift,
         window,
-        weeklyOff: roster.offDays ? isWeeklyOff(date, roster.offDays) : false,
+        weeklyOff:
+          restGiven.has(`${personId}|${date}`) ||
+          (roster.offDays ? isWeeklyOff(date, roster.offDays) : false),
         holiday: (() => {
           const label = holidayBy.get(placeKey(seat))?.get(date);
           return label === undefined ? null : { label };
