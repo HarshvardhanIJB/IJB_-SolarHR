@@ -6,6 +6,7 @@ import {
   payrollRunPeople,
   payrollRuns,
   type Database,
+  type StatutoryWorkFigures,
 } from '@solarhr/db';
 import { ConflictError, NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
 import {
@@ -99,6 +100,9 @@ export interface RowExtras {
     daysAfterCutOff: number;
     overtimeMinutes: number;
     holidayClaims: number;
+    /** Statutory overtime of someone eligible for it; absent on rows computed before it. */
+    overtimeStatutory?: StatutoryWorkFigures | null;
+    weeklyOffClaims?: number;
     lateLop: { payPeriodFrom: string; milli: number }[];
     reversals: { payPeriodFrom: string; milli: number }[];
   };
@@ -524,11 +528,21 @@ export async function timeFactsOf(
   time: TimeFacts | null;
   overtimeMinutes: number;
   holidayClaims: number;
+  overtimeStatutory: StatutoryWorkFigures | null;
+  weeklyOffClaims: number;
   inSnapshot: boolean;
 }> {
   const payable = env.attendance.payable;
   const row = payable?.people.find((p) => p.personId === personId);
-  if (!row) return { time: null, overtimeMinutes: 0, holidayClaims: 0, inSnapshot: false };
+  if (!row)
+    return {
+      time: null,
+      overtimeMinutes: 0,
+      holidayClaims: 0,
+      overtimeStatutory: null,
+      weeklyOffClaims: 0,
+      inSnapshot: false,
+    };
   const late = new Map<string, number>();
   for (const l of row.lateLop) {
     const at = await env.attendance.payPeriodFromOf(l.periodFrom);
@@ -554,6 +568,8 @@ export async function timeFactsOf(
     },
     overtimeMinutes: row.overtimeMinutes,
     holidayClaims: row.holidayWorkExtraPay.length,
+    overtimeStatutory: row.overtimeStatutory,
+    weeklyOffClaims: row.holidayWorkExtraPay.filter((c) => c.dayKind === 'weekly_off').length,
     inSnapshot: true,
   };
 }

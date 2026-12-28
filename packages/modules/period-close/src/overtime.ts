@@ -34,6 +34,7 @@ import { policyBook, readOvertimeLimit, readOvertimePolicy } from './policy';
 import { periodRow } from './periods';
 import { overtimeResource } from './resources';
 import { loadPeriodPeople, loadRecords } from './state';
+import { statutoryPeriod } from './statutory-overtime';
 import {
   computeOvertime,
   daysWithoutShift,
@@ -42,6 +43,7 @@ import {
   type OvertimeDay,
   type OvertimePolicy,
 } from './pure';
+import { addDays } from './pure/dates';
 
 /*
  * Overtime (ATT-07). The daily records say how long each person worked against what was expected;
@@ -179,6 +181,14 @@ async function workOutOvertime(
       ),
     );
   const rowOf = new Map(existing.map((r) => [r.personId, r]));
+  // What the law gives the eligible, kept beside the company's own count.
+  const statutoryBook = await statutoryPeriod(
+    t,
+    book,
+    period,
+    ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible'),
+    records,
+  );
 
   for (const person of targets) {
     const recs = records.get(person.personId) ?? [];
@@ -220,18 +230,35 @@ async function workOutOvertime(
       if (result.countedMinutes > 0 && effective.needsApproval) needsApproval = true;
     }
     const before = rowOf.get(person.personId);
+    const work = statutoryBook?.people.get(person.personId)?.figures ?? null;
     // Nothing is recorded for an exempt person: extra hours on a working day earn nothing.
-    if ((raw === 0 || classed === 'exempt') && !before) continue;
+    if (((raw === 0 && !work) || classed === 'exempt') && !before) continue;
 
     // The statutory limit, as a flag.
     const lastDay = recs.length > 0 ? recs[recs.length - 1]!.workDate : period.toDate;
     const seat = directory.seatOf(person.personId, lastDay);
-    const limit = readOvertimeLimit(book, period.toDate, seat?.stateCode ?? null);
+    const stateLimit = readOvertimeLimit(book, period.toDate, seat?.stateCode ?? null);
+    // An eligible person is held to the lower of the state's quarterly figure and the central one.
+    const central = classed === 'eligible' ? statutoryBook?.rules : undefined;
+    const limit = central
+      ? {
+          window: 'quarter' as const,
+          limitMinutes: Math.min(
+            central.quarterLimitMinutes,
+            (stateLimit?.window === 'quarter' ? stateLimit.limitMinutes : null) ?? Infinity,
+          ),
+          versionIds: [...central.versionIds, ...(stateLimit?.versionIds ?? [])],
+        }
+      : stateLimit;
+    if (central) yearStartMonth ??= 4;
     let statutory: OvertimeRow['statutory'] = null;
     if (limit && yearStartMonth !== null && limit.window && limit.window !== 'not_seeded') {
       const window = limitWindow(period.toDate, limit.window, yearStartMonth);
       const earlier = await t.tx
-        .select({ minutes: periodCloseOvertime.countedMinutes })
+        .select({
+          minutes: periodCloseOvertime.countedMinutes,
+          work: periodCloseOvertime.statutoryWork,
+        })
         .from(periodCloseOvertime)
         .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, periodCloseOvertime.periodId))
         .where(
@@ -244,7 +271,9 @@ async function workOutOvertime(
             lte(periodClosePeriods.toDate, window.to),
           ),
         );
-      const used = earlier.reduce((sum, e) => sum + e.minutes, 0) + counted;
+      const used =
+        earlier.reduce((sum, e) => sum + (e.work?.minutes ?? e.minutes), 0) +
+        (work?.minutes ?? counted);
       const flag = flagOvertimeLimit({
         limitMinutes: limit.limitMinutes,
         window: limit.window,
@@ -266,7 +295,17 @@ async function workOutOvertime(
     }
 
     const policyVersionIds = [...versionIds].sort();
-    const inputHash = sha(JSON.stringify({ days, counted, raw, needsApproval, policyVersionIds }));
+    // The statutory figures join the hash only where there are some: every other row hashes as before.
+    const inputHash = sha(
+      JSON.stringify({
+        days,
+        counted,
+        raw,
+        needsApproval,
+        policyVersionIds,
+        ...(work ? { work } : {}),
+      }),
+    );
     const requiresApproval = counted > 0 && needsApproval;
     const values = {
       legalEntityId: period.legalEntityId,
@@ -276,6 +315,7 @@ async function workOutOvertime(
       countedMinutes: counted,
       days,
       statutory,
+      statutoryWork: work,
       policyVersionIds,
       inputHash,
     };
@@ -549,7 +589,8 @@ export async function reworkOvertimeFor(
       and(
         eq(periodClosePeriods.orgId, s.actor.orgId),
         ne(periodClosePeriods.status, 'closed'),
-        lte(periodClosePeriods.fromDate, input.date),
+        // A week that starts in one period ends in the next: that one is worked out again too.
+        lte(periodClosePeriods.fromDate, addDays(input.date, 6)),
         gte(periodClosePeriods.toDate, input.date),
       ),
     );

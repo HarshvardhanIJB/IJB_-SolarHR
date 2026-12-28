@@ -1,6 +1,6 @@
 import { ScopedSession, getFieldCipher, systemActor } from '@solarhr/core';
 import { loadRuleBook } from '@solarhr/module-rules';
-import { evaluateLookup, type Resolution, type RuleBook } from '@solarhr/rules';
+import { evaluateLookup, RulesError, type Resolution, type RuleBook } from '@solarhr/rules';
 import { COUNTRY, OVERTIME_PACK } from './constants';
 import type { LimitWindowKind, OvertimePolicy, RoundingMode } from './pure';
 
@@ -67,6 +67,51 @@ export function readOvertimePolicy(
     };
   } catch {
     return null;
+  }
+}
+
+/** What the law gives someone eligible for overtime, read from the `worker_protection` pack. */
+export interface StatutoryRules {
+  dailyMinutes: number;
+  weeklyMinutes: number;
+  firstWeekday: number;
+  halfHourFromMinutes: number;
+  hourAboveMinutes: number;
+  multipleHundredths: number;
+  dayDivisor: number;
+  quarterLimitMinutes: number;
+  compHolidaysPerWeek: number;
+  restDayFollowingMonths: number;
+  versionIds: readonly string[];
+}
+
+/**
+ * The statutory figures in force on a date, or null where no rule was in force yet. Anything else
+ * that goes wrong is thrown: an eligible person is never paid as if there were no rule by mistake.
+ */
+export function readStatutoryRules(book: RuleBook, date: string): StatutoryRules | null {
+  try {
+    const resolution = book.resolve('worker_protection', { date, scope: { country: COUNTRY } });
+    const number = (field: string) => {
+      const value = resolution.count(field);
+      return Number(value.n) / Number(value.d);
+    };
+    return {
+      dailyMinutes: number('daily_hours') * 60,
+      weeklyMinutes: number('weekly_hours') * 60,
+      firstWeekday: number('week_first_weekday'),
+      halfHourFromMinutes: number('rounding_half_from_minutes'),
+      hourAboveMinutes: number('rounding_hour_above_minutes'),
+      multipleHundredths: number('overtime_multiple') * 100,
+      dayDivisor: number('wage_day_divisor'),
+      quarterLimitMinutes: number('overtime_quarter_limit_hours') * 60,
+      compHolidaysPerWeek: number('compensatory_holidays_per_week'),
+      restDayFollowingMonths: number('rest_day_following_months'),
+      versionIds: resolution.versionIds,
+    };
+  } catch (error) {
+    if (error instanceof RulesError && error.code === 'NO_RULE') return null;
+    throw error;
   }
 }
 

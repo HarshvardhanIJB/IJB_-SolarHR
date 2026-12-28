@@ -1,4 +1,7 @@
 import { overtimeClassesOn } from '@solarhr/module-people';
+import type { StatutoryWorkFigures } from '@solarhr/db';
+import { policyBook } from './policy';
+import { statutoryPeriod } from './statutory-overtime';
 import { and, asc, desc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
 import {
   people,
@@ -152,6 +155,7 @@ export interface BuiltPerson {
   figures: PayableFigures;
   overtimeClass: 'eligible' | 'exempt' | null;
   overtimeMinutes: number;
+  overtimeStatutory: StatutoryWorkFigures | null;
   holidayWork: SnapshotPersonRow['holidayWork'];
   ruleVersionIds: string[];
   fingerprint: string;
@@ -208,6 +212,13 @@ export async function buildSnapshotFigures(
     periodTo: period.toDate,
   });
   const working = await workingDayFlags(t, state);
+  // Worked out from the records themselves, so that what the law gives does not depend on anyone
+  // having asked for the company's count, or on its approval.
+  const eligible = ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
+  const statutory =
+    eligible.length > 0
+      ? await statutoryPeriod(t, await policyBook(t), period, eligible, state.records)
+      : null;
   const overtimeOf = new Map(overtime.map((o) => [o.personId, o]));
   const carried = await carriedElsewhere(t, period.id, ids);
   const out: BuiltPerson[] = [];
@@ -259,10 +270,12 @@ export async function buildSnapshotFigures(
       figures,
       overtimeClass: classed,
       overtimeMinutes: ot && !exempt ? ot.countedMinutes : 0,
+      overtimeStatutory: statutory?.people.get(id)?.figures ?? null,
       holidayWork: exempt ? [] : holidayWork,
       ruleVersionIds: unique([
         ...(state.records.get(id) ?? []).map((r) => r.versionIds),
         ot ? ot.policyVersionIds : [],
+        statutory?.people.get(id)?.figures?.versionIds ?? [],
         ...(exempt ? [] : holidayWork.map((h) => h.policyVersionIds)),
       ]),
       fingerprint: state.fingerprints.get(id) ?? '',
@@ -318,6 +331,7 @@ export async function writeSnapshot(
         reversals: b.figures.reversals,
         overtimeMinutes: b.overtimeMinutes,
         overtimeClass: b.overtimeClass,
+        overtimeStatutory: b.overtimeStatutory,
         holidayWork: b.holidayWork,
         ruleVersionIds: b.ruleVersionIds,
         fingerprint: b.fingerprint,
@@ -372,6 +386,8 @@ export interface PayablePerson {
   }[];
   /** Approved overtime minutes (hours are minutes / 60; the payroll engine prices them). */
   overtimeMinutes: number;
+  /** Statutory overtime of someone eligible for it; null for anyone else. */
+  overtimeStatutory: StatutoryWorkFigures | null;
   /** Approved holiday-work claims whose outcome is extra pay; the amount comes from the statutory pack. */
   holidayWorkExtraPay: SnapshotPersonRow['holidayWork'];
   ruleVersionIds: string[];
@@ -486,6 +502,7 @@ function presentPerson(
     | 'lateLop'
     | 'reversals'
     | 'overtimeMinutes'
+    | 'overtimeStatutory'
     | 'holidayWork'
     | 'ruleVersionIds'
   >,
@@ -516,6 +533,7 @@ function presentPerson(
     lateLop: r.lateLop.map((l) => ({ ...l, days: formatDays(l.milliDays) })),
     earlierReversals: r.reversals.map((x) => ({ ...x, days: formatDays(x.milliDays) })),
     overtimeMinutes: r.overtimeMinutes,
+    overtimeStatutory: r.overtimeStatutory,
     holidayWorkExtraPay: r.holidayWork,
     ruleVersionIds: r.ruleVersionIds,
     timeInput: toTimeInput(r),
@@ -571,6 +589,7 @@ export async function previewPayableDays(
           lateLop: b.figures.lateLop,
           reversals: b.figures.reversals,
           overtimeMinutes: b.overtimeMinutes,
+          overtimeStatutory: b.overtimeStatutory,
           holidayWork: b.holidayWork,
           ruleVersionIds: b.ruleVersionIds,
         },

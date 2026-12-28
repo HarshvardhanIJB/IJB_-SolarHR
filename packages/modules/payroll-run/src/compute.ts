@@ -550,6 +550,8 @@ export async function buildRows(
         daysAfterCutOff: 0,
         overtimeMinutes: outside ? 0 : (tf?.overtimeMinutes ?? 0),
         holidayClaims: outside ? 0 : (tf?.holidayClaims ?? 0),
+        overtimeStatutory: outside ? null : (tf?.overtimeStatutory ?? null),
+        weeklyOffClaims: outside ? 0 : (tf?.weeklyOffClaims ?? 0),
         lateLop: tf?.time?.lateLop ?? [],
         reversals: tf?.time?.reversals ?? [],
       },
@@ -689,7 +691,7 @@ async function computeInTransaction(
   for (const b of built) {
     if (!b.input || !b.extras) continue;
     const t = b.extras.time;
-    if (t.overtimeMinutes === 0 && t.holidayClaims === 0) continue;
+    if (t.overtimeMinutes === 0 && t.holidayClaims === 0 && !t.overtimeStatutory) continue;
     const first = computeEmployee(env.book, fullMonthInput(b.input), calculator);
     const wage = first.facts.wageBases?.['ordinary_rate_wage'] ?? 0n;
     const priced = priceExtras({
@@ -700,6 +702,9 @@ async function computeInTransaction(
       ordinaryWage: wage,
       overtimeMinutes: t.overtimeMinutes,
       holidayClaims: t.holidayClaims,
+      statutory: t.overtimeStatutory ?? null,
+      codeWage: first.facts.wageBases?.['code_wages'] ?? 0n,
+      weeklyOffClaims: t.weeklyOffClaims ?? 0,
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
     });

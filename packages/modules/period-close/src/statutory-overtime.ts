@@ -1,0 +1,106 @@
+import { countingDutyRequests, dailyRecords, type DailyRecord } from '@solarhr/module-attendance';
+import { overtimeClassesOn } from '@solarhr/module-people';
+import { overtimeRulesOn, type OvertimeRules, type ScopedSession } from '@solarhr/core';
+import type { StatutoryWorkFigures } from '@solarhr/db';
+import type { RuleBook } from '@solarhr/rules';
+import { readStatutoryRules, type StatutoryRules } from './policy';
+import { addDays } from './pure/dates';
+import {
+  roundOvertimeMinutes,
+  statutoryMinutes,
+  weekOf,
+  type StatutoryMinutes,
+  type StatutoryWorkDay,
+} from './pure/statutory';
+
+/*
+ * The statutory overtime of the people classed eligible, for a period. It reads the weeks that touch
+ * the period, so the days before it too: a week is worked out whole. It stands beside the company's
+ * own count and never replaces it; the pay run pays the larger.
+ */
+
+export interface StatutoryPerson {
+  /** Kept with the row and the close; null where the period has no statutory overtime. */
+  figures: StatutoryWorkFigures | null;
+  days: StatutoryWorkDay[];
+  result: StatutoryMinutes;
+}
+
+export interface StatutoryPeriod {
+  rules: StatutoryRules;
+  company: OvertimeRules;
+  people: Map<string, StatutoryPerson>;
+}
+
+/**
+ * Statutory overtime for the eligible among `classes`. Null when nobody is eligible, or no rule was in
+ * force for the period's last day (a period before the Labour Codes).
+ */
+export async function statutoryPeriod(
+  t: ScopedSession,
+  book: RuleBook,
+  period: { fromDate: string; toDate: string },
+  eligibleIds: readonly string[],
+  records: ReadonlyMap<string, readonly DailyRecord[]>,
+): Promise<StatutoryPeriod | null> {
+  if (eligibleIds.length === 0) return null;
+  const rules = readStatutoryRules(book, period.toDate);
+  if (!rules) return null;
+  const orgId = t.actor.orgId;
+  const company = await overtimeRulesOn(t.tx, orgId, period.toDate);
+  const weekFrom = weekOf(period.fromDate, rules.firstWeekday).from;
+  const earlier =
+    weekFrom < period.fromDate
+      ? await dailyRecords(t, {
+          personIds: eligibleIds,
+          from: weekFrom,
+          to: addDays(period.fromDate, -1),
+        })
+      : [];
+  // A day before the period counts its approved minutes only if the person was eligible then; its
+  // hours count toward the week either way.
+  const before = await overtimeClassesOn(t.tx, orgId, eligibleIds, weekFrom);
+  const approvals = await countingDutyRequests(t, eligibleIds, weekFrom, period.toDate);
+  const people = new Map<string, StatutoryPerson>();
+  for (const personId of eligibleIds) {
+    const own = [
+      ...earlier.filter((r) => r.personId === personId),
+      ...(records.get(personId) ?? []),
+    ];
+    const days: StatutoryWorkDay[] = own.map((r) => {
+      const kind = r.dayType === 'working' ? 'overtime' : 'off_day';
+      const counts =
+        r.workDate >= period.fromDate || before.get(personId)?.overtimeClass === 'eligible';
+      const approved = counts ? approvals.get(`${personId}|${r.workDate}|${kind}`) : undefined;
+      return {
+        date: r.workDate,
+        workedMinutes: r.workedMinutes,
+        approvedMinutes: approved ? roundOvertimeMinutes(approved.minutes, rules) : 0,
+        weeklyOff: r.dayType === 'weekly_off',
+      };
+    });
+    const result = statutoryMinutes(days, { from: period.fromDate, to: period.toDate }, rules);
+    const weekly = result.weeks.some((w) => w.topUpMinutes > 0 && w.to <= period.toDate);
+    people.set(personId, {
+      days,
+      result,
+      figures:
+        result.minutes === 0
+          ? null
+          : {
+              minutes: result.minutes,
+              offDayMinutes: result.offDayMinutes,
+              basis: weekly ? 'weekly' : 'daily',
+              multipleHundredths: Math.max(
+                rules.multipleHundredths,
+                company.rateMultipleHundredths,
+              ),
+              dayDivisor: rules.dayDivisor,
+              dailyMinutes: rules.dailyMinutes,
+              weeklyOffMoney: company.weeklyOffMoney,
+              versionIds: [...rules.versionIds],
+            },
+    });
+  }
+  return { rules, company, people };
+}

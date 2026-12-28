@@ -208,7 +208,14 @@ export async function previewPersonPay(
   // As the compute does: a one-off row reads no attendance.
   const tf =
     mode === 'one_off'
-      ? { time: null, overtimeMinutes: 0, holidayClaims: 0, inSnapshot: false }
+      ? {
+          time: null,
+          overtimeMinutes: 0,
+          holidayClaims: 0,
+          overtimeStatutory: null,
+          weeklyOffClaims: 0,
+          inSnapshot: false,
+        }
       : await timeFactsOf(env, run, member.personId);
   const standing = (
     await openingStandings(s, {
@@ -301,7 +308,7 @@ export async function previewPersonPay(
         .filter((d) => isRecurringDeduction(d.code))
         .map((d) => ({ label: d.labelKey ?? d.code, amount: d.amount }))
     : [];
-  if (!outside && (tf.overtimeMinutes > 0 || tf.holidayClaims > 0)) {
+  if (!outside && (tf.overtimeMinutes > 0 || tf.holidayClaims > 0 || tf.overtimeStatutory)) {
     const first = computeEmployee(env.book, fullMonthInput(built), {
       taxCalculator: salaryTaxCalculator,
     });
@@ -313,6 +320,9 @@ export async function previewPersonPay(
       ordinaryWage: first.facts.wageBases?.['ordinary_rate_wage'] ?? 0n,
       overtimeMinutes: tf.overtimeMinutes,
       holidayClaims: tf.holidayClaims,
+      statutory: tf.overtimeStatutory,
+      codeWage: first.facts.wageBases?.['code_wages'] ?? 0n,
+      weeklyOffClaims: tf.weeklyOffClaims,
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
     });
