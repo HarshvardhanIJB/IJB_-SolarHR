@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { addDays, addMonths, daysBetween, instantInZone } from './dates';
 import { matrixRow } from './matrix';
 import { assignmentReminder, certificateReminder } from './reminders';
-import { planAssignments, type Existing, type Member, type Rule } from './rules';
+import { creditMonths, planAssignments, type Existing, type Member, type Rule } from './rules';
 import { markAttempt } from './scoring';
 import { assignmentState, certificateState, olderCertificate } from './states';
 
@@ -55,6 +55,44 @@ const plan = (input: Partial<Parameters<typeof planAssignments>[0]> = {}) =>
     renewalLeadDays: 30,
     ...input,
   });
+
+describe('a rule replaced from a later day', () => {
+  const old = rule({ departmentIds: ['d1'], effectiveTo: '2027-08-31' });
+  const next = rule({ id: 'r2', departmentIds: ['d1', 'd2'], effectiveFrom: '2027-09-01' });
+  const moved = member({ departmentId: 'd2' });
+  const asked = (ruleId: string, m: Member) =>
+    plan({
+      rules: [old, next],
+      members: [m],
+      existing: [existing({ ruleId })],
+      today: '2027-08-11',
+    });
+
+  it('keeps the row of someone who moved into the new rule’s scope before it starts', () => {
+    expect(asked('r2', moved)).toMatchObject({ cancel: [], repoint: [], create: [] });
+  });
+
+  it('still cancels when neither the rule in force nor the coming one asks it of them', () => {
+    expect(asked('r2', member({ departmentId: 'd9' })).cancel).toEqual([{ id: 'a1', why: 'rule' }]);
+  });
+});
+
+describe('how far back attendance counts', () => {
+  const mine = rule({ repeatMonths: 12, departmentIds: ['d1'] });
+  const others = rule({ id: 'r2', repeatMonths: 6, departmentIds: ['d2'] });
+  const row = { trainingId: 't1', ruleId: 'r1' };
+
+  it('takes the repeat of the rules that ask it of this person, not of every rule', () => {
+    expect(creditMonths([mine, others], row, member(), '2026-09-01', 24)).toBe(12);
+    expect(
+      creditMonths([mine, others], row, member({ departmentId: 'd2' }), '2026-09-01', 24),
+    ).toBe(6);
+  });
+
+  it('falls back to the setting where none of them repeats', () => {
+    expect(creditMonths([others], row, member(), '2026-09-01', 24)).toBe(24);
+  });
+});
 
 describe('dates', () => {
   it('adds days and months without drifting past a month’s end', () => {

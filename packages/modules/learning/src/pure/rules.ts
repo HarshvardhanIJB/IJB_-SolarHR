@@ -74,6 +74,28 @@ export function ruleApplies(rule: Rule, m: Member, today: string): boolean {
 }
 
 /**
+ * How long ago a session may have been held and still count for an open row: the shortest repeat
+ * among the row's own rule and the rules in force that ask it of this person (a rule for others
+ * says nothing about them), else `fallback`.
+ */
+export function creditMonths(
+  rules: readonly Rule[],
+  row: { trainingId: string; ruleId: string | null },
+  seat: Member | undefined,
+  today: string,
+  fallback: number,
+): number {
+  const repeats = rules.flatMap((rule) =>
+    rule.trainingId === row.trainingId &&
+    rule.repeatMonths !== null &&
+    (rule.id === row.ruleId || (seat !== undefined && ruleApplies(rule, seat, today)))
+      ? [rule.repeatMonths]
+      : [],
+  );
+  return repeats.length > 0 ? Math.min(...repeats) : fallback;
+}
+
+/**
  * When a first assignment falls due: a joiner's date runs from the joining day, so it does not
  * depend on when the job ran; anyone else's runs from the day it was assigned.
  */
@@ -130,7 +152,13 @@ export function planAssignments(input: {
   }
 
   const wanted = new Set<string>();
-  const present = new Set(members.map((m) => m.personId));
+  const present = new Map(members.map((m) => [m.personId, m]));
+  // A rule saved to start later, holding a row that was moved to it, keeps the row open when it
+  // will ask it of this person: someone who moved into its scope early is not dropped and asked anew.
+  const comingFor = (row: Existing, m: Member) =>
+    rules.some(
+      (r) => r.id === row.ruleId && r.effectiveFrom > today && ruleApplies(r, m, r.effectiveFrom),
+    );
   for (const m of members) {
     const byTraining = new Map<string, Rule[]>();
     for (const rule of rules) {
@@ -173,7 +201,11 @@ export function planAssignments(input: {
         create(repeating.id, renewal < today ? addDays(today, repeating.dueDays) : renewal);
         continue;
       }
-      if (row.source === 'rule' && !applying.some((rule) => rule.id === row.ruleId)) {
+      if (
+        row.source === 'rule' &&
+        !applying.some((rule) => rule.id === row.ruleId) &&
+        !comingFor(row, m)
+      ) {
         plan.repoint.push({ id: row.id, ruleId: first.rule.id });
       }
     }
@@ -187,8 +219,9 @@ export function planAssignments(input: {
     }
     if (row.source !== 'rule') continue;
     // With a seat: does any rule still ask. Between seats: has the row's own rule ended.
-    const asked = present.has(row.personId)
-      ? wanted.has(key(row.personId, row.trainingId))
+    const seat = present.get(row.personId);
+    const asked = seat
+      ? wanted.has(key(row.personId, row.trainingId)) || comingFor(row, seat)
       : rules.some(
           (r) => r.id === row.ruleId && (r.effectiveTo === null || r.effectiveTo >= today),
         );
