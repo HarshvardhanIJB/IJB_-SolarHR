@@ -44,3 +44,85 @@ jobs:
       - name: Where the time went
         run: python3 .github/scripts/trace-summary.py "$RUNNER_TEMP/trace/trace.json" "$GITHUB_WORKSPACE"
 
+  measure:
+    name: 'Measure: ${{ matrix.what }}'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [as-is, narrowed]
+    env:
+      NODE_OPTIONS: --max-old-space-size=8192
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - name: Install (frozen lockfile)
+        run: pnpm install --frozen-lockfile 2>&1 | tail -3
+      - name: Route types, as the package's own typecheck script makes them
+        run: pnpm --filter @solarhr/web exec next typegen 2>&1 | tail -3
+      # MEASURING ONLY, in the runner's copy: the one helper the trace named takes the translator of its
+      # own namespace instead of the translator of every message in the app. Nothing is committed.
+      - name: Narrow the one translator type (job `narrowed` only)
+        if: matrix.what == 'narrowed'
+        run: |
+          f=apps/web/src/components/compensation/contribution-card.tsx
+          sed -i "s/const yes = (t: ReturnType<typeof useTranslations>, v: boolean)/const yes = (t: ReturnType<typeof useTranslations<'compensation.contrib'>>, v: boolean)/" "$f"
+          grep -n '^const yes' "$f"
+          grep -q "useTranslations<'compensation.contrib'>" "$f"
+      - name: The program to measure
+        working-directory: apps/web
+        run: |
+          case '${{ matrix.what }}' in
+            as-is | narrowed) body='{ "extends": "./tsconfig.json" }' ;;
+            no-e2e) body='{ "extends": "./tsconfig.json", "exclude": ["node_modules", ".next", "e2e", "playwright.config.ts"] }' ;;
+            e2e-only) body='{ "extends": "./tsconfig.json", "include": ["e2e/**/*.ts", "playwright.config.ts"], "exclude": ["node_modules", ".next"] }' ;;
+            no-e2e-no-tests) body='{ "extends": "./tsconfig.json", "exclude": ["node_modules", ".next", "e2e", "playwright.config.ts", "src/**/*.test.ts", "src/**/*.test.tsx"] }' ;;
+          esac
+          echo "$body" > tsconfig.measure.json
+          cat tsconfig.measure.json
+      - name: Which files the program holds
+        working-directory: apps/web
+        run: |
+          pnpm exec tsc --noEmit -p tsconfig.measure.json --listFilesOnly > "$RUNNER_TEMP/files.txt" || true
+          root="$(cd ../.. && pwd)"
+          counts="$(sed "s#^$root/##" "$RUNNER_TEMP/files.txt" | awk '
+            /node_modules\// { n["declaration files of dependencies"]++; next }
+            /^apps\/web\/e2e\// || /^apps\/web\/playwright\.config\.ts$/ { n["apps/web browser tests"]++; next }
+            /^apps\/web\/\.next/ { n["apps/web generated route types"]++; next }
+            /^apps\/web\/src\/.*\.test\.tsx?$/ { n["apps/web unit tests"]++; next }
+            /^apps\/web\// { n["apps/web source"]++; next }
+            /^packages\/modules\// { n["packages/modules source"]++; next }
+            /^packages\// { split($0, p, "/"); n["packages/" p[2] " source"]++; next }
+            { n["other"]++ }
+            END { for (k in n) printf "%s %d; ", k, n[k] }')"
+          echo "::notice title=Files ${{ matrix.what }}::$(grep -c '' "$RUNNER_TEMP/files.txt") files. $counts"
+      - name: The type check, with the compiler's own figures
+        working-directory: apps/web
+        run: |
+          started=$(date +%s)
+          /usr/bin/time -v pnpm exec tsc --noEmit -p tsconfig.measure.json --extendedDiagnostics \
+            > "$RUNNER_TEMP/diag.txt" 2> "$RUNNER_TEMP/time.txt" || echo "tsc exit $?"
+          seconds=$(( $(date +%s) - started ))
+          errors="$(grep -c 'error TS' "$RUNNER_TEMP/diag.txt" || true)"
+          figures="$(grep -E '^(Files|Lines of Library|Lines of Definitions|Lines of TypeScript|Identifiers|Symbols|Types|Instantiations|Memory used|Assignability cache size|Identity cache size|Subtype cache size|Parse time|ResolveModule time|Program time|Bind time|Check time|Total time):' "$RUNNER_TEMP/diag.txt" | tr -s ' ' | tr '\n' ';' || true)"
+          rss="$(grep 'Maximum resident set size' "$RUNNER_TEMP/time.txt" | awk '{printf "%d MB", $NF/1024}' || true)"
+          echo "::notice title=Type check ${{ matrix.what }}::$seconds s on the clock; largest process $rss; $errors error line(s). $figures"
+          grep -m 5 'error TS' "$RUNNER_TEMP/diag.txt" | cut -c1-300 || true
+          tail -5 "$RUNNER_TEMP/time.txt" | cut -c1-300
+      - name: First errors, if the program has any
+        if: always()
+        run: |
+          text="$(grep -m 6 'error TS' "$RUNNER_TEMP/diag.txt" | cut -c1-280 || true)"
+          if [ -n "$text" ]; then
+            text="${text//'%'/'%25'}"
+            text="${text//$'\n'/'%0A'}"
+            echo "::notice title=Errors ${{ matrix.what }}::$text"
+          fi
