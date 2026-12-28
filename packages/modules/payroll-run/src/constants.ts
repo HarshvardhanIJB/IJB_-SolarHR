@@ -46,3 +46,16 @@ export const MAX_RUN_PEOPLE = 2000;
 
 /** WP-39: the statutory pack that says which levies apply to a payment after exit. */
 export const AFTER_EXIT_PACK = 'after_exit_payments';
+
+/**
+ * Salary for days worked that a locked month did not pay, paid by a supplementary run of it. It is
+ * salary, so it counts in the wages basic pay counts in and is taxed: the law's treatment, not a
+ * choice, which is why every site has it beside the one-offs it enters itself.
+ */
+export const SALARY_DAYS_WORKED = {
+  key: 'salary_days_worked',
+  label: 'Salary for days worked',
+  kind: 'earning',
+  category: 'basic',
+  taxable: true,
+} as const;
