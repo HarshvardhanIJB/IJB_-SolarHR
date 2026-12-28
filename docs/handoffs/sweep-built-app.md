@@ -1,6 +1,6 @@
 # Demo sweep on GitHub: it now opens a built app
 
-First built on `claude/sweep-built-app` (cut from main `68ae84b8`, 25 Dec 2026, proving run `5be164f`), then carried onto main as `claude/sweep-on-built-app` once the `demo` group's built app had landed ([e2e-built-app.md](e2e-built-app.md)): the build job, the `E2E_BUILT_APP` switch and the config lines below came in with that, and this branch adds the sweep's lanes, the pinned date, the slowest-screens print and the fixes for the lines found ([sweep-findings.md](sweep-findings.md)). Follows [sweep-compile-cache.md](sweep-compile-cache.md): neither setting of the dev server's compile cache stopped a screen missing its 60 seconds, because the cause was `next dev` compiling each screen when it is first opened. The sweep's lanes, its 60 s page limit, no retry and the allow-list are unchanged.
+First built on `claude/sweep-built-app` (cut from main `68ae84b8`, 25 Dec 2026, proving run `5be164f`), then carried onto main once the `demo` group's built app had landed ([e2e-built-app.md](e2e-built-app.md)): the build job, the `E2E_BUILT_APP` switch and the config lines below came in with that. `claude/sweep-built-app-on-main` (28 Dec 2026) adds the sweep's lanes, the pinned date and the slowest-screens print. The fixes for the lines the sweep found are the small-fixes session's five commits on `claude/sweep-findings`; they are not on this branch, because two of them now conflict with main in product code (`packages/modules/offers/src/views.ts`, where main has since added extension approvals, and `packages/modules/demo/src/story/chapters/joiners.ts`). Follows [sweep-compile-cache.md](sweep-compile-cache.md): neither setting of the dev server's compile cache stopped a screen missing its 60 seconds, because the cause was `next dev` compiling each screen when it is first opened. The sweep's lanes, its 60 s page limit, no retry and the allow-list are unchanged.
 
 ## What changed
 
@@ -48,7 +48,7 @@ Nothing is needed from the owner on GitHub: no secret, no repository setting.
 | payroll | failed, 13.5 min | failed, 12.8 min | 2.3 s | 11.3 GB |
 | payrollexec | failed, 14.3 min | failed, 13.5 min | 2.5 s | 11.3 GB |
 
-- **No lane failed on time or memory.** Every failure is a line the allow-list does not name: [sweep-built-app-findings.md](sweep-built-app-findings.md). The allow-list was not touched in that run; the small-fixes session then settled each line ([sweep-findings.md](sweep-findings.md)).
+- **No lane failed on time or memory.** Every failure is a line the allow-list does not name: [sweep-built-app-findings.md](sweep-built-app-findings.md). The allow-list was not touched in that run; the small-fixes session then settled each line on `claude/sweep-findings`, and a later run on that work (`be654e0`) left one line, a red "It cannot be computed yet" banner on Hetal Demo-Mehta's settlement page.
 - **Longest page load in the run:** 2.8 s. Under the dev server a first visit took 15 to 29 s and one load in a run passed 60 s.
 - **Memory:** no process went above 1.4 GB, and that was the unused dev server on port 3100. The built server was about 0.8 GB wherever a sample names it. Runners have 16 GB; under the dev server they fell to 0.3 GB free.
 - **The later date held.** Each "six weeks on" server printed the date it read: 5 February 2027, 10:02 to 10:04 India time (`2027-02-05T04:32Z` to `04:34Z`), on a runner whose real clock read 25 December 2026. That is 42 days on.
@@ -68,7 +68,7 @@ To show it from one dev-sweep log: have `openFirstRow` print, when a click neith
 
 ## Follow-ups, not started
 
-1. **The unnamed lines:** settled by the small-fixes session on this branch ([sweep-findings.md](sweep-findings.md)).
+1. **The unnamed lines:** the sweep lands only when every lane is green, so the findings fixes must be brought onto main first (see the top), with whatever the latest run still lists.
 2. **The unused dev server on port 3100** is still started in every sweep lane. It holds 1.0 to 1.4 GB; the time it costs was not measured (under a minute, by the ages of the processes in the memory samples). Nothing in the sweep calls it. Skipping it needs a condition in the Playwright config; the lane's "Fresh database, migrated and seeded twice" step serves only that server and could go with it.
 3. **The `demo` and `demo-tour` groups** use the same build since `claude/e2e-built-app`; at a pinned date they still open a dev server, not having been run at one against a production server.
 4. **The wait after a first-row click** would still miss a record page that takes over four seconds on any server. Waiting for the address to change, with a limit, would close that.
