@@ -232,7 +232,7 @@ function itemLabel(l: {
     case 'settlement.item.exGratia':
       return 'Ex-gratia';
     case 'settlement.item.paidAfterLeaving':
-      return 'Already paid for days after leaving';
+      return 'Already paid beyond what was due';
     case 'settlement.item.shortPaidBefore':
       return 'Owed from the month already paid';
     case 'settlement.item.recovery':

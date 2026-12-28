@@ -356,6 +356,13 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
     expect((await as(preparer, (s) => lockRun(s, { runId }))).status).toBe('locked');
     // It paid eight days, ₹8,000. Then the last working day turns out to be the 10th after all: ten
     // days, ₹10,000, are due, and ₹2,000 of it is not paid.
+    // A later last day is recorded by withdrawing the one there is.
+    await as(team.hr, (s) =>
+      reopenEmployment(s, team.employments.asha, {
+        endDate: '2026-09-08',
+        endReason: 'Recorded late.',
+      }),
+    );
     await end(team, 'asha', ASHA_LAST);
     const extra = await as(preparer, (s) =>
       createRun(s, {
