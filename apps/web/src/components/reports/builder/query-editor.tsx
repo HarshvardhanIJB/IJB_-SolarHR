@@ -6,7 +6,6 @@ import {
   OPERATORS,
   RELATIVE_RANGES,
   sumKey,
-  type FieldType,
   type FilterDef,
   type Operator,
   type QueryDef,
@@ -31,11 +30,11 @@ const CUSTOM = 'custom';
 
 type FieldView = DatasetView['fields'][number];
 
-const emptyValues = (op: Operator, type: FieldType): string[] => {
+const emptyValues = (op: Operator): string[] => {
   if (op === 'within') return ['this_month'];
   if (op === 'between') return ['', ''];
   if (op === 'in' || op === 'not_in' || op === 'is_empty' || op === 'is_not_empty') return [];
-  return type === 'date' ? [''] : [''];
+  return [''];
 };
 
 /** A filter still being filled in is left out of the run rather than refused. */
@@ -268,7 +267,7 @@ export function QueryEditor({
                     onValueChange={(key) => {
                       const next = field(key)!;
                       const op = OPERATORS[next.type][0]!;
-                      setFilter(index, { field: key, op, values: emptyValues(op, next.type) });
+                      setFilter(index, { field: key, op, values: emptyValues(op) });
                     }}
                     options={options}
                   />
@@ -282,10 +281,10 @@ export function QueryEditor({
                       setFilter(index, {
                         ...filter,
                         op: op as Operator,
-                        values: emptyValues(op as Operator, on.type),
+                        values: emptyValues(op as Operator),
                       })
                     }
-                    options={OPERATORS[on.type].map((op) => ({
+                    options={(OPERATORS[on.type] as readonly Operator[]).map((op) => ({
                       value: op,
                       label: t(`op.${op}`),
                     }))}
@@ -316,10 +315,7 @@ export function QueryEditor({
                 const first = dataset.fields[0]!;
                 const op = OPERATORS[first.type][0]!;
                 set({
-                  filters: [
-                    ...query.filters,
-                    { field: first.key, op, values: emptyValues(op, first.type) },
-                  ],
+                  filters: [...query.filters, { field: first.key, op, values: emptyValues(op) }],
                 });
               }}
               data-testid="add-filter"

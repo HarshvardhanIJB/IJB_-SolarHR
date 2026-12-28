@@ -272,23 +272,15 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
           </tbody>
         </table>
       )}
-      {(data.kind === 'bar' || data.kind === 'line') &&
-        (() => {
-          const Chart = data.kind === 'bar' ? BarChart : LineChart;
-          return (
-            <Chart
-              title={data.title}
-              data={data.points.map((p) => ({
-                label: p.label,
-                value: plotted(data.type, p.value),
-              }))}
-              x="label"
-              series={[{ key: 'value', label: data.measure }]}
-              format={format}
-              height={200}
-            />
-          );
-        })()}
+      {(data.kind === 'bar' || data.kind === 'line') && (
+        <SeriesChart
+          kind={data.kind}
+          title={data.title}
+          measure={data.measure}
+          points={data.points.map((p) => ({ label: p.label, value: plotted(data.type, p.value) }))}
+          format={format}
+        />
+      )}
       {data.kind === 'donut' && (
         <DonutChart
           title={data.title}
@@ -310,6 +302,27 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
         {t('openReport', { name: data.reportName })}
       </Link>
     </div>
+  );
+}
+
+function SeriesChart({
+  kind,
+  title,
+  measure,
+  points,
+  format,
+}: {
+  kind: 'bar' | 'line';
+  title: string;
+  measure: string;
+  points: { label: string; value: number }[];
+  format: (n: number) => string;
+}) {
+  const series = [{ key: 'value', label: measure }];
+  return kind === 'bar' ? (
+    <BarChart title={title} data={points} x="label" series={series} format={format} height={200} />
+  ) : (
+    <LineChart title={title} data={points} x="label" series={series} format={format} height={200} />
   );
 }
 
