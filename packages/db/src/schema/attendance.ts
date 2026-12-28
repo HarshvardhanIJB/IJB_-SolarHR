@@ -640,7 +640,8 @@ export const attendanceLocationNotices = pgTable(
 /**
  * Approval asked before extra work: overtime on a working day, or duty on a weekly off or holiday.
  * Work counts only when it rests on one approved before it began. A request raised once the work has
- * begun is marked late and needs a second approver.
+ * begun is marked late and needs a second approver. The worker's consent is part of it: a request
+ * they raise is their consent; one their manager proposes counts only once they accept it.
  */
 export const attendanceDutyRequests = pgTable(
   'attendance_duty_requests',
@@ -655,6 +656,12 @@ export const attendanceDutyRequests = pgTable(
     plannedMinutes: integer('planned_minutes').notNull(),
     reason: text('reason').notNull(),
     status: text('status').notNull().default('pending'),
+    /** Who raised it: the worker, or their manager proposing the work to them. */
+    askedBy: text('asked_by').notNull().default('worker'),
+    /** When the worker consented: on asking, or on accepting what the manager proposed. */
+    consentAt: timestamp('consent_at', { withTimezone: true }),
+    /** When the worker turned a proposal down. */
+    declinedAt: timestamp('declined_at', { withTimezone: true }),
     /** Raised, or approved, after the work had begun. */
     late: boolean('late').notNull().default(false),
     /** When the work started, as known at the last decision; lateness is never worked out again. */
@@ -667,13 +674,47 @@ export const attendanceDutyRequests = pgTable(
     index('attendance_duty_requests_person_idx').on(t.orgId, t.personId, t.workDate),
     uniqueIndex('attendance_duty_requests_open_uq')
       .on(t.orgId, t.personId, t.workDate, t.kind)
-      .where(sql`${t.status} in ('pending', 'approved', 'sent_back')`),
+      .where(sql`${t.status} in ('proposed', 'pending', 'approved', 'sent_back')`),
+    check('attendance_duty_requests_asked_by_ck', sql`${t.askedBy} in ('worker', 'manager')`),
     check('attendance_duty_requests_kind_ck', sql`${t.kind} in ('overtime', 'off_day')`),
     check('attendance_duty_requests_minutes_ck', sql`${t.plannedMinutes} between 1 and 1440`),
     check(
       'attendance_duty_requests_status_ck',
-      sql`${t.status} in ('pending', 'approved', 'rejected', 'withdrawn', 'sent_back')`,
+      sql`${t.status} in ('proposed', 'pending', 'approved', 'rejected', 'withdrawn', 'sent_back', 'declined')`,
     ),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/**
+ * A compensatory rest day given for a weekly off worked. What is owed is worked out from the approved
+ * work itself; this records only the day given, which then counts as a weekly off. Never encashed.
+ */
+export const attendanceRestDays = pgTable(
+  'attendance_rest_days',
+  {
+    id: id(),
+    orgId: orgRef(),
+    personId: personRef(),
+    legalEntityId: uuid('legal_entity_id'),
+    departmentId: uuid('department_id'),
+    /** The weekly off that was worked. */
+    workedOn: date('worked_on').notNull(),
+    /** The day given in its place. */
+    takenOn: date('taken_on').notNull(),
+    cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+    cancelledBy: uuid('cancelled_by'),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    uniqueIndex('attendance_rest_days_worked_uq')
+      .on(t.orgId, t.personId, t.workedOn)
+      .where(sql`${t.cancelledAt} is null`),
+    uniqueIndex('attendance_rest_days_taken_uq')
+      .on(t.orgId, t.personId, t.takenOn)
+      .where(sql`${t.cancelledAt} is null`),
+    check('attendance_rest_days_after_ck', sql`${t.takenOn} > ${t.workedOn}`),
     orgIsolation(t.orgId),
   ],
 );

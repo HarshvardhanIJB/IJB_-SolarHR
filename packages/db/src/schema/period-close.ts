@@ -27,6 +27,20 @@ import { people } from './org-structure';
  * of thousandths of a day (as in leave): no floats. Rates, limits and eligibility are rule-pack data.
  */
 
+/** What the pay for statutory overtime is worked out from. */
+export interface StatutoryWorkFigures {
+  minutes: number;
+  /** Of those, what working on weekly offs added. */
+  offDayMinutes: number;
+  /** 'weekly' where a week's figure over its days added to the period. */
+  basis: 'daily' | 'weekly';
+  multipleHundredths: number;
+  dayDivisor: number;
+  dailyMinutes: number;
+  weeklyOffMoney: 'larger' | 'both';
+  versionIds: string[];
+}
+
 const orgRef = () =>
   uuid('org_id')
     .notNull()
@@ -238,6 +252,10 @@ export const periodCloseOvertime = pgTable(
         versionIds: string[];
       } | null>()
       .default(sql`null`),
+    /** The statutory overtime of someone eligible for it; null for anyone else. */
+    statutoryWork: jsonb('statutory_work')
+      .$type<StatutoryWorkFigures | null>()
+      .default(sql`null`),
     policyVersionIds: text('policy_version_ids')
       .array()
       .notNull()
@@ -432,6 +450,10 @@ export const periodCloseSnapshotPeople = pgTable(
     overtimeMinutes: integer('overtime_minutes').notNull().default(0),
     /** The person's overtime class on the period's first day, fixed with the close; null = unclassed. */
     overtimeClass: text('overtime_class'),
+    /** The statutory overtime of someone eligible for it, fixed with the close; null for anyone else. */
+    overtimeStatutory: jsonb('overtime_statutory')
+      .$type<StatutoryWorkFigures | null>()
+      .default(sql`null`),
     /** [{ claimId, workDate, dayKind, workedMinutes, policyVersionIds }] */
     holidayWork: jsonb('holiday_work')
       .$type<
@@ -504,6 +526,42 @@ export const periodCloseReminders = pgTable(
   },
   (t) => [
     unique('period_close_reminders_uq').on(t.periodId, t.groupKey, t.offsetDays),
+    orgIsolation(t.orgId),
+  ],
+);
+
+/** One line of the overtime register: a person's day with approved or worked overtime. Hours only. */
+export interface OvertimeRegisterEntry {
+  personId: string;
+  date: string;
+  normalMinutes: number;
+  overtimeMinutes: number;
+  basis: 'daily' | 'weekly' | null;
+  approvedBy: string | null;
+  consentAt: string | null;
+  restDayDueBy: string | null;
+  restDayTakenOn: string | null;
+}
+
+/**
+ * HR's verification of a period's overtime register: what was verified, by whom, never by someone it
+ * concerns or who approved it. Insert-only; it is stale once the register no longer matches its hash.
+ */
+export const periodCloseRegisterVerifications = pgTable(
+  'period_close_register_verifications',
+  {
+    id: id(),
+    orgId: orgRef(),
+    periodId: uuid('period_id')
+      .notNull()
+      .references(() => periodClosePeriods.id),
+    verifiedBy: uuid('verified_by').notNull(),
+    entries: jsonb('entries').$type<OvertimeRegisterEntry[]>().notNull(),
+    hash: text('hash').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('period_close_register_verifications_period_idx').on(t.orgId, t.periodId, t.createdAt),
     orgIsolation(t.orgId),
   ],
 );
