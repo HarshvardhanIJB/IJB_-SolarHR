@@ -49,7 +49,13 @@ export const OBLIGATION_KIND_VALUES = [
 export const FILING_STATUS_VALUES = ['open', 'prepared', 'filed', 'paid'] as const;
 export const LAYOUT_KIND_VALUES = ['pf_ecr', 'esi_sheet', 'pt_statement', 'lwf_statement'] as const;
 export const CHALLAN_STATUS_VALUES = ['pending', 'confirmed', 'rejected', 'withdrawn'] as const;
-export const REGISTER_KIND_VALUES = ['wage', 'attendance', 'deductions', 'leave'] as const;
+export const REGISTER_KIND_VALUES = [
+  'wage',
+  'attendance',
+  'deductions',
+  'leave',
+  'overtime',
+] as const;
 
 /** One obligation for one entity (and state) for one period month. Made on demand; due dates are read from the packs. */
 export const statutoryObligations = pgTable(

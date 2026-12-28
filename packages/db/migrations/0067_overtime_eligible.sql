@@ -28,6 +28,8 @@ CREATE TABLE "period_close_register_verifications" (
 --> statement-breakpoint
 ALTER TABLE "period_close_register_verifications" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "attendance_duty_requests" DROP CONSTRAINT "attendance_duty_requests_status_ck";--> statement-breakpoint
+ALTER TABLE "statutory_register_files" DROP CONSTRAINT "statutory_register_files_kind_ck";--> statement-breakpoint
+ALTER TABLE "statutory_register_templates" DROP CONSTRAINT "statutory_register_templates_kind_ck";--> statement-breakpoint
 DROP INDEX "attendance_duty_requests_open_uq";--> statement-breakpoint
 ALTER TABLE "attendance_duty_requests" ADD COLUMN "asked_by" text DEFAULT 'worker' NOT NULL;--> statement-breakpoint
 ALTER TABLE "attendance_duty_requests" ADD COLUMN "consent_at" timestamp with time zone;--> statement-breakpoint
@@ -44,6 +46,8 @@ CREATE INDEX "period_close_register_verifications_period_idx" ON "period_close_r
 CREATE UNIQUE INDEX "attendance_duty_requests_open_uq" ON "attendance_duty_requests" USING btree ("org_id","person_id","work_date","kind") WHERE "attendance_duty_requests"."status" in ('proposed', 'pending', 'approved', 'sent_back');--> statement-breakpoint
 ALTER TABLE "attendance_duty_requests" ADD CONSTRAINT "attendance_duty_requests_asked_by_ck" CHECK ("attendance_duty_requests"."asked_by" in ('worker', 'manager'));--> statement-breakpoint
 ALTER TABLE "attendance_duty_requests" ADD CONSTRAINT "attendance_duty_requests_status_ck" CHECK ("attendance_duty_requests"."status" in ('proposed', 'pending', 'approved', 'rejected', 'withdrawn', 'sent_back', 'declined'));--> statement-breakpoint
+ALTER TABLE "statutory_register_files" ADD CONSTRAINT "statutory_register_files_kind_ck" CHECK ("statutory_register_files"."kind" in ('wage', 'attendance', 'deductions', 'leave', 'overtime'));--> statement-breakpoint
+ALTER TABLE "statutory_register_templates" ADD CONSTRAINT "statutory_register_templates_kind_ck" CHECK ("statutory_register_templates"."kind" in ('wage', 'attendance', 'deductions', 'leave', 'overtime'));--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "attendance_rest_days" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_rest_days"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_rest_days"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "period_close_register_verifications" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("period_close_register_verifications"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("period_close_register_verifications"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- A request a worker raised was their consent to the work.

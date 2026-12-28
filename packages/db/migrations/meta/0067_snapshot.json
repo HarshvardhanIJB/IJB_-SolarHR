@@ -1,5 +1,5 @@
 {
-  "id": "861816c2-a43b-4c54-b9e4-8eef302f1cc3",
+  "id": "d7fefbd7-09ba-42c7-86b6-68c2d8fab93b",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -46502,7 +46502,7 @@
       "checkConstraints": {
         "statutory_register_files_kind_ck": {
           "name": "statutory_register_files_kind_ck",
-          "value": "\"statutory_register_files\".\"kind\" in ('wage', 'attendance', 'deductions', 'leave')"
+          "value": "\"statutory_register_files\".\"kind\" in ('wage', 'attendance', 'deductions', 'leave', 'overtime')"
         },
         "statutory_register_files_format_ck": {
           "name": "statutory_register_files_format_ck",
@@ -46669,7 +46669,7 @@
       "checkConstraints": {
         "statutory_register_templates_kind_ck": {
           "name": "statutory_register_templates_kind_ck",
-          "value": "\"statutory_register_templates\".\"kind\" in ('wage', 'attendance', 'deductions', 'leave')"
+          "value": "\"statutory_register_templates\".\"kind\" in ('wage', 'attendance', 'deductions', 'leave', 'overtime')"
         }
       },
       "isRLSEnabled": false
