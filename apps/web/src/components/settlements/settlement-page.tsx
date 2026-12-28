@@ -186,6 +186,20 @@ function Notices({ view }: { view: SettlementView }) {
   const tp = useTranslations('settlements.problem');
   const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
+  const dayLabel = useDayLabel();
+  // Two of these carry dates after their code.
+  const problemText = (code: string) => {
+    const [name, from, to] = code.split(':');
+    if (name === 'OVERTIME_MONTH_OPEN')
+      return tp('OVERTIME_MONTH_OPEN', { from: dayLabel(from!), to: dayLabel(to!) });
+    return tp.has(code as never) ? tp(code as never) : tp('other');
+  };
+  const warningText = (code: string) => {
+    const [name, days] = code.split(':');
+    if (name === 'REST_DAYS_OWED')
+      return tw('REST_DAYS_OWED', { days: days!.split(',').map(dayLabel).join(', ') });
+    return tw.has(code as never) ? tw(code as never) : tw('other');
+  };
   const month = useMonthLabel();
   const ti = useTranslations('settlements.issue');
   const errorText = useErrorText();
@@ -296,7 +310,7 @@ function Notices({ view }: { view: SettlementView }) {
           <Banner tone="warning" title={t('warningsTitle')}>
             <ul className="list-disc pl-5">
               {view.warnings.map((w) => (
-                <li key={w}>{tw.has(w as never) ? tw(w as never) : tw('other')}</li>
+                <li key={w}>{warningText(w)}</li>
               ))}
             </ul>
           </Banner>
@@ -328,7 +342,7 @@ function Notices({ view }: { view: SettlementView }) {
           <Banner tone="negative" title={t('problemsTitle')}>
             <ul className="list-disc pl-5">
               {view.problems.map((p) => (
-                <li key={p}>{tp.has(p as never) ? tp(p as never) : tp('other')}</li>
+                <li key={p}>{problemText(p)}</li>
               ))}
             </ul>
           </Banner>

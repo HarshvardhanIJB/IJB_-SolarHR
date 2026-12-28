@@ -12,7 +12,8 @@ import {
 } from '@solarhr/db';
 import { DomainError, type ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
-import { dailyRecords, holidaysFor } from '@solarhr/module-attendance';
+import { dailyRecords, holidaysFor, restDaysOwedTo } from '@solarhr/module-attendance';
+import { openExtraWorkMonths } from '@solarhr/module-period-close';
 import {
   balancesFor,
   lossOfPay,
@@ -490,6 +491,17 @@ export async function gatherFacts(
         policyVersionIds: [],
       };
   problems.push(...preview.problems);
+  // Overtime reaches a settlement only through a closed month. Approved extra work in a month still
+  // open would be left out without a word: it is said, with the month, and the settlement waits.
+  for (const month of await openExtraWorkMonths(d, {
+    personId: row.personId,
+    legalEntityId: row.legalEntityId,
+    upTo: lwd,
+  }))
+    problems.push(`OVERTIME_MONTH_OPEN:${month.from}:${month.to}`);
+  // Rest days owed for weekly offs worked are shown here and never paid.
+  const rest = await restDaysOwedTo(d, [row.personId]);
+  if (rest.length > 0) warnings.push(`REST_DAYS_OWED:${rest.map((r) => r.workedOn).join(',')}`);
   // Tax worked without the person's declaration is not a figure a settlement may carry.
   if (preview.declarationWithheld) problems.push('DECLARATION_WITHHELD');
   // Said, never blocking: payroll types a recovery for what the earlier payroll tool did not take.

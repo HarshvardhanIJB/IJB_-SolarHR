@@ -158,7 +158,8 @@
     "LEFT_OUT_OWED": "A month's pay run was locked without them while they were away and it is still unpaid. Pay each by a supplementary run of that month, then compute again.",
     "LEFT_OUT_NOT_RUN": "An earlier month of the absence has not had its pay run locked yet. Lock it, then compute again.",
     "LEFT_OUT_UNKNOWN": "What is due for an earlier month of the absence cannot be told: days have no attendance record, or the closed attendance has no figure. Put the record right, or where attendance is closed pay the month by a supplementary run, then compute again.",
-    "other": "A fact the settlement needs is missing."
+    "other": "A fact the settlement needs is missing.",
+    "OVERTIME_MONTH_OPEN": "Approved overtime in the month {from} to {to} is not closed yet, so it is not in these figures. Close that month, then compute again."
   },
   "actions": {
     "recompute": "Compute again",
@@ -659,7 +660,8 @@
     "MONTHLY_DEDUCTIONS_LEFT_OUT": "Loan instalments or premiums were not taken, because the leaving month was brought in. Open the figures to see them by name and amount. Add as a recovery whatever the earlier payroll tool did not take.",
     "NOTICE_ATTENDANCE_CHANGED": "Attendance in the notice period differs from what was counted when the exit was approved. The settlement counts it as it stands now; days found absent are recovered unless the approver waives them.",
     "COMP_OFF_EXEMPT_NOT_PAID": "Compensatory days earned while this person was exempt from overtime are left unpaid: such comp off is never turned into money.",
-    "other": "Something needs a look."
+    "other": "Something needs a look.",
+    "REST_DAYS_OWED": "Rest days are owed for work on {days}. They are given as days off before the last day, never paid here."
   },
   "issue": {
     "ENGINE_BLOCKED": "The calculation could not finish:",
