@@ -15,6 +15,7 @@ import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import {
   approveRun,
   createRun,
+  excludePerson,
   getVariance,
   lockRun,
   markReviewed,
@@ -31,6 +32,7 @@ import {
   closeAttendancePeriod,
   createCompStaff,
   createPayrollTeam,
+  includeListed,
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
 import { addEmployeeLogin, seedTravelForTest } from './testing';
@@ -91,12 +93,34 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
       .where(and(eq(travelPayments.tripId, tripId), eq(travelPayments.kind, 'payroll')))
       .orderBy(asc(travelPayments.paidOn));
 
-  /** A regular run of the month through every stage to paid, and what it says about asha. */
-  const payMonth = async (month: string, paidOn: string) => {
+  /**
+   * A run of the month through every stage to paid, and what it says about asha. A regular run may
+   * leave her out; a supplementary run then includes her.
+   */
+  const payMonth = async (
+    month: string,
+    paidOn: string,
+    run_: 'regular' | 'without asha' | 'supplementary for asha' = 'regular',
+  ) => {
+    const supplementary = run_ === 'supplementary for asha';
     const run = await as(preparer, (s) =>
-      createRun(s, { payGroupId: team.payGroupId, kind: 'regular', month }),
+      createRun(s, {
+        payGroupId: team.payGroupId,
+        kind: supplementary ? 'supplementary' : 'regular',
+        month,
+        ...(supplementary ? { label: 'Left out of the month' } : {}),
+      }),
     );
     const runId = run.id;
+    if (supplementary) await includeListed(db(), preparer, runId, [team.fx.persons.asha]);
+    if (run_ === 'without asha')
+      await as(preparer, (s) =>
+        excludePerson(s, {
+          runId,
+          personId: team.fx.persons.asha,
+          reason: 'Left out of this run for the test.',
+        }),
+      );
     await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
     expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
     await as(preparer, (s) => sendForVerification(s, { runId }));
@@ -110,14 +134,18 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     await as(team.reviewer, (s) => approveRun(s, { runId }));
     await as(preparer, (s) => lockRun(s, { runId }));
     await as(runVerifier, (s) =>
-      recordPayment(s, { runId, paidOn, bankReference: `UTR-${month}` }, { now: clock }),
+      recordPayment(
+        s,
+        { runId, paidOn, bankReference: `UTR-${month}${supplementary ? '-S' : ''}` },
+        { now: clock },
+      ),
     );
     const people = await as(preparer, (s) => runPeopleLocked(s, { runId }));
     return people.find((p) => p.personId === team.fx.persons.asha)!;
   };
 
   /** An advance, the trip cancelled after it was paid, nothing spent: all of it is owed back by salary. */
-  const owedBack = async (purpose: string, out: string, back: string) => {
+  const owedBack = async (purpose: string, out: string, back: string, advance = ADVANCE) => {
     const fare = 2_000_000n;
     const id = (
       await as(asha, (s) =>
@@ -134,7 +162,7 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
             fareEstimatePaise: fare,
             hotelPerNightPaise: 0n,
           })),
-          advanceRequestedPaise: ADVANCE,
+          advanceRequestedPaise: advance,
         }),
       )
     ).id;
@@ -146,7 +174,7 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     await as(lead, (s) => approveRequest(s, request!.id, { comment: null }, { now: clock }));
     await as(payer, (s) =>
       recordAdvance(s, id, {
-        amountPaise: ADVANCE,
+        amountPaise: advance,
         paidOn: clock.toISOString().slice(0, 10),
         mode: 'bank_transfer',
         reference: `UTR-ADV-${out}`,
@@ -298,5 +326,21 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     expect(
       paid.filter((p) => p.kind !== 'advance').reduce((acc, p) => acc + p.amountPaise, 0n),
     ).toBe(ADVANCE);
+  }, 300_000);
+
+  it('takes it in the supplementary run that pays a month the regular run left the person out of', async () => {
+    // ₹5,000 to come back, far below the cap, so the run that pays December takes all of it.
+    const owed = 500_000n;
+    clock = at('2026-12-01');
+    tripId = await owedBack('A third visit that was called off', '2026-12-14', '2026-12-16', owed);
+    clock = at('2026-12-28');
+    await closeAttendancePeriod(t, team, { from: '2026-11-26', to: '2026-12-25', now: clock });
+    clock = at('2026-12-31');
+    await payMonth('2026-12', '2026-12-31', 'without asha');
+    expect(await recovered()).toEqual([]);
+    const asha_ = await payMonth('2026-12', '2026-12-31', 'supplementary for asha');
+    const line = asha_.lines.find((l) => l.code === `recovery.src.travel.${itemCode(tripId)}`)!;
+    expect(line.amount).toBe(owed.toString());
+    expect((await recovered()).map((p) => p.amountPaise)).toEqual([owed]);
   }, 300_000);
 });

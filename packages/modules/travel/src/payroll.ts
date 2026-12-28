@@ -10,6 +10,7 @@ import type { ScopedSession } from '@solarhr/core';
 import { trustedSession } from '@solarhr/module-expenses';
 import {
   registerCarriedNamer,
+  paidTheMonth,
   registerCarriedOwedCheck,
   registerPayrollInputSource,
   registerRunPaidHook,
@@ -30,8 +31,8 @@ import { tellTraveller } from './notify';
 
 /*
  * Recovery from salary (EXP-06). A settled trip whose balance is owed by the traveller can be recovered
- * through payroll: the payroll run asks this source, on every compute, for what is still owed by its
- * people whose settlement says "recover from salary", and each arrives as a recovery line. The run may
+ * through payroll: a run that pays a month (regular, or supplementary for someone the regular run left
+ * out) asks this source, on every compute, for what is still owed by its people whose settlement says "recover from salary", and each arrives as a recovery line. The run may
  * not take all of it (net pay, or the wage-payment cap on deductions); what it cannot take, payroll
  * itself carries to the person's next run. So when a run is paid, only what its lines actually took
  * counts as recovered, what it carries is noted, and this source offers only what is owed beyond that.
@@ -62,7 +63,7 @@ export function registerTravelPayrollSource(): void {
     label: PAYROLL_SOURCE_LABEL,
     async load(s, { run, people, purpose }) {
       const out = new Map<string, PayrollInputItem[]>();
-      if (run.kind !== 'regular' || people.length === 0) return out;
+      if (run.kind === 'off_cycle' || people.length === 0) return out;
       const t = trustedSession(s);
       const orgId = t.actor.orgId;
       const [state] = await t.tx
@@ -70,7 +71,7 @@ export function registerTravelPayrollSource(): void {
         .from(payrollRuns)
         .where(eq(payrollRuns.id, run.id));
       const sealed = state && ['locked', 'paid'].includes(state.status);
-      const personIds = people.map((x) => x.personId);
+      const personIds = await paidTheMonth(t, run, people);
       const items = (rows: Offer[]) => {
         for (const row of rows) {
           const list = out.get(row.personId) ?? [];
