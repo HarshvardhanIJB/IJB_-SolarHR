@@ -244,6 +244,11 @@ function PersonCell({ r, run, figures }: { r: PersonRow; run: RunDetail; figures
       ) : (
         name
       )}
+      {r.state === 'excluded' && r.reason && (
+        <span className="mt-1 block text-caption text-text-2" data-testid="left-out-why">
+          {r.reason}
+        </span>
+      )}
       {r.flags.length > 0 && (
         <span className="mt-1.5 flex flex-wrap gap-1" data-testid="flags">
           {r.flags.map((f) => (

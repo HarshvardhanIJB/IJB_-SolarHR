@@ -55,6 +55,8 @@ import {
 } from '@solarhr/module-period-close/testing';
 import { proposeBankAccount, proposeIdentifier, updateDetails } from '@solarhr/module-people';
 import { createPayGroup } from './groups';
+import { listRunPeople } from './results';
+import { includePerson } from './runs';
 
 export { createCompStaff, type TestStaff };
 export { addWorkedDay, workingDays, TEAM_KEYS, type TeamFixture, type TeamKey };
@@ -358,4 +360,22 @@ export async function removePayrollTeam(
     await tx.execute(sql`delete from person_bank_accounts where person_id in ${persons}`);
   });
   await removeTeamFixture(db, orgId, prefix);
+}
+
+/**
+ * A supplementary run lists whoever no run has paid the month as left out. This takes them in, as HR
+ * would: everyone listed, or the people named.
+ */
+export async function includeListed(
+  db: Database,
+  actor: Actor,
+  runId: string,
+  personIds?: readonly string[],
+): Promise<void> {
+  await as(db, actor, async (s) => {
+    for (const row of await listRunPeople(s, { runId })) {
+      if (row.state !== 'excluded' || (personIds && !personIds.includes(row.personId))) continue;
+      await includePerson(s, { runId, personId: row.personId });
+    }
+  });
 }

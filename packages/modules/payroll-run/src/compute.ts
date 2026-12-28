@@ -150,8 +150,49 @@ export async function syncRunPeople(s: ScopedSession, run: RunRow): Promise<numb
   }
   const fresh = members.filter((m) => !haveIds.has(m.personId) && !paidBefore.has(m.personId));
   if (fresh.length === 0) return 0;
-  await trustedInsert(s, run, fresh, 'full');
+  if (run.kind === 'supplementary') await listAsLeftOut(s, run, fresh);
+  else await trustedInsert(s, run, fresh, 'full');
   return fresh.length;
+}
+
+/**
+ * A supplementary run lists whoever no run has paid the month yet and pays none of them until HR
+ * includes them, so someone left out on purpose stays left out. Each row says why it is there.
+ */
+async function listAsLeftOut(s: ScopedSession, run: RunRow, members: readonly Member[]) {
+  const left = await s.tx
+    .select({ personId: payrollRunPeople.personId, reason: payrollRunPeople.reason })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRuns.payGroupId, run.payGroupId),
+        eq(payrollRuns.periodFrom, run.periodFrom),
+        eq(payrollRuns.kind, 'regular'),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        eq(payrollRunPeople.state, 'excluded'),
+      ),
+    );
+  const why = new Map(left.map((r) => [r.personId, r.reason]));
+  await s.tx.insert(payrollRunPeople).values(
+    members.map((m) => {
+      const said = why.get(m.personId);
+      return {
+        orgId: s.actor.orgId,
+        runId: run.id,
+        personId: m.personId,
+        employmentId: m.employmentId,
+        legalEntityId: run.legalEntityId,
+        state: 'excluded' as const,
+        reason: (said
+          ? `Left out of the regular run: ${said}`
+          : 'Not in the regular run of this month'
+        ).slice(0, 300),
+        mode: 'full' as const,
+      };
+    }),
+  );
 }
 
 /**
