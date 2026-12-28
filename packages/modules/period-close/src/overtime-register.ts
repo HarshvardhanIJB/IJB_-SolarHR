@@ -158,7 +158,20 @@ export async function registerEntries(
     for (const row of counted.filter((r) => r.personId === personId))
       for (const day of row.days)
         if (day.countedMinutes > 0) company.set(day.date, day.countedMinutes);
-    const dates = [...new Set([...company.keys(), ...byStatute.keys()])].sort();
+    // A weekly off or holiday worked with approval has a line even with no overtime of its own: the
+    // rest day it earns is part of the register.
+    const offDays = person
+      ? requests
+          .filter(
+            (q) =>
+              q.personId === personId &&
+              q.kind === 'off_day' &&
+              (records.get(personId)?.find((d) => d.workDate === q.workDate)?.workedMinutes ?? 0) >
+                0,
+          )
+          .map((q) => q.workDate)
+      : [];
+    const dates = [...new Set([...company.keys(), ...byStatute.keys(), ...offDays])].sort();
     for (const date of dates) {
       const statute = byStatute.get(date);
       const paid = person?.figures.statutoryHours

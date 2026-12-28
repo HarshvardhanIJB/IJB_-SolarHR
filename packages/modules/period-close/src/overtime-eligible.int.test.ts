@@ -257,7 +257,12 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     });
     const of = (id: string) => built.find((b) => b.personId === id)!;
     expect(of(fx.persons.asha).overtimeStatutory!.minutes).toBeGreaterThanOrEqual(480);
-    expect(of(fx.persons.asha).overtimeStatutory!.multipleHundredths).toBe(200);
+    // Beside the company's count, and nothing of it binding until the company says so.
+    expect(of(fx.persons.asha).overtimeStatutory).toMatchObject({
+      multipleHundredths: 200,
+      statutoryFloor: false,
+      statutoryHours: false,
+    });
     expect(of(fx.persons.bala).overtimeStatutory).toBeNull();
     expect(of(fx.persons.chetan).overtimeStatutory).toBeNull();
   });
@@ -276,6 +281,8 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     expect(view.lines.find((l) => l.date === SUNDAY)).toMatchObject({
       restDayDueBy: '2026-12-31',
     });
+    // Both counts side by side: the week that passed its hours shows the statutory one.
+    expect(view.lines.some((l) => (l.statutoryMinutes ?? 0) > l.overtimeMinutes)).toBe(true);
     expect(view.lines.every((l) => l.personId !== fx.persons.bala)).toBe(true);
   });
 
@@ -284,6 +291,17 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     expect(await owed()).toMatchObject([
       { personId: fx.persons.asha, workedOn: SUNDAY, dueBy: '2026-12-31', overdue: false },
     ]);
+    // Past its window it holds the close only where the company has chosen that it does.
+    const later = at('2027-01-05', '10:00');
+    const overdue = async () => {
+      setPeriodCloseClockOverride(() => later);
+      const checks = await as(hr, (s) => preCloseChecks(s, { periodId }, { now: later }));
+      setPeriodCloseClockOverride(() => NOW);
+      return checks.checks.find((c) => c.key === 'rest_day_overdue')!.count;
+    };
+    expect(await overdue()).toBe(0);
+    await choose({ registerRequired: true, restDayBinds: true });
+    expect(await overdue()).toBe(1);
     // A day already worked is not one that can be given.
     const give = (takenOn: string) =>
       as(hr, (s) =>
