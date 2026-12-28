@@ -221,6 +221,34 @@ describe.skipIf(!gate.available)(
       ).toBeNull();
     });
 
+    it('overtime rules: set up only by those who may, never under twice, approved by another', async () => {
+      const rules = {
+        weeklyOffMoney: 'larger',
+        holidayRestDay: false,
+        rateMultipleHundredths: 200,
+        registerRequired: false,
+      } as const;
+      for (const key of ['employee', 'hrexec']) {
+        expect(await code(as(key).company.overtimeRules.get()), key).toBe('FORBIDDEN');
+        expect(await code(as(key).company.overtimeRules.propose(rules)), key).toBe('FORBIDDEN');
+      }
+      expect((await as('hradmin').company.overtimeRules.get()).current).toEqual(rules);
+      expect(
+        await code(
+          as('hradmin').company.overtimeRules.propose({ ...rules, rateMultipleHundredths: 150 }),
+        ),
+      ).toBe('BAD_REQUEST');
+      const proposed = await as('hradmin').company.overtimeRules.propose({
+        ...rules,
+        registerRequired: true,
+      });
+      expect((await as('hradmin').company.overtimeRules.get()).current.registerRequired).toBe(
+        false,
+      );
+      await as('admin').approvals.request.approve({ id: proposed.approvalRequestId });
+      expect((await as('hradmin').company.overtimeRules.get()).current.registerRequired).toBe(true);
+    });
+
     it('approvers: only people who may propose are told who could approve', async () => {
       expect(await code(as('employee').company.approvers())).toBe('FORBIDDEN');
       expect(await code(as('hrexec').company.approvers())).toBe('FORBIDDEN');
