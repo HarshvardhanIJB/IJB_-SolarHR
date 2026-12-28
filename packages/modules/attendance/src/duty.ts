@@ -27,13 +27,19 @@ import {
 import { z } from 'zod';
 import { addDays, shiftSpan } from './engine';
 import { overtimeClassesOn, personCondition } from '@solarhr/module-people';
+import { reportsOf } from '@solarhr/module-org';
 import { AUDIT, DUTY_REQUEST_ENTITY } from './constants';
 import { attendancePermissions as p } from './permissions';
 import { now as clockNow } from './clock';
 import { loadDirectory, recomputeDays, trustedSession } from './compute';
 import { attendanceEvents } from './events';
 import { ownPerson } from './person';
-import { dutyWasApproved, isPeriodLocked } from './seams';
+import {
+  dutyWasApproved,
+  isPeriodLocked,
+  overtimeStandingFor,
+  type OvertimeStanding,
+} from './seams';
 
 /*
  * Approval asked before extra work (overtime on a working day, or duty on a weekly off or holiday).
@@ -293,6 +299,29 @@ async function setAsideForAskingAgain(
   });
 }
 
+/** Sends a request for approval: the worker is its maker; a late one goes on to HR. */
+async function submitDuty(s: ScopedSession, row: DutyRequestRow, at: Date): Promise<void> {
+  await submitForApproval(
+    s,
+    {
+      entityType: DUTY_REQUEST_ENTITY,
+      entityId: row.id,
+      makerId: s.actor.userId!,
+      title:
+        row.kind === 'overtime'
+          ? `Overtime, ${row.workDate}`
+          : `Work on a weekly off or holiday, ${row.workDate}`,
+      facts: {
+        subjectId: row.personId,
+        ...(row.legalEntityId ? { legalEntityId: row.legalEntityId } : {}),
+        ...(row.departmentId ? { departmentId: row.departmentId } : {}),
+        late: row.late,
+      },
+    },
+    { now: at },
+  );
+}
+
 /** The caller asks for approval of their own extra work. */
 export async function requestDuty(
   s: ScopedSession,
@@ -338,31 +367,15 @@ export async function requestDuty(
       reason: input.reason,
       late: began,
       workStartAt: start ?? null,
+      // Asking for it is the worker's consent to it.
+      consentAt: at,
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
     })
     .onConflictDoNothing()
     .returning();
   if (!row) throw new ConflictError('errors.attendance.dutyAlreadyAsked');
-  await submitForApproval(
-    s,
-    {
-      entityType: DUTY_REQUEST_ENTITY,
-      entityId: id,
-      makerId: s.actor.userId,
-      title:
-        input.kind === 'overtime'
-          ? `Overtime, ${input.workDate}`
-          : `Work on a weekly off or holiday, ${input.workDate}`,
-      facts: {
-        subjectId: personId,
-        ...(seat.legalEntityId ? { legalEntityId: seat.legalEntityId } : {}),
-        ...(seat.departmentId ? { departmentId: seat.departmentId } : {}),
-        late: began,
-      },
-    },
-    { now: at },
-  );
+  await submitDuty(s, row, at);
   await s.audit({
     action: 'attendance.duty.request',
     entityType: AUDIT.duty,
@@ -371,6 +384,199 @@ export async function requestDuty(
     metadata: { personId: personId },
   });
   return row;
+}
+
+/**
+ * A verified statutory ceiling refuses an approval that would take an eligible person past it in the
+ * quarter. One not yet verified is shown to the approver and listed for HR, and does not refuse.
+ */
+async function assertWithinQuarter(
+  t: ScopedSession,
+  row: { personId: string; workDate: string; plannedMinutes: number },
+  at: Date,
+): Promise<void> {
+  const zone = await timeZoneOf(t.tx, t.actor.orgId);
+  const standing = await overtimeStandingFor(t, {
+    personId: row.personId,
+    date: row.workDate,
+    today: businessDate(zone, at),
+  });
+  if (
+    standing?.limitVerified &&
+    standing.quarterUsedMinutes + row.plannedMinutes > standing.quarterLimitMinutes
+  )
+    throw new ConflictError('errors.attendance.dutyOverQuarter');
+}
+
+export const dutyProposalSchema = dutyRequestSchema.extend({ personId: z.uuid() });
+export type DutyProposalInput = z.input<typeof dutyProposalSchema>;
+
+/**
+ * The people the caller is the reporting manager of who have an overtime class today: those to whom
+ * extra work can be proposed. Anyone else needs no approval for it.
+ */
+export async function myDutyReports(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<{ personId: string; name: string }[]> {
+  if (!s.actor.userId) throw new AccessDeniedError();
+  const orgId = s.actor.orgId;
+  const today = businessDate(await timeZoneOf(s.tx, orgId), options.now ?? clockNow());
+  const reports = await reportsOf(s.tx, orgId, s.actor.userId, today);
+  if (reports.length === 0) return [];
+  const classes = await overtimeClassesOn(
+    s.tx,
+    orgId,
+    reports.map((r) => r.personId),
+    today,
+  );
+  return reports
+    .filter((r) => r.userId && classes.has(r.personId))
+    .map((r) => ({ personId: r.personId, name: r.fullName }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * A reporting manager proposes extra work to someone who reports to them. It counts for nothing until
+ * that person accepts it in their own sign-in.
+ */
+export async function proposeDuty(
+  s: ScopedSession,
+  raw: DutyProposalInput,
+  options: { now?: Date } = {},
+): Promise<{ id: string }> {
+  if (!s.actor.userId) throw new AccessDeniedError();
+  const parsed = dutyProposalSchema.safeParse(raw);
+  if (!parsed.success) throw new ValidationError('errors.attendance.badDutyRequest');
+  const input = parsed.data;
+  const orgId = s.actor.orgId;
+  const at = options.now ?? clockNow();
+  const report = (await reportsOf(s.tx, orgId, s.actor.userId, input.workDate)).find(
+    (r) => r.personId === input.personId,
+  );
+  // Someone who cannot sign in could never accept: nothing is proposed to them.
+  if (!report?.userId) throw new AccessDeniedError();
+  const system = trustedSession(s);
+  const seat = (
+    await loadDirectory(system, [input.personId], input.workDate, input.workDate)
+  ).seatOf(input.personId, input.workDate);
+  if (!seat) throw new ConflictError('errors.attendance.noSeat');
+  const classes = await overtimeClassesOn(s.tx, orgId, [input.personId], input.workDate);
+  if (!classes.has(input.personId)) throw new ConflictError('errors.attendance.dutyNoClass');
+  if (await isPeriodLocked(system, { personId: input.personId, date: input.workDate }))
+    throw new ConflictError('errors.attendance.dutyPeriodClosed');
+  await assertWithinQuarter(system, input, at);
+  const [row] = await system.tx
+    .insert(attendanceDutyRequests)
+    .values({
+      orgId,
+      personId: input.personId,
+      legalEntityId: seat.legalEntityId,
+      departmentId: seat.departmentId,
+      workDate: input.workDate,
+      kind: input.kind,
+      plannedMinutes: input.plannedMinutes,
+      reason: input.reason,
+      askedBy: 'manager',
+      status: 'proposed',
+      createdBy: s.actor.userId,
+      updatedBy: s.actor.userId,
+    })
+    .onConflictDoNothing()
+    .returning({ id: attendanceDutyRequests.id });
+  if (!row) throw new ConflictError('errors.attendance.dutyAlreadyAsked');
+  await s.audit({
+    action: 'attendance.duty.propose',
+    entityType: AUDIT.duty,
+    entityId: row.id,
+    after: { kind: input.kind, workDate: input.workDate },
+    metadata: { personId: input.personId },
+  });
+  await notify(system, {
+    event: attendanceEvents.dutyProposed,
+    recipients: [report.userId],
+    vars: { date: input.workDate },
+    link: { path: '/staff/attendance/extra-work' },
+  });
+  return { id: row.id };
+}
+
+/**
+ * The worker's own answer to a proposal. Refusing has no consequence and is recorded. Accepting before
+ * the work begins settles it, the manager's proposal being the approval; accepting after it began
+ * makes it a late one, which goes to the manager and HR like any other.
+ */
+export async function answerDutyProposal(
+  s: ScopedSession,
+  input: { id: string; accept: boolean },
+  options: { now?: Date } = {},
+): Promise<void> {
+  if (!s.actor.userId) throw new AccessDeniedError();
+  const orgId = s.actor.orgId;
+  const at = options.now ?? clockNow();
+  const { personId } = await ownPerson(s);
+  const [row] = await s.tx
+    .select()
+    .from(attendanceDutyRequests)
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, orgId),
+        eq(attendanceDutyRequests.id, input.id),
+        eq(attendanceDutyRequests.personId, personId),
+      ),
+    );
+  if (!row) throw new NotFoundError();
+  if (row.status !== 'proposed') throw new ConflictError('errors.attendance.dutyNotProposed');
+  const system = trustedSession(s);
+  const answered = async (
+    set: Partial<typeof attendanceDutyRequests.$inferInsert>,
+  ): Promise<DutyRequestRow> => {
+    const [updated] = await system.tx
+      .update(attendanceDutyRequests)
+      .set({ ...set, updatedBy: s.actor.userId })
+      .where(
+        and(eq(attendanceDutyRequests.id, row.id), eq(attendanceDutyRequests.status, 'proposed')),
+      )
+      .returning();
+    if (!updated) throw new ConflictError('errors.attendance.dutyNotProposed');
+    await s.audit({
+      action: input.accept ? 'attendance.duty.accept' : 'attendance.duty.decline',
+      entityType: AUDIT.duty,
+      entityId: row.id,
+      before: { status: 'proposed' },
+      after: { status: updated.status, late: updated.late },
+      metadata: { personId },
+    });
+    if (row.createdBy)
+      await notify(system, {
+        event: attendanceEvents.dutyAnswered,
+        recipients: [row.createdBy],
+        vars: { date: row.workDate, answer: input.accept ? 'accepted' : 'declined' },
+        link: { path: '/staff/attendance/extra-work' },
+      });
+    return updated;
+  };
+  if (!input.accept) {
+    await answered({ status: 'declined', declinedAt: at });
+    return;
+  }
+  if (await isPeriodLocked(system, { personId, date: row.workDate }))
+    throw new ConflictError('errors.attendance.dutyPeriodClosed');
+  const zone = await timeZoneOf(s.tx, orgId);
+  const start = (await workStarts(system, [row], zone)).get(keyOf(row));
+  if (hadBegun(at, row.workDate, start, zone)) {
+    const late = await answered({
+      status: 'pending',
+      late: true,
+      workStartAt: start ?? null,
+      consentAt: at,
+    });
+    await submitDuty(s, late, at);
+    return;
+  }
+  await assertWithinQuarter(system, row, at);
+  await answered({ status: 'approved', consentAt: at, decidedAt: at, workStartAt: start ?? null });
+  await applyApproval(system, row, at);
 }
 
 export type MyDutyRequest = DutyRequestRow & {
@@ -422,6 +628,33 @@ export async function myDutyRequests(s: ScopedSession): Promise<MyDutyRequest[]>
   }));
 }
 
+/** The proposals the caller made as a manager, newest day first, with what became of each. */
+export async function myDutyProposals(
+  s: ScopedSession,
+): Promise<{ id: string; name: string; workDate: string; kind: DutyKind; status: string }[]> {
+  if (!s.actor.userId) throw new AccessDeniedError();
+  const rows = await s.tx
+    .select({
+      id: attendanceDutyRequests.id,
+      name: people.fullName,
+      workDate: attendanceDutyRequests.workDate,
+      kind: attendanceDutyRequests.kind,
+      status: attendanceDutyRequests.status,
+    })
+    .from(attendanceDutyRequests)
+    .innerJoin(people, eq(people.id, attendanceDutyRequests.personId))
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, s.actor.orgId),
+        eq(attendanceDutyRequests.askedBy, 'manager'),
+        eq(attendanceDutyRequests.createdBy, s.actor.userId),
+      ),
+    )
+    .orderBy(desc(attendanceDutyRequests.workDate), asc(people.fullName))
+    .limit(100);
+  return rows.map((r) => ({ ...r, kind: r.kind as DutyKind }));
+}
+
 /** What an approver needs to see before deciding a request. */
 export interface DutyRequestFacts {
   workDate: string;
@@ -433,6 +666,8 @@ export interface DutyRequestFacts {
    * `would_be`: the work has begun, so approving now sends it on to HR; null: in time.
    */
   lateness: 'asked' | 'approved' | 'would_be' | null;
+  /** For someone eligible for statutory overtime: where they stand. Null for anyone else. */
+  standing: OvertimeStanding | null;
 }
 
 /** For a reader of the person's extra work (`attendance.holiday_work.read`); null otherwise. */
@@ -484,6 +719,11 @@ export async function dutyRequestFacts(
     plannedMinutes: row.plannedMinutes,
     reason: row.reason,
     lateness,
+    standing: await overtimeStandingFor(trustedSession(s), {
+      personId: row.personId,
+      date: row.workDate,
+      today: businessDate(zone, options.now ?? clockNow()),
+    }),
   };
 }
 
@@ -507,6 +747,7 @@ async function beforeDutyApproval(
   if (!row) return;
   if (await isPeriodLocked(c.trusted, { personId: row.personId, date: row.workDate }))
     throw new ConflictError('errors.attendance.dutyPeriodClosed');
+  await assertWithinQuarter(c.trusted, row, c.at);
   if (row.late) return;
   const zone = await timeZoneOf(c.trusted.tx, orgId);
   const starts = await workStarts(c.trusted, [row], zone);
@@ -651,6 +892,23 @@ export async function closeSentBackDuty(
  * raises the comp off claim) and overtime already worked out is worked out again, in the approval's
  * own transaction.
  */
+async function applyApproval(
+  trusted: ScopedSession,
+  row: { personId: string; workDate: string },
+  at: Date,
+): Promise<void> {
+  const worked = await recomputeDays(trusted, {
+    personIds: [row.personId],
+    from: row.workDate,
+    to: row.workDate,
+    now: at,
+  });
+  // "Approved" with nothing to show for it would be lost without trace: refused instead.
+  if (worked.skipped > 0) throw new ConflictError('errors.attendance.dutyDayNotWorkedOut');
+  if (worked.unraised > 0) throw new ConflictError('errors.attendance.dutyNoClaim');
+  await dutyWasApproved(trusted, { personId: row.personId, date: row.workDate }, { now: at });
+}
+
 async function onDutyApproved(c: ApprovalOutcomeContext): Promise<void> {
   await settle(c, 'approved');
   const [row] = await c.trusted.tx
@@ -663,17 +921,7 @@ async function onDutyApproved(c: ApprovalOutcomeContext): Promise<void> {
       ),
     );
   if (!row) return;
-  const at = c.request.decidedAt ?? clockNow();
-  const worked = await recomputeDays(c.trusted, {
-    personIds: [row.personId],
-    from: row.workDate,
-    to: row.workDate,
-    now: at,
-  });
-  // "Approved" with nothing to show for it would be lost without trace: refused instead.
-  if (worked.skipped > 0) throw new ConflictError('errors.attendance.dutyDayNotWorkedOut');
-  if (worked.unraised > 0) throw new ConflictError('errors.attendance.dutyNoClaim');
-  await dutyWasApproved(c.trusted, { personId: row.personId, date: row.workDate }, { now: at });
+  await applyApproval(c.trusted, row, c.request.decidedAt ?? clockNow());
 }
 
 export function registerDutyApproval(): void {

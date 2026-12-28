@@ -39,6 +39,17 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'attendance.duty.closeSentBack': (c) =>
     c.attendance.duty.closeSentBack({ id: ID, reason: 'Router test reason' }),
   'attendance.duty.mine': (c) => c.attendance.duty.mine(),
+  'attendance.duty.reports': (c) => c.attendance.duty.reports(),
+  'attendance.duty.proposed': (c) => c.attendance.duty.proposed(),
+  'attendance.duty.propose': (c) =>
+    c.attendance.duty.propose({
+      personId: ID,
+      workDate: DAY,
+      kind: 'off_day',
+      plannedMinutes: 60,
+      reason: 'Router test proposal',
+    }),
+  'attendance.duty.answer': (c) => c.attendance.duty.answer({ id: ID, accept: false }),
   'attendance.duty.minimum': (c) => c.attendance.duty.minimum({ date: DAY }),
   'attendance.duty.request': (c) =>
     c.attendance.duty.request({
@@ -127,6 +138,10 @@ const employeeMay = new Set([
   'attendance.duty.minimum',
   'attendance.duty.request',
   'attendance.duty.unapproved',
+  // Their reports and proposals (none for an employee), and their own answer to one.
+  'attendance.duty.reports',
+  'attendance.duty.proposed',
+  'attendance.duty.answer',
   // Their own day and photo only: the services refuse anyone else's.
   'attendance.places.day',
   'attendance.places.photo',

@@ -130,6 +130,36 @@ export type DutyApprovedHook = (
 ) => Promise<void>;
 let dutyApproved: DutyApprovedHook | null = null;
 
+/**
+ * Where an eligible person stands against the statutory hours on a date, for the approval of extra
+ * work. Null for anyone else. Period close answers it.
+ */
+export interface OvertimeStanding {
+  /** Overtime of the quarter: worked so far, and approved for days still to come. */
+  quarterUsedMinutes: number;
+  quarterLimitMinutes: number;
+  /** A verified figure refuses an approval past it; one not yet verified only warns. */
+  limitVerified: boolean;
+  /** Time worked in the date's week so far, and what the law allows in a day and a week. */
+  weekWorkedMinutes: number;
+  dailyMinutes: number;
+  weeklyMinutes: number;
+}
+export type OvertimeStandingProvider = (
+  s: ScopedSession,
+  query: { personId: string; date: string; today: string },
+) => Promise<OvertimeStanding | null>;
+let overtimeStanding: OvertimeStandingProvider | null = null;
+export function registerOvertimeStanding(provider: OvertimeStandingProvider | null): void {
+  overtimeStanding = provider;
+}
+export async function overtimeStandingFor(
+  s: ScopedSession,
+  query: { personId: string; date: string; today: string },
+): Promise<OvertimeStanding | null> {
+  return overtimeStanding ? overtimeStanding(s, query) : null;
+}
+
 export function registerHolidayProvider(provider: HolidayProvider | null): void {
   holidayProvider = provider;
 }
@@ -154,6 +184,7 @@ export function resetSeams(): void {
   leaveProvider = null;
   periodLock = null;
   dutyApproved = null;
+  overtimeStanding = null;
   leaveDetailProvider = null;
   cycleProvider = null;
   lateLedger = null;

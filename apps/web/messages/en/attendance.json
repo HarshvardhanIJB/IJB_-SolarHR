@@ -87,7 +87,9 @@
     "dutyNoClaim": "The comp off claim for this day could not be raised (the holiday-work approval route is missing), so this cannot be approved yet.",
     "closeReason": "Say why, in 3 to 500 characters.",
     "dutyNotSentBack": "Only a request that has been sent back can be closed this way.",
-    "dutyNoClass": "You have no overtime class for that day, so extra work is not asked for here. Ask HR."
+    "dutyNoClass": "You have no overtime class for that day, so extra work is not asked for here. Ask HR.",
+    "dutyOverQuarter": "This would pass the legal limit of overtime for the quarter.",
+    "dutyNotProposed": "This has already been answered."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -769,7 +771,9 @@
       "approved": "Approved",
       "rejected": "Turned down",
       "sent_back": "Sent back: ask again",
-      "withdrawn": "Withdrawn"
+      "withdrawn": "Withdrawn",
+      "proposed": "Asked, not yet answered",
+      "declined": "Declined"
     },
     "unapprovedTitle": "Worked without approval",
     "unapprovedNote": "The last 60 days. It earns neither overtime nor comp off.",
@@ -787,6 +791,17 @@
     "unapprovedWhy": {
       "began_first": "Approved after the work began",
       "one_approver": "Approved by one person only"
-    }
+    },
+    "proposeTitle": "Ask someone to do extra work",
+    "proposeNote": "It counts only if they accept, and they may refuse with no consequence.",
+    "person": "Person",
+    "choosePerson": "Choose a person",
+    "propose": "Send to them",
+    "proposalSent": "Sent. It counts once they accept.",
+    "proposedByManager": "Your manager asked for {hours}. You may refuse with no consequence.",
+    "accept": "Accept",
+    "decline": "Decline",
+    "accepted": "Accepted",
+    "declined": "Declined"
   }
 }

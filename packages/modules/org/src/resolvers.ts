@@ -85,6 +85,28 @@ export async function resolveReportingManager(input: ApproverResolverInput): Pro
 }
 
 /**
+ * Everyone whose reporting manager `userId` is on a date: the people below the user's seat up to the
+ * next seat that someone who can sign in holds.
+ */
+export async function reportsOf(
+  ex: Executor,
+  orgId: string,
+  userId: string,
+  asOf: string,
+): Promise<{ personId: string; userId: string | null; fullName: string }[]> {
+  const nodes = await loadNodes(ex, orgId, asOf);
+  const index = indexNodes(nodes);
+  return nodes.flatMap((node) => {
+    const holder = node.holder;
+    if (!holder || holder.userId === userId) return [];
+    const manager = firstActing(index, node.reportsToPositionId, new Set([holder.userId ?? '']));
+    return manager?.holder?.userId === userId
+      ? [{ personId: holder.personId, userId: holder.userId, fullName: holder.fullName }]
+      : [];
+  });
+}
+
+/**
  * The head of the request's department (facts.departmentId, else the subject's department). If
  * the head seat is vacant, or the head is the maker, the next acting seat up the line is used.
  */

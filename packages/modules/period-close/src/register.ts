@@ -1,10 +1,11 @@
-import { registerDutyApprovedHook } from '@solarhr/module-attendance';
+import { registerDutyApprovedHook, registerOvertimeStanding } from '@solarhr/module-attendance';
 import { registerClassStarts } from '@solarhr/module-people';
 import { registerAdjustmentApproval } from './adjustments';
 import { classStarts } from './class-starts';
 import { registerCloseApprovals } from './close';
 import { registerPeriodCloseLock } from './lock';
 import { registerOvertimeApproval, reworkOvertimeFor } from './overtime';
+import { overtimeStanding } from './overtime-standing';
 
 let done = false;
 
@@ -16,6 +17,7 @@ let done = false;
 export function registerPeriodCloseModule(): void {
   registerPeriodCloseLock();
   registerDutyApprovedHook(reworkOvertimeFor);
+  registerOvertimeStanding(overtimeStanding);
   if (done) return;
   done = true;
   registerCloseApprovals();

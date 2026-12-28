@@ -50,8 +50,13 @@ import {
   closeSentBackDuty,
   sentBackDutyRequests,
   ROSTER_TARGETS,
+  answerDutyProposal,
+  dutyProposalSchema,
   dutyRequestSchema,
+  myDutyProposals,
+  myDutyReports,
   myDutyRequests,
+  proposeDuty,
   requestDuty,
 } from '@solarhr/module-attendance';
 import { permissionProcedure, router } from '../trpc';
@@ -414,6 +419,20 @@ const duty = router({
   request: punchProcedure
     .input(dutyRequestSchema)
     .mutation(({ ctx, input }) => ctx.scope((s) => requestDuty(s, input, { now: serverNow() }))),
+  /** A reporting manager's side: who can be asked, asking, and what became of each. */
+  reports: punchProcedure.query(({ ctx }) =>
+    ctx.scope((s) => myDutyReports(s, { now: serverNow() })),
+  ),
+  propose: punchProcedure
+    .input(dutyProposalSchema)
+    .mutation(({ ctx, input }) => ctx.scope((s) => proposeDuty(s, input, { now: serverNow() }))),
+  proposed: punchProcedure.query(({ ctx }) => ctx.scope((s) => myDutyProposals(s))),
+  /** The worker's own answer to a proposal. */
+  answer: punchProcedure
+    .input(z.object({ id: z.uuid(), accept: z.boolean() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => answerDutyProposal(s, input, { now: serverNow() })),
+    ),
 });
 
 export const attendance = router({

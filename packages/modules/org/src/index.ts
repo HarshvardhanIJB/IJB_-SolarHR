@@ -19,7 +19,12 @@ export {
   type HeadcountData,
   type RequisitionDraft,
 } from './chart/service';
-export { registerOrgResolvers, resolveDepartmentHead, resolveReportingManager } from './resolvers';
+export {
+  registerOrgResolvers,
+  reportsOf,
+  resolveDepartmentHead,
+  resolveReportingManager,
+} from './resolvers';
 export * from './import/types';
 export {
   buildPlan,

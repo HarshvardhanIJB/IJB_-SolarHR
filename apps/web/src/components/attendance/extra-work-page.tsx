@@ -20,6 +20,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { extraWorkState } from './extra-work-state';
+import { ProposeWork } from './propose-work';
 import { formatDay, formatMinutes, useAccess, useClock, useErrorText } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -58,6 +59,13 @@ export function ExtraWorkPage() {
       toast({ title: t('sent'), tone: 'positive' });
       setReason('');
       setHours('');
+      void utils.attendance.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const answer = trpc.attendance.duty.answer.useMutation({
+    onSuccess: (_result, input) => {
+      toast({ title: t(input.accept ? 'accepted' : 'declined'), tone: 'positive' });
       void utils.attendance.invalidate();
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
@@ -126,6 +134,7 @@ export function ExtraWorkPage() {
           </form>
         </Card>
       )}
+      {access.punch && <ProposeWork />}
       {access.dutyClose && <SentBack />}
       {clock.failed && <LoadError query={clock} title={errorText(clock.error)} />}
       {unapproved.isLoadingError && (
@@ -182,6 +191,28 @@ export function ExtraWorkPage() {
                 </span>
                 {request.late && <Badge tone="warning">{t('late')}</Badge>}
                 <RequestState request={request} />
+                {request.status === 'proposed' && (
+                  <span className="flex w-full flex-wrap items-center gap-2">
+                    <span className="min-w-0 flex-1 text-callout text-text-2">
+                      {t('proposedByManager', {
+                        hours: formatMinutes(request.plannedMinutes),
+                      })}
+                    </span>
+                    <Button
+                      variant="primary"
+                      disabled={answer.isPending}
+                      onClick={() => answer.mutate({ id: request.id, accept: true })}
+                    >
+                      {t('accept')}
+                    </Button>
+                    <Button
+                      disabled={answer.isPending}
+                      onClick={() => answer.mutate({ id: request.id, accept: false })}
+                    >
+                      {t('decline')}
+                    </Button>
+                  </span>
+                )}
               </li>
             ))}
           </ul>
