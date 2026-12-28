@@ -172,9 +172,9 @@ async function builtReports(ctx: StoryContext, tally: Tally): Promise<void> {
 
 export const reportsChapter: Chapter = {
   key: 'reports',
-  // A guess, to be set from GitHub's printed count: the two licences (80 before WP-61a), then two
-  // saved reports, their shares, a dashboard, a schedule and its one delivery.
-  statementBudget: 250,
+  // GitHub counted 183 (bafe1576): the two licences, then two saved reports, their shares, a
+  // dashboard, a schedule and its one delivery. Plus ten per cent, rounded up to ten.
+  statementBudget: 210,
   dependsOn: ['people'],
   order: ['licences filed', 'reports saved', 'reports scheduled', 'reports delivered'],
   async run(ctx, tally) {

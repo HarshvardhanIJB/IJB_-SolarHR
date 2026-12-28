@@ -23,7 +23,7 @@ import { ArrowLeft, ArrowRight, Plus, Share2, Trash2, X } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { trpc } from '../../../trpc/client';
 import { LoadError } from '../../load-error';
 import { useErrorText } from '../hooks';
@@ -36,7 +36,13 @@ export function BoardPage({ id }: { id: string }) {
   const t = useTranslations('reports.builder');
   const errorText = useErrorText();
   const board = trpc.reports.boards.get.useQuery({ id }, { retry: false });
-  if (board.data) return <Board board={board.data} />;
+  if (board.data)
+    return (
+      <Board
+        board={board.data}
+        notice={board.isError && <LoadError query={board} title={errorText(board.error)} />}
+      />
+    );
   return (
     <Page>
       <PageHeader
@@ -49,7 +55,7 @@ export function BoardPage({ id }: { id: string }) {
   );
 }
 
-function Board({ board }: { board: BoardView }) {
+function Board({ board, notice }: { board: BoardView; notice?: ReactNode }) {
   const t = useTranslations('reports.builder');
   const errorText = useErrorText();
   const router = useRouter();
@@ -140,6 +146,7 @@ function Board({ board }: { board: BoardView }) {
           ) : undefined
         }
       />
+      {notice}
       {board.tiles.length === 0 ? (
         <EmptyState
           illustration="chart"
@@ -230,16 +237,23 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
     { boardId, key: tileKey },
     { retry: false, refetchOnWindowFocus: false, staleTime: 60_000 },
   );
-  if (tile.isLoading) return <Skeleton className="h-40" />;
-  if (tile.isError) return <LoadError query={tile} title={errorText(tile.error)} />;
-  const data: TileData = tile.data!;
+  const data: TileData | undefined = tile.data;
+  // A refresh that fails is said above the figures it could not replace.
+  const failure = tile.isError && <LoadError query={tile} title={errorText(tile.error)} />;
+  if (!data) return tile.isLoading ? <Skeleton className="h-40" /> : <>{failure}</>;
   if (data.status !== 'ok') {
-    return <p className="py-8 text-center text-callout text-text-2">{t(`tile.${data.status}`)}</p>;
+    return (
+      <>
+        {failure}
+        <p className="py-8 text-center text-callout text-text-2">{t(`tile.${data.status}`)}</p>
+      </>
+    );
   }
   const format = (n: number) =>
     (data.kind !== 'table' && data.type === 'money' ? '₹' : '') + n.toLocaleString('en-IN');
   return (
     <div className="flex flex-col gap-2">
+      {failure}
       <h2 className="text-headline">{data.title}</h2>
       {data.kind === 'number' && (
         <p className="num text-title-1" data-testid="tile-number">

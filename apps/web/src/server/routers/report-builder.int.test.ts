@@ -1,8 +1,21 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import ExcelJS from 'exceljs';
 import { and, eq } from '@solarhr/db/orm';
 import {
+  applications,
   auditLog,
+  exitCases,
+  expenseClaims,
+  jobOpenings,
+  leaveLedgerEntries,
+  leaveRequests,
+  leaveTypes,
+  leaveTypeVersions,
+  payrollRuns,
+  people,
+  sourceTypes,
+  users,
   documents,
   documentVersions,
   employments,
@@ -25,6 +38,7 @@ import {
 import {
   createSeededTestDatabase,
   databaseTestGate,
+  nextTestPhone,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import type { ObjectStore } from '@solarhr/core/storage';
@@ -255,7 +269,10 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       )!;
       expect(entry.actorUserId).toBe(lead.userId);
       expect(entry.metadata).toMatchObject({ rows: 1, format: 'csv', dataset: 'people' });
-      expect(JSON.stringify(entry)).not.toContain(fx.names.asha);
+      // The whole row, its running number (a BigInt) included.
+      expect(
+        JSON.stringify(entry, (_key, v: unknown) => (typeof v === 'bigint' ? String(v) : v)),
+      ).not.toContain(fx.names.asha);
     });
   });
 
@@ -714,6 +731,8 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
   describe('pay figures', () => {
     let runsOnly: Actor;
     let runsRole: string;
+    /** The company the payroll story pays. */
+    let paidEntity: string;
 
     beforeAll(async () => {
       await seedOpeningPay(t.client.db, t.orgId);
@@ -732,6 +751,7 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       );
       await addDebitAccount(story);
       await lockAugust(story);
+      paidEntity = story.team.fx.entityId;
       // September is made and not computed: its people have no figures yet.
       await as(story.preparer, (s) =>
         createRun(s, {
@@ -851,6 +871,368 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       );
       await expect(as(runsOnly, (s) => runSaved(s, { id }))).rejects.toMatchObject({
         code: 'errors.core.notFound',
+      });
+    });
+
+    describe('the rest of the access rules', () => {
+      /** Every right some dataset asks for. */
+      const RIGHTS = [
+        'reports.report.read',
+        'reports.report.export',
+        'reports.saved.manage',
+        'people.profile.read',
+        'org.position.read',
+        'org.person.read',
+        'attendance.record.read',
+        'leave.request.read',
+        'leave.balance.read',
+        'recruitment.requisition.read',
+        'recruitment.application.read',
+        'payroll.run.read',
+        'payroll.result.read',
+        'expenses.claim.read',
+        'offboarding.case.read',
+      ];
+      const DATASETS = [
+        'attendance_days',
+        'candidates',
+        'claims',
+        'exits',
+        'leave_balances',
+        'leave_requests',
+        'pay_lines',
+        'pay_runs',
+        'people',
+        'positions',
+        'requisitions',
+      ];
+
+      type Scope = { scopeType: 'all' | 'entity' | 'department'; scopeRef?: string };
+      let made = 0;
+
+      /** Gives a user a new role with these rights; returns how to take it back. */
+      async function give(userId: string, permissions: string[], scope: Scope) {
+        made += 1;
+        const [role] = await t.client.db
+          .insert(roles)
+          .values({ orgId: t.orgId, key: `test_${made}`, name: `Test role ${made}` })
+          .returning({ id: roles.id });
+        await t.client.db
+          .insert(rolePermissions)
+          .values(
+            permissions.map((permission) => ({ orgId: t.orgId, roleId: role!.id, permission })),
+          );
+        await t.client.db.insert(roleAssignments).values({
+          orgId: t.orgId,
+          userId,
+          roleId: role!.id,
+          effectiveFrom: '2024-04-01',
+          ...scope,
+        });
+        return () =>
+          t.client.db.delete(roleAssignments).where(eq(roleAssignments.roleId, role!.id));
+      }
+
+      /** A new staff login with exactly these grants. */
+      async function login(...grants: [string[], Scope][]): Promise<Actor> {
+        const id = randomUUID();
+        await t.client.db.insert(users).values({
+          id,
+          orgId: t.orgId,
+          name: 'Tara Demo-Tester',
+          email: `${id}@demo.solarhr.test`,
+          emailVerified: true,
+          phoneNumber: await nextTestPhone(t.client.pool),
+          phoneNumberVerified: true,
+          userType: 'staff',
+        });
+        for (const [permissions, scope] of grants) await give(id, permissions, scope);
+        return loadActor(t.client.db, { orgId: t.orgId, userId: id });
+      }
+
+      const everything = () => login([RIGHTS, { scopeType: 'all' }]);
+      const askFor = (actor: Actor, datasetId: string, part: Partial<QueryDef> = {}) =>
+        as(actor, (s) => runDataset(s, { datasetId, query: query(part) }, { now: NOW }));
+      const AUGUST = { period: { from: '2026-08-01', to: '2026-08-31' } };
+
+      const leaveOn = async (personId: string, date: string) => {
+        const [version] = await t.client.db
+          .select({ id: leaveTypeVersions.id, typeId: leaveTypeVersions.leaveTypeId })
+          .from(leaveTypeVersions)
+          .where(eq(leaveTypeVersions.orgId, t.orgId))
+          .limit(1);
+        await t.client.db.insert(leaveRequests).values({
+          orgId: t.orgId,
+          personId,
+          leaveTypeId: version!.typeId,
+          leaveTypeVersionId: version!.id,
+          fromDate: date,
+          toDate: date,
+          milliDays: 1000,
+          reason: 'Invented for the report builder tests.',
+          status: 'approved',
+          legalEntityId: fx.entityId,
+          departmentId: fx.departmentId,
+        });
+      };
+
+      beforeAll(async () => {
+        const db = t.client.db;
+        const place = { legalEntityId: fx.entityId, departmentId: fx.departmentId };
+        await leaveOn(fx.persons.asha, '2026-12-01');
+
+        const paidLeave = (
+          await db
+            .select({ id: leaveTypes.id, category: leaveTypes.category })
+            .from(leaveTypes)
+            .where(eq(leaveTypes.orgId, t.orgId))
+        ).find((x) => x.category !== 'unpaid')!;
+        await db.insert(leaveLedgerEntries).values({
+          orgId: t.orgId,
+          personId: fx.persons.asha,
+          leaveTypeId: paidLeave.id,
+          kind: 'opening',
+          milliDays: 2000,
+          effectiveOn: '2026-04-01',
+          sourceType: 'opening',
+          idempotencyKey: 'report-builder-test',
+          ...place,
+        });
+
+        const [opening] = await db
+          .select({ id: jobOpenings.id, requisitionId: jobOpenings.requisitionId })
+          .from(jobOpenings)
+          .where(eq(jobOpenings.orgId, t.orgId))
+          .limit(1);
+        const [source] = await db
+          .select({ id: sourceTypes.id })
+          .from(sourceTypes)
+          .where(eq(sourceTypes.orgId, t.orgId))
+          .limit(1);
+        await db.insert(applications).values({
+          orgId: t.orgId,
+          number: 'APP/TEST/0001',
+          openingId: opening!.id,
+          requisitionId: opening!.requisitionId,
+          fullName: 'Chitra Demo-Candidate',
+          phone: await nextTestPhone(t.client.pool),
+          sourceTypeId: source!.id,
+          consentPurpose: 'recruitment',
+          consentText: 'Invented consent.',
+          consentVersion: '1',
+          consentMethod: 'online',
+          consentedAt: NOW,
+          ...place,
+        });
+
+        // A claim starts as a draft (the table's own guard), then is sent.
+        const [claim] = await db
+          .insert(expenseClaims)
+          .values({
+            orgId: t.orgId,
+            personId: fx.persons.asha,
+            purpose: 'Invented site visit',
+            raisedBy: lead.userId!,
+            ...place,
+          })
+          .returning({ id: expenseClaims.id });
+        await db
+          .update(expenseClaims)
+          .set({ status: 'submitted' })
+          .where(eq(expenseClaims.id, claim!.id));
+
+        const [job] = await db
+          .select({ id: employments.id })
+          .from(employments)
+          .where(eq(employments.personId, fx.persons.bala));
+        await db.insert(exitCases).values({
+          orgId: t.orgId,
+          personId: fx.persons.bala,
+          employmentId: job!.id,
+          reason: 'resignation',
+          origin: 'hr',
+          stage: 'pending',
+          raisedOn: '2026-12-01',
+          noticeStart: '2026-12-01',
+          proposedLastDay: '2026-12-31',
+          ...place,
+        });
+
+        // A July run of a second company, for those who see one company's amounts only.
+        const [group] = await db.select().from(payrollRuns).where(eq(payrollRuns.orgId, t.orgId));
+        await db.insert(payrollRuns).values({
+          orgId: t.orgId,
+          payGroupId: group!.payGroupId,
+          legalEntityId: fx.entityId,
+          periodFrom: '2026-07-01',
+          periodTo: '2026-07-31',
+          payDate: '2026-07-31',
+        });
+      }, 120_000);
+
+      it('gives each dataset to those with its right, in their own companies only', async () => {
+        const all = await everything();
+        const elsewhere = await login([RIGHTS, { scopeType: 'entity', scopeRef: randomUUID() }]);
+        const bare = await login([['reports.report.read'], { scopeType: 'all' }]);
+        expect((await as(all, async (s) => listDatasets(s))).map((d) => d.id).sort()).toEqual(
+          DATASETS,
+        );
+        for (const id of DATASETS) {
+          const part = id === 'pay_lines' ? AUGUST : {};
+          expect((await askFor(all, id, part)).total, id).toBeGreaterThan(0);
+          expect((await askFor(elsewhere, id, part)).total, id).toBe(0);
+          await expect(askFor(bare, id, part), id).rejects.toMatchObject({
+            code: 'errors.core.accessDenied',
+          });
+          await expect(askFor(await t.actor('employee'), id, part), id).rejects.toMatchObject({
+            code: 'errors.core.accessDenied',
+          });
+        }
+      });
+
+      const oneCompany = () =>
+        login(
+          [
+            ['reports.report.read', 'reports.saved.manage', 'payroll.run.read'],
+            { scopeType: 'all' },
+          ],
+          [['payroll.result.read'], { scopeType: 'entity', scopeRef: paidEntity }],
+        );
+
+      it('a donut of net pay by company does not show the one company you may see as the whole', async () => {
+        const viewer = await oneCompany();
+        const runs = await askFor(viewer, 'pay_runs', { columns: ['entity', 'net'] });
+        expect(runs.rows.some((r) => r.net === HIDDEN_WORDS)).toBe(true);
+        expect(runs.rows.some((r) => r.net !== HIDDEN_WORDS && r.net !== null)).toBe(true);
+        const { id: reportId } = await as(viewer, (s) =>
+          createSaved(s, {
+            name: 'Net by company',
+            datasetId: 'pay_runs',
+            query: query({ groups: [{ field: 'entity' }], sums: ['net'] }),
+          }),
+        );
+        const { id: boardId } = await as(viewer, (s) =>
+          createBoard(s, {
+            name: 'Company split',
+            tiles: [{ key: 'a', reportId, kind: 'donut', title: 'Net', measure: 'sum_net' }],
+          }),
+        );
+        const tile = await as(viewer, (s) => tileData(s, { boardId, key: 'a' }, { now: NOW }));
+        expect(tile).toMatchObject({ status: 'ok', withheld: 1 });
+        expect((tile as { points: unknown[] }).points).toHaveLength(1);
+        // The lines of the unseen company are not there at all, and that is said.
+        const lines = await askFor(viewer, 'pay_lines', {
+          period: { from: '2026-07-01', to: '2026-08-31' },
+        });
+        expect(lines.notes.join(' ')).toContain('whose amounts you may not see');
+      });
+
+      it('a chart over months shows the newest twelve, drawn oldest to newest', async () => {
+        const all = await everything();
+        for (let i = 0; i < 14; i++) {
+          const month = `${2022 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`;
+          await leaveOn(fx.persons.chetan, `${month}-10`);
+        }
+        const { id: reportId } = await as(all, (s) =>
+          createSaved(s, {
+            name: 'Leave by month',
+            datasetId: 'leave_requests',
+            query: query({
+              filters: [{ field: 'from', op: 'before', values: ['2024-01-01'] }],
+              groups: [{ field: 'from', by: 'month' }],
+            }),
+          }),
+        );
+        const { id: boardId } = await as(all, (s) =>
+          createBoard(s, {
+            name: 'Over time',
+            tiles: [{ key: 'a', reportId, kind: 'line', title: 'Leave' }],
+          }),
+        );
+        const tile = (await as(all, (s) => tileData(s, { boardId, key: 'a' }, { now: NOW }))) as {
+          points: { label: string }[];
+          more: number;
+        };
+        expect(tile.points.map((x) => x.label)).toHaveLength(12);
+        expect(tile.points[0]!.label).toBe('Mar 2022');
+        expect(tile.points.at(-1)!.label).toBe('Feb 2023');
+        expect(tile.more).toBe(2);
+      });
+
+      it('shows a position’s holder only where the viewer may see people', async () => {
+        const viewer = await login(
+          [['reports.report.read', 'org.position.read'], { scopeType: 'all' }],
+          [['org.person.read'], { scopeType: 'department', scopeRef: fx.departmentId }],
+        );
+        const result = await askFor(viewer, 'positions', {
+          columns: ['seat', 'filled', 'holder'],
+        });
+        const filled = result.rows.filter((r) => r.filled === 'Filled');
+        const inTeam = filled.filter((r) => String(r.seat).startsWith('BLD-'));
+        const elsewhere = filled.filter((r) => !String(r.seat).startsWith('BLD-'));
+        expect(inTeam.length).toBeGreaterThan(0);
+        expect(inTeam.every((r) => r.holder !== HIDDEN_WORDS)).toBe(true);
+        expect(elsewhere.some((r) => r.holder === HIDDEN_WORDS)).toBe(true);
+      });
+
+      it('refuses a delivered file once the owner’s rights have changed', async () => {
+        const id = await shared({ ...EMPLOYEES, name: 'Rights change' });
+        const { id: scheduleId } = await weekly(lead, id);
+        await sweep(scheduleId);
+        const [delivery] = await deliveriesOf(scheduleId);
+        const takeBack = await give(lead.userId!, ['people.bank.read'], { scopeType: 'all' });
+        const now = await loadActor(t.client.db, { orgId: t.orgId, userId: lead.userId! });
+        await expect(
+          as(now, (s) =>
+            downloadDelivery(
+              s,
+              { id: delivery!.id },
+              { now: LATER, deps: { store: objects.store } },
+            ),
+          ),
+        ).rejects.toMatchObject({ code: 'errors.reports.rightsChanged' });
+        await takeBack();
+      });
+
+      it('delivers nothing for a disabled owner', async () => {
+        const id = await shared({ ...EMPLOYEES, name: 'Disabled owner' });
+        const { id: scheduleId } = await weekly(lead, id);
+        const mine = eq(users.id, lead.userId!);
+        await t.client.db.update(users).set({ status: 'disabled' }).where(mine);
+        try {
+          expect(await sweep(scheduleId)).toMatchObject({ delivered: 0, failed: 1 });
+          expect((await deliveriesOf(scheduleId))[0]).toMatchObject({
+            errorCode: 'ownerGone',
+            documentId: null,
+          });
+        } finally {
+          await t.client.db.update(users).set({ status: 'active' }).where(mine);
+        }
+      });
+
+      it('writes a name that looks like a formula as text in both files', async () => {
+        const who = eq(people.id, fx.persons.chetan);
+        await t.client.db.update(people).set({ fullName: '=1+1 Demo-Formula' }).where(who);
+        try {
+          const source = {
+            datasetId: 'people',
+            query: query({
+              columns: ['name'],
+              filters: [{ field: 'name', op: 'contains', values: ['=1+1'] }],
+            }),
+          };
+          const take = (format: 'csv' | 'xlsx') =>
+            as(lead, (s) => exportBuilt(s, source, format, { now: NOW }));
+          const csv = Buffer.from((await take('csv')).base64, 'base64').toString('utf8');
+          expect(csv).toContain("'=1+1 Demo-Formula");
+          const book = new ExcelJS.Workbook();
+          await book.xlsx.load(Buffer.from((await take('xlsx')).base64, 'base64') as never);
+          const cell = book.worksheets[0]!.getCell('A2');
+          expect(cell.type).not.toBe(ExcelJS.ValueType.Formula);
+          expect(cell.value).toBe("'=1+1 Demo-Formula");
+        } finally {
+          await t.client.db.update(people).set({ fullName: fx.names.chetan }).where(who);
+        }
       });
     });
   });

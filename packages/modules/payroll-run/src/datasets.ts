@@ -126,9 +126,10 @@ registerDataset({
     { key: 'name', label: 'Name', type: 'text' },
     { key: 'department', label: 'Department', type: 'choice' },
     { key: 'held', label: 'Held', type: 'choice', initial: false },
-    { key: 'component', label: 'Component', type: 'choice' },
-    { key: 'section', label: 'Section', type: 'choice', initial: false },
-    { key: 'effect', label: 'Effect', type: 'choice' },
+    // Each comes out of the sealed result, as the amount does: the record names every one used.
+    { key: 'component', label: 'Component', type: 'choice', sealed: 'salary' },
+    { key: 'section', label: 'Section', type: 'choice', initial: false, sealed: 'salary' },
+    { key: 'effect', label: 'Effect', type: 'choice', sealed: 'salary' },
     { key: 'amount', label: 'Amount', type: 'money', sealed: 'salary' },
   ],
   load: async ({ s, period, limit, check }) => {

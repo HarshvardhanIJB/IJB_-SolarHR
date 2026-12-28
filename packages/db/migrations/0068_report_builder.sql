@@ -135,3 +135,21 @@ CREATE POLICY "org_isolation" ON "saved_reports" AS PERMISSIVE FOR ALL TO "solar
 -- WP-61a hand-written block: re-append after regenerating.
 -- A delivery is a record of what was sent: the application never deletes one.
 REVOKE DELETE, TRUNCATE ON report_deliveries FROM solarhr_app;
+--> statement-breakpoint
+-- A scheduled report's file is the company's own (documents/person-links.ts). A type the hold
+-- function does not know counts as held by any person's legal hold, so the file could never be
+-- removed while one stood. A migration that lands first and replaces this function must be merged
+-- into the list here.
+CREATE OR REPLACE FUNCTION document_owner_is_mapped(p_type text) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS $$
+  SELECT p_type IN (
+     'assets.asset', 'assets.report', 'attendance.check_in', 'attendance.punch', 'benefits.card', 'benefits.proof',
+     'core.legal_entity', 'expenses.bill', 'expenses.voucher', 'joining.person', 'joining.policy', 'learning.attempt',
+     'learning.certification', 'learning.course_item', 'leave.request',
+     'offboarding.exit_letter', 'offers.offer', 'onboarding.case', 'payroll.bank_file',
+     'payroll.outputs', 'payroll.payslip', 'payroll.register', 'people.change_request',
+     'people.employee', 'people.person', 'pettycash.draft', 'recruitment.assessment',
+     'recruitment.background_check', 'recruitment.resume_upload', 'reports.delivery', 'reports.export',
+     'settlements.bonus_run', 'settlements.settlement', 'statutory.filing', 'statutory.muster',
+     'statutory.obligation', 'statutory.register', 'tax.declaration', 'vault.export')
+$$;

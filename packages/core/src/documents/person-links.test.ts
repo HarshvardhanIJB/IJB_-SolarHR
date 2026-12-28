@@ -97,32 +97,34 @@ describe('document owner types and the person they are about', () => {
     expect([...types].filter((type) => !known.has(type)).sort()).toEqual([]);
   });
 
-  const migration = () => {
-    const migrations = join(root, 'packages/db/migrations');
-    const found = readdirSync(migrations)
+  const migrations = join(root, 'packages/db/migrations');
+  /** The migrations, oldest first, comments out so a semicolon or a name in one counts for nothing. */
+  const inOrder = () =>
+    readdirSync(migrations)
       .filter((name) => name.endsWith('.sql'))
-      .map((name) => readFileSync(join(migrations, name), 'utf8'))
-      .find((text) => text.includes('CREATE VIEW document_persons'));
-    expect(found, 'no migration creates document_persons').toBeDefined();
-    // Comments out first, so a semicolon or a name in one counts for nothing.
-    return found!.replace(/^\s*--(?!>).*$/gm, '');
-  };
-  /** One statement, from its opening words to the next end of statement. */
-  const statement = (opening: string, end: string) => {
-    const sql = migration();
-    const from = sql.indexOf(opening);
-    expect(from, opening).toBeGreaterThanOrEqual(0);
-    return sql.slice(from, sql.indexOf(end, from));
+      .sort()
+      .map((name) => readFileSync(join(migrations, name), 'utf8').replace(/^\s*--(?!>).*$/gm, ''));
+  /**
+   * One statement as it is in force: the last migration that makes or replaces it, from its opening
+   * words to the next end of statement.
+   */
+  const statement = (opening: RegExp, end: string) => {
+    const sql = inOrder()
+      .filter((text) => opening.test(text))
+      .at(-1);
+    expect(sql, `no migration has ${opening.source}`).toBeDefined();
+    const from = sql!.search(opening);
+    return sql!.slice(from, sql!.indexOf(end, from));
   };
 
   it('has a branch in the view for every owner type that is about one person', () => {
-    const view = statement('CREATE VIEW document_persons', ';');
+    const view = statement(/CREATE (OR REPLACE )?VIEW document_persons\b/, ';');
     expect(view).not.toContain('CREATE FUNCTION');
     expect(PERSON_DOCUMENT_OWNERS.filter((type) => !view.includes(`'${type}'`))).toEqual([]);
   });
 
   it('tells the hold function the same owner types as the two lists', () => {
-    const list = statement('CREATE FUNCTION document_owner_is_mapped', '$$;');
+    const list = statement(/CREATE (OR REPLACE )?FUNCTION document_owner_is_mapped\b/, '$$;');
     const inSql = [...list.matchAll(/'([a-z_]+\.[a-z_]+)'/g)].map((m) => m[1]!).sort();
     expect(inSql).toEqual([...known].sort());
   });

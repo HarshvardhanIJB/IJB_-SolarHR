@@ -41,7 +41,6 @@ export function BuilderPage() {
     { retry: false, enabled: id !== null, refetchOnWindowFocus: false },
   );
   const loading = datasets.isLoading || (id !== null && saved.isLoading);
-  const failed = datasets.isError ? datasets : saved.isError ? saved : null;
   const copying = id !== null && (asCopy || saved.data?.blocked === true);
   return (
     <Page>
@@ -51,9 +50,10 @@ export function BuilderPage() {
         back={{ href: '/staff/reports', label: t('back') }}
       />
       {loading && <Skeleton className="h-64" rounded="card" />}
-      {failed && <LoadError query={failed} title={errorText(failed.error)} />}
+      {datasets.isError && <LoadError query={datasets} title={errorText(datasets.error)} />}
+      {saved.isError && <LoadError query={saved} title={errorText(saved.error)} />}
       {datasets.data && datasets.data.length === 0 && <p className="text-body">{t('noData')}</p>}
-      {datasets.data && datasets.data.length > 0 && !loading && !failed && (
+      {datasets.data && datasets.data.length > 0 && (id === null || saved.data) && (
         <Builder
           key={`${id ?? 'new'}-${copying}`}
           datasets={datasets.data}

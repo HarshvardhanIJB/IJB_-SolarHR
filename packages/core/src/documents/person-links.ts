@@ -45,6 +45,9 @@ export const COMPANY_DOCUMENT_OWNERS = [
   'payroll.outputs',
   'payroll.register',
   'pettycash.draft',
+  // A scheduled report's file: about many people or none, like an export. Its owner is who it was
+  // sent to, not whom it is about.
+  'reports.delivery',
   'reports.export',
   'settlements.bonus_run',
   'statutory.filing',
