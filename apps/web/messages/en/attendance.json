@@ -94,9 +94,7 @@
     "restDayNotOwed": "No rest day is owed for that date.",
     "restDayNotWorkingDay": "Choose a working day with no leave and no work recorded.",
     "restDayWeekFull": "No more rest days can be given in that week.",
-    "restDayTaken": "A rest day is already recorded on that date or for that work.",
-    "dutyOverDay": "This would pass the hours allowed in a day.",
-    "dutyOverWeek": "This would pass the hours allowed in a week."
+    "restDayTaken": "A rest day is already recorded on that date or for that work."
   },
   "punch": {
     "titleIn": "Ready to start?",

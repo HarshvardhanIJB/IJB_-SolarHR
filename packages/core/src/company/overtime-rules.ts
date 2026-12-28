@@ -34,10 +34,6 @@ export const overtimeRulesValueSchema = z.object({
   statutoryHours: z.boolean(),
   /** Refuse an approval that would take the person past the quarter's hours. */
   ceilingBinds: z.boolean(),
-  /** Refuse an approval that would take a day past the daily hours. */
-  dailyHoursBind: z.boolean(),
-  /** Refuse an approval that would take a week past the weekly hours. */
-  weeklyHoursBind: z.boolean(),
   /** A month cannot close while a rest day owed is past its window. */
   restDayBinds: z.boolean(),
   /**
@@ -58,8 +54,6 @@ export const DEFAULT_OVERTIME_RULES: OvertimeRules = {
   statutoryFloor: false,
   statutoryHours: false,
   ceilingBinds: false,
-  dailyHoursBind: false,
-  weeklyHoursBind: false,
   restDayBinds: false,
   weeklyOffMoney: 'larger',
   holidayRestDay: false,

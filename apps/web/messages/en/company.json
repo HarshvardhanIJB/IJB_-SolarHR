@@ -440,8 +440,6 @@
         "statutoryFloor": "Pay at least the statutory figure",
         "statutoryHours": "Count overtime hours the statutory way",
         "ceilingBinds": "Refuse approvals past the quarterly limit",
-        "dailyHoursBind": "Refuse approvals past the daily limit",
-        "weeklyHoursBind": "Refuse approvals past the weekly limit",
         "restDayBinds": "Hold the close for an overdue rest day"
       }
     },
@@ -545,13 +543,9 @@
       "statutoryFloor": "Pay at least the statutory figure",
       "statutoryFloorHint": "Yes: the larger of your formula and twice the hourly wage on the statutory hours. No: your formula alone.",
       "statutoryHours": "Count overtime hours the statutory way",
-      "statutoryHoursHint": "Yes: hours past 8 in a day or 48 in a week. No: your own count against the shift. This can pay more or less.",
+      "statutoryHoursHint": "Yes: hours past 8 in a day or 48 in a week. No: your own count against the shift. Switching this on can pay some people less than today.",
       "ceilingBinds": "Refuse approvals past the quarterly limit",
       "ceilingBindsHint": "No: the approver sees the figure and HR has it listed.",
-      "dailyHoursBind": "Refuse approvals past the daily limit",
-      "dailyHoursBindHint": "Yes: no extra work beyond 8 hours in a day, which rules out most overtime after a full shift.",
-      "weeklyHoursBind": "Refuse approvals past the weekly limit",
-      "weeklyHoursBindHint": "Yes: no extra work that takes a week past 48 hours.",
       "restDayBinds": "Hold the month close while a rest day is overdue",
       "restDayBindsHint": "No: rest days owed are recorded and shown only.",
       "holidayRestDayHint": "A rest day is always owed for a weekly off worked.",

@@ -132,8 +132,9 @@ let dutyApproved: DutyApprovedHook | null = null;
 
 /**
  * Where an eligible person stands against the statutory hours on a date, for the approval of extra
- * work: the figures to show, and which of them the company has chosen to enforce. Null for anyone
- * else. Period close answers it.
+ * work: the figures to show, and whether the company has chosen to enforce the quarterly one. The
+ * day's and week's hours are where overtime begins, not ceilings. Null for anyone else. Period close
+ * answers it.
  */
 export interface OvertimeStanding {
   /** Overtime of the quarter: worked so far, and approved for days still to come. */
@@ -143,13 +144,8 @@ export interface OvertimeStanding {
   weekWorkedMinutes: number;
   dailyMinutes: number;
   weeklyMinutes: number;
-  /** What the date's shift asks, and the rest of its week as worked and approved so far. */
-  dayRosteredMinutes: number;
-  weekOtherMinutes: number;
-  /** An approval past one of these is refused; otherwise it is only shown. */
+  /** An approval past the quarter's figure is refused; otherwise it is only shown. */
   ceilingBinds: boolean;
-  dailyBinds: boolean;
-  weeklyBinds: boolean;
 }
 export type OvertimeStandingProvider = (
   s: ScopedSession,

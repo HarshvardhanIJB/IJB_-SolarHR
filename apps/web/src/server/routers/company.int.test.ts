@@ -227,8 +227,6 @@ describe.skipIf(!gate.available)(
         statutoryFloor: false,
         statutoryHours: false,
         ceilingBinds: false,
-        dailyHoursBind: false,
-        weeklyHoursBind: false,
         restDayBinds: false,
         weeklyOffMoney: 'larger',
         holidayRestDay: false,

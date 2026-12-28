@@ -11,8 +11,6 @@ type Switch =
   | 'statutoryFloor'
   | 'statutoryHours'
   | 'ceilingBinds'
-  | 'dailyHoursBind'
-  | 'weeklyHoursBind'
   | 'restDayBinds'
   | 'holidayRestDay'
   | 'registerRequired';
@@ -83,8 +81,6 @@ export function OvertimeRulesCard() {
             statutoryFloor: form.statutoryFloor,
             statutoryHours: form.statutoryHours,
             ceilingBinds: form.ceilingBinds,
-            dailyHoursBind: form.dailyHoursBind,
-            weeklyHoursBind: form.weeklyHoursBind,
             restDayBinds: form.restDayBinds,
             weeklyOffMoney: form.weeklyOffMoney,
             holidayRestDay: form.holidayRestDay,
@@ -116,8 +112,6 @@ export function OvertimeRulesCard() {
         </Field>
         <h3 className="text-headline">{t('bindHeading')}</h3>
         {yesNo('ceilingBinds')}
-        {yesNo('dailyHoursBind')}
-        {yesNo('weeklyHoursBind')}
         {yesNo('restDayBinds')}
         <h3 className="text-headline">{t('otherHeading')}</h3>
         {yesNo('holidayRestDay')}

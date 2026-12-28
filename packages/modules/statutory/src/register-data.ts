@@ -150,7 +150,7 @@ async function overtimeRows(
     const lines = registers.flatMap((r) =>
       r.lines
         .filter((l) => l.personId === first.personId)
-        .map((l) => ({ ...l, verifiedByName: r.verifiedByName })),
+        .map((l) => ({ ...l, verification: r.verification })),
     );
     const own = compared.filter((c) => c.personId === first.personId);
     const sum = (pick: (c: (typeof own)[number]) => string) =>
@@ -190,7 +190,10 @@ async function overtimeRows(
           : line.restDayDueBy
             ? `Due by ${line.restDayDueBy}`
             : '',
-        verified_by: line.verifiedByName ?? 'Not verified',
+        verified_by: !line.verification
+          ? 'Not verified'
+          : `${line.verification.byName}, ${line.verification.at.slice(0, 10)}` +
+            (line.verification.stale ? ' (changed since)' : ''),
       });
     });
   }

@@ -208,10 +208,14 @@ export interface RegisterVerification {
   stale: boolean;
 }
 
+/** The lines without the rest days: after a close only those can still change. */
+const worked = (entries: readonly OvertimeRegisterEntry[]) =>
+  hashOf(entries.map((e) => ({ ...e, restDayDueBy: null, restDayTakenOn: null })));
+
 async function verificationOf(
   t: ScopedSession,
-  periodId: string,
-  hash: string,
+  period: { id: string; status: string },
+  entries: readonly OvertimeRegisterEntry[],
 ): Promise<RegisterVerification | null> {
   const [row] = await t.tx
     .select()
@@ -219,17 +223,22 @@ async function verificationOf(
     .where(
       and(
         eq(periodCloseRegisterVerifications.orgId, t.actor.orgId),
-        eq(periodCloseRegisterVerifications.periodId, periodId),
+        eq(periodCloseRegisterVerifications.periodId, period.id),
       ),
     )
     .orderBy(desc(periodCloseRegisterVerifications.createdAt))
     .limit(1);
   if (!row) return null;
+  // A rest day given after the close does not undo what was verified of the month.
+  const stale =
+    period.status === 'closed'
+      ? worked(row.entries) !== worked(entries)
+      : row.hash !== hashOf(entries);
   const [who] = await t.tx
     .select({ name: people.fullName })
     .from(people)
     .where(and(eq(people.orgId, t.actor.orgId), eq(people.userId, row.verifiedBy)));
-  return { byName: who?.name ?? '', at: row.createdAt.toISOString(), stale: row.hash !== hash };
+  return { byName: who?.name ?? '', at: row.createdAt.toISOString(), stale };
 }
 
 /**
@@ -246,7 +255,7 @@ export async function registerWaits(
   if (!rules.registerRequired) return [];
   const entries = await registerEntries(t, period, today, at);
   if (entries.length === 0) return [];
-  const verification = await verificationOf(t, period.id, hashOf(entries));
+  const verification = await verificationOf(t, period, entries);
   if (verification && !verification.stale) return [];
   return [...new Set(entries.map((e) => e.personId))];
 }
@@ -338,39 +347,31 @@ export async function overtimeRegister(
       t,
       entries.filter((e) => visible.has(e.personId)),
     ),
-    verification: await verificationOf(t, period.id, hashOf(entries)),
+    verification: await verificationOf(t, period, entries),
     canVerify: period.status !== 'closed' && (await whyNotVerify(s, entries)) === null,
     required: rules.registerRequired,
   };
 }
 
 /**
- * The register a closed period's pay is reported with: the one HR last verified, which is frozen with
- * the close, or where none was verified the one the records give. Needs `period.snapshot.read`.
+ * The register a closed period's pay is reported with, and what HR's verification says of it: the
+ * closed records give the lines, so a month closed over a changed register says so. Needs
+ * `period.snapshot.read`.
  */
 export async function closedOvertimeRegister(
   s: ScopedSession,
   input: { periodId: string },
   options: { now?: Date } = {},
-): Promise<{ lines: RegisterLine[]; verifiedByName: string | null }> {
+): Promise<{ lines: RegisterLine[]; verification: RegisterVerification | null }> {
   require_(s, p['period.snapshot.read']);
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
   const period = await periodRow(s, input.periodId);
-  const [verified] = await t.tx
-    .select({ entries: periodCloseRegisterVerifications.entries })
-    .from(periodCloseRegisterVerifications)
-    .where(
-      and(
-        eq(periodCloseRegisterVerifications.orgId, s.actor.orgId),
-        eq(periodCloseRegisterVerifications.periodId, period.id),
-      ),
-    )
-    .orderBy(desc(periodCloseRegisterVerifications.createdAt))
-    .limit(1);
-  const entries = verified?.entries ?? (await registerEntries(t, period, await orgDate(s, at), at));
-  const verification = verified ? await verificationOf(t, period.id, hashOf(entries)) : null;
-  return { lines: await named(t, entries), verifiedByName: verification?.byName ?? null };
+  const entries = await registerEntries(t, period, await orgDate(s, at), at);
+  return {
+    lines: await named(t, entries),
+    verification: await verificationOf(t, period, entries),
+  };
 }
 
 /**

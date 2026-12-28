@@ -320,11 +320,20 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
         ),
       );
     expect(record!.dayType).toBe('weekly_off');
-    // The register changed: verified again before the close.
+    // The register changed: it says by whom and when it was verified, and is verified again the
+    // same way, by someone neither in it nor an approver of it.
     expect(await waiting()).toBeGreaterThan(0);
+    const changed = await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
+    expect(changed.verification).toMatchObject({ stale: true, byName: fx.names.head });
+    await expect(
+      as(hr, (s) => verifyOvertimeRegister(s, { periodId }, { now: NOW })),
+    ).rejects.toThrow('errors.periodClose.registerApprover');
+    const afterwards = at('2026-10-28', '11:00');
+    await as(other, (s) => verifyOvertimeRegister(s, { periodId }, { now: afterwards }));
+    expect(await waiting()).toBe(0);
   });
 
-  it('only shows the statutory hours, and refuses past one the company has made bind', async () => {
+  it('shows the quarterly figure, and refuses past it only where the company has made it bind', async () => {
     // 144 hours approved for days still to come.
     for (let d = 2; d <= 7; d += 1)
       await t.client.db.insert(attendanceDutyRequests).values({
@@ -350,10 +359,5 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       'errors.attendance.dutyOverQuarter',
     );
     expect((await row(second.id)).status).toBe('pending');
-    // The hours of a day and of a week, each only once the company binds it.
-    await choose({ dailyHoursBind: true });
-    await expect(approve(lead, second.id, NOW)).rejects.toThrow('errors.attendance.dutyOverDay');
-    await choose({ weeklyHoursBind: true });
-    await expect(approve(lead, second.id, NOW)).resolves.toBeDefined();
   });
 });

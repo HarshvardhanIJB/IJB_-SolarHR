@@ -1,14 +1,13 @@
 # Overtime for eligible staff, part B
 
-Branch `claude/overtime-eligible`, migration 0067. **Pay: the owner approves before it lands.**
+## What changes when HR classes someone eligible
 
-The law supplies the default figures and the comparison. HR decides what binds.
+- **Only overtime approved beforehand is paid to them.**
+- **It is paid even where their grade's policy says the grade gets no overtime.** The class is HR's decision about that person, made by two people, and the approval rule is the company's own.
 
-## Nothing statutory binds until HR switches it on
+Both are part A, already on `main`. **Part B, with every setting off, changes nobody's pay against `main`** and refuses nothing: an eligible person is paid by their grade's formula on the company's count (tests: `extras.test.ts`).
 
-With the defaults, part B changes nobody's pay and refuses nothing. An eligible person is paid as on `main`, by their grade's formula on the company's count (tests: `extras.test.ts`).
-
-Part A, already on `main`, still applies to someone classed eligible: only overtime approved beforehand counts, and it counts even where their grade is not overtime-eligible. So classing an unclassed person can change their pay; part B adds nothing to that.
+Branch `claude/overtime-eligible`, migration 0067. **Pay: the owner approves before it lands.** The law supplies the default figures and the comparison; HR decides what binds.
 
 For information: with the floor off, today's formula in Maharashtra gives about ₹2,222 against a statutory ₹2,500 for 10 hours on wages of ₹26,000.
 
@@ -19,8 +18,6 @@ For information: with the floor off, today's formula in Maharashtra gives about 
 | Pay at least the statutory figure | off | priced as today | larger of the company figure and twice the hourly wage on statutory hours |
 | Count hours the statutory way | off | the company's count against the shift | the company formula on hours past 8 a day or 48 a week; can pay more or less |
 | Refuse past the quarterly limit | off | approver sees it, HR has it listed | approval refused |
-| Refuse past the daily limit | off | shown | no extra work past 8 hours in a day, which rules out most overtime after a full shift |
-| Refuse past the weekly limit | off | shown | no extra work taking the week past 48 hours |
 | Hold the close for an overdue rest day | off | recorded and shown | the month cannot close |
 | Hold the close for an unverified register | off | verification optional | the month cannot close |
 | Rest day for a public holiday too | off | weekly offs only | holidays also |
@@ -33,7 +30,8 @@ For information: with the floor off, today's formula in Maharashtra gives about 
 - **Statutory working:** each week (from midnight Saturday) on a daily and a weekly basis, the larger taken, up to the minutes approved; a part hour of 15 to 30 minutes is half an hour, over 30 an hour. A week across two periods pays its weekly extra where it ends.
 - **Consent:** asking is consent. A manager's proposal counts only once the worker accepts; refusal is recorded and has no consequence.
 - **Rest days:** owed for each approved weekly off worked, due by the end of the second month after; HR records the day given.
-- **Register:** HR verifies it, never someone in it or who approved anything in it.
+- **Register:** HR verifies it, never someone in it or who approved anything in it. If it changes afterwards (a late device log, a recomputed day, a rest day given) it says who verified it, when, and that it has changed; it is verified again the same way. The export says the same.
+- **Daily and weekly hours:** 8 and 48 are where overtime begins, not ceilings. The approver sees them; nothing is refused for crossing them.
 - **Leaving:** a settlement waits while approved overtime sits in an unclosed month, and names the month.
 
 ## Statutory values (none signed off)
@@ -55,7 +53,7 @@ The 144-hour proviso sits under the sub-rule for dock, mine and construction wor
 ## Judgement calls
 
 - A proposal nobody has answered does not block the close.
-- The limits count overtime and hours worked plus what is approved ahead; future rostered days not yet worked are not counted in the week.
+- The quarterly figure counts overtime worked plus what is approved ahead, each in full.
 - The register's amounts per day are the month's figures shared by hours.
 - A public holiday that falls on a weekly off counts as a holiday.
 - What was verified is kept on the verification itself; there is no separate table of entries.

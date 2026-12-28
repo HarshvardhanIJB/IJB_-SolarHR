@@ -15,12 +15,8 @@ import { weekOf } from './pure/statutory';
  * Where an eligible person stands against the statutory hours, for whoever approves extra work: the
  * overtime worked in the quarter so far plus what is approved for days still to come, and the week's
  * hours. The ceiling is the lower of the central figure and the state's quarterly one. Nothing here
- * refuses: it says which figures the company has chosen to enforce.
+ * refuses: it says whether the company has chosen to enforce the ceiling.
  */
-
-const clock = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
-/** Minutes from one time of day to another, over midnight where it ends before it starts. */
-const between = (from: string, to: string) => (clock(to) - clock(from) + 1440) % 1440;
 
 export async function overtimeStanding(
   t: ScopedSession,
@@ -59,35 +55,15 @@ export async function overtimeStanding(
     const date = key.split('|')[1]!;
     if (date >= quarter.from && !done.has(date)) ahead += approval.minutes;
   }
-  const inWeek = (date: string) => date >= week.from && date <= week.to;
-  const own = records.find((r) => r.workDate === query.date);
-  const shift = seat ? directory.rosterOf(query.personId, seat, query.date).shift : null;
-  const rostered = own
-    ? own.expectedMinutes
-    : shift
-      ? between(shift.start, shift.end) -
-        shift.breaks.filter((b) => !b.paid).reduce((sum, b) => sum + between(b.start, b.end), 0)
-      : 0;
-  let weekOther = records
-    .filter((r) => inWeek(r.workDate) && r.workDate !== query.date)
-    .reduce((sum, r) => sum + r.workedMinutes, 0);
-  for (const [key, approval] of approvals) {
-    const date = key.split('|')[1]!;
-    if (inWeek(date) && date !== query.date && !done.has(date)) weekOther += approval.minutes;
-  }
   const company = await overtimeRulesOn(t.tx, orgId, query.date);
   return {
     quarterUsedMinutes: (worked?.people.get(query.personId)?.result.minutes ?? 0) + ahead,
     quarterLimitMinutes: limit,
     weekWorkedMinutes: records
-      .filter((r) => inWeek(r.workDate))
+      .filter((r) => r.workDate >= week.from && r.workDate <= week.to)
       .reduce((sum, r) => sum + r.workedMinutes, 0),
     dailyMinutes: rules.dailyMinutes,
     weeklyMinutes: rules.weeklyMinutes,
-    dayRosteredMinutes: rostered,
-    weekOtherMinutes: weekOther,
     ceilingBinds: company.ceilingBinds,
-    dailyBinds: company.dailyHoursBind,
-    weeklyBinds: company.weeklyHoursBind,
   };
 }

@@ -28,7 +28,8 @@ export function OvertimeRegister({ periodId }: { periodId: string }) {
     <LoadError query={register} title={errorText(register.error)} />
   );
   const data = register.data;
-  if (!data || data.lines.length === 0) return <>{error}</>;
+  // A verification stays in sight even where nothing is left of what it verified.
+  if (!data || (data.lines.length === 0 && !data.verification)) return <>{error}</>;
   const verification = data.verification;
   return (
     <Card className="mt-6">
