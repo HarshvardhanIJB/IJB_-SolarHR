@@ -42,6 +42,7 @@
     "rejectTitle": "Refuse this version?",
     "rejectText": "Say why, so that its author can change it.",
     "reason": "Reason",
+    "reasonMissing": "Say why first.",
     "cancel": "Cancel",
     "approved": "Approved",
     "refused": "Refused",

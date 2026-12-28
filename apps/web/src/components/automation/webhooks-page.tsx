@@ -65,7 +65,6 @@ function DeliveryItem({ row }: { row: Delivery }) {
 /** Each message sent or waiting, of one rule or of all; asked again while anything is waiting. */
 export function DeliveryLog({ ruleId }: { ruleId?: string }) {
   const t = useTranslations('automation.webhooks');
-  const errorText = useErrorText();
   const log = trpc.automation.webhooks.deliveries.useQuery(ruleId ? { ruleId } : {}, {
     retry: false,
     refetchInterval: (query) =>
@@ -74,11 +73,7 @@ export function DeliveryLog({ ruleId }: { ruleId?: string }) {
         : false,
   });
   if (log.isError && !log.data) {
-    return (
-      <LoadError query={log} title={errorText(log.error)}>
-        {t('logError')}
-      </LoadError>
-    );
+    return <LoadError query={log} title={t('logError')} />;
   }
   if (!log.data) {
     return (
@@ -220,9 +215,7 @@ export function WebhooksPage() {
       <div className="flex flex-col gap-6" data-testid="webhooks-page">
         {failed && <Banner tone="negative" title={errorText(failed)} />}
         {list.isError && !list.data ? (
-          <LoadError query={list} title={errorText(list.error)}>
-            {t('errorTitle')}
-          </LoadError>
+          <LoadError query={list} title={t('errorTitle')} />
         ) : !list.data ? (
           <div role="status" aria-busy="true">
             <Skeleton className="h-24" rounded="card" />

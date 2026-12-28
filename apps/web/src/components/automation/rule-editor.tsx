@@ -660,7 +660,6 @@ function TryResult({
 /** A new rule, or a new version of one. */
 export function RuleEditorPage({ ruleId }: { ruleId: string | null }) {
   const t = useTranslations('automation');
-  const errorText = useErrorText();
   const options = trpc.automation.rules.options.useQuery(undefined, {
     retry: false,
     refetchOnWindowFocus: false,
@@ -684,9 +683,7 @@ export function RuleEditorPage({ ruleId }: { ruleId: string | null }) {
         }}
       />
       {failed ? (
-        <LoadError query={failed} title={errorText(failed.error)}>
-          {t('editor.loadError')}
-        </LoadError>
+        <LoadError query={failed} title={t('editor.loadError')} />
       ) : !ready ? (
         <div role="status" aria-busy="true" className="flex flex-col gap-3">
           <Skeleton className="h-12" rounded="card" />

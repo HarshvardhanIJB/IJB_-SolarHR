@@ -52,10 +52,12 @@ describe('automation messages', () => {
   });
 
   it('has words for every reason an action is skipped', () => {
+    // The two files that decide whether an action is skipped.
+    const deciding = ['plan.ts', 'reach.ts']
+      .map((file) => readFileSync(join(moduleSrc, file), 'utf8'))
+      .join('\n');
     const reasons = [
-      ...text.matchAll(
-        /(?:skip|\?|:) '((?:no|recipient|subject|not|field|endpoint|author)_[a-z_]+)'/g,
-      ),
+      ...deciding.matchAll(/'((?:no|recipient|subject|not|field|endpoint|author)_[a-z_]+)'/g),
     ].map((m) => m[1]!);
     expect(reasons.length).toBeGreaterThan(5);
     for (const reason of reasons) expect(messages.reasons, reason).toHaveProperty(reason);

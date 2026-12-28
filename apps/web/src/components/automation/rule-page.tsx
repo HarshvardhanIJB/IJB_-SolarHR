@@ -98,6 +98,7 @@ function Waiting({ rule }: { rule: RuleDetail }) {
   const utils = trpc.useUtils();
   const [refusing, setRefusing] = useState(false);
   const [reason, setReason] = useState('');
+  const [missing, setMissing] = useState(false);
   const done = async (title: string) => {
     setRefusing(false);
     await Promise.all([utils.automation.invalidate(), utils.approvals.inbox.invalidate()]);
@@ -182,13 +183,19 @@ function Waiting({ rule }: { rule: RuleDetail }) {
         confirmLoading={reject.isPending}
         error={reject.error ? errorText(reject.error) : undefined}
         onConfirm={() => {
-          if (approval && reason.trim()) {
-            reject.mutate({ id: approval.requestId, comment: reason.trim() });
-          }
+          if (!reason.trim()) return setMissing(true);
+          if (approval) reject.mutate({ id: approval.requestId, comment: reason.trim() });
         }}
       >
-        <Field label={t('reason')} required>
-          <Textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} />
+        <Field label={t('reason')} required error={missing ? t('reasonMissing') : undefined}>
+          <Textarea
+            rows={3}
+            value={reason}
+            onChange={(e) => {
+              setReason(e.target.value);
+              setMissing(false);
+            }}
+          />
         </Field>
       </ConfirmDialog>
     </div>
@@ -231,15 +238,12 @@ function RunItem({ run }: { run: Run }) {
 
 function History({ ruleId }: { ruleId: string }) {
   const t = useTranslations('automation.detail');
-  const errorText = useErrorText();
   const runs = trpc.automation.rules.runs.useQuery({ ruleId }, { retry: false });
   return (
     <section className="flex flex-col gap-3" aria-label={t('history')}>
       <SectionHeader title={t('history')} />
       {runs.isError && !runs.data ? (
-        <LoadError query={runs} title={errorText(runs.error)}>
-          {t('historyError')}
-        </LoadError>
+        <LoadError query={runs} title={t('historyError')} />
       ) : !runs.data ? (
         <div role="status" aria-busy="true">
           <Skeleton className="h-20" rounded="card" />
@@ -284,9 +288,7 @@ export function RulePage({ ruleId }: { ruleId: string }) {
           title={t('back')}
           back={{ href: '/staff/settings/automation', label: t('back') }}
         />
-        <LoadError query={rule} title={errorText(rule.error)}>
-          {t('loadError')}
-        </LoadError>
+        <LoadError query={rule} title={t('loadError')} />
       </Page>
     );
   }

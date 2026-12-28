@@ -140,6 +140,8 @@ async function endpointId(ctx: StoryContext): Promise<string> {
 
 export const automationChapter: Chapter = {
   key: 'automation',
+  // A deliberate guess, to be set from GitHub's printed count (plus about ten percent).
+  statementBudget: 1500,
   dependsOn: ['people'],
   order: ['rules', 'runs', 'approved', 'webhooks not sent'],
   async run(ctx, tally: Tally): Promise<void> {

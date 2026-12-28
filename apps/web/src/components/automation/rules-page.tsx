@@ -8,7 +8,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
-import { messageKey, useErrorText, type RuleSummary } from './hooks';
+import { messageKey, type RuleSummary } from './hooks';
 
 function RuleRow({ rule }: { rule: RuleSummary }) {
   const t = useTranslations('automation');
@@ -53,7 +53,6 @@ function RuleRow({ rule }: { rule: RuleSummary }) {
 /** Every rule, what it watches and whether it is running. */
 export function RulesPage() {
   const t = useTranslations('automation.list');
-  const errorText = useErrorText();
   const router = useRouter();
   const waiting = useSearchParams().get('waiting');
   const rules = trpc.automation.rules.list.useQuery(undefined, { retry: false });
@@ -95,9 +94,7 @@ export function RulesPage() {
         }}
         table={
           rules.isError && !rules.data ? (
-            <LoadError query={rules} title={errorText(rules.error)}>
-              {t('errorTitle')}
-            </LoadError>
+            <LoadError query={rules} title={t('errorTitle')} />
           ) : !list ? (
             <div role="status" aria-busy="true" className="flex flex-col gap-3">
               <Skeleton className="h-24" rounded="card" />

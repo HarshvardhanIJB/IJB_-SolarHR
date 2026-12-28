@@ -82,7 +82,6 @@ function TaskCard({ task }: { task: MyTask }) {
 /** The tasks automation rules made for the person looking. */
 export function TasksPage() {
   const t = useTranslations('automation.tasks');
-  const errorText = useErrorText();
   const [includeDone, setIncludeDone] = useState(false);
   const tasks = trpc.automation.tasks.mine.useQuery({ includeDone }, { retry: false });
   return (
@@ -91,9 +90,7 @@ export function TasksPage() {
       <div className="flex flex-col gap-4" data-testid="tasks-page">
         <Switch label={t('showDone')} checked={includeDone} onCheckedChange={setIncludeDone} />
         {tasks.isError && !tasks.data ? (
-          <LoadError query={tasks} title={errorText(tasks.error)}>
-            {t('errorTitle')}
-          </LoadError>
+          <LoadError query={tasks} title={t('errorTitle')} />
         ) : !tasks.data ? (
           <div role="status" aria-busy="true" className="flex flex-col gap-3">
             <Skeleton className="h-24" rounded="card" />
