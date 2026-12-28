@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, inArray, lte, sql } from '@solarhr/db/orm';
 import {
+  automationRules,
   automationRuns,
   automationWebhookDeliveries,
   automationWebhookEndpoints,
@@ -8,13 +9,18 @@ import {
 } from '@solarhr/db';
 import {
   AccessDeniedError,
+  assertNoSensitiveText,
   getFieldCipher,
   hasPermission,
+  notify,
   NotFoundError,
+  systemActor,
   ValidationError,
+  withScope,
   type ScopedSession,
 } from '@solarhr/core';
 import { codeOf } from '../errors';
+import { automationEvents } from '../events';
 import { AUDIT, automationPermissions as p, SECRET_PURPOSE } from '../permissions';
 import { LIMITS } from '../pure';
 import { checkWebhookUrl } from './address';
@@ -52,6 +58,8 @@ export async function createEndpoint(
   requireManage(s);
   const name = input.name.trim();
   if (!name || name.length > LIMITS.name) throw new ValidationError('errors.automation.name');
+  // The name goes into a notice if the address stops answering.
+  assertNoSensitiveText('name', name);
   const url = input.url.trim();
   if (url.length > 500) throw new ValidationError('errors.automation.url.invalid');
   const checked = checkWebhookUrl(url);
@@ -233,6 +241,59 @@ export interface DeliveryOptions {
   warn?: (line: string) => void;
 }
 
+/** The rule behind a delivery; none for a test sent by hand. */
+async function ruleOf(db: Database, runId: string | null) {
+  if (!runId) return null;
+  const [found] = await db
+    .select({ rule: automationRules })
+    .from(automationRuns)
+    .innerJoin(automationRules, eq(automationRules.id, automationRuns.ruleId))
+    .where(eq(automationRuns.id, runId));
+  return found?.rule ?? null;
+}
+
+/** The last try has failed: the rule shows it, and its owner is told. */
+async function gaveUp(
+  db: Database,
+  delivery: { id: string; orgId: string; runId: string | null; endpointId: string },
+  now: Date,
+  warn: (line: string) => void,
+): Promise<void> {
+  const rule = await ruleOf(db, delivery.runId);
+  if (!rule) return;
+  await db
+    .update(automationRules)
+    .set({ troubleCode: 'webhook_failed', troubleAt: now, updatedAt: rule.updatedAt })
+    .where(eq(automationRules.id, rule.id));
+  try {
+    const [target] = await db
+      .select({ name: automationWebhookEndpoints.name })
+      .from(automationWebhookEndpoints)
+      .where(eq(automationWebhookEndpoints.id, delivery.endpointId));
+    await withScope(db, systemActor(delivery.orgId), (s) =>
+      notify(s, {
+        event: automationEvents.webhookFailed,
+        recipients: [rule.ownerUserId],
+        vars: { ruleName: rule.name, endpointName: target?.name ?? '' },
+        link: { path: `/staff/settings/automation/${rule.id}` },
+      }),
+    );
+  } catch (error) {
+    // The rule already shows the failure; a notice that cannot be sent does not undo that.
+    warn(`[worker] webhook org=${delivery.orgId} delivery=${delivery.id} notice=${codeOf(error)}`);
+  }
+}
+
+/** A message got through: an earlier failure shown on its rule is over. */
+async function gotThrough(db: Database, runId: string | null): Promise<void> {
+  const rule = await ruleOf(db, runId);
+  if (rule?.troubleCode !== 'webhook_failed') return;
+  await db
+    .update(automationRules)
+    .set({ troubleCode: null, troubleAt: null, updatedAt: rule.updatedAt })
+    .where(eq(automationRules.id, rule.id));
+}
+
 export interface DeliveryResult {
   delivered: number;
   retried: number;
@@ -271,6 +332,16 @@ export async function runWebhookDeliveries(
         .where(and(eq(t.id, item.id), open))
         .returning();
       if (!claimed) continue;
+      // Claimed more often than it may be tried: earlier workers died holding it.
+      if (claimed.attempts > MAX_ATTEMPTS) {
+        await db
+          .update(t)
+          .set({ status: 'failed', attempts: MAX_ATTEMPTS, lastError: 'send_failed' })
+          .where(eq(t.id, claimed.id));
+        result.failed += 1;
+        await gaveUp(db, claimed, now, warn);
+        continue;
+      }
       const [target] = await db
         .select()
         .from(automationWebhookEndpoints)
@@ -315,6 +386,7 @@ export async function runWebhookDeliveries(
           })
           .where(eq(t.id, claimed.id));
         result.delivered += 1;
+        await gotThrough(db, claimed.runId);
         continue;
       }
       // A refused address is not a passing fault: it is not tried again.
@@ -331,10 +403,35 @@ export async function runWebhookDeliveries(
       if (final) {
         result.failed += 1;
         warn(`[worker] webhook org=${claimed.orgId} delivery=${claimed.id} code=${sent.error}`);
+        await gaveUp(db, claimed, now, warn);
       } else result.retried += 1;
     } catch (error) {
-      // The lease brings it back; the line names the delivery and the kind of failure only.
+      // The line names the delivery and the kind of failure only.
       warn(`[worker] webhook org=${item.orgId} delivery=${item.id} code=${codeOf(error)}`);
+      try {
+        // Still "sending": write the fault down, and count the try like any other.
+        const [stuck] = await db
+          .select()
+          .from(t)
+          .where(and(eq(t.id, item.id), eq(t.status, 'sending')));
+        if (!stuck) continue;
+        const final = stuck.attempts >= MAX_ATTEMPTS;
+        await db
+          .update(t)
+          .set({
+            status: final ? 'failed' : 'queued',
+            lastError: 'send_failed',
+            nextAttemptAt: minutes(now, BACKOFF_MINUTES[stuck.attempts - 1] ?? 0),
+          })
+          .where(eq(t.id, stuck.id));
+        if (final) {
+          result.failed += 1;
+          await gaveUp(db, stuck, now, warn);
+        } else result.retried += 1;
+      } catch (second) {
+        // The database itself is down: the lease brings the delivery back.
+        warn(`[worker] webhook org=${item.orgId} delivery=${item.id} code=${codeOf(second)}`);
+      }
     }
   }
   return result;

@@ -732,6 +732,8 @@ export async function assignCase(
 
 /* ── What automation reads and sets (CORE-13) ──────────────────────────────────────────────────── */
 
+const OPEN_CASES_LIMIT = 10_000;
+
 export interface OpenCaseForRules {
   id: string;
   reference: string;
@@ -760,7 +762,9 @@ export async function openOrdinaryCases(s: ScopedSession): Promise<OpenCaseForRu
       ),
     )
     .orderBy(asc(helpdeskCases.openedAt))
-    .limit(2000);
+    .limit(OPEN_CASES_LIMIT);
+  // A rule must not quietly stop seeing cases: it says so instead.
+  if (rows.length === OPEN_CASES_LIMIT) throw new ValidationError('errors.helpdesk.tooMany');
   return rows.map(({ row }) => ({
     id: row.id,
     reference: row.reference,

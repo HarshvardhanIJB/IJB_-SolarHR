@@ -34,6 +34,9 @@ function RuleRow({ rule }: { rule: RuleSummary }) {
                 <Badge tone="negative">{t('list.rejected')}</Badge>
               )}
               {rule.lastErrorCode && <Badge tone="negative">{t('list.problem')}</Badge>}
+              {rule.troubleCode && (
+                <Badge tone="negative">{t(`troubles.short.${rule.troubleCode}` as never)}</Badge>
+              )}
             </span>
           </div>
           <p className="text-callout text-text-2">

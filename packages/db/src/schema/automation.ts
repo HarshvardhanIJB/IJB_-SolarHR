@@ -29,7 +29,18 @@ export const AUTOMATION_VERSION_STATUSES = [
   'withdrawn',
   'superseded',
 ] as const;
-export const AUTOMATION_RUN_STATUSES = ['done', 'partial', 'failed'] as const;
+/**
+ * `nothing`: every action was skipped. `dropped`: the hourly cap held it on its last day.
+ * `missed`: the rule was not checked while its time passed.
+ */
+export const AUTOMATION_RUN_STATUSES = [
+  'done',
+  'partial',
+  'failed',
+  'nothing',
+  'dropped',
+  'missed',
+] as const;
 export const AUTOMATION_OUTCOMES = ['done', 'skipped', 'failed'] as const;
 export const AUTOMATION_TASK_STATUSES = ['open', 'done'] as const;
 export const AUTOMATION_DELIVERY_STATUSES = [
@@ -64,8 +75,12 @@ export const automationRules = pgTable(
     /** Why the last check did not finish, as an error code. Cleared by the next good check. */
     lastErrorCode: text('last_error_code'),
     lastErrorAt: timestamp('last_error_at', { withTimezone: true }),
-    /** When the hourly cap last held runs back. */
+    /** When the hourly cap first held runs back, and how many wait now. Cleared at none. */
     cappedAt: timestamp('capped_at', { withTimezone: true }),
+    heldCount: integer('held_count').notNull().default(0),
+    /** What went wrong with the runs themselves: an action failed, told nobody, or a webhook. */
+    troubleCode: text('trouble_code'),
+    troubleAt: timestamp('trouble_at', { withTimezone: true }),
     ...makers(),
     ...timestamps(),
   },
@@ -118,6 +133,8 @@ export const automationRuns = pgTable(
     recordType: text('record_type'),
     recordId: uuid('record_id'),
     status: text('status').notNull().default('done'),
+    /** For a `missed` line: the period and, for a schedule, how many runs. No names. */
+    detail: jsonb('detail').$type<{ from: string; to: string; count?: number }>(),
     ranAt: timestamp('ran_at', { withTimezone: true }).notNull(),
   },
   (t) => [
@@ -145,6 +162,8 @@ export const automationRunActions = pgTable(
     /** Why it was skipped or failed: a code, never a value. */
     reasonCode: text('reason_code'),
     recipientUserId: uuid('recipient_user_id'),
+    /** The message a webhook action queued, so history can say what became of it. */
+    deliveryId: uuid('delivery_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

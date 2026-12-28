@@ -10,7 +10,14 @@ import { findField, type Occurrence, type TriggerDef } from './catalogue';
 import { automationEvents } from './events';
 import type { PeopleIndex, PersonInfo } from './people-index';
 import { AUDIT, automationPermissions as p } from './permissions';
-import { addDays, fillTemplate, type Action, type Definition, type PersonalField } from './pure';
+import {
+  addDays,
+  fillTemplate,
+  spokenDate,
+  type Action,
+  type Definition,
+  type PersonalField,
+} from './pure';
 import { createReach, usersOfRole, type Reach } from './reach';
 
 /*
@@ -25,6 +32,8 @@ export interface PlannedAction {
   recipientUserId: string | null;
   /** Null when it will be done. */
   skip: string | null;
+  /** The message a webhook action queued, set by its run. */
+  deliveryId?: string;
   run?: (s: ScopedSession, runId: string) => Promise<string | null>;
 }
 
@@ -56,6 +65,11 @@ export async function planActions(
 ): Promise<PlannedAction[]> {
   const out: PlannedAction[] = [];
   const { definition, trigger, people, today, now } = context;
+  // What the words are filled with: dates as a notification says them.
+  const vars = {
+    ...occurrence.vars,
+    ...(occurrence.vars.date ? { date: spokenDate(occurrence.vars.date) } : {}),
+  };
   const rules = {
     audience: trigger.audience,
     alsoNeeds: occurrence.alsoNeeds,
@@ -72,7 +86,7 @@ export async function planActions(
     else if (to.type === 'role') {
       ids = await usersOfRole(s.tx, s.actor.orgId, to.roleKey, today);
     } else {
-      const manager = occurrence.person ? people.managerUserId(occurrence.person.personId) : null;
+      const manager = occurrence.person ? people.managerUserId(occurrence.person) : null;
       if (!manager) return [{ userId: null, skip: 'no_manager' }];
       ids = [manager];
     }
@@ -84,7 +98,10 @@ export async function planActions(
         found.push({ userId, skip: 'recipient_outside_author' });
         continue;
       }
-      const told = await reach.told(userId, occurrence.person, rules);
+      const told = await reach.told(userId, occurrence.person, {
+        ...rules,
+        asLineManager: to.type === 'manager' && trigger.lineManagerMayBeTold,
+      });
       found.push({ userId, skip: told === 'yes' ? null : told });
     }
     return found;
@@ -106,8 +123,8 @@ export async function planActions(
                     event: automationEvents.alert,
                     recipients: [who.userId!],
                     vars: {
-                      title: fillTemplate(action.title, occurrence.vars),
-                      message: fillTemplate(action.message, occurrence.vars),
+                      title: fillTemplate(action.title, vars),
+                      message: fillTemplate(action.message, vars),
                     },
                   });
                   // Nothing written: the person has switched this notice off everywhere.
@@ -126,9 +143,9 @@ export async function planActions(
             ? {}
             : {
                 run: async (inner: ScopedSession, runId: string) => {
-                  const title = fillTemplate(action.title, occurrence.vars).slice(0, 300);
+                  const title = fillTemplate(action.title, vars).slice(0, 300);
                   const items = action.items.map((text) => ({
-                    text: fillTemplate(text, occurrence.vars).slice(0, 300),
+                    text: fillTemplate(text, vars).slice(0, 300),
                     done: false,
                   }));
                   assertNoSensitiveText('task', [title, ...items.map((i) => i.text)].join('\n'));
@@ -154,7 +171,7 @@ export async function planActions(
                   await notify(inner, {
                     event: automationEvents.taskAssigned,
                     recipients: [who.userId!],
-                    vars: { title, dueDate },
+                    vars: { title, dueDate: spokenDate(dueDate) },
                     link: { path: '/staff/tasks' },
                   });
                   return null;
@@ -200,7 +217,7 @@ export async function planActions(
           : !endpoint.active
             ? 'endpoint_off'
             : null;
-      out.push({
+      const planned: PlannedAction = {
         ...base,
         recipientUserId: null,
         skip,
@@ -240,10 +257,12 @@ export async function planActions(
                   entityId: id,
                   after: { endpointId: action.endpointId, event, personalFields: action.include },
                 });
+                planned.deliveryId = id;
                 return null;
               },
             }),
-      });
+      };
+      out.push(planned);
     }
   }
   return out;

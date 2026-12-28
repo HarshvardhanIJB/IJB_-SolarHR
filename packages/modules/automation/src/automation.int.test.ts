@@ -50,6 +50,7 @@ import {
   sendTest,
   setRuleEnabled,
   signBody,
+  spokenDate,
   validateDefinition,
 } from './index';
 import { addPerson, seedAutomationForTest, startReceiver, type Receiver } from './testing';
@@ -190,7 +191,7 @@ describe.skipIf(!gate.available)('automation (database)', () => {
     expect(await runsOf(saved.ruleId)).toHaveLength(1);
 
     const [alert] = await alertsOf(manager.actor.userId);
-    expect(alert?.body).toBe(`Jay Demo-Joiner joined on ${dayAgo(2)}.`);
+    expect(alert?.body).toBe(`Jay Demo-Joiner joined on ${spokenDate(dayAgo(2))}.`);
     const { tasks } = await as(hr, (s) => listMyTasks(s));
     expect(tasks.map((task) => task.title)).toContain('Welcome Jay Demo-Joiner');
     expect((await actionsOf(saved.ruleId)).map((a) => a.outcome)).toEqual(['done', 'done']);
@@ -334,8 +335,17 @@ describe.skipIf(!gate.available)('automation (database)', () => {
     expect((await run(saved.ruleId, at('2027-01-04', '23:00'))).runs).toBe(0);
     // Three Mondays later: one run, for the latest.
     expect((await run(saved.ruleId, at('2027-01-27', '10:00'))).runs).toBe(1);
-    const keys = (await runsOf(saved.ruleId)).map((r) => r.occurrenceKey).sort();
-    expect(keys).toEqual(['slot:2027-01-04T09:00', 'slot:2027-01-25T09:00']);
+    const log = await runsOf(saved.ruleId);
+    expect(
+      log
+        .filter((r) => r.status !== 'missed')
+        .map((r) => r.occurrenceKey)
+        .sort(),
+    ).toEqual(['slot:2027-01-04T09:00', 'slot:2027-01-25T09:00']);
+    // The two passed over are written down, on one line.
+    expect(log.filter((r) => r.status === 'missed').map((r) => r.detail)).toEqual([
+      { from: '2027-01-11', to: '2027-01-18', count: 2 },
+    ]);
   });
 
   it('shows who would be reached without doing anything', async () => {
@@ -352,7 +362,7 @@ describe.skipIf(!gate.available)('automation (database)', () => {
       'errors.automation.variable',
     );
     expect(await check(joinedRule([{ ...notifyManager, message: 'Salary 45000' }]))).toBe(
-      'errors.notifications.sensitiveContent',
+      'errors.automation.blockedText',
     );
     expect(await check(joinedRule([{ kind: 'set_field', field: 'people.bank', value: 'x' }]))).toBe(
       'errors.automation.field',
@@ -371,6 +381,7 @@ describe.skipIf(!gate.available)('automation (database)', () => {
       audience: ['helpdesk.case.work'],
       record: 'helpdesk.case',
       reads: ['help.case.priority'],
+      keepsForDays: () => null,
       params: z.strictObject({}),
       find: async () => [],
     });
@@ -458,6 +469,18 @@ describe.skipIf(!gate.available)('automation (database)', () => {
       );
       const detail = await as(actor, (s) => getRule(s, saved.ruleId));
       expect(detail.approval).toMatchObject({ canDecide: false, approverNames: [] });
+      // Giving somebody the permission afterwards assigns them nothing: the screen must not say
+      // they can approve it.
+      const role = await db().execute<{ id: string }>(
+        sql`select id from roles where org_id = ${t.orgId}::uuid and key = 'hr_admin'`,
+      );
+      await db().insert(rolePermissions).values({
+        orgId: t.orgId,
+        roleId: role.rows[0]!.id,
+        permission: 'automation.rule.approve',
+      });
+      const later = await as(actor, (s) => getRule(s, saved.ruleId));
+      expect(later.approval?.approverNames).toEqual([]);
       expect(
         await code(as(actor, (s) => setRuleEnabled(s, { ruleId: saved.ruleId, on: true }))),
       ).toBe('errors.automation.notApproved');
@@ -609,6 +632,252 @@ describe.skipIf(!gate.available)('automation (database)', () => {
       lastError: 'demo_site',
     });
     expect(receiver.requests).toHaveLength(0);
+  });
+
+  /* ── Recipients and words that could never work ─────────────────────────────────────────── */
+
+  it('refuses, when saved, a recipient who could never be told', async () => {
+    const check = (trigger: Record<string, unknown>, to: Record<string, unknown>) =>
+      code(
+        as(hr, (s) =>
+          validateDefinition(s, {
+            trigger,
+            conditions: [],
+            actions: [{ kind: 'notify', to, title: 'x', message: 'x' }],
+            hourlyCap: 5,
+          }),
+        ),
+      );
+    const documents = { key: 'person.document_expiring', days: 30 };
+    expect(await check({ key: 'help.waiting', days: 1 }, { type: 'manager' })).toBe(
+      'errors.automation.managerNeverSees',
+    );
+    expect(await check(documents, { type: 'manager' })).toBe('errors.automation.managerNeverSees');
+    expect(await check(documents, { type: 'role', roleKey: 'employee' })).toBe(
+      'errors.automation.roleNeverSees',
+    );
+    expect(await check(documents, { type: 'person', userId: joiner.actor.userId })).toBe(
+      'errors.automation.personNeverSees',
+    );
+    expect(await check(documents, { type: 'role', roleKey: 'hr_admin' })).toBeNull();
+  });
+
+  it('sends ordinary HR wording with a date, and refuses at save what would be refused', async () => {
+    const saved = await save(
+      'Police verification',
+      joinedRule([
+        {
+          ...notifyManager,
+          title: 'Police verification',
+          message: 'Police verification for {{personName}} ends {{date}}',
+        },
+        {
+          kind: 'task',
+          to: { type: 'person', userId: hr.userId },
+          title: 'Complete background verification',
+          items: ['Verification code of conduct signed'],
+          dueInDays: 3,
+        },
+      ]),
+    );
+    expect((await run(saved.ruleId)).runs).toBeGreaterThan(0);
+    const done = await actionsOf(saved.ruleId);
+    expect(done.filter((a) => a.outcome === 'failed')).toEqual([]);
+    expect(done.some((a) => a.kind === 'task' && a.outcome === 'done')).toBe(true);
+    const [alert] = await alertsOf(manager.actor.userId);
+    expect(alert?.body).toContain(`ends ${spokenDate(dayAgo(2))}`);
+
+    const tried = await as(hr, (s) =>
+      dryRun(s, {
+        trigger: { key: 'person.contract_ending', days: 200 },
+        conditions: [],
+        actions: [{ ...notifyManager, message: 'Salary review in {{days}} days' }],
+        hourlyCap: 5,
+      }),
+    ).catch((error: unknown) => error as { code?: string; phrase?: string });
+    expect(tried).toMatchObject({
+      code: 'errors.automation.blockedText',
+      phrase: 'Salary review in 200 days',
+    });
+  });
+
+  /* ── What a run is called, and what is written down ─────────────────────────────────────── */
+
+  it('says “nothing” of a run that told nobody, and marks the rule', async () => {
+    // Nobody above them: “their manager” finds no one.
+    const solo = await addPerson(t, { name: 'Sol Demo-Alone', startDate: dayAgo(1) });
+    const saved = await save('Told nobody', joinedRule([notifyManager]));
+    await run(saved.ruleId);
+    const theirs = (await runsOf(saved.ruleId)).find((r) => r.personId === solo.personId);
+    expect(theirs?.status).toBe('nothing');
+    expect((await rule(saved.ruleId)).troubleCode).toBe('did_nothing');
+  });
+
+  it('tries again after a passing database fault, and marks a lasting one', async () => {
+    const task = {
+      kind: 'task',
+      to: { type: 'person', userId: hr.userId },
+      title: 'Check the desk',
+      items: [],
+      dueInDays: 1,
+    };
+    const fail = async (errcode: string) => {
+      await db().execute(
+        sql.raw(`
+          create or replace function test_fail_tasks() returns trigger language plpgsql as
+          $$ begin raise exception 'test fault' using errcode = '${errcode}'; end $$`),
+      );
+      await db().execute(
+        sql.raw(`create trigger test_fail_tasks before insert on automation_tasks
+                 for each row execute function test_fail_tasks()`),
+      );
+    };
+    const mend = () => db().execute(sql.raw('drop trigger test_fail_tasks on automation_tasks'));
+
+    const passing = await save('Passing fault', joinedRule([task]));
+    await fail('40001');
+    const lines: string[] = [];
+    const first = await runRule(db(), await rule(passing.ruleId), {
+      warn: (line) => lines.push(line),
+    });
+    await mend();
+    expect(first.runs).toBe(0);
+    expect(await runsOf(passing.ruleId)).toEqual([]);
+    expect((await rule(passing.ruleId)).lastErrorCode).toBe('database.40001');
+    expect(lines.join('\n')).toMatch(/rule=.* name=/);
+    expect((await run(passing.ruleId)).runs).toBeGreaterThan(0);
+
+    const lasting = await save('Lasting fault', joinedRule([task]));
+    await fail('23514');
+    await runRule(db(), await rule(lasting.ruleId), { warn: () => undefined });
+    await mend();
+    expect([...new Set((await runsOf(lasting.ruleId)).map((r) => r.status))]).toEqual(['failed']);
+    expect((await rule(lasting.ruleId)).troubleCode).toBe('failed_actions');
+  });
+
+  it('keeps count of what the cap holds, and writes down what it drops', async () => {
+    const today = businessDate(zone);
+    const at = (time: string) => new Date(`${today}T${time}:00+05:30`);
+    for (const name of ['Cap Demo-One', 'Cap Demo-Two']) {
+      await addPerson(t, { name, contractEndDate: today });
+    }
+    const saved = await save('Ends today', {
+      trigger: { key: 'person.contract_ending', days: 0 },
+      conditions: [],
+      actions: [{ ...notifyManager, to: { type: 'person', userId: hr.userId } }],
+      hourlyCap: 1,
+    });
+    // (The rule also notes the days before today on which it was never checked.)
+    const statuses = async () =>
+      (await runsOf(saved.ruleId))
+        .map((r) => r.status)
+        .filter((status) => status !== 'missed')
+        .sort();
+
+    expect(await run(saved.ruleId, at('10:00'))).toMatchObject({ runs: 1, held: 1 });
+    expect(await statuses()).toEqual(['done', 'dropped']);
+    expect(await rule(saved.ruleId)).toMatchObject({ heldCount: 1 });
+    expect((await rule(saved.ruleId)).cappedAt).not.toBeNull();
+    // Room after all, the same day: it runs, and the line stops saying dropped.
+    expect(await run(saved.ruleId, at('12:00'))).toMatchObject({ runs: 1, held: 0 });
+    expect(await statuses()).toEqual(['done', 'done']);
+    expect(await rule(saved.ruleId)).toMatchObject({ heldCount: 0, cappedAt: null });
+  });
+
+  it('writes down the days a rule was not checked', async () => {
+    const saved = await save('Checked late', {
+      trigger: { key: 'person.contract_ending', days: 0 },
+      conditions: [],
+      actions: [{ ...notifyManager, to: { type: 'person', userId: hr.userId } }],
+      hourlyCap: 50,
+    });
+    await db()
+      .update(automationRules)
+      .set({ lastCheckedAt: daysAgo(6) })
+      .where(eq(automationRules.id, saved.ruleId));
+    await run(saved.ruleId);
+    const missed = (await runsOf(saved.ruleId)).filter((r) => r.status === 'missed');
+    expect(missed.map((r) => r.detail)).toEqual([{ from: dayAgo(5), to: dayAgo(1) }]);
+  });
+
+  it('carries on to the next rule when one rule cannot even be noted', async () => {
+    const stuck = await save('Stuck', joinedRule([notifyManager]));
+    const after = await save('After the stuck one', joinedRule([notifyManager]));
+    await db().execute(
+      sql.raw(`
+        create or replace function test_stick() returns trigger language plpgsql as
+        $$ begin
+          if old.id = '${stuck.ruleId}' and new.last_checked_at is distinct from old.last_checked_at
+             or old.id = '${stuck.ruleId}' and new.last_error_code is not null then
+            raise exception 'test fault';
+          end if;
+          return new;
+        end $$`),
+    );
+    await db().execute(
+      sql.raw(`create trigger test_stick before update on automation_rules
+               for each row execute function test_stick()`),
+    );
+    try {
+      const lines: string[] = [];
+      await runAutomationSweep(db(), { warn: (line) => lines.push(line) });
+      expect(lines.join('\n')).toContain(`rule=${stuck.ruleId} not noted`);
+      expect((await runsOf(after.ruleId)).length).toBeGreaterThan(0);
+    } finally {
+      await db().execute(sql.raw('drop trigger test_stick on automation_rules'));
+    }
+  });
+
+  /* ── Webhooks that fail ─────────────────────────────────────────────────────────────────── */
+
+  it('gives up on a failing webhook, even one that cannot be signed, and tells the owner', async () => {
+    const hook = await endpoint('Broken secret');
+    const saved = await as(admin, (s) =>
+      saveRule(s, {
+        name: 'Never arrives',
+        definition: joinedRule([{ kind: 'webhook', endpointId: hook.id, include: [] }]),
+      }),
+    );
+    await approveAndEnable(saved.ruleId, hr, admin);
+    await db().execute(
+      sql`update automation_webhook_deliveries set status = 'not_sent' where status = 'queued'`,
+    );
+    // Only the database's owner can do this: the app's role may not change a secret.
+    await db()
+      .update(automationWebhookEndpoints)
+      .set({ secretEnc: 'not a sealed value' })
+      .where(eq(automationWebhookEndpoints.id, hook.id));
+    const start = new Date();
+    expect((await run(saved.ruleId, start)).runs).toBeGreaterThan(0);
+    const send = (after: number) =>
+      runWebhookDeliveries(db(), {
+        now: new Date(start.getTime() + after),
+        net: receiver.net,
+        warn: () => undefined,
+      });
+    await send(0);
+    const mine = () => as(admin, (s) => listDeliveries(s, { ruleId: saved.ruleId }));
+    expect((await mine())[0]).toMatchObject({
+      status: 'queued',
+      attempts: 1,
+      lastError: 'send_failed',
+    });
+    for (let i = 1; i < MAX_ATTEMPTS; i += 1) await send(i * 7 * 3_600_000);
+    expect([...new Set((await mine()).map((d) => d.status))]).toEqual(['failed']);
+    expect((await rule(saved.ruleId)).troubleCode).toBe('webhook_failed');
+    const notices = await db()
+      .select()
+      .from(notifications)
+      .where(
+        and(
+          eq(notifications.userId, admin.userId!),
+          eq(notifications.eventKey, 'automation.webhook.failed'),
+        ),
+      );
+    expect(notices[0]?.body).toContain('Never arrives');
+    // History says what became of the message, not only that it was queued.
+    const [history] = await as(admin, (s) => listRuns(s, { ruleId: saved.ruleId }));
+    expect(history?.actions[0]?.delivery).toEqual({ status: 'failed', lastError: 'send_failed' });
   });
 
   it('refuses a private or unencrypted address when it is added', async () => {

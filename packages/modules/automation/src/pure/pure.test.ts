@@ -5,8 +5,11 @@ import {
   fillTemplate,
   latestSlot,
   localStamp,
+  missedDays,
+  missedSlots,
   needsApproval,
   placeholdersIn,
+  spokenDate,
   type Definition,
 } from './index';
 
@@ -99,5 +102,35 @@ describe('rules', () => {
   it('fills only the named variables', () => {
     expect(placeholdersIn('{{personName}} on {{ date }}')).toEqual(['personName', 'date']);
     expect(fillTemplate('{{personName}} on {{date}}', { personName: 'Asha' })).toBe('Asha on ');
+  });
+});
+
+describe('what passed while a rule was not checked', () => {
+  const monday = { every: 'week' as const, time: '09:00', weekday: 1 };
+
+  it('counts the slots before the latest one', () => {
+    expect(missedSlots(monday, '2027-01-04T23:00', '2027-01-27T10:00')).toEqual({
+      from: '2027-01-11',
+      to: '2027-01-18',
+      count: 2,
+    });
+    expect(missedSlots(monday, '2027-01-04T23:00', '2027-01-11T10:00')).toBeNull();
+  });
+
+  it('names the days whose firings can no longer be found', () => {
+    expect(missedDays(0, '2027-01-04', '2027-01-05')).toBeNull();
+    expect(missedDays(0, '2027-01-04', '2027-01-07')).toEqual({
+      from: '2027-01-05',
+      to: '2027-01-06',
+    });
+    expect(missedDays(7, '2027-01-04', '2027-01-12')).toBeNull();
+  });
+});
+
+describe('a date in a notification', () => {
+  it('has no run of four digits, which the guard would read as a code', () => {
+    expect(spokenDate('2027-09-30')).toBe('30 Sep ’27');
+    expect(spokenDate('2027-01-05')).not.toMatch(/\d{4}/);
+    expect(spokenDate('')).toBe('');
   });
 });

@@ -1,5 +1,6 @@
 import { and, asc, count, desc, eq, gt, inArray, max } from '@solarhr/db/orm';
 import {
+  approvalAssignments,
   approvalRequests,
   automationRules,
   automationRuleVersions,
@@ -15,7 +16,9 @@ import {
   ConflictError,
   getFieldCipher,
   getRequestDetail,
+  grantsFor,
   hasPermission,
+  loadActor,
   NotFoundError,
   ScopedSession,
   submitForApproval,
@@ -36,7 +39,8 @@ import {
   placeholdersIn,
   type Definition,
 } from './pure';
-import { ruleApprovers } from './reach';
+import { managersCanSee, roleCanSee } from './reach';
+import { assertSendable } from './wording';
 
 /*
  * Rules: checked, saved as versions that never change, switched on and off. A version that sets a
@@ -83,7 +87,6 @@ export async function validateDefinition(s: ScopedSession, raw: unknown): Promis
     for (const name of placeholdersIn(text)) {
       if (!(trigger.variables as readonly string[]).includes(name)) throw invalid('variable');
     }
-    assertNoSensitiveText('template', text);
   };
   const person = async (id: string) => {
     const [found] = await s.tx
@@ -108,6 +111,28 @@ export async function validateDefinition(s: ScopedSession, raw: unknown): Promis
         .from(roles)
         .where(and(eq(roles.orgId, s.actor.orgId), eq(roles.key, to.roleKey!)));
       if (!role) throw invalid('recipient');
+    }
+    await couldBeTold(to);
+  };
+  /* A pairing that can never work is refused here, not skipped at every run. */
+  const couldBeTold = async (to: { type: string; userId?: string; roleKey?: string }) => {
+    // A schedule is about nobody: there is nothing a recipient must be able to see.
+    if (trigger.audience.length === 0) return;
+    if (to.type === 'manager') {
+      if (trigger.lineManagerMayBeTold) return;
+      if (!(await managersCanSee(s.tx, s.actor.orgId, trigger.audience))) {
+        throw invalid('managerNeverSees');
+      }
+    } else if (to.type === 'role') {
+      if (!(await roleCanSee(s.tx, s.actor.orgId, to.roleKey!, trigger.audience))) {
+        throw invalid('roleNeverSees');
+      }
+    } else {
+      const actor = await loadActor(s.tx, { orgId: s.actor.orgId, userId: to.userId! });
+      const sees = trigger.audience.some((permission) =>
+        grantsFor(actor, permission).some((grant) => grant.scopeType !== 'self'),
+      );
+      if (!sees) throw invalid('personNeverSees');
     }
   };
 
@@ -144,6 +169,7 @@ export async function validateDefinition(s: ScopedSession, raw: unknown): Promis
         throw invalid('noPersonFields');
     }
   }
+  assertSendable(definition);
   return definition;
 }
 
@@ -289,6 +315,10 @@ export async function setRuleEnabled(
       enabledAt: input.on ? now : rule.enabledAt,
       lastErrorCode: null,
       lastErrorAt: null,
+      troubleCode: null,
+      troubleAt: null,
+      cappedAt: null,
+      heldCount: 0,
       updatedBy: s.actor.userId,
     })
     .where(eq(automationRules.id, rule.id));
@@ -325,6 +355,7 @@ export interface RuleSummary {
   runsLast30Days: number;
   lastRunAt: string | null;
   lastErrorCode: string | null;
+  troubleCode: string | null;
 }
 
 export async function listRules(s: ScopedSession, now: Date = new Date()): Promise<RuleSummary[]> {
@@ -377,6 +408,7 @@ export async function listRules(s: ScopedSession, now: Date = new Date()): Promi
       runsLast30Days: counts.get(rule.id)?.value ?? 0,
       lastRunAt: counts.get(rule.id)?.last?.toISOString() ?? null,
       lastErrorCode: rule.lastErrorCode,
+      troubleCode: rule.troubleCode,
     };
   });
 }
@@ -399,7 +431,10 @@ export interface RuleDetail {
   ownerIsMe: boolean;
   lastCheckedAt: string | null;
   lastErrorCode: string | null;
+  troubleCode: string | null;
+  troubleAt: string | null;
   cappedAt: string | null;
+  heldCount: number;
   active: VersionView | null;
   /** The newest version when it is not the running one. */
   proposed: VersionView | null;
@@ -408,7 +443,7 @@ export interface RuleDetail {
     status: string;
     canDecide: boolean;
     canWithdraw: boolean;
-    /** Who else may decide: empty means it waits until somebody is given the permission. */
+    /** Who is asked to decide: empty means it must be withdrawn and sent again, or reassigned. */
     approverNames: string[];
   } | null;
   can: { manage: boolean; webhooks: boolean };
@@ -452,10 +487,20 @@ export async function getRule(
   if (proposed && ['pending', 'sent_back'].includes(proposed.status)) {
     const request = await requestOf(s, proposed.id);
     if (request) {
-      const approvers = (
-        await ruleApprovers(s.tx, s.actor.orgId, businessDate(timeZone, now))
-      ).filter((id) => id !== request.makerId);
-      const approverNames = await names(s, approvers);
+      // Who is actually asked: a permission given after it was sent assigns nobody.
+      const assigned = await s.tx
+        .select({ approverId: approvalAssignments.approverId })
+        .from(approvalAssignments)
+        .where(
+          and(
+            eq(approvalAssignments.requestId, request.id),
+            eq(approvalAssignments.status, 'pending'),
+          ),
+        );
+      const approverNames = await names(
+        s,
+        assigned.map((a) => a.approverId),
+      );
       // Whether the viewer may act comes from the engine; one who may not see it may not act.
       const detail = await getRequestDetail(s, request.id, now).catch((error: unknown) => {
         if (error instanceof NotFoundError || error instanceof AccessDeniedError) return null;
@@ -479,7 +524,10 @@ export async function getRule(
     ownerIsMe: rule.ownerUserId === s.actor.userId,
     lastCheckedAt: rule.lastCheckedAt?.toISOString() ?? null,
     lastErrorCode: rule.lastErrorCode,
+    troubleCode: rule.troubleCode,
+    troubleAt: rule.troubleAt?.toISOString() ?? null,
     cappedAt: rule.cappedAt?.toISOString() ?? null,
+    heldCount: rule.heldCount,
     active: active ? view(active) : null,
     proposed: proposed ? view(proposed) : null,
     approval,

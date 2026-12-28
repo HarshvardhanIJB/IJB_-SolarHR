@@ -25,6 +25,9 @@ CREATE TABLE "automation_rules" (
 	"last_error_code" text,
 	"last_error_at" timestamp with time zone,
 	"capped_at" timestamp with time zone,
+	"held_count" integer DEFAULT 0 NOT NULL,
+	"trouble_code" text,
+	"trouble_at" timestamp with time zone,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -41,6 +44,7 @@ CREATE TABLE "automation_run_actions" (
 	"outcome" text NOT NULL,
 	"reason_code" text,
 	"recipient_user_id" uuid,
+	"delivery_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "automation_run_actions_outcome_ck" CHECK ("automation_run_actions"."outcome" in ('done', 'skipped', 'failed'))
 );
@@ -57,8 +61,9 @@ CREATE TABLE "automation_runs" (
 	"record_type" text,
 	"record_id" uuid,
 	"status" text DEFAULT 'done' NOT NULL,
+	"detail" jsonb,
 	"ran_at" timestamp with time zone NOT NULL,
-	CONSTRAINT "automation_runs_status_ck" CHECK ("automation_runs"."status" in ('done', 'partial', 'failed'))
+	CONSTRAINT "automation_runs_status_ck" CHECK ("automation_runs"."status" in ('done', 'partial', 'failed', 'nothing', 'dropped', 'missed'))
 );
 --> statement-breakpoint
 ALTER TABLE "automation_runs" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

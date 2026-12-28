@@ -21,6 +21,11 @@ export interface Occurrence {
   vars: Partial<Record<VariableName, string>>;
   /** Permissions a recipient needs on top of the trigger's audience (a sensitive document). */
   alsoNeeds?: readonly string[];
+  /**
+   * The last day (the organisation's) on which the trigger would still find this; null when it
+   * stays found until something is done. A firing the hourly cap holds on that day is recorded.
+   */
+  lastDay: string | null;
 }
 
 export interface FindContext {
@@ -48,6 +53,16 @@ export interface TriggerDef<P = Record<string, unknown>> {
   audience: readonly string[];
   /** The person it is about is never told (an exit). */
   excludeSubject?: boolean;
+  /**
+   * The line manager of the seat may be told although no permission reaches the person yet: the
+   * product already tells them (a joiner's manager gets joining tasks with the name and date).
+   */
+  lineManagerMayBeTold?: boolean;
+  /**
+   * How many days a rule can go unchecked before a firing may have been lost for good; null when
+   * what it looks for stays there until something is done (and for a schedule, counted in slots).
+   */
+  keepsForDays(params: P): number | null;
   /** The kind of record a `set_field` action can act on. */
   record?: RecordType;
   /** Settable fields the trigger looks at: a rule may not set one, or it could set itself off. */

@@ -58,7 +58,8 @@ export const LIMITS = {
   message: 500,
   days: 365,
   hourlyCap: 500,
-  defaultHourlyCap: 50,
+  /** Room for a month's birthdays at once in a company of a few thousand. */
+  defaultHourlyCap: 200,
 } as const;
 
 const uuid = z.uuid();

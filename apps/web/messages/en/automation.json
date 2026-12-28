@@ -30,7 +30,7 @@
     "waitingTitle": "Version {version} waits for a second person",
     "waitingFor": "{names} can approve it. Until then the approved version keeps running.",
     "waitingFirst": "{names} can approve it. The rule cannot be switched on until then.",
-    "waitingNobody": "Nobody else may approve it. Ask an administrator to give another person the permission to approve automation rules.",
+    "waitingNobody": "Nobody is assigned to approve it. Withdraw it and send it again, or ask an administrator to reassign it. Giving someone the permission now does not assign them.",
     "sentBackTitle": "Version {version} was sent back",
     "sentBackText": "Change it and save it again.",
     "rejectedTitle": "Version {version} was refused",
@@ -48,7 +48,7 @@
     "refused": "Refused",
     "withdrawn": "Withdrawn",
     "cappedTitle": "Some runs are waiting",
-    "cappedText": "This rule reached its limit for an hour at {when}. The rest run in a later hour.",
+    "cappedText": "{count, plural, one {# run is waiting} other {# runs are waiting}} since {when}: this rule does at most {cap} an hour. They run in a later hour, and any still waiting on their last day are recorded as dropped.",
     "problemTitle": "The last check did not finish",
     "runningVersion": "Running: version {version}",
     "proposedVersion": "Proposed: version {version}",
@@ -67,8 +67,15 @@
     "status": {
       "done": "Done",
       "partial": "Partly done",
-      "failed": "Failed"
+      "failed": "Failed",
+      "nothing": "Nothing done",
+      "dropped": "Dropped",
+      "missed": "Missed"
     },
+    "droppedText": "The hourly limit held this until its last day, so it has not run.",
+    "missedTitle": "Not checked",
+    "missedDays": "The rule was not checked from {from} to {to}. What passed in that time may have been missed.",
+    "missedSlots": "{count, plural, one {# scheduled run was missed} other {# scheduled runs were missed}} between {from} and {to}.",
     "outcome": {
       "done": "Done",
       "skipped": "Skipped",
@@ -261,9 +268,27 @@
     "author_may_not_send": "The rule's author may no longer use webhooks",
     "failed": "It did not work ({code})"
   },
+  "troubles": {
+    "short": {
+      "failed_actions": "An action failed",
+      "did_nothing": "A run did nothing",
+      "webhook_failed": "A webhook failed"
+    },
+    "title": {
+      "failed_actions": "An action failed",
+      "did_nothing": "A run did nothing",
+      "webhook_failed": "A webhook message was not delivered"
+    },
+    "text": {
+      "failed_actions": "See the run history for what failed and why. A failed action is not tried again.",
+      "did_nothing": "Every action of a run was skipped, so nobody was told. The run history says why.",
+      "webhook_failed": "All tries are used up. The delivery log says why; the next message that gets through clears this."
+    }
+  },
   "problems": {
     "ownerLostAccess": "The person this rule runs as can no longer manage rules. Save it again to run it as yourself.",
     "accessDenied": "The person this rule runs as may not see what it looks for.",
+    "tooMany": "There are more records than this rule can look through, so it has stopped rather than miss some. Please tell whoever looks after the system.",
     "other": "Something went wrong ({code}). It is tried again in 5 minutes."
   },
   "webhooks": {
@@ -313,6 +338,7 @@
       "http_error": "The receiver answered with an error",
       "timeout": "No answer in time",
       "connection_failed": "The connection failed",
+      "send_failed": "It could not be sent because of a fault on our side",
       "demo_site": "Not sent on a demo site",
       "endpoint_off": "The address is switched off"
     }
@@ -340,6 +366,10 @@
     "automation_variable": "A title or message uses a word in braces that this trigger does not offer.",
     "automation_recipient": "That recipient is not available.",
     "automation_noManager": "This trigger is about no one person, so there is no manager to tell.",
+    "automation_managerNeverSees": "Line managers may not see what this trigger is about, so they could never be told. Choose a person or a role.",
+    "automation_roleNeverSees": "Nobody with that role may see what this trigger is about, so they could never be told.",
+    "automation_personNeverSees": "That person may not see what this trigger is about, so they could never be told.",
+    "automation_blockedText": "This would be refused when sent, because it reads like a private number, a code or a pay figure: “{phrase}”. Reword it.",
     "automation_field": "That field cannot be set by a rule.",
     "automation_fieldNotHere": "That field does not belong to this trigger.",
     "automation_fieldLoops": "A rule cannot set what it watches.",
@@ -355,6 +385,7 @@
     "automation_endpointNotFound": "That address does not exist.",
     "automation_taskNotFound": "That task does not exist.",
     "automation_taskDone": "That task is already done.",
+    "automation_tooMany": "There are more records than a rule can look through.",
     "automation_url_invalid": "That is not a web address.",
     "automation_url_not_https": "The address must start with https://.",
     "automation_url_port": "Only port 443 is allowed.",

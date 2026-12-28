@@ -24,6 +24,12 @@ export function useErrorText() {
   return useCallback(
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
+      // A refusal of the rule's own words quotes the sentence it is about.
+      const phrase =
+        error instanceof TRPCClientError
+          ? (error.data as { phrase?: string } | undefined)?.phrase
+          : undefined;
+      if (phrase) return t('automation_blockedText', { phrase });
       if (message === 'errors.core.accessDenied') return t('accessDenied');
       const own = message.replace(/^errors\./, '').replace(/\./g, '_');
       if (own !== message && own.length > 0 && t.has(own as never)) return t(own as never);

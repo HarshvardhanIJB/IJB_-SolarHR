@@ -1,5 +1,5 @@
 {
-  "id": "e5a5626f-2b42-42b6-bf9c-2c89d41b5201",
+  "id": "780cc9ef-57a4-4ea2-8a0a-e0abd2ed939e",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -82832,6 +82832,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "held_count": {
+          "name": "held_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "trouble_code": {
+          "name": "trouble_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trouble_at": {
+          "name": "trouble_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_by": {
           "name": "created_by",
           "type": "uuid",
@@ -82963,6 +82982,12 @@
         },
         "recipient_user_id": {
           "name": "recipient_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "delivery_id": {
+          "name": "delivery_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
@@ -83114,6 +83139,12 @@
           "notNull": true,
           "default": "'done'"
         },
+        "detail": {
+          "name": "detail",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "ran_at": {
           "name": "ran_at",
           "type": "timestamp with time zone",
@@ -83223,7 +83254,7 @@
       "checkConstraints": {
         "automation_runs_status_ck": {
           "name": "automation_runs_status_ck",
-          "value": "\"automation_runs\".\"status\" in ('done', 'partial', 'failed')"
+          "value": "\"automation_runs\".\"status\" in ('done', 'partial', 'failed', 'nothing', 'dropped', 'missed')"
         }
       },
       "isRLSEnabled": false

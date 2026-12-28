@@ -352,7 +352,8 @@ export async function searchRequests(
       options.status ? eq(approvalRequests.status, options.status) : undefined,
       options.entityType ? eq(approvalRequests.entityType, options.entityType) : undefined,
     ),
-    orderBy: [desc(approvalRequests.submittedAt)],
+    // The id settles ties, so that paging through neither repeats nor skips a request.
+    orderBy: [desc(approvalRequests.submittedAt), desc(approvalRequests.id)],
     limit: options.limit ?? 50,
     offset: options.offset ?? 0,
   });

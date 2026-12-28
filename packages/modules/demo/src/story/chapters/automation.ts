@@ -86,7 +86,8 @@ const PLANS: readonly Plan[] = [
   {
     name: 'Monday look at the onboarding desk',
     by: HR,
-    since: 16,
+    // One weekly slot in each window between checks, so the history has two runs and none missed.
+    since: 14,
     sweeps: [7, 0],
     definition: () => ({
       trigger: { key: 'schedule', every: 'week', weekday: 1, time: '09:00' },

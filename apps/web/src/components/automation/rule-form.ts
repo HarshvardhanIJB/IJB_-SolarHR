@@ -78,7 +78,7 @@ export const emptyDraft = (): RuleDraft => ({
   dayOfMonth: '1',
   conditions: [],
   actions: [newAction()],
-  hourlyCap: '50',
+  hourlyCap: '200',
 });
 
 export function draftOf(name: string, definition: Definition): RuleDraft {

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { searchRequests, type ScopedSession } from '@solarhr/core';
+import { searchRequests, ValidationError, type ScopedSession } from '@solarhr/core';
 import { listDocuments, listDocumentTypes } from '@solarhr/core/documents';
 import { openOrdinaryCases } from '@solarhr/module-helpdesk';
 import { listJoiners, probationTracker } from '@solarhr/module-joining';
@@ -24,6 +24,24 @@ import {
  */
 
 const DAY_MS = 86_400_000;
+/** More than this from one read and the rule reports that it cannot see everything. */
+const READ_LIMIT = 50_000;
+const PAGE = 1000;
+
+/** Every approval request of a kind and status, a page at a time: never a silently cut list. */
+async function allRequests(
+  s: ScopedSession,
+  filter: { entityType: string; status: 'pending' | 'approved' },
+) {
+  const rows: Awaited<ReturnType<typeof searchRequests>> = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const page = await searchRequests(s, { ...filter, limit: PAGE, offset });
+    rows.push(...page);
+    if (page.length < PAGE) return rows;
+    if (rows.length >= READ_LIMIT) throw new ValidationError('errors.automation.tooMany');
+  }
+}
+
 /** A joining or a dated firing missed longer ago than this (a worker that was down) stays missed. */
 const CATCH_UP_DAYS = 7;
 
@@ -50,6 +68,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: [...PERSON_VARS, 'date'],
   audience: ['people.celebrations.read', ...PROFILE_AUDIENCE],
+  keepsForDays: () => 30,
   reads: [],
   params: none,
   async find(_s, _params, context) {
@@ -62,6 +81,7 @@ defineAutomationTrigger({
       return [
         {
           key: `joined:${person.personId}:${joined}`,
+          lastDay: addDays(joined, 30),
           person,
           record: null,
           vars: { ...personVars(person), date: joined },
@@ -77,6 +97,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: [...PERSON_VARS, 'date', 'days'],
   audience: ['joining.probation.read'],
+  keepsForDays: (params) => params.days,
   reads: [],
   params: byDays,
   async find(s, params, context) {
@@ -87,6 +108,7 @@ defineAutomationTrigger({
       return [
         {
           key: `probation:${item.employmentId}:${item.endDate}`,
+          lastDay: item.endDate,
           person,
           record: null,
           vars: { ...personVars(person), date: item.endDate, days: String(item.daysLeft) },
@@ -102,6 +124,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: [...PERSON_VARS, 'date', 'days'],
   audience: PROFILE_AUDIENCE,
+  keepsForDays: (params) => params.days,
   reads: [],
   params: byDays,
   async find(_s, params, context) {
@@ -113,6 +136,7 @@ defineAutomationTrigger({
       return [
         {
           key: `contract:${person.employmentId}:${end}`,
+          lastDay: end,
           person,
           record: null,
           vars: { ...personVars(person), date: end, days: String(left) },
@@ -128,11 +152,18 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: [...PERSON_VARS, 'documentType', 'date', 'days'],
   audience: ['documents.document.read'],
+  keepsForDays: (params) => params.days,
   reads: [],
   params: byDays,
   async find(s, params, context) {
     const types = new Map((await listDocumentTypes(s)).map((t) => [t.key, t]));
-    const rows = await listDocuments(s, { limit: 5000 });
+    // By expiry, in the read: the documents about to run out are usually the oldest ones.
+    const rows = await listDocuments(s, {
+      expiresFrom: context.today,
+      expiresTo: addDays(context.today, params.days),
+      limit: READ_LIMIT,
+      complete: true,
+    });
     return rows.flatMap(({ document, typeKey, typeName }): Occurrence[] => {
       if (!document.expiresOn) return [];
       const left = daysFrom(context.today, document.expiresOn);
@@ -148,6 +179,7 @@ defineAutomationTrigger({
       return [
         {
           key: `document:${document.id}:${document.expiresOn}`,
+          lastDay: document.expiresOn,
           person,
           record: { type: 'document', id: document.id },
           vars: {
@@ -178,6 +210,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: ['personName', 'department', 'date', 'days'],
   audience: ['people.celebrations.read'],
+  keepsForDays: (params) => params.days,
   reads: [],
   params: byFewDays,
   // The people module leaves out anyone who keeps their birthday off the list.
@@ -190,6 +223,7 @@ defineAutomationTrigger({
       return [
         {
           key: `birthday:${row.personId}:${year}`,
+          lastDay: addDays(context.today, row.inDays),
           person,
           record: null,
           vars: {
@@ -210,6 +244,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: ['personName', 'department', 'years', 'date', 'days'],
   audience: ['people.celebrations.read'],
+  keepsForDays: (params) => params.days,
   reads: [],
   params: byFewDays,
   async find(s, params, context) {
@@ -220,6 +255,7 @@ defineAutomationTrigger({
       return [
         {
           key: `anniversary:${row.personId}:${row.on}`,
+          lastDay: addDays(context.today, row.inDays),
           person,
           record: null,
           vars: {
@@ -242,11 +278,16 @@ defineAutomationTrigger({
   conditionFields: ['legalEntityId', 'departmentId', 'locationId', 'gradeId'],
   variables: [...PERSON_VARS, 'date', 'days'],
   audience: ['joining.record.read'],
+  // The joining module itself tells the manager of the seat: they are given joining tasks.
+  lineManagerMayBeTold: true,
+  keepsForDays: (params) => params.days,
   record: 'joining.record',
   reads: [],
   params: byDays,
   async find(s, params) {
     const { joiners } = await listJoiners(s, { status: ['preparing'] });
+    // The joining module lists 500 at most, soonest first; a full list may have left some out.
+    if (joiners.length >= 500) throw new ValidationError('errors.automation.tooMany');
     return joiners.flatMap((j): Occurrence[] => {
       if (j.daysToJoining < 0 || j.daysToJoining > params.days) return [];
       // Not in the directory until employed: the joining record is what the author may see.
@@ -259,7 +300,7 @@ defineAutomationTrigger({
         employeeCode: null,
         workEmail: null,
         employmentId: null,
-        positionId: null,
+        positionId: j.positionId,
         status: 'joining',
         startDate: j.joiningDate,
         dateOfJoining: null,
@@ -278,6 +319,7 @@ defineAutomationTrigger({
       return [
         {
           key: `joiner:${j.id}:${j.joiningDate}`,
+          lastDay: j.joiningDate,
           person,
           record: { type: 'joining.record', id: j.id },
           vars: { ...personVars(person), date: j.joiningDate, days: String(j.daysToJoining) },
@@ -297,13 +339,14 @@ async function waitingRequests(
 ): Promise<Occurrence[]> {
   const out: Occurrence[] = [];
   for (const entityType of entityTypes) {
-    const rows = await searchRequests(s, { entityType, status: 'pending', limit: 1000 });
+    const rows = await allRequests(s, { entityType, status: 'pending' });
     for (const row of rows) {
       const waited = context.now.getTime() - row.submittedAt.getTime();
       const person = row.subjectId ? context.people.byId.get(row.subjectId) : undefined;
       if (!person || waited <= limitDays * DAY_MS) continue;
       out.push({
         key: `${prefix}:${row.id}:${row.round}`,
+        lastDay: null,
         person,
         record: { type: 'approval.request', id: row.id },
         vars: {
@@ -323,6 +366,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: ['personName', 'department', 'days'],
   audience: ['leave.request.read'],
+  keepsForDays: () => null,
   reads: [],
   params: byDays,
   find: (s, params, context) =>
@@ -335,6 +379,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: ['personName', 'department', 'days'],
   audience: ['expenses.claim.read'],
+  keepsForDays: () => null,
   reads: [],
   params: byDays,
   find: (s, params, context) =>
@@ -354,6 +399,7 @@ defineAutomationTrigger({
   variables: ['personName', 'department', 'days', 'reference'],
   audience: ['helpdesk.case.work'],
   record: 'helpdesk.case',
+  keepsForDays: () => null,
   reads: [],
   params: byDays,
   async find(s, params, context) {
@@ -365,6 +411,7 @@ defineAutomationTrigger({
       return [
         {
           key: `help:${row.id}`,
+          lastDay: null,
           person,
           record: { type: 'helpdesk.case', id: row.id },
           vars: {
@@ -394,6 +441,7 @@ defineAutomationTrigger({
   ],
   // The leaver is never told by a rule, and the kind of exit is never part of what is said.
   excludeSubject: true,
+  keepsForDays: () => null,
   reads: [],
   params: none,
   async find(s, _params, context) {
@@ -403,12 +451,13 @@ defineAutomationTrigger({
       'offboarding.termination',
       'offboarding.separation',
     ]) {
-      const rows = await searchRequests(s, { entityType, status: 'approved', limit: 500 });
+      const rows = await allRequests(s, { entityType, status: 'approved' });
       for (const row of rows) {
         const person = row.subjectId ? context.people.byId.get(row.subjectId) : undefined;
         if (!person || !row.decidedAt || row.decidedAt < context.sinceAt) continue;
         out.push({
           key: `exit:${row.id}`,
+          lastDay: null,
           person,
           record: { type: 'approval.request', id: row.id },
           vars: { ...personVars(person), date: person.exitDate ?? '' },
@@ -425,6 +474,7 @@ defineAutomationTrigger({
   conditionFields: ALL_CONDITIONS,
   variables: [...PERSON_VARS, 'date'],
   audience: PROFILE_AUDIENCE,
+  keepsForDays: () => CATCH_UP_DAYS,
   reads: [],
   params: z.strictObject({
     field: z.enum(DATE_FIELDS),
@@ -441,6 +491,7 @@ defineAutomationTrigger({
       return [
         {
           key: `date:${params.field}:${params.offsetDays}:${person.employmentId}:${value}`,
+          lastDay: addDays(due, CATCH_UP_DAYS),
           person,
           record: null,
           vars: { ...personVars(person), date: value },
@@ -456,6 +507,7 @@ defineAutomationTrigger({
   conditionFields: [],
   variables: ['date'],
   audience: [],
+  keepsForDays: () => null,
   reads: [],
   params: z.strictObject({
     every: z.enum(['day', 'week', 'month']),
@@ -471,6 +523,7 @@ defineAutomationTrigger({
     return [
       {
         key: `slot:${slot}`,
+        lastDay: null,
         person: null,
         record: null,
         vars: { date: slot.slice(0, 10) },

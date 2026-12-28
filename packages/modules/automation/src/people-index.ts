@@ -34,8 +34,8 @@ export interface PeopleIndex {
   all: PersonInfo[];
   byId: ReadonlyMap<string, PersonInfo>;
   byUserId: ReadonlyMap<string, PersonInfo>;
-  /** The login of the nearest filled seat above the person that has one. */
-  managerUserId(personId: string): string | null;
+  /** The login of the nearest filled seat above the person's seat that has one. */
+  managerUserId(person: Pick<PersonInfo, 'positionId'>): string | null;
   /** The session sees every person of the organisation. */
   wholeCompany: boolean;
 }
@@ -85,8 +85,9 @@ export async function loadPeople(s: ScopedSession, today: string): Promise<Peopl
     byId,
     byUserId,
     wholeCompany,
-    managerUserId(personId) {
-      let positionId = byId.get(personId)?.positionId ?? null;
+    managerUserId(person) {
+      // By the seat, so that a joiner who is not in the directory yet has a manager too.
+      let positionId = person.positionId;
       const seen = new Set<string>();
       while (positionId && !seen.has(positionId)) {
         seen.add(positionId);

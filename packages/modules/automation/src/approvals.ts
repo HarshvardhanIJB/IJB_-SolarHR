@@ -51,6 +51,10 @@ export async function activateVersion(
       ...(rule?.enabled ? { enabledAt: at } : {}),
       lastErrorCode: null,
       lastErrorAt: null,
+      troubleCode: null,
+      troubleAt: null,
+      cappedAt: null,
+      heldCount: 0,
     })
     .where(eq(automationRules.id, version.ruleId));
 }

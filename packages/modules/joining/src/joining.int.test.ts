@@ -260,6 +260,12 @@ describe.skipIf(!gate.available)('joining (database)', () => {
     expect(main.openByOwner.hr).toBeGreaterThan(0);
     expect(main.onboarding).toBe('verified');
     expect(main.policiesUnsigned).toBe(5);
+    // The seat, for a reader that follows its reporting line (an automation rule's manager).
+    const [seat] = await q<{ position_id: string }>(
+      `select position_id from joinings where id = $1`,
+      [main.id],
+    );
+    expect(main.positionId).toBe(seat!.position_id);
     expect(list.find((j) => j.id === joiners.open!.joiningId)!.onboarding).toBe('open');
   });
 

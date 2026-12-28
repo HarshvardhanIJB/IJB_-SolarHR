@@ -33,7 +33,14 @@ import {
 } from './hooks';
 import { DeliveryLog } from './webhooks-page';
 
-const RUN_TONE = { done: 'positive', partial: 'warning', failed: 'negative' } as const;
+const RUN_TONE = {
+  done: 'positive',
+  partial: 'warning',
+  failed: 'negative',
+  nothing: 'warning',
+  dropped: 'warning',
+  missed: 'warning',
+} as const;
 
 function Summary({
   version,
@@ -204,13 +211,29 @@ function Waiting({ rule }: { rule: RuleDetail }) {
 
 function RunItem({ run }: { run: Run }) {
   const t = useTranslations('automation');
+  const reason = (code: string) =>
+    t.has(`reasons.${code}` as never)
+      ? t(`reasons.${code}` as never)
+      : t('reasons.failed', { code });
+  /* A webhook's "done" only meant queued: what is shown is where the message got to. */
+  const outcome = (a: Run['actions'][number]) => {
+    if (a.kind !== 'webhook' || a.outcome !== 'done') return t(`detail.outcome.${a.outcome}`);
+    const delivery = a.delivery;
+    if (!delivery) return t('webhooks.status.queued');
+    const status = t(`webhooks.status.${delivery.status}` as never);
+    return delivery.lastError
+      ? `${status}: ${t(`webhooks.errors.${delivery.lastError}` as never)}`
+      : status;
+  };
+  const title =
+    run.status === 'missed'
+      ? t('detail.missedTitle')
+      : (run.personName ?? t(run.hasPerson ? 'detail.someoneOutside' : 'detail.schedule'));
   return (
     <li>
       <Card className="flex flex-col gap-1" data-testid="run-row">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-body font-medium text-text">
-            {run.personName ?? t(run.hasPerson ? 'detail.someoneOutside' : 'detail.schedule')}
-          </span>
+          <span className="text-body font-medium text-text">{title}</span>
           <span className="flex items-center gap-2">
             <span className="text-callout text-text-2">
               {dayFirst(run.on)}, {run.time}
@@ -218,17 +241,28 @@ function RunItem({ run }: { run: Run }) {
             <Badge tone={RUN_TONE[run.status]}>{t(`detail.status.${run.status}`)}</Badge>
           </span>
         </div>
+        {run.status === 'dropped' && (
+          <p className="text-callout text-text-2">{t('detail.droppedText')}</p>
+        )}
+        {run.missed && (
+          <p className="text-callout text-text-2">
+            {run.missed.count
+              ? t('detail.missedSlots', {
+                  count: run.missed.count,
+                  from: dayFirst(run.missed.from),
+                  to: dayFirst(run.missed.to),
+                })
+              : t('detail.missedDays', {
+                  from: dayFirst(run.missed.from),
+                  to: dayFirst(run.missed.to),
+                })}
+          </p>
+        )}
         {run.actions.map((a, i) => (
           <p key={i} className="text-callout text-text-2" data-testid="run-action">
             {t(`actions.${a.kind}` as never)}
-            {a.recipientName ? ` · ${a.recipientName}` : ''} · {t(`detail.outcome.${a.outcome}`)}
-            {a.reasonCode
-              ? ` · ${
-                  t.has(`reasons.${a.reasonCode}` as never)
-                    ? t(`reasons.${a.reasonCode}` as never)
-                    : t('reasons.failed', { code: a.reasonCode })
-                }`
-              : ''}
+            {a.recipientName ? ` · ${a.recipientName}` : ''} · {outcome(a)}
+            {a.reasonCode ? ` · ${reason(a.reasonCode)}` : ''}
           </p>
         ))}
       </Card>
@@ -266,6 +300,7 @@ export function RulePage({ ruleId }: { ruleId: string }) {
   const t = useTranslations('automation.detail');
   const problems = useTranslations('automation.problems');
   const triggers = useTranslations('automation.triggers');
+  const troubles = useTranslations('automation.troubles');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const rule = trpc.automation.rules.get.useQuery({ id: ruleId }, { retry: false });
@@ -274,6 +309,9 @@ export function RulePage({ ruleId }: { ruleId: string }) {
     enabled: manage,
     retry: false,
   });
+  // Past messages stay on the page even when the rule no longer calls a webhook.
+  const sent = trpc.automation.webhooks.deliveries.useQuery({ ruleId }, { retry: false });
+  const hasSent = (sent.data?.length ?? 0) > 0;
   const setEnabled = trpc.automation.rules.setEnabled.useMutation({
     onSuccess: async (_, input) => {
       await utils.automation.invalidate();
@@ -346,12 +384,23 @@ export function RulePage({ ruleId }: { ruleId: string }) {
               ? problems('ownerLostAccess')
               : data.lastErrorCode === 'errors.core.accessDenied'
                 ? problems('accessDenied')
-                : problems('other', { code: data.lastErrorCode })}
+                : data.lastErrorCode.endsWith('.tooMany')
+                  ? problems('tooMany')
+                  : problems('other', { code: data.lastErrorCode })}
           </Banner>
         )}
-        {data.cappedAt && (
+        {data.troubleCode && (
+          <Banner tone="negative" title={troubles(`title.${data.troubleCode}` as never)}>
+            {troubles(`text.${data.troubleCode}` as never)}
+          </Banner>
+        )}
+        {data.heldCount > 0 && data.cappedAt && shown && (
           <Banner tone="warning" title={t('cappedTitle')}>
-            {t('cappedText', { when: whenText(data.cappedAt) })}
+            {t('cappedText', {
+              count: data.heldCount,
+              cap: shown.definition.hourlyCap,
+              when: whenText(data.cappedAt),
+            })}
           </Banner>
         )}
         <Waiting rule={data} />
@@ -396,7 +445,7 @@ export function RulePage({ ruleId }: { ruleId: string }) {
           </section>
         )}
 
-        {shown?.definition.actions.some((a) => a.kind === 'webhook') && (
+        {(hasSent || shown?.definition.actions.some((a) => a.kind === 'webhook')) && (
           <section className="flex flex-col gap-3" aria-label={t('deliveries')}>
             <SectionHeader title={t('deliveries')} />
             <DeliveryLog ruleId={data.id} />

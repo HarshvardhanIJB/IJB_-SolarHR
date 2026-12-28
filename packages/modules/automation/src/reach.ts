@@ -5,6 +5,7 @@ import {
   getFieldCipher,
   getSubjectResolver,
   loadActor,
+  permissionMatches,
   ScopedSession,
   type Actor,
 } from '@solarhr/core';
@@ -21,6 +22,8 @@ export interface Audience {
   audience: readonly string[];
   alsoNeeds?: readonly string[] | undefined;
   excludeSubject?: boolean | undefined;
+  /** The recipient is the person's line manager and the trigger lets them be told as such. */
+  asLineManager?: boolean | undefined;
 }
 
 export type Told = 'yes' | 'recipient_inactive' | 'recipient_may_not_see' | 'subject_is_recipient';
@@ -46,6 +49,7 @@ export function createReach(s: ScopedSession) {
         const self = await getSubjectResolver().self({ db: s.tx, actor });
         if (self.includes(person.personId)) return 'subject_is_recipient';
       }
+      if (rules.asLineManager) return 'yes';
       const theirs = new ScopedSession(s.tx, actor, getFieldCipher());
       // The approval request's scope columns are exactly entity, department and person.
       const facts = {
@@ -132,6 +136,41 @@ export async function ruleApprovers(ex: Executor, orgId: string, on: string): Pr
       ),
     );
   return rows.map((r) => r.id);
+}
+
+/*
+ * Asked when a rule is saved: a recipient who could never be told is refused then, in words,
+ * instead of being skipped at every run.
+ */
+
+/** Some role grants one of the permissions for a manager's own team: line managers can see it. */
+export async function managersCanSee(
+  ex: Executor,
+  orgId: string,
+  audience: readonly string[],
+): Promise<boolean> {
+  const rows = await ex
+    .select({ permission: rolePermissions.permission })
+    .from(rolePermissions)
+    .where(and(eq(rolePermissions.orgId, orgId), eq(rolePermissions.scopeLimit, 'team')));
+  return rows.some((row) => audience.some((p) => permissionMatches(row.permission, p)));
+}
+
+/** The role reaches somebody other than its holder with one of the permissions. */
+export async function roleCanSee(
+  ex: Executor,
+  orgId: string,
+  roleKey: string,
+  audience: readonly string[],
+): Promise<boolean> {
+  const rows = await ex
+    .select({ permission: rolePermissions.permission, limit: rolePermissions.scopeLimit })
+    .from(rolePermissions)
+    .innerJoin(roles, eq(roles.id, rolePermissions.roleId))
+    .where(and(eq(roles.orgId, orgId), eq(roles.key, roleKey)));
+  return rows.some(
+    (row) => row.limit !== 'self' && audience.some((p) => permissionMatches(row.permission, p)),
+  );
 }
 
 export { APPROVER_RESOLVER };

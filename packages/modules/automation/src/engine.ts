@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, inArray, isNotNull } from '@solarhr/db/orm';
+import { and, asc, count, eq, gt, inArray, isNotNull, notInArray } from '@solarhr/db/orm';
 import {
   automationRules,
   automationRuleVersions,
@@ -20,11 +20,18 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { findTrigger, paramsOf, type Occurrence, type TriggerDef } from './catalogue';
-import { codeOf } from './errors';
+import { codeOf, isPassing } from './errors';
 import { loadPeople, type PeopleIndex } from './people-index';
 import { AUDIT, automationPermissions as p } from './permissions';
 import { planActions, type PlanContext } from './plan';
-import { conditionsHold, localStamp, type Definition } from './pure';
+import {
+  conditionsHold,
+  localStamp,
+  missedDays,
+  missedSlots,
+  type Definition,
+  type ScheduleParams,
+} from './pure';
 import { createReach } from './reach';
 
 /*
@@ -97,7 +104,12 @@ export async function orgTimeZone(ex: Executor, orgId: string): Promise<string> 
   return org?.timezone ?? 'Asia/Kolkata';
 }
 
-/** Claims the firing and does it. 'duplicate' when this rule has already run for it. */
+type RunStatus = 'done' | 'partial' | 'failed' | 'nothing';
+
+/**
+ * Claims the firing and does it. 'duplicate' when this rule has already run for it. A firing the
+ * cap once recorded as dropped is taken over if there is room after all.
+ */
 async function runOne(
   db: Database,
   actor: Actor,
@@ -106,24 +118,39 @@ async function runOne(
   context: PlanContext,
   occurrence: Occurrence,
   warn: (line: string) => void,
-): Promise<'ran' | 'duplicate'> {
+): Promise<RunStatus | 'duplicate'> {
   return withScope(db, actor, async (s) => {
-    const [run] = await s.tx
+    const claim = {
+      orgId: rule.orgId,
+      ruleId: rule.id,
+      versionId,
+      occurrenceKey: occurrence.key,
+      triggerKey: context.trigger.key,
+      personId: occurrence.person?.personId ?? null,
+      recordType: occurrence.record?.type ?? null,
+      recordId: occurrence.record?.id ?? null,
+      ranAt: context.now,
+    };
+    let [run] = await s.tx
       .insert(automationRuns)
-      .values({
-        orgId: rule.orgId,
-        ruleId: rule.id,
-        versionId,
-        occurrenceKey: occurrence.key,
-        triggerKey: context.trigger.key,
-        personId: occurrence.person?.personId ?? null,
-        recordType: occurrence.record?.type ?? null,
-        recordId: occurrence.record?.id ?? null,
-        ranAt: context.now,
-      })
+      .values(claim)
       .onConflictDoNothing()
       .returning({ id: automationRuns.id });
+    if (!run) {
+      [run] = await s.tx
+        .update(automationRuns)
+        .set({ status: 'done', versionId, ranAt: context.now })
+        .where(
+          and(
+            eq(automationRuns.ruleId, rule.id),
+            eq(automationRuns.occurrenceKey, occurrence.key),
+            eq(automationRuns.status, 'dropped'),
+          ),
+        )
+        .returning({ id: automationRuns.id });
+    }
     if (!run) return 'duplicate';
+    const runId = run.id;
 
     const planned = await planActions(s, context, occurrence, createReach(s));
     let done = 0;
@@ -135,42 +162,101 @@ async function runOne(
         try {
           // A savepoint: one action that fails leaves the others and the log standing.
           reason = await s.tx.transaction((inner) =>
-            action.run!(new ScopedSession(inner, s.actor, getFieldCipher()), run.id),
+            action.run!(new ScopedSession(inner, s.actor, getFieldCipher()), runId),
           );
           outcome = reason ? 'skipped' : 'done';
         } catch (error) {
+          // A passing fault undoes the whole firing, so that the next check does it again.
+          if (isPassing(error)) throw error;
           outcome = 'failed';
           reason = codeOf(error);
-          warn(`[worker] automation org=${rule.orgId} rule=${rule.id} action code=${reason}`);
+          warn(logLine(rule, `action code=${reason}`, error));
         }
       }
       if (outcome === 'done') done += 1;
       if (outcome === 'failed') failed += 1;
       await s.tx.insert(automationRunActions).values({
         orgId: rule.orgId,
-        runId: run.id,
+        runId,
         position: action.position,
         kind: action.kind,
         outcome,
         reasonCode: reason,
         recipientUserId: action.recipientUserId,
+        deliveryId: outcome === 'done' ? (action.deliveryId ?? null) : null,
       });
     }
-    const status = failed === 0 ? 'done' : done > 0 ? 'partial' : 'failed';
-    if (status !== 'done') {
-      await s.tx.update(automationRuns).set({ status }).where(eq(automationRuns.id, run.id));
-    }
+    // "Done" is said only when something was.
+    const status: RunStatus =
+      done > 0 ? (failed > 0 ? 'partial' : 'done') : failed > 0 ? 'failed' : 'nothing';
+    await s.tx.update(automationRuns).set({ status }).where(eq(automationRuns.id, runId));
     await s.audit({
       action: 'automation.rule.run',
       entityType: AUDIT.rule,
       entityId: rule.id,
-      metadata: { runId: run.id, versionId, status, done, failed },
+      metadata: { runId, versionId, status, done, failed },
     });
-    return 'ran';
+    return status;
   });
 }
 
-/** One rule: everything new since it was switched on, up to its hourly cap. */
+/** A log line: ids, a code and the kind of error. Never its text. */
+function logLine(rule: RuleRow, what: string, error: unknown): string {
+  const name = error instanceof Error ? error.name : typeof error;
+  return `[worker] automation org=${rule.orgId} rule=${rule.id} ${what} name=${name}`;
+}
+
+/** One line in the history for what passed while the rule was not checked. */
+async function recordMissed(
+  s: ScopedSession,
+  rule: RuleRow,
+  versionId: string,
+  definition: Definition,
+  input: { now: Date; timeZone: string },
+): Promise<void> {
+  const enabled = rule.enabledAt;
+  if (!enabled) return;
+  const seen = rule.lastCheckedAt && rule.lastCheckedAt > enabled ? rule.lastCheckedAt : enabled;
+  const { trigger, params } = triggerOf(definition);
+  let missed;
+  if (trigger.key === 'schedule') {
+    missed = missedSlots(
+      params as ScheduleParams,
+      localStamp(seen, input.timeZone),
+      localStamp(input.now, input.timeZone),
+    );
+  } else {
+    const keeps = trigger.keepsForDays(params);
+    if (keeps === null) return;
+    missed = missedDays(
+      keeps,
+      localStamp(seen, input.timeZone).slice(0, 10),
+      businessDate(input.timeZone, input.now),
+    );
+  }
+  if (!missed) return;
+  await s.tx
+    .insert(automationRuns)
+    .values({
+      orgId: rule.orgId,
+      ruleId: rule.id,
+      versionId,
+      occurrenceKey: `missed:${missed.from}:${missed.to}`,
+      triggerKey: trigger.key,
+      status: 'missed',
+      detail: missed,
+      ranAt: input.now,
+    })
+    .onConflictDoNothing();
+}
+
+/** Lines of the log that are not firings: they use no room under the cap. */
+const NOT_RUNS = ['dropped', 'missed'];
+
+/**
+ * One rule: everything new since it was switched on, up to its hourly cap, and a note on the rule
+ * of what the check found: when, what waits for room, and whether something went wrong.
+ */
 export async function runRule(
   db: Database,
   rule: RuleRow,
@@ -199,13 +285,14 @@ export async function runRule(
       timeZone,
       sinceAt: rule.enabledAt ?? now,
     });
+    await recordMissed(s, rule, version.id, definition, { now, timeZone });
     const keys = found.occurrences.map((o) => o.key);
     const seen = new Set(
       keys.length === 0
         ? []
         : (
             await s.tx
-              .select({ key: automationRuns.occurrenceKey })
+              .select({ key: automationRuns.occurrenceKey, status: automationRuns.status })
               .from(automationRuns)
               .where(
                 and(
@@ -213,7 +300,9 @@ export async function runRule(
                   inArray(automationRuns.occurrenceKey, keys),
                 ),
               )
-          ).map((r) => r.key),
+          )
+            .filter((r) => r.status !== 'dropped')
+            .map((r) => r.key),
     );
     return {
       fresh: found.occurrences.filter((o) => !seen.has(o.key)),
@@ -228,29 +317,80 @@ export async function runRule(
       and(
         eq(automationRuns.ruleId, rule.id),
         gt(automationRuns.ranAt, new Date(now.getTime() - HOUR_MS)),
+        notInArray(automationRuns.status, NOT_RUNS),
       ),
     );
   let room = Math.max(0, definition.hourlyCap - (recent?.value ?? 0));
   let runs = 0;
-  let held = 0;
   let error: string | null = null;
+  const held: Occurrence[] = [];
+  const statuses: RunStatus[] = [];
   for (const occurrence of fresh) {
     if (room === 0) {
       // Not claimed, so it runs in a later hour.
-      held += 1;
+      held.push(occurrence);
       continue;
     }
     try {
-      if ((await runOne(db, actor, rule, version.id, context, occurrence, warn)) === 'ran') {
+      const status = await runOne(db, actor, rule, version.id, context, occurrence, warn);
+      if (status !== 'duplicate') {
+        statuses.push(status);
         runs += 1;
         room -= 1;
       }
     } catch (caught) {
       error = codeOf(caught);
-      warn(`[worker] automation org=${rule.orgId} rule=${rule.id} code=${error}`);
+      warn(logLine(rule, `code=${error}`, caught));
     }
   }
-  return { runs, held, error };
+
+  // Whatever the trigger will not find tomorrow is written down today, so it is not lost unseen.
+  const last = held.filter((o) => o.lastDay !== null && o.lastDay <= context.today);
+  if (last.length > 0) {
+    await db
+      .insert(automationRuns)
+      .values(
+        last.map((o) => ({
+          orgId: rule.orgId,
+          ruleId: rule.id,
+          versionId: version.id,
+          occurrenceKey: o.key,
+          triggerKey: context.trigger.key,
+          personId: o.person?.personId ?? null,
+          recordType: o.record?.type ?? null,
+          recordId: o.record?.id ?? null,
+          status: 'dropped',
+          ranAt: now,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  const failed = statuses.some((x) => x === 'failed' || x === 'partial');
+  const nothing = statuses.includes('nothing');
+  // A webhook failure stays until a later message gets through (deliveries.ts).
+  const trouble = failed
+    ? 'failed_actions'
+    : nothing
+      ? 'did_nothing'
+      : runs > 0 && rule.troubleCode !== 'webhook_failed'
+        ? null
+        : rule.troubleCode;
+  await db
+    .update(automationRules)
+    .set({
+      lastCheckedAt: now,
+      lastErrorCode: error,
+      lastErrorAt: error ? now : null,
+      heldCount: held.length,
+      cappedAt: held.length > 0 ? (rule.cappedAt ?? now) : null,
+      troubleCode: trouble,
+      troubleAt: trouble === null ? null : failed || nothing ? now : rule.troubleAt,
+      // A note about the rule, not a change to it.
+      updatedAt: rule.updatedAt,
+    })
+    .where(eq(automationRules.id, rule.id));
+  return { runs, held: held.length, error };
 }
 
 export async function runAutomationSweep(
@@ -266,30 +406,26 @@ export async function runAutomationSweep(
     .orderBy(asc(automationRules.orgId), asc(automationRules.createdAt));
   const result: SweepResult = { rules: rules.length, runs: 0, held: 0, errors: 0 };
   for (const rule of rules) {
-    let error: string | null;
-    let held = 0;
     try {
       const outcome = await runRule(db, rule, { now, warn });
       result.runs += outcome.runs;
-      held = outcome.held;
-      error = outcome.error;
+      result.held += outcome.held;
+      if (outcome.error) result.errors += 1;
     } catch (caught) {
-      error = codeOf(caught);
-      warn(`[worker] automation org=${rule.orgId} rule=${rule.id} code=${error}`);
+      const code = codeOf(caught);
+      result.errors += 1;
+      warn(logLine(rule, `code=${code}`, caught));
+      // The check did not finish, so "last checked" stays where it was. Noting that on the rule
+      // must not stop the rules and companies after this one.
+      try {
+        await db
+          .update(automationRules)
+          .set({ lastErrorCode: code, lastErrorAt: now, updatedAt: rule.updatedAt })
+          .where(eq(automationRules.id, rule.id));
+      } catch (second) {
+        warn(logLine(rule, `not noted code=${codeOf(second)}`, second));
+      }
     }
-    result.held += held;
-    if (error) result.errors += 1;
-    await db
-      .update(automationRules)
-      .set({
-        lastCheckedAt: now,
-        lastErrorCode: error,
-        lastErrorAt: error ? now : null,
-        ...(held > 0 ? { cappedAt: now } : {}),
-        // A background note about the rule, not a change to it.
-        updatedAt: rule.updatedAt,
-      })
-      .where(eq(automationRules.id, rule.id));
   }
   return result;
 }

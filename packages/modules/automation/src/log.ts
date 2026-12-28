@@ -1,5 +1,11 @@
 import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
-import { automationRules, automationRunActions, automationRuns, users } from '@solarhr/db';
+import {
+  automationRules,
+  automationRunActions,
+  automationRuns,
+  automationWebhookDeliveries,
+  users,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   businessDate,
@@ -21,7 +27,9 @@ export interface RunView {
   id: string;
   on: string;
   time: string;
-  status: 'done' | 'partial' | 'failed';
+  status: 'done' | 'partial' | 'failed' | 'nothing' | 'dropped' | 'missed';
+  /** For a `missed` line: the period, and for a schedule how many runs. */
+  missed: { from: string; to: string; count?: number } | null;
   triggerKey: string;
   /** Null for a schedule, and for a person outside the viewer's scope (`hasPerson` tells them apart). */
   personName: string | null;
@@ -31,6 +39,8 @@ export interface RunView {
     outcome: 'done' | 'skipped' | 'failed';
     reasonCode: string | null;
     recipientName: string | null;
+    /** For a webhook: what has become of the message. "Done" only meant it was queued. */
+    delivery: { status: string; lastError: string | null } | null;
   }[];
 }
 
@@ -79,6 +89,21 @@ export async function listRuns(
             .where(inArray(users.id, recipientIds))
         ).map((u) => [u.id, u.name]),
   );
+  const deliveryIds = actions.flatMap((a) => (a.deliveryId ? [a.deliveryId] : []));
+  const deliveries = new Map(
+    deliveryIds.length === 0
+      ? []
+      : (
+          await s.tx
+            .select({
+              id: automationWebhookDeliveries.id,
+              status: automationWebhookDeliveries.status,
+              lastError: automationWebhookDeliveries.lastError,
+            })
+            .from(automationWebhookDeliveries)
+            .where(inArray(automationWebhookDeliveries.id, deliveryIds))
+        ).map((d) => [d.id, { status: d.status, lastError: d.lastError }]),
+  );
   return runs.map((run) => {
     const stamp = localStamp(run.ranAt, timeZone);
     return {
@@ -86,6 +111,7 @@ export async function listRuns(
       on: stamp.slice(0, 10),
       time: stamp.slice(11),
       status: run.status as RunView['status'],
+      missed: run.detail ?? null,
       triggerKey: run.triggerKey,
       personName: run.personId ? (people?.byId.get(run.personId)?.name ?? null) : null,
       hasPerson: run.personId !== null,
@@ -96,6 +122,7 @@ export async function listRuns(
           outcome: a.outcome as 'done' | 'skipped' | 'failed',
           reasonCode: a.reasonCode,
           recipientName: a.recipientUserId ? (recipients.get(a.recipientUserId) ?? null) : null,
+          delivery: a.deliveryId ? (deliveries.get(a.deliveryId) ?? null) : null,
         })),
     };
   });

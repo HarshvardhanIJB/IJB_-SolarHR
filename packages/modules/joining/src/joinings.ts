@@ -168,7 +168,8 @@ export interface JoinerSummary {
   positionTitle: string;
   departmentName: string;
   locationName: string | null;
-  /** The seat's ids, for a reader that filters by them. */
+  /** The seat and its ids, for a reader that filters by them or follows its reporting line. */
+  positionId: string;
   departmentId: string;
   gradeId: string;
   legalEntityId: string | null;
@@ -246,6 +247,7 @@ export async function listJoiners(
       positionTitle: facts.positionTitle ?? '',
       departmentName: facts.departmentName ?? '',
       locationName: facts.locationName ?? null,
+      positionId: row.positionId,
       departmentId: row.departmentId,
       gradeId: row.gradeId,
       legalEntityId: row.legalEntityId,

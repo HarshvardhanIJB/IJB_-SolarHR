@@ -21,12 +21,34 @@ export async function registerAutomationJobs(
     schedules: { automationSweep?: string; automationWebhooks?: string } | null;
   },
 ): Promise<void> {
-  let sweeping = false;
+  /*
+   * Turns away a second start and says so; a failure of the whole run is logged here (a rule's own
+   * failure is logged with its ids where it happens) and the next tick runs again.
+   */
+  const alone = (queue: string, work: () => Promise<unknown>) => {
+    let running = false;
+    return async () => {
+      if (running) {
+        console.warn(`[worker] ${queue} skipped: the last run has not finished`);
+        return { skipped: true };
+      }
+      running = true;
+      try {
+        return await work();
+      } catch (error) {
+        const name = error instanceof Error ? error.name : typeof error;
+        console.error(`[worker] ${queue} failed name=${name}`);
+        return { failed: true };
+      } finally {
+        running = false;
+      }
+    };
+  };
+
   await boss.createQueue(AUTOMATION_SWEEP_QUEUE, { policy: 'stately', retryLimit: 0 });
-  await boss.work(AUTOMATION_SWEEP_QUEUE, async () => {
-    if (sweeping) return { skipped: true };
-    sweeping = true;
-    try {
+  await boss.work(
+    AUTOMATION_SWEEP_QUEUE,
+    alone(AUTOMATION_SWEEP_QUEUE, async () => {
       const result = await runAutomationSweep(deps.db, { now: deps.now() });
       if (result.runs || result.held || result.errors) {
         console.info(
@@ -34,17 +56,13 @@ export async function registerAutomationJobs(
         );
       }
       return result;
-    } finally {
-      sweeping = false;
-    }
-  });
+    }),
+  );
 
-  let sending = false;
   await boss.createQueue(AUTOMATION_WEBHOOK_QUEUE, { policy: 'stately', retryLimit: 0 });
-  await boss.work(AUTOMATION_WEBHOOK_QUEUE, async () => {
-    if (sending) return { skipped: true };
-    sending = true;
-    try {
+  await boss.work(
+    AUTOMATION_WEBHOOK_QUEUE,
+    alone(AUTOMATION_WEBHOOK_QUEUE, async () => {
       const result = await runWebhookDeliveries(deps.db, {
         now: deps.now(),
         demo: getEnv().DEMO_MODE,
@@ -55,10 +73,8 @@ export async function registerAutomationJobs(
         );
       }
       return result;
-    } finally {
-      sending = false;
-    }
-  });
+    }),
+  );
 
   if (deps.schedules) {
     await boss.schedule(AUTOMATION_SWEEP_QUEUE, deps.schedules.automationSweep ?? '*/5 * * * *');

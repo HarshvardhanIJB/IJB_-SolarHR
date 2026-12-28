@@ -13,6 +13,17 @@ export const automationEvents = {
     optionalChannels: ['email'],
     english: { title: '{{title}}', body: '{{message}}' },
   }),
+  webhookFailed: defineNotificationEvent({
+    key: 'automation.webhook.failed',
+    variables: ['ruleName', 'endpointName'],
+    defaultChannels: ['in_app'],
+    optionalChannels: ['email'],
+    mandatory: ['in_app'],
+    english: {
+      title: 'A webhook message was not delivered',
+      body: 'The rule “{{ruleName}}” could not reach {{endpointName}} and has stopped trying. Open the rule to see why.',
+    },
+  }),
   taskAssigned: defineNotificationEvent({
     key: 'automation.task.assigned',
     variables: ['title', 'dueDate'],
