@@ -23,10 +23,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # both-helpers:     both helpers typed with the whole-app translator take their own namespace's.
         # narrowed:         the one helper takes the translator of its own namespace.
         # plain-helper:     the one helper takes a plain function, no translator type at all.
         # untyped-messages: the app's messages are not typed for the translator (keys are not checked).
-        what: [narrowed, plain-helper, untyped-messages]
+        what: [both-helpers]
     env:
       NODE_OPTIONS: --max-old-space-size=8192
     steps:
@@ -44,6 +45,14 @@ jobs:
         run: |
           card=apps/web/src/components/compensation/contribution-card.tsx
           case '${{ matrix.what }}' in
+            both-helpers)
+              panel=apps/web/src/components/compensation/breakdown-panel.tsx
+              sed -i "s/const yes = (t: ReturnType<typeof useTranslations>, v: boolean)/const yes = (t: ReturnType<typeof useTranslations<'compensation.contrib'>>, v: boolean)/" "$card"
+              sed -i "s/^  t: ReturnType<typeof useTranslations>,$/  t: ReturnType<typeof useTranslations<'compensation.breakdown'>>,/" "$panel"
+              grep -q "useTranslations<'compensation.contrib'>" "$card"
+              grep -q "useTranslations<'compensation.breakdown'>" "$panel"
+              if grep -rn 'ReturnType<typeof useTranslations>' apps/web/src packages; then echo 'still used above'; exit 1; fi
+              ;;
             narrowed)
               sed -i "s/const yes = (t: ReturnType<typeof useTranslations>, v: boolean)/const yes = (t: ReturnType<typeof useTranslations<'compensation.contrib'>>, v: boolean)/" "$card"
               grep -q "useTranslations<'compensation.contrib'>" "$card"
