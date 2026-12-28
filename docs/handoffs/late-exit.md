@@ -11,12 +11,16 @@
 ## For the owner: a month already locked
 The fix does not reopen a locked month. If someone was already underpaid this way, nothing pays them by itself: they have no later pay run, and the final settlement stops because their last month is locked. HR pays it with a supplementary run of that month: add the person for one-off payments, enter the amount due (₹10,000 in the example), have someone else approve it, and take the run through as usual. HR works the amount out; the system does not suggest it. The entry to choose is "Salary for days worked", which every site now has: it shows by that name on the payslip, is taxed, and counts in the wages for PF and ESI as salary does. On the ₹10,000 that is ₹1,200 of provident fund.
 
+## For the CA (older than this change; nothing here alters them)
+Each on ₹10,000 of salary for days worked, paid by a supplementary run.
+1. **ESI, the person's own share.** No one-off row takes it. A row with no paid day reads as a daily wage of nil, so the exemption for the lowest paid applies: the employer's ₹325 is charged and the person's ₹75 is not deducted. Should it be?
+2. **Professional tax.** The demo policy leaves it out of supplementary one-offs, on the footing that the month's own run took it. A month that paid nothing took none, so the ₹175 Maharashtra takes from a man paid ₹10,000 in a month (a woman pays none) is taken nowhere. Should the supplementary run take it then?
+3. **Statutory bonus.** The year's bonus wages count each month's own row, so this ₹10,000 is left out of them. At the 8.33 % minimum that is ₹833 of bonus, for someone the bonus covers. Should it count?
+
 ## Not covered
 - Where pay is prorated by working days, a late exit with days after the last one that are not loss of pay still counts those days as employed, and overpays. The demo policy prorates by calendar days.
 - With an attendance cycle that is not the calendar month, owed days are the attendance period's (26 August to 10 September: 16) and the payslip's are the pay month's (10). The run's check, the case and the settlement now name the dates they count over.
 - No amount is suggested beside the entry. The run's own calculation could give it (the month worked again, less what the locked row paid), but it needs a new read of someone's pay, its permission and a change to the entry form.
-- For the CA, on every one-off row and older than this change: the person's own ESI share is never taken (₹75 on ₹10,000; the employer's ₹325 is), because a row with no paid day reads as a daily wage of nil and falls under the exemption for the lowest paid. Professional tax is left out of supplementary one-offs by the demo policy, on the footing that the month's run took it; a month that paid nothing took none.
-- The statutory bonus counts the wages of a month's own row, so salary paid later as a one-off is not in the bonus year's wages.
 - Read, not reproduced, and not changed here:
   - An absconding settlement of a month already locked (`asEndedOn`, `packages/modules/settlements/src/facts.ts`) nets corrections made after the close, the slip fixed here for the run. It also takes the later loss of pay out a second time where the locked run was computed with the exit already recorded, so a day of loss of pay before the last day could be paid.
   - A pro-rata benefit premium (`packages/modules/benefits/src/payroll.ts`, `monthTimes`) reads the close record as it closed, so a late leaver's share still counts the days after the last one.
