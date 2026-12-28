@@ -13,17 +13,14 @@ permissions:
   contents: read
 
 jobs:
-  measure:
-    name: 'Measure: ${{ matrix.what }}'
+  # Where the check time goes: the compiler's trace of the program as it is on main, summed by file.
+  trace:
+    name: 'Trace: where the check time goes'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     defaults:
       run:
         shell: bash
-    strategy:
-      fail-fast: false
-      matrix:
-        what: [as-is, no-e2e, e2e-only, no-e2e-no-tests]
     env:
       NODE_OPTIONS: --max-old-space-size=8192
     steps:
@@ -37,52 +34,13 @@ jobs:
         run: pnpm install --frozen-lockfile 2>&1 | tail -3
       - name: Route types, as the package's own typecheck script makes them
         run: pnpm --filter @solarhr/web exec next typegen 2>&1 | tail -3
-      - name: The program to measure
-        working-directory: apps/web
-        run: |
-          case '${{ matrix.what }}' in
-            as-is) body='{ "extends": "./tsconfig.json" }' ;;
-            no-e2e) body='{ "extends": "./tsconfig.json", "exclude": ["node_modules", ".next", "e2e", "playwright.config.ts"] }' ;;
-            e2e-only) body='{ "extends": "./tsconfig.json", "include": ["e2e/**/*.ts", "playwright.config.ts"], "exclude": ["node_modules", ".next"] }' ;;
-            no-e2e-no-tests) body='{ "extends": "./tsconfig.json", "exclude": ["node_modules", ".next", "e2e", "playwright.config.ts", "src/**/*.test.ts", "src/**/*.test.tsx"] }' ;;
-          esac
-          echo "$body" > tsconfig.measure.json
-          cat tsconfig.measure.json
-      - name: Which files the program holds
-        working-directory: apps/web
-        run: |
-          pnpm exec tsc --noEmit -p tsconfig.measure.json --listFilesOnly > "$RUNNER_TEMP/files.txt" || true
-          root="$(cd ../.. && pwd)"
-          counts="$(sed "s#^$root/##" "$RUNNER_TEMP/files.txt" | awk '
-            /node_modules\// { n["declaration files of dependencies"]++; next }
-            /^apps\/web\/e2e\// || /^apps\/web\/playwright\.config\.ts$/ { n["apps/web browser tests"]++; next }
-            /^apps\/web\/\.next/ { n["apps/web generated route types"]++; next }
-            /^apps\/web\/src\/.*\.test\.tsx?$/ { n["apps/web unit tests"]++; next }
-            /^apps\/web\// { n["apps/web source"]++; next }
-            /^packages\/modules\// { n["packages/modules source"]++; next }
-            /^packages\// { split($0, p, "/"); n["packages/" p[2] " source"]++; next }
-            { n["other"]++ }
-            END { for (k in n) printf "%s %d; ", k, n[k] }')"
-          echo "::notice title=Files ${{ matrix.what }}::$(grep -c '' "$RUNNER_TEMP/files.txt") files. $counts"
-      - name: The type check, with the compiler's own figures
+      - name: The type check, traced
         working-directory: apps/web
         run: |
           started=$(date +%s)
-          /usr/bin/time -v pnpm exec tsc --noEmit -p tsconfig.measure.json --extendedDiagnostics \
-            > "$RUNNER_TEMP/diag.txt" 2> "$RUNNER_TEMP/time.txt" || echo "tsc exit $?"
-          seconds=$(( $(date +%s) - started ))
-          errors="$(grep -c 'error TS' "$RUNNER_TEMP/diag.txt" || true)"
-          figures="$(grep -E '^(Files|Lines of Library|Lines of Definitions|Lines of TypeScript|Identifiers|Symbols|Types|Instantiations|Memory used|Assignability cache size|Identity cache size|Subtype cache size|Parse time|ResolveModule time|Program time|Bind time|Check time|Total time):' "$RUNNER_TEMP/diag.txt" | tr -s ' ' | tr '\n' ';' || true)"
-          rss="$(grep 'Maximum resident set size' "$RUNNER_TEMP/time.txt" | awk '{printf "%d MB", $NF/1024}' || true)"
-          echo "::notice title=Type check ${{ matrix.what }}::$seconds s on the clock; largest process $rss; $errors error line(s). $figures"
-          grep -m 5 'error TS' "$RUNNER_TEMP/diag.txt" | cut -c1-300 || true
-          tail -5 "$RUNNER_TEMP/time.txt" | cut -c1-300
-      - name: First errors, if the program has any
-        if: always()
-        run: |
-          text="$(grep -m 6 'error TS' "$RUNNER_TEMP/diag.txt" | cut -c1-280 || true)"
-          if [ -n "$text" ]; then
-            text="${text//'%'/'%25'}"
-            text="${text//$'\n'/'%0A'}"
-            echo "::notice title=Errors ${{ matrix.what }}::$text"
-          fi
+          pnpm exec tsc --noEmit --generateTrace "$RUNNER_TEMP/trace" > "$RUNNER_TEMP/out.txt" 2>&1 || echo "tsc exit $?"
+          echo "::notice title=Trace run::$(( $(date +%s) - started )) s on the clock; trace $(du -m "$RUNNER_TEMP/trace/trace.json" | cut -f1) MB; $(grep -c 'error TS' "$RUNNER_TEMP/out.txt" || true) error line(s)."
+          head -c 600 "$RUNNER_TEMP/trace/trace.json"
+      - name: Where the time went
+        run: python3 .github/scripts/trace-summary.py "$RUNNER_TEMP/trace/trace.json" "$GITHUB_WORKSPACE"
+
