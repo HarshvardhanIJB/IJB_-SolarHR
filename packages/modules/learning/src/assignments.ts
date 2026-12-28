@@ -371,8 +371,9 @@ export async function assignTraining(
       continue;
     }
     const latest = rows[0];
-    // Given again after it was taken back is somebody else's decision, never one's own.
-    if (own?.personId === personId && latest?.cancelledOn) {
+    // Given again after a person took it back is somebody else's decision, never one's own. What
+    // the system closed (the person left, no rule asked, two rounds folded) took nobody's decision.
+    if (own?.personId === personId && latest?.cancelledWhy === 'hand') {
       throw new AccessDeniedError('errors.learning.ownAssignment');
     }
     // Always a new row, also after one that was closed: its own dates, attempts and progress.

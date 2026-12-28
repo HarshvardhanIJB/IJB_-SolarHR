@@ -1409,6 +1409,19 @@ describe.skipIf(!gate.available)('learning (database)', () => {
         }),
       );
       expect(await refusal(again)).toBe('errors.learning.ownAssignment');
+      // Closed by the system instead (the rule that asked for it ended): no person's decision stands.
+      await db()
+        .update(learningAssignments)
+        .set({ cancelledWhy: 'rule' })
+        .where(eq(learningAssignments.id, round.id));
+      await as(own, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.chetan],
+          trainingId: pulley,
+          dueOn: '2029-08-31',
+        }),
+      );
+      expect((await rowOf('chetan', pulley)).cancelledOn).toBeNull();
     });
 
     it('never opens a second round beside one opened again', async () => {
