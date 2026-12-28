@@ -220,6 +220,12 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       year: 'numeric',
       timeZone: 'UTC',
     });
+    const dayWords = new Intl.DateTimeFormat('en-IN', {
+      day: 'numeric',
+      month: 'long',
+      timeZone: 'UTC',
+    });
+    const day = (date: string) => dayWords.format(new Date(`${date}T00:00:00Z`));
     out({
       key: 'absence_owed',
       severity: 'warning',
@@ -231,7 +237,7 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
             o.state === 'not_run'
               ? 'its pay run has still to be locked'
               : o.state === 'owed'
-                ? `${o.days} paid days, not paid: left out of the locked run`
+                ? `${o.days} paid days from ${day(o.from)} to ${day(o.to)}, not paid: left out of the locked run`
                 : o.noRun
                   ? 'not known (no pay run can be named for them)'
                   : o.unknown > 0

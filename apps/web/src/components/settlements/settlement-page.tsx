@@ -186,6 +186,7 @@ function Notices({ view }: { view: SettlementView }) {
   const tp = useTranslations('settlements.problem');
   const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
+  const day = useDayLabel();
   const month = useMonthLabel();
   const ti = useTranslations('settlements.issue');
   const errorText = useErrorText();
@@ -265,7 +266,12 @@ function Notices({ view }: { view: SettlementView }) {
                   {o.state === 'not_run'
                     ? t('owedNotRun', { month: month(o.month) })
                     : o.state === 'owed'
-                      ? t('owedMonth', { month: month(o.month), days: o.days })
+                      ? t('owedMonth', {
+                          month: month(o.month),
+                          days: o.days,
+                          from: day(o.from),
+                          to: day(o.to),
+                        })
                       : o.noRun
                         ? t('owedNoRun', { month: month(o.month) })
                         : o.unknown > 0
