@@ -130,8 +130,7 @@ CREATE POLICY "requester_only" ON "report_deliveries" AS RESTRICTIVE FOR ALL TO 
 CREATE POLICY "org_isolation" ON "report_schedules" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("report_schedules"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("report_schedules"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "requester_only" ON "report_schedules" AS RESTRICTIVE FOR ALL TO "solarhr_app" USING (nullif(current_setting('app.user_id', true), '')::uuid is null or "report_schedules"."owner_id" = nullif(current_setting('app.user_id', true), '')::uuid) WITH CHECK (nullif(current_setting('app.user_id', true), '')::uuid is null or "report_schedules"."owner_id" = nullif(current_setting('app.user_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "saved_report_shares" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("saved_report_shares"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("saved_report_shares"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "saved_reports" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("saved_reports"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("saved_reports"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);
---> statement-breakpoint
+CREATE POLICY "org_isolation" ON "saved_reports" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("saved_reports"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("saved_reports"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- WP-61a hand-written block: re-append after regenerating.
 -- A delivery is a record of what was sent: the application never deletes one.
 REVOKE DELETE, TRUNCATE ON report_deliveries FROM solarhr_app;
