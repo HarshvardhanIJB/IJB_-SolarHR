@@ -7,7 +7,7 @@ import { expenseWork } from '@solarhr/module-expenses';
 import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
 import { confidentialWork, helpdeskWork } from '@solarhr/module-helpdesk';
-import { myTaskSummary } from '@solarhr/module-automation';
+import { myTaskColumns } from '@solarhr/module-automation';
 import { performanceWork } from '@solarhr/module-performance';
 import {
   balancesFor,
@@ -476,7 +476,8 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const person = await ownPersonOrNull(s);
   const [name] = s.actor.userId
     ? await s.tx
-        .select({ name: users.name })
+        // The open rule tasks come with the name: the home sends no statement for them.
+        .select({ name: users.name, ...myTaskColumns(s.actor.orgId, s.actor.userId, day.today) })
         .from(users)
         .where(and(eq(users.orgId, s.actor.orgId), eq(users.id, s.actor.userId)))
     : [];
@@ -503,9 +504,6 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const exits = await settle(() => exitNeeds(s));
   const performance = await settle(() => performanceNeeds(s));
   const help = await settle(() => helpdeskNeeds(s));
-  const ruleTaskRows = await settle(async () =>
-    automationTaskRows(await myTaskSummary(s, day.today)),
-  );
   // The card shows the month, that the slip is ready and the pay date, never the amount.
   const payslip = latest
     ? {
@@ -531,7 +529,13 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(exits ?? []),
     ...(performance ?? []),
     ...(help ?? []),
-    ...(ruleTaskRows ?? []),
+    ...(name
+      ? automationTaskRows({
+          open: name.tasksOpen,
+          overdue: name.tasksOverdue,
+          nextDue: name.tasksNextDue,
+        })
+      : []),
   ];
   return {
     today: day.today,

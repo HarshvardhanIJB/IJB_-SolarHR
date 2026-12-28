@@ -34,7 +34,7 @@ export { listRuns, type RunView } from './log';
 export {
   completeTask,
   listMyTasks,
-  myTaskSummary,
+  myTaskColumns,
   ruleTasks,
   setTaskItem,
   type TaskItem,

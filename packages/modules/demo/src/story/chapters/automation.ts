@@ -13,7 +13,7 @@ import { HR, part, type Chapter } from './shared';
 /*
  * Automation rules with a history: a reminder to managers about leave left waiting, a checklist and
  * a signed message when somebody joins (made by the administrator, approved by HR), a weekly
- * reminder, and one rule still waiting for its second person. The address is one that can never
+ * reminder, and one rule of HR's still waiting for the administrator. The address is one that can never
  * resolve and a demo sends nothing outside, so the log shows the message as not sent. A rule that
  * exists is left as it is; running the sweep again adds nothing.
  */
@@ -102,9 +102,11 @@ const PLANS: readonly Plan[] = [
       hourlyCap: 10,
     }),
   },
+  // Written by HR and left unapproved: it waits on the administrator sign-in, because the HR
+  // administrator's inbox already holds as much as the demo allows one person.
   {
     name: 'Raise help requests waiting three days',
-    by: 'admin',
+    by: HR,
     since: 0,
     sweeps: [],
     definition: () => ({
@@ -140,8 +142,8 @@ async function endpointId(ctx: StoryContext): Promise<string> {
 
 export const automationChapter: Chapter = {
   key: 'automation',
-  // A deliberate guess, to be set from GitHub's printed count (plus about ten percent).
-  statementBudget: 1500,
+  // 357 on GitHub's run (the fixed day), plus ten percent, rounded up to ten.
+  statementBudget: 400,
   dependsOn: ['people'],
   order: ['rules', 'runs', 'approved', 'webhooks not sent'],
   async run(ctx, tally: Tally): Promise<void> {

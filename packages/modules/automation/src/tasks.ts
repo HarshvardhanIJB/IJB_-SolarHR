@@ -72,21 +72,18 @@ export async function listMyTasks(
   };
 }
 
-/** How many of my tasks are open and overdue, and the next due date: one query, for the home. */
-export async function myTaskSummary(
-  s: ScopedSession,
-  on: string,
-): Promise<{ open: number; overdue: number; nextDue: string | null }> {
-  const userId = me(s);
-  const result = await s.tx.execute<{ open: number; overdue: number; next_due: string | null }>(sql`
-    select count(*)::int as open,
-           count(*) filter (where due_date < ${on}::date)::int as overdue,
-           min(due_date)::text as next_due
-      from automation_tasks
-     where org_id = ${s.actor.orgId}::uuid and assignee_user_id = ${userId}::uuid
-       and status = 'open'`);
-  const row = result.rows[0];
-  return { open: row?.open ?? 0, overdue: row?.overdue ?? 0, nextDue: row?.next_due ?? null };
+/**
+ * My open tasks as three columns another read can carry, so the home counts them without sending a
+ * statement of its own (it keeps a budget). Each is a sub-query over the caller's own rows.
+ */
+export function myTaskColumns(orgId: string, userId: string, on: string) {
+  const open = sql`from automation_tasks tk
+     where tk.org_id = ${orgId}::uuid and tk.assignee_user_id = ${userId}::uuid and tk.status = 'open'`;
+  return {
+    tasksOpen: sql<number>`(select count(*)::int ${open})`,
+    tasksOverdue: sql<number>`(select count(*)::int ${open} and tk.due_date < ${on}::date)`,
+    tasksNextDue: sql<string | null>`(select min(tk.due_date)::text ${open})`,
+  };
 }
 
 async function mine(s: ScopedSession, taskId: string) {

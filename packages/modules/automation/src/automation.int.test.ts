@@ -13,6 +13,7 @@ import {
   helpdeskCases,
   notifications,
   rolePermissions,
+  users,
 } from '@solarhr/db';
 import {
   approveRequest,
@@ -40,6 +41,7 @@ import {
   listMyTasks,
   listRuns,
   MAX_ATTEMPTS,
+  myTaskColumns,
   ruleTasks,
   runAutomationSweep,
   runRule,
@@ -212,7 +214,23 @@ describe.skipIf(!gate.available)('automation (database)', () => {
     expect(await code(as(admin, (s) => completeTask(s, made!.id)))).toBe(
       'errors.automation.taskNotFound',
     );
+    // What the home reads with the person's name.
+    const counted = async () => {
+      const [row] = await as(hr, (s) =>
+        s.tx
+          .select(myTaskColumns(t.orgId, hr.userId!, businessDate(zone)))
+          .from(users)
+          .where(eq(users.id, hr.userId!)),
+      );
+      return row;
+    };
+    expect(await counted()).toMatchObject({
+      tasksOpen: 1,
+      tasksOverdue: 0,
+      tasksNextDue: made!.dueDate,
+    });
     await as(hr, (s) => completeTask(s, made!.id));
+    expect(await counted()).toMatchObject({ tasksOpen: 0, tasksNextDue: null });
     expect(await code(as(hr, (s) => completeTask(s, made!.id)))).toBe('errors.automation.taskDone');
   });
 
