@@ -53,6 +53,9 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'periodClose.overtime.status': (c) => c.periodClose.overtime.status({ periodId: ID }),
   'periodClose.overtime.compute': (c) => c.periodClose.overtime.compute({ periodId: ID }),
   'periodClose.overtime.uncounted': (c) => c.periodClose.overtime.uncounted({ periodId: ID }),
+  'periodClose.overtime.register': (c) => c.periodClose.overtime.register({ periodId: ID }),
+  'periodClose.overtime.verifyRegister': (c) =>
+    c.periodClose.overtime.verifyRegister({ periodId: ID }),
   'periodClose.adjustments.list': (c) => c.periodClose.adjustments.list(),
   'periodClose.adjustments.request': (c) =>
     c.periodClose.adjustments.request({
@@ -72,6 +75,8 @@ const employeeMay = new Set([
   'periodClose.periods.recent',
   'periodClose.overtime.list',
   'periodClose.overtime.status',
+  // Their own lines only.
+  'periodClose.overtime.register',
   'periodClose.closed.days',
 ]);
 

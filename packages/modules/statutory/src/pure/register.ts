@@ -6,7 +6,7 @@
 import { z } from 'zod';
 
 export const REGISTER_FORMAT = 'solarhr.register-template/1' as const;
-export const REGISTER_KINDS = ['wage', 'attendance', 'deductions', 'leave'] as const;
+export const REGISTER_KINDS = ['wage', 'attendance', 'deductions', 'leave', 'overtime'] as const;
 export type RegisterKind = (typeof REGISTER_KINDS)[number];
 
 export const REGISTER_SOURCES: Record<RegisterKind, readonly string[]> = {
@@ -49,6 +49,22 @@ export const REGISTER_SOURCES: Record<RegisterKind, readonly string[]> = {
     'accrued_year',
     'taken_year',
     'closing',
+  ],
+  overtime: [
+    'serial',
+    'employee_code',
+    'name',
+    'date',
+    'normal_hours',
+    'overtime_hours',
+    'basis',
+    'paid_as',
+    'rate',
+    'amount',
+    'approved_by',
+    'consent',
+    'rest_day',
+    'verified_by',
   ],
 };
 
@@ -118,8 +134,18 @@ const MONEY_SOURCES = new Set([
   'net',
   'employer_contributions',
   'amount',
+  'rate',
 ]);
-const COUNT_SOURCES = new Set(['present', 'absent', 'leave', 'holiday', 'weekly_off', 'payable']);
+const COUNT_SOURCES = new Set([
+  'present',
+  'absent',
+  'leave',
+  'holiday',
+  'weekly_off',
+  'payable',
+  'normal_hours',
+  'overtime_hours',
+]);
 
 /** Lays rows keyed by source out in a template's columns, with the total row the template asks for. */
 export function layoutTable(

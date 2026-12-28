@@ -1,0 +1,396 @@
+import { createHash } from 'node:crypto';
+import { countingDutyRequests, restDaysOwedTo } from '@solarhr/module-attendance';
+import { overtimeClassesOn, personCondition } from '@solarhr/module-people';
+import { and, desc, eq, gte, inArray, isNull, lte, ne } from '@solarhr/db/orm';
+import {
+  approvalAssignments,
+  approvalRequests,
+  approvalRequestSteps,
+  attendanceDutyRequests,
+  attendanceRestDays,
+  people,
+  periodCloseOvertime,
+  periodCloseRegisterVerifications,
+  type OvertimeRegisterEntry,
+} from '@solarhr/db';
+import {
+  AccessDeniedError,
+  ConflictError,
+  overtimeRulesOn,
+  type ScopedSession,
+} from '@solarhr/core';
+import { now as clockNow } from './clock';
+import { AUDIT } from './constants';
+import { can, namesOf, require_, today as orgDate, trustedSession } from './context';
+import { lockFor } from './locks';
+import { periodClosePermissions as p } from './permissions';
+import { periodRow, type PeriodRow } from './periods';
+import { policyBook } from './policy';
+import { loadPeriodPeople, loadRecords } from './state';
+import { statutoryPeriod } from './statutory-overtime';
+
+/*
+ * The overtime register of a period: per person and day, the hours, the basis, who approved, the
+ * worker's consent and the rest day owed. It is worked out from the records; HR's verification keeps
+ * what was verified and goes stale when the register no longer matches. The pay is not here: it is
+ * the pay run's, and the exported register joins it.
+ */
+
+const DUTY_ENTITY = 'attendance.duty_request';
+
+const hashOf = (entries: readonly OvertimeRegisterEntry[]) =>
+  createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+
+/** Who approved each request: the approvals given, and the manager for one they proposed. */
+async function approversOf(
+  t: ScopedSession,
+  requests: readonly { id: string; askedBy: string; createdBy: string | null }[],
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, Set<string>>();
+  const add = (id: string, by: string | null) => {
+    if (by) out.set(id, (out.get(id) ?? new Set()).add(by));
+  };
+  if (requests.length > 0) {
+    const rows = await t.tx
+      .select({ id: approvalRequests.entityId, by: approvalAssignments.actedBy })
+      .from(approvalRequests)
+      .innerJoin(approvalRequestSteps, eq(approvalRequestSteps.requestId, approvalRequests.id))
+      .innerJoin(
+        approvalAssignments,
+        eq(approvalAssignments.requestStepId, approvalRequestSteps.id),
+      )
+      .where(
+        and(
+          eq(approvalRequests.orgId, t.actor.orgId),
+          eq(approvalRequests.entityType, DUTY_ENTITY),
+          inArray(
+            approvalRequests.entityId,
+            requests.map((r) => r.id),
+          ),
+          eq(approvalRequestSteps.round, approvalRequests.round),
+          eq(approvalAssignments.status, 'approved'),
+        ),
+      );
+    for (const row of rows) add(row.id, row.by);
+    for (const r of requests) if (r.askedBy === 'manager') add(r.id, r.createdBy);
+  }
+  return new Map([...out].map(([id, by]) => [id, [...by].sort()]));
+}
+
+/**
+ * The register's lines, in a stable order. An eligible person's hours are the statutory ones (or the
+ * company's count where that is more), with a week's weekly-basis top-up on the last day of the week;
+ * anyone else's are the company's count. An exempt person has none.
+ */
+export async function registerEntries(
+  t: ScopedSession,
+  period: PeriodRow,
+  today: string,
+  at: Date,
+): Promise<OvertimeRegisterEntry[]> {
+  const orgId = t.actor.orgId;
+  const { people: periodPeople } = await loadPeriodPeople(t, period, today);
+  const ids = periodPeople.map((x) => x.personId);
+  if (ids.length === 0) return [];
+  const records = await loadRecords(t, period, ids, today, at);
+  const classes = await overtimeClassesOn(t.tx, orgId, ids, period.fromDate, {
+    periodTo: period.toDate,
+  });
+  const eligible = ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
+  const statutory =
+    eligible.length > 0
+      ? await statutoryPeriod(t, await policyBook(t), period, eligible, records)
+      : null;
+  const counted = await t.tx
+    .select({ personId: periodCloseOvertime.personId, days: periodCloseOvertime.days })
+    .from(periodCloseOvertime)
+    .where(
+      and(
+        eq(periodCloseOvertime.orgId, orgId),
+        eq(periodCloseOvertime.periodId, period.id),
+        ne(periodCloseOvertime.status, 'rejected'),
+        inArray(periodCloseOvertime.personId, ids),
+      ),
+    );
+  const approvals = await countingDutyRequests(t, ids, period.fromDate, period.toDate);
+  const requests = await t.tx
+    .select()
+    .from(attendanceDutyRequests)
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, orgId),
+        inArray(attendanceDutyRequests.personId, ids),
+        eq(attendanceDutyRequests.status, 'approved'),
+        gte(attendanceDutyRequests.workDate, period.fromDate),
+        lte(attendanceDutyRequests.workDate, period.toDate),
+      ),
+    );
+  const approvers = await approversOf(t, requests);
+  const given = await t.tx
+    .select()
+    .from(attendanceRestDays)
+    .where(
+      and(
+        eq(attendanceRestDays.orgId, orgId),
+        inArray(attendanceRestDays.personId, ids),
+        isNull(attendanceRestDays.cancelledAt),
+        gte(attendanceRestDays.workedOn, period.fromDate),
+        lte(attendanceRestDays.workedOn, period.toDate),
+      ),
+    );
+  const owed = await restDaysOwedTo(t, eligible, { now: at });
+
+  const entries: OvertimeRegisterEntry[] = [];
+  for (const personId of [...ids].sort()) {
+    const classed = classes.get(personId)?.overtimeClass ?? null;
+    if (classed === 'exempt') continue;
+    const minutes = new Map<string, { minutes: number; basis: 'daily' | 'weekly' | null }>();
+    const work = statutory?.people.get(personId)?.result;
+    for (const day of work?.days ?? [])
+      minutes.set(day.date, { minutes: day.minutes, basis: 'daily' });
+    for (const row of counted.filter((r) => r.personId === personId))
+      for (const day of row.days) {
+        const statutoryMinutes = minutes.get(day.date)?.minutes ?? 0;
+        if (day.countedMinutes > statutoryMinutes)
+          minutes.set(day.date, { minutes: day.countedMinutes, basis: null });
+      }
+    for (const week of work?.weeks ?? []) {
+      if (week.topUpMinutes === 0 || week.to > period.toDate || week.to < period.fromDate) continue;
+      const own = minutes.get(week.to)?.minutes ?? 0;
+      minutes.set(week.to, { minutes: own + week.topUpMinutes, basis: 'weekly' });
+    }
+    for (const [date, line] of [...minutes].sort(([a], [b]) => a.localeCompare(b))) {
+      const record = records.get(personId)?.find((r) => r.workDate === date);
+      const worked = record?.workedMinutes ?? 0;
+      const kind = !record || record.dayType === 'working' ? 'overtime' : 'off_day';
+      const counting = approvals.get(`${personId}|${date}|${kind}`);
+      const request = counting ? requests.find((r) => r.id === counting.id) : undefined;
+      const rest = given.find((r) => r.personId === personId && r.workedOn === date);
+      entries.push({
+        personId,
+        date,
+        normalMinutes: Math.max(0, worked - line.minutes),
+        overtimeMinutes: line.minutes,
+        basis: line.basis,
+        approvedBy: request ? (approvers.get(request.id)?.join(',') ?? null) : null,
+        consentAt: request?.consentAt?.toISOString() ?? null,
+        restDayDueBy:
+          owed.find((o) => o.personId === personId && o.workedOn === date)?.dueBy ?? null,
+        restDayTakenOn: rest?.takenOn ?? null,
+      });
+    }
+  }
+  return entries;
+}
+
+export interface RegisterVerification {
+  byName: string;
+  at: string;
+  /** The register has changed since: it has to be verified again. */
+  stale: boolean;
+}
+
+async function verificationOf(
+  t: ScopedSession,
+  periodId: string,
+  hash: string,
+): Promise<RegisterVerification | null> {
+  const [row] = await t.tx
+    .select()
+    .from(periodCloseRegisterVerifications)
+    .where(
+      and(
+        eq(periodCloseRegisterVerifications.orgId, t.actor.orgId),
+        eq(periodCloseRegisterVerifications.periodId, periodId),
+      ),
+    )
+    .orderBy(desc(periodCloseRegisterVerifications.createdAt))
+    .limit(1);
+  if (!row) return null;
+  const [who] = await t.tx
+    .select({ name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, t.actor.orgId), eq(people.userId, row.verifiedBy)));
+  return { byName: who?.name ?? '', at: row.createdAt.toISOString(), stale: row.hash !== hash };
+}
+
+/**
+ * Whose overtime holds the close: everyone in the register while the company requires it verified
+ * and the latest verification is missing or out of date. Nobody otherwise.
+ */
+export async function registerWaits(
+  t: ScopedSession,
+  period: PeriodRow,
+  today: string,
+  at: Date,
+): Promise<string[]> {
+  const rules = await overtimeRulesOn(t.tx, t.actor.orgId, period.toDate);
+  if (!rules.registerRequired) return [];
+  const entries = await registerEntries(t, period, today, at);
+  if (entries.length === 0) return [];
+  const verification = await verificationOf(t, period.id, hashOf(entries));
+  if (verification && !verification.stale) return [];
+  return [...new Set(entries.map((e) => e.personId))];
+}
+
+export type RegisterLine = Omit<OvertimeRegisterEntry, 'approvedBy'> & {
+  name: string;
+  approvedByNames: string[];
+};
+
+export interface OvertimeRegisterView {
+  lines: RegisterLine[];
+  verification: RegisterVerification | null;
+  /** The reader may verify this register: the right, the scope, and nothing of their own in it. */
+  canVerify: boolean;
+  required: boolean;
+}
+
+/** Why the reader may not verify a register; null when they may. */
+async function whyNotVerify(
+  s: ScopedSession,
+  entries: readonly OvertimeRegisterEntry[],
+): Promise<'scope' | 'own' | 'approved' | null> {
+  if (!can(s, p['period.overtime.verify'])) return 'scope';
+  const inScope = await personCondition(s, p['period.overtime.verify']);
+  const ids = [...new Set(entries.map((e) => e.personId))];
+  if (ids.length === 0) return null;
+  const rows = await s.tx
+    .select({ id: people.id, userId: people.userId })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, ids), inScope));
+  if (rows.length !== ids.length) return 'scope';
+  const me = s.actor.userId;
+  if (!me || rows.some((r) => r.userId === me)) return 'own';
+  if (entries.some((e) => e.approvedBy?.split(',').includes(me))) return 'approved';
+  return null;
+}
+
+/** Entries with the names a reader sees. */
+async function named(
+  t: ScopedSession,
+  entries: readonly OvertimeRegisterEntry[],
+): Promise<RegisterLine[]> {
+  const names = await namesOf(
+    t,
+    entries.map((e) => e.personId),
+  );
+  const userIds = [...new Set(entries.flatMap((e) => e.approvedBy?.split(',') ?? []))];
+  const approverNames = new Map(
+    userIds.length === 0
+      ? []
+      : (
+          await t.tx
+            .select({ userId: people.userId, name: people.fullName })
+            .from(people)
+            .where(and(eq(people.orgId, t.actor.orgId), inArray(people.userId, userIds)))
+        ).map((r) => [r.userId!, r.name]),
+  );
+  return entries
+    .map(({ approvedBy, ...e }) => ({
+      ...e,
+      name: names.get(e.personId) ?? '',
+      approvedByNames: (approvedBy?.split(',') ?? []).map((id) => approverNames.get(id) ?? ''),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.date.localeCompare(b.date));
+}
+
+/** A period's overtime register for the people the reader may see. Needs `period.overtime.read`. */
+export async function overtimeRegister(
+  s: ScopedSession,
+  input: { periodId: string },
+  options: { now?: Date } = {},
+): Promise<OvertimeRegisterView> {
+  require_(s, p['period.overtime.read']);
+  const at = options.now ?? clockNow();
+  const t = trustedSession(s);
+  const period = await periodRow(s, input.periodId);
+  const entries = await registerEntries(t, period, await orgDate(s, at), at);
+  const visible = new Set(
+    (
+      await s.tx
+        .select({ id: people.id })
+        .from(people)
+        .where(await personCondition(s, p['period.overtime.read']))
+    ).map((r) => r.id),
+  );
+  const rules = await overtimeRulesOn(t.tx, s.actor.orgId, period.toDate);
+  return {
+    lines: await named(
+      t,
+      entries.filter((e) => visible.has(e.personId)),
+    ),
+    verification: await verificationOf(t, period.id, hashOf(entries)),
+    canVerify: period.status !== 'closed' && (await whyNotVerify(s, entries)) === null,
+    required: rules.registerRequired,
+  };
+}
+
+/**
+ * The register a closed period's pay is reported with: the one HR last verified, which is frozen with
+ * the close, or where none was verified the one the records give. Needs `period.snapshot.read`.
+ */
+export async function closedOvertimeRegister(
+  s: ScopedSession,
+  input: { periodId: string },
+  options: { now?: Date } = {},
+): Promise<{ lines: RegisterLine[]; verifiedByName: string | null }> {
+  require_(s, p['period.snapshot.read']);
+  const at = options.now ?? clockNow();
+  const t = trustedSession(s);
+  const period = await periodRow(s, input.periodId);
+  const [verified] = await t.tx
+    .select({ entries: periodCloseRegisterVerifications.entries })
+    .from(periodCloseRegisterVerifications)
+    .where(
+      and(
+        eq(periodCloseRegisterVerifications.orgId, s.actor.orgId),
+        eq(periodCloseRegisterVerifications.periodId, period.id),
+      ),
+    )
+    .orderBy(desc(periodCloseRegisterVerifications.createdAt))
+    .limit(1);
+  const entries = verified?.entries ?? (await registerEntries(t, period, await orgDate(s, at), at));
+  const verification = verified ? await verificationOf(t, period.id, hashOf(entries)) : null;
+  return { lines: await named(t, entries), verifiedByName: verification?.byName ?? null };
+}
+
+/**
+ * HR verifies a period's register as it stands: never one that holds their own overtime or extra work
+ * they approved, and not once the period is closed. Needs `period.overtime.verify`.
+ */
+export async function verifyOvertimeRegister(
+  s: ScopedSession,
+  input: { periodId: string },
+  options: { now?: Date } = {},
+): Promise<void> {
+  require_(s, p['period.overtime.verify']);
+  const at = options.now ?? clockNow();
+  const t = trustedSession(s);
+  const period = await periodRow(s, input.periodId);
+  await lockFor(t, `period_close:overtime:${period.id}`);
+  if (period.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
+  const entries = await registerEntries(t, period, await orgDate(s, at), at);
+  if (entries.length === 0) throw new ConflictError('errors.periodClose.registerEmpty');
+  const why = await whyNotVerify(s, entries);
+  if (why === 'scope') throw new AccessDeniedError();
+  if (why === 'own') throw new ConflictError('errors.periodClose.registerOwn');
+  if (why === 'approved') throw new ConflictError('errors.periodClose.registerApprover');
+  const [row] = await t.tx
+    .insert(periodCloseRegisterVerifications)
+    .values({
+      orgId: s.actor.orgId,
+      periodId: period.id,
+      verifiedBy: s.actor.userId!,
+      entries,
+      hash: hashOf(entries),
+      createdAt: at,
+    })
+    .returning({ id: periodCloseRegisterVerifications.id });
+  await s.audit({
+    action: 'period_close.register.verify',
+    entityType: AUDIT.register,
+    entityId: row!.id,
+    after: { periodId: period.id, lines: entries.length },
+  });
+}

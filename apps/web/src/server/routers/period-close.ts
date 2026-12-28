@@ -11,7 +11,9 @@ import {
   listOvertime,
   myTeam,
   overtimeStatus,
+  overtimeRegister,
   overtimeUncounted,
+  verifyOvertimeRegister,
   payableDays,
   periodCloseToday,
   periodEntities,
@@ -196,6 +198,15 @@ const overtime = router({
   status: overtimeRead
     .input(z.object({ periodId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => overtimeStatus(s, input))),
+  /** The overtime register, and HR's verification of it. */
+  register: overtimeRead
+    .input(z.object({ periodId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => overtimeRegister(s, input, { now: serverNow() }))),
+  verifyRegister: permissionProcedure('period.overtime.verify')
+    .input(z.object({ periodId: id }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) => verifyOvertimeRegister(s, input, { now: serverNow() })),
+    ),
   compute: permissionProcedure('period.overtime.compute')
     .input(z.object({ periodId: id }))
     .mutation(({ ctx, input }) =>

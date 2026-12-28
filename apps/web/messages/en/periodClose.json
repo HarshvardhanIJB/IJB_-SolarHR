@@ -34,7 +34,10 @@
     "dayNotClosed": "That day is not in a closed period. Use the loss of pay conversion in leave for open days.",
     "badDays": "Choose a full day or half a day.",
     "alreadyLossOfPay": "That day is already loss of pay.",
-    "alreadyRaised": "Loss of pay for that day was already raised."
+    "alreadyRaised": "Loss of pay for that day was already raised.",
+    "registerEmpty": "There is no overtime in this period to verify.",
+    "registerOwn": "This register holds your own overtime: someone else verifies it.",
+    "registerApprover": "You approved extra work in this register: someone else verifies it."
   },
   "period": {
     "choose": "Attendance period",
@@ -250,6 +253,10 @@
       "approved_uncounted": {
         "title": "Approved extra work that gave nothing",
         "text": "For you to check before closing."
+      },
+      "register_unverified": {
+        "title": "Overtime register not verified",
+        "text": "The company asks HR to verify it before the month closes. Verify it under Overtime."
       }
     },
     "itemKind": {
@@ -271,7 +278,8 @@
       "not_payable": "The grade’s policy gives nothing for it",
       "no_policy": "No policy for the grade",
       "exempt": "Exempt: overtime is not counted",
-      "began_first": "Approved after the work began"
+      "began_first": "Approved after the work began",
+      "register_unverified": "overtime to verify"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",
@@ -462,5 +470,23 @@
   },
   "closedMark": {
     "label": "Closed"
+  },
+  "overtimeRegister": {
+    "title": "Overtime register",
+    "note": "Hours per person and day. HR verifies it; a later change asks for verifying again.",
+    "noteRequired": "The month closes only once HR has verified this register as it stands.",
+    "verified": "Verified",
+    "stale": "Changed since verified",
+    "notVerified": "Not verified",
+    "verifiedBy": "by {name} on {date}",
+    "verify": "Verify the register",
+    "verifiedToast": "Register verified",
+    "hours": "{normal} normal, {overtime} overtime",
+    "daily": "daily basis",
+    "weekly": "weekly basis",
+    "approvedBy": "approved by {names}",
+    "consent": "consented {date}",
+    "restDue": "rest day due by {date}",
+    "restTaken": "rest day given {date}"
   }
 }

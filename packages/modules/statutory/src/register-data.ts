@@ -4,7 +4,7 @@ import { ConflictError, type ScopedSession } from '@solarhr/core';
 import { dailyRecords, dayCodesFor } from '@solarhr/module-attendance';
 import { balancesFor } from '@solarhr/module-leave';
 import { loadRegisterPeople, type RegisterPerson } from '@solarhr/module-payroll-outputs';
-import { payableDays } from '@solarhr/module-period-close';
+import { closedOvertimeRegister, payableDays } from '@solarhr/module-period-close';
 import { runsResource } from '@solarhr/module-payroll-run';
 import { delegated } from './context';
 import { attendanceCounts } from './pure/day-counts';
@@ -99,6 +99,67 @@ const MARK: Record<string, string> = {
 
 const days = (milli: number) => (milli / 1000).toString();
 
+const hours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
+
+/**
+ * The overtime register behind the month's pay: a line per person and day from the closes the runs
+ * were paid from. The pay is the runs' overtime line, shared over the person's days by their hours
+ * (the last day takes what rounding leaves).
+ */
+async function overtimeRows(
+  s: ScopedSession,
+  ordered: readonly RegisterPerson[][],
+  closes: readonly CloseUsed[],
+): Promise<Record<string, Cell>[]> {
+  const registers = [];
+  for (const periodId of new Set(closes.map((c) => c.periodId)))
+    registers.push(
+      await closedOvertimeRegister(delegated(s, ['period.snapshot.read']), { periodId }),
+    );
+  const rows: Record<string, Cell>[] = [];
+  for (const mine of ordered) {
+    const first = mine[0]!;
+    const paid = mine.flatMap((p) =>
+      p.lines.filter((l) => l.code === 'ot.overtime' || l.code.endsWith('.ot.overtime')),
+    );
+    const amount = paid.reduce((a, l) => a + l.amount, 0n);
+    const lines = registers.flatMap((r) =>
+      r.lines
+        .filter((l) => l.personId === first.personId)
+        .map((l) => ({ ...l, verifiedByName: r.verifiedByName })),
+    );
+    const total = lines.reduce((a, l) => a + l.overtimeMinutes, 0);
+    let shared = 0n;
+    lines.forEach((line, i) => {
+      const share =
+        i === lines.length - 1 || total === 0
+          ? amount - shared
+          : (amount * BigInt(line.overtimeMinutes)) / BigInt(total);
+      shared += share;
+      rows.push({
+        employee_code: first.employeeCode ?? '',
+        name: first.name,
+        date: line.date,
+        normal_hours: hours(line.normalMinutes),
+        overtime_hours: hours(line.overtimeMinutes),
+        basis: line.basis ?? '',
+        paid_as: paid[0]?.label ?? '',
+        rate: total === 0 ? 0n : (amount * 60n) / BigInt(total),
+        amount: share,
+        approved_by: line.approvedByNames.join(', '),
+        consent: line.consentAt?.slice(0, 10) ?? '',
+        rest_day: line.restDayTakenOn
+          ? `Given ${line.restDayTakenOn}`
+          : line.restDayDueBy
+            ? `Due by ${line.restDayDueBy}`
+            : '',
+        verified_by: line.verifiedByName ?? 'Not verified',
+      });
+    });
+  }
+  return rows;
+}
+
 export async function registerData(
   s: ScopedSession,
   input: { legalEntityId: string; month: string; kind: RegisterKind },
@@ -155,6 +216,8 @@ export async function registerData(
               description: l.label,
               amount: l.amount,
             });
+  } else if (input.kind === 'overtime') {
+    rows.push(...(await overtimeRows(s, ordered, closes)));
   } else if (input.kind === 'attendance') {
     const ids = ordered.map((m) => m[0]!.personId);
     const records = ids.length

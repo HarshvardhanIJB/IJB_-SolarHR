@@ -5,6 +5,7 @@ import { recomputeDays } from '@solarhr/module-attendance';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
 import { approvedUncounted } from './overtime';
+import { registerWaits } from './overtime-register';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
@@ -34,6 +35,7 @@ export type CheckKey =
   | 'claim_missing'
   | 'approved_uncounted'
   | 'duty_waiting'
+  | 'register_unverified'
   | 'missing_punches'
   | 'joined_or_left';
 
@@ -144,6 +146,17 @@ export function evaluateChecks(
       date: w.date,
       kind: w.status === 'sent_back' ? 'duty_sent_back' : 'duty_pending',
       refId: w.id,
+    })),
+  );
+  // Only where the company asks for it: the register is verified as it stands before the close.
+  add(
+    'register_unverified',
+    true,
+    (await registerWaits(t, state.period, state.today, clockNow())).map((id) => ({
+      personId: id,
+      personName: name(id),
+      date: null,
+      kind: 'register_unverified',
     })),
   );
   const gaveNothing = (missing: boolean) =>

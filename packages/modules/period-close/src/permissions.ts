@@ -18,6 +18,7 @@ export const periodClosePermissions = definePermissions({
   'period.snapshot.use': 'Record that a payroll run used a period’s payable days',
   'period.overtime.read': 'See overtime in scope (own, team or wider)',
   'period.overtime.compute': 'Work out overtime for a period and send it for approval',
+  'period.overtime.verify': 'Verify the overtime register of a period, in scope',
   'period.adjustment.read': 'See loss of pay found after a period closed',
   'period.adjustment.request': 'Raise loss of pay for a day in a closed period',
 });
@@ -33,6 +34,7 @@ export const ROLE_GRANTS: Record<string, (string | [string, 'team' | 'self'])[]>
     'period.period.read',
     'period.verify.line',
     'period.overtime.read',
+    'period.overtime.verify',
     'period.adjustment.read',
   ],
   payroll: [

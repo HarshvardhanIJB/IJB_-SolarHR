@@ -8,6 +8,7 @@ describe('register templates', () => {
       'attendance',
       'deductions',
       'leave',
+      'overtime',
       'wage',
     ]);
     for (const r of DEMO_REGISTERS) {

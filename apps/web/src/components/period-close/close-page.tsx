@@ -239,6 +239,7 @@ const WORDED = new Set([
   'duty_waiting',
   'claim_missing',
   'approved_uncounted',
+  'register_unverified',
 ]);
 
 function CheckCard({ check, locale }: { check: CheckRow; locale: string }) {

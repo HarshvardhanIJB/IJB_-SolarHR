@@ -320,7 +320,8 @@
       "wage": "Register of wages",
       "attendance": "Attendance register (muster roll)",
       "deductions": "Register of deductions and advances",
-      "leave": "Leave register"
+      "leave": "Leave register",
+      "overtime": "Overtime"
     },
     "kindText": {
       "wage": "One row per person: days paid, gross wages, each deduction, net wages.",
