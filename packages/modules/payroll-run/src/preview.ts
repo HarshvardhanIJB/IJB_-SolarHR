@@ -209,7 +209,7 @@ export async function previewPersonPay(
   const tf =
     mode === 'one_off'
       ? { time: null, overtimeMinutes: 0, holidayClaims: 0, inSnapshot: false }
-      : await timeFactsOf(env, run, member.personId);
+      : await timeFactsOf(s, env, member);
   const standing = (
     await openingStandings(s, {
       personIds: [member.personId],

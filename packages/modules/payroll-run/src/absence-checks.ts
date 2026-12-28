@@ -448,7 +448,9 @@ async function monthRecord(
       }),
       new Map([[of.personId, job.to]]),
     );
-    paidDaysMilli = record.people[0]?.milli.paidDays ?? null;
+    // A record that starts after this job ended is a later job's: it says nothing of this one.
+    const mine = record.people.find((p) => !job.to || p.employedFrom <= job.to);
+    paidDaysMilli = mine?.milli.paidDays ?? null;
   }
   return {
     from: period?.from ?? calendar.from,

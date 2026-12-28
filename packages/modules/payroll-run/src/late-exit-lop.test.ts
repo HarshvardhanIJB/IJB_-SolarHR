@@ -127,7 +127,8 @@ async function november(milli: RecordedDays): Promise<EmployeeResult> {
       },
     },
   } as unknown as RunEnv;
-  const { time } = await timeFactsOf(env, { periodTo: NOVEMBER.to }, 'p1');
+  // The counts are ended already where the test asks for it: nothing is read from a database.
+  const { time } = await timeFactsOf(undefined as never, env, { personId: 'p1', exitDate: null });
   const { input } = assembleInput({
     mode: 'full',
     period: { ...NOVEMBER, payDate: NOVEMBER.to },
@@ -187,11 +188,11 @@ describe('an exit recorded after the attendance closed', () => {
     expect(basic(await november(ended(absent, record)))).toBe(10_000_00n);
   });
 
-  it('keeps the loss of pay of a day before the last one: nine days, ₹9,000', async () => {
-    const absent = [day(4), ...span(11, 30)];
+  it('keeps loss of pay before the last day: absent the 3rd to the 5th, seven days, ₹7,000', async () => {
+    const absent = [...span(3, 5), ...span(11, 30)];
     const result = await november(ended(absent, close(absent, null)));
-    expect(payable(result)).toBe('9');
-    expect(basic(result)).toBe(9_000_00n);
+    expect(payable(result)).toBe('7');
+    expect(basic(result)).toBe(7_000_00n);
   });
 
   it('takes out only what the record holds: a day given back after the close costs nothing', () => {

@@ -314,7 +314,8 @@ export interface RunEnv {
 /**
  * The close record of people whose last working day fell inside its period but was recorded after
  * the close: the days after it, and the loss of pay the record holds for them, taken out (see
- * `endedOnLastDay`). `lastDays` is the end the pay is prorated to, however the exit was raised.
+ * `endedOnLastDay`). `lastDays` is the end the pay is prorated to, however the exit was raised: that
+ * of the job asked about, since a person may have been rehired or hold a second one.
  */
 export async function closedToLastDay(
   s: ScopedSession,
@@ -454,12 +455,7 @@ export async function loadEnv(
   }
   let payable: PayableDaysResult | null = null;
   if (options.withSnapshot && period && period.status === 'closed') {
-    const members = await loadMembers(s, run);
-    payable = await closedToLastDay(
-      s,
-      await payableDays(d, { periodId: period.id }),
-      new Map(members.map((m) => [m.personId, m.exitDate])),
-    );
+    payable = await payableDays(d, { periodId: period.id });
   }
   const cache = new Map<string, string | null>();
   return {
@@ -514,9 +510,10 @@ export async function attendancePeriodOf(
 
 /** What period close handed over for a person, mapped to the pay periods it belongs to. */
 export async function timeFactsOf(
+  s: ScopedSession,
   env: RunEnv,
-  run: Pick<RunRow, 'periodTo'>,
-  personId: string,
+  /** The job being paid: the record ends on its last day, not on that of another of theirs. */
+  member: Pick<Member, 'personId' | 'exitDate'>,
 ): Promise<{
   time: TimeFacts | null;
   overtimeMinutes: number;
@@ -524,7 +521,17 @@ export async function timeFactsOf(
   inSnapshot: boolean;
 }> {
   const payable = env.attendance.payable;
-  const row = payable?.people.find((p) => p.personId === personId);
+  const closed = payable?.people.find((p) => p.personId === member.personId);
+  const row =
+    payable && closed
+      ? (
+          await closedToLastDay(
+            s,
+            { ...payable, people: [closed] },
+            new Map([[member.personId, member.exitDate]]),
+          )
+        ).people[0]
+      : undefined;
   if (!row) return { time: null, overtimeMinutes: 0, holidayClaims: 0, inSnapshot: false };
   const late = new Map<string, number>();
   for (const l of row.lateLop) {
@@ -536,7 +543,6 @@ export async function timeFactsOf(
     const at = await env.attendance.payPeriodFromOf(r.periodFrom);
     if (at) rev.set(at, (rev.get(at) ?? 0) + r.milliDays);
   }
-  void run;
   return {
     time: {
       lopMilli: row.milli.lop,

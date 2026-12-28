@@ -485,9 +485,7 @@ export async function buildRows(
           .salary
       : comp.salary;
     const tf =
-      run.kind === 'off_cycle' || mode === 'one_off'
-        ? null
-        : await timeFactsOf(env, run, row.personId);
+      run.kind === 'off_cycle' || mode === 'one_off' ? null : await timeFactsOf(s, env, member);
     const before = standing ? await openingMonthsOf(s, standing) : [];
     const tax = await taxFactsOf(s, env, member, run, {
       ifWithheld: 'default',
