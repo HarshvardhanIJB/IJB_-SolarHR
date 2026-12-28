@@ -17,5 +17,15 @@ export const OWNER_TYPE = 'reports.export';
 export const FILE_ACCESS = 'report_files.export.access';
 
 export const AUDIT_EXPORT = 'reports.export';
-export const QUEUES = { exports: 'reports.exports' } as const;
+export const AUDIT_SAVED = 'reports.saved';
+export const AUDIT_SCHEDULE = 'reports.schedule';
+export const AUDIT_DELIVERY = 'reports.delivery';
+export const AUDIT_BOARD = 'reports.dashboard';
+/** A scheduled report's file: its own type (CSV too) and owner type, swept on its own. */
+export const DELIVERY_DOCUMENT_TYPE = 'report_delivery';
+export const DELIVERY_OWNER_TYPE = 'reports.delivery';
+/** Days a delivered file can be downloaded. */
+export const DELIVERY_KEEP_DAYS = 30;
+export const CSV_TYPE = 'text/csv';
+export const QUEUES = { exports: 'reports.exports', schedules: 'reports.schedules' } as const;
 export const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

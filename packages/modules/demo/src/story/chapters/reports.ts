@@ -1,6 +1,17 @@
-import { and, eq } from '@solarhr/db/orm';
-import { documents, documentTypes } from '@solarhr/db';
+import { and, eq, inArray } from '@solarhr/db/orm';
+import { documents, documentTypes, roles, savedReports } from '@solarhr/db';
 import { simplePdf } from '@solarhr/module-joining';
+import '@solarhr/module-leave/datasets';
+import '@solarhr/module-people/datasets';
+import {
+  createBoard,
+  createSaved,
+  createSchedule,
+  runScheduleSweep,
+  shareBoard,
+  shareSaved,
+  type SaveInput,
+} from '@solarhr/module-reports';
 import { completePersonUpload, PERSON_OWNER, requestPersonUpload } from '@solarhr/module-people';
 import { addDays } from '../clock';
 import type { StoryContext, Tally } from '../context';
@@ -11,6 +22,10 @@ import { HR, part, personByName, SEEDED_NAMES, type Chapter, type PersonRef } fr
  * Reports (WP-60): everything they list comes from the other chapters but one list, documents that
  * are about to expire, which nothing else files. Two invented people get a licence that runs out in
  * the coming weeks. A person who has one already is left alone.
+ *
+ * The report builder (WP-61a): HR's two saved reports, shared with their colleagues and the
+ * director, a dashboard of them, and one weekly delivery that has already arrived once. Made
+ * through the module's own services, so it is only what HR could make by hand.
  */
 
 const TYPE = 'professional_licence';
@@ -76,12 +91,92 @@ async function file(
   tally.add('licences filed');
 }
 
+const HEADCOUNT: SaveInput = {
+  name: 'Headcount by department',
+  datasetId: 'people',
+  query: {
+    columns: [],
+    filters: [{ field: 'status', op: 'not_in', values: ['Exited', 'Joining'] }],
+    groups: [{ field: 'department' }],
+    sums: [],
+    sort: [{ field: '_count', dir: 'desc' }],
+  },
+};
+
+const LEAVE: SaveInput = {
+  name: 'Leave asked for by type, this financial year',
+  datasetId: 'leave_requests',
+  query: {
+    columns: [],
+    filters: [{ field: 'from', op: 'within', values: ['this_financial_year'] }],
+    groups: [{ field: 'type' }],
+    sums: ['days'],
+    sort: [],
+  },
+};
+
+const SHARED_WITH = ['hr_executive', 'director'];
+const WEEK = 8 * 86_400_000;
+
+async function builtReports(ctx: StoryContext, tally: Tally): Promise<void> {
+  const [made] = await ctx.db
+    .select({ id: savedReports.id })
+    .from(savedReports)
+    .where(and(eq(savedReports.orgId, ctx.orgId), eq(savedReports.name, HEADCOUNT.name)))
+    .limit(1);
+  if (made) return;
+  const found = await ctx.db
+    .select({ id: roles.id })
+    .from(roles)
+    .where(and(eq(roles.orgId, ctx.orgId), inArray(roles.key, SHARED_WITH)));
+  const roleIds = found.map((r) => r.id);
+  const save = async (input: SaveInput) => {
+    const { id } = await ctx.as(HR, (s) => createSaved(s, input));
+    await ctx.as(HR, (s) => shareSaved(s, { id, roleIds, userIds: [] }));
+    tally.add('reports saved');
+    return id;
+  };
+  const headcount = await save(HEADCOUNT);
+  const leave = await save(LEAVE);
+
+  const board = await ctx.as(HR, (s) =>
+    createBoard(s, {
+      name: 'People and leave',
+      tiles: [
+        { key: 'in-service', reportId: headcount, kind: 'number', title: 'People in service' },
+        { key: 'by-department', reportId: headcount, kind: 'bar', title: 'By department' },
+        { key: 'leave', reportId: leave, kind: 'table', title: 'Leave this financial year' },
+      ],
+    }),
+  );
+  await ctx.as(HR, (s) => shareBoard(s, { id: board.id, roleIds, userIds: [] }));
+  tally.add('dashboards made');
+
+  // Set up a week ago, so that its first delivery is due now.
+  const schedule = await ctx.as(HR, (s) =>
+    createSchedule(
+      s,
+      { reportId: headcount, frequency: 'weekly', at: '09:00', weekDay: 1, format: 'xlsx' },
+      { now: new Date(ctx.clock.now.getTime() - WEEK) },
+    ),
+  );
+  tally.add('reports scheduled');
+  const sent = await runScheduleSweep(ctx.db, {
+    now: ctx.clock.now,
+    deps: { store: realTimeStore() },
+    scheduleIds: [schedule.id],
+  });
+  if (sent.delivered > 0) tally.add('reports delivered', sent.delivered);
+  else tally.note('the first delivery waits for the worker');
+}
+
 export const reportsChapter: Chapter = {
   key: 'reports',
   statementBudget: 80,
   dependsOn: ['people'],
-  order: ['licences filed'],
+  order: ['licences filed', 'reports saved', 'reports scheduled', 'reports delivered'],
   async run(ctx, tally) {
+    await part(tally, 'built reports', () => builtReports(ctx, tally));
     await part(tally, 'expiring licences', async () => {
       // The seed's own people, from the end of its list: none of them is a demo sign-in's maker.
       const names = [...SEEDED_NAMES].reverse();

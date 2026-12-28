@@ -7,9 +7,18 @@ export const reportPermissions = definePermissions({
   'reports.dashboard.director': "Open the director's dashboard",
   'reports.dashboard.manager': "Open the manager's dashboard (their team)",
   'reports.dashboard.payroll': 'Open the payroll dashboard',
+  'reports.saved.manage': 'Build and save own reports and dashboards from the records one may read',
+  'reports.saved.share': 'Share own saved reports and dashboards with roles or people',
+  'reports.schedule.manage': 'Have a saved report delivered to oneself on a timetable',
 });
 
-const open = ['reports.report.read', 'reports.report.export'];
+const open = [
+  'reports.report.read',
+  'reports.report.export',
+  'reports.saved.manage',
+  'reports.saved.share',
+  'reports.schedule.manage',
+];
 
 export const ROLE_GRANTS: Record<string, string[]> = {
   admin: [

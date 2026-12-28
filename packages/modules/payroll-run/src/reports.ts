@@ -27,7 +27,7 @@ const word = (value: string) => {
 const RUN_LIMIT = 200;
 
 /** The runs the viewer may see, one pay group at a time, so the cap is per group and not overall. */
-async function allRuns(s: ScopedSession): Promise<{ runs: RunView[]; capped: boolean }> {
+export async function allRuns(s: ScopedSession): Promise<{ runs: RunView[]; capped: boolean }> {
   const groups = await s.tx
     .selectDistinct({ id: payrollRuns.payGroupId })
     .from(payrollRuns)

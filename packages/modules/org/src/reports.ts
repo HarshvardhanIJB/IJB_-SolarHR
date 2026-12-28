@@ -14,7 +14,7 @@ import { loadNodes } from './structure';
 const UNITS = ['department', 'entity', 'location', 'grade'] as const;
 type Unit = (typeof UNITS)[number];
 
-async function unitNames(s: ScopedSession): Promise<Map<string, string>> {
+export async function unitNames(s: ScopedSession): Promise<Map<string, string>> {
   const orgId = s.actor.orgId;
   const { rows } = await s.tx.execute<{ id: string; label: string }>(sql`
     select id, name as label from departments where org_id = ${orgId}::uuid

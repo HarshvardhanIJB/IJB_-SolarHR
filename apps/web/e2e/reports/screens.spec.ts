@@ -158,3 +158,75 @@ test.describe('HR', () => {
     expect(made.bytes.subarray(0, 4).toString()).toBe('%PDF');
   });
 });
+
+/*
+ * The report builder (WP-61a): HR builds a report, shares and schedules it; the manager opens the
+ * same report and gets the team only; a dashboard tile shows its count. Each width has its own names.
+ */
+const builtName = () => `Team by department ${test.info().project.name}`;
+
+test.describe('HR builds a report', () => {
+  test.use({ storageState: HR_STATE });
+
+  test('saves, shares, downloads and schedules it, and puts it on a dashboard', async ({
+    page,
+  }) => {
+    await page.goto('/staff/reports');
+    await page.getByTestId('new-report').click();
+    await expect(page.getByTestId('builder-count')).toBeVisible();
+    await page.getByRole('combobox', { name: 'Group by' }).click();
+    await page.getByRole('option', { name: 'Department', exact: true }).click();
+    await page.getByTestId('builder-preview').click();
+    await expect(page.getByTestId('builder-table')).toBeVisible();
+    await sound(page, 'report builder');
+    await page.getByRole('combobox', { name: 'Group by' }).click();
+    await page.getByRole('option', { name: 'Department', exact: true }).click();
+    await page.getByTestId('builder-name').fill(builtName());
+    await page.getByTestId('builder-save').click();
+    await expect(page.getByRole('heading', { name: builtName() }).first()).toBeVisible();
+    await expect(page.getByTestId('builder-count')).toBeVisible();
+
+    await page.getByTestId('saved-share').click();
+    await page.getByRole('checkbox', { name: 'Hiring manager' }).check();
+    await page.getByTestId('share-save').click();
+    await expect(page.getByText('Sharing saved')).toBeVisible();
+
+    const file = await download(page, () => page.getByTestId('builder-export-csv').click());
+    expect(file.name).toMatch(/\.csv$/);
+    expect(file.bytes.toString('utf8')).toContain('Department,Count');
+
+    await page.getByTestId('schedule-add').click();
+    await expect(page.getByTestId('schedule-list')).toContainText('Every Monday at 09:00');
+    await sound(page, 'saved report');
+
+    await page.goto('/staff/reports/boards');
+    await page.getByTestId('board-name').fill(`Board ${test.info().project.name}`);
+    await page.getByTestId('board-create').click();
+    await page.getByTestId('add-tile').click();
+    await page.getByRole('combobox', { name: 'Saved report' }).click();
+    await page.getByRole('option', { name: builtName() }).click();
+    await page.getByTestId('tile-save').click();
+    await expect(page.getByTestId('tile-number')).toHaveText(/^\d[\d,]*$/);
+    await sound(page, 'dashboard of my own');
+  });
+});
+
+test.describe('a manager opens the shared report', () => {
+  test.use({ storageState: LEAD_STATE });
+
+  test('gets the team’s rows only, in the screen and in the file', async ({ page }) => {
+    await page.goto('/staff/reports');
+    await page.getByTestId('saved-list').getByRole('link', { name: builtName() }).click();
+    await expect(page.getByText('Shown with your own access')).toBeVisible();
+    await expect(page.getByTestId('builder-table')).toBeVisible();
+    await expect(page.getByTestId('saved-share')).toHaveCount(0);
+    const file = await download(page, () => page.getByTestId('builder-export-csv').click());
+    const counted = file.bytes
+      .toString('utf8')
+      .trim()
+      .split('\r\n')
+      .slice(1)
+      .reduce((sum, line) => sum + Number(line.split(',').at(-1)), 0);
+    expect(counted).toBe(TEAM.length);
+  });
+});

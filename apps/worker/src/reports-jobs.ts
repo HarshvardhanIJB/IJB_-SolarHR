@@ -1,11 +1,13 @@
 import type { PgBoss } from 'pg-boss';
 import type { Database } from '@solarhr/db';
 import type { PdfRenderer } from '@solarhr/core/templates';
-import { QUEUES, runExportSweep } from '@solarhr/module-reports';
+import { QUEUES, runExportSweep, runScheduleSweep } from '@solarhr/module-reports';
 import './report-catalogue';
 
 /** Makes the large Excel and the PDF report files that were asked for, and removes expired ones (WP-60). */
 export const REPORT_EXPORTS_QUEUE = QUEUES.exports;
+/** Delivers scheduled reports that are due, each as its owner (WP-61a). */
+export const REPORT_SCHEDULES_QUEUE = QUEUES.schedules;
 
 /**
  * Registers the queue. A request is claimed by a conditional update, so a repeat or a second worker
@@ -18,7 +20,7 @@ export async function registerReportsJobs(
     db: Database;
     now: () => Date;
     renderer?: PdfRenderer | undefined;
-    schedules: { reportExports?: string } | null;
+    schedules: { reportExports?: string; reportSchedules?: string } | null;
   },
 ): Promise<void> {
   await boss.createQueue(REPORT_EXPORTS_QUEUE, { policy: 'stately', retryLimit: 0 });
@@ -34,7 +36,19 @@ export async function registerReportsJobs(
     }
     return result;
   });
+  // A schedule is claimed by a conditional update too, so the same holds.
+  await boss.createQueue(REPORT_SCHEDULES_QUEUE, { policy: 'stately', retryLimit: 0 });
+  await boss.work(REPORT_SCHEDULES_QUEUE, async () => {
+    const result = await runScheduleSweep(deps.db, { now: deps.now() });
+    if (result.delivered || result.failed || result.expired) {
+      console.info(
+        `[worker] scheduled reports delivered=${result.delivered} failed=${result.failed} expired=${result.expired}`,
+      );
+    }
+    return result;
+  });
   if (deps.schedules) {
     await boss.schedule(REPORT_EXPORTS_QUEUE, deps.schedules.reportExports ?? '* * * * *');
+    await boss.schedule(REPORT_SCHEDULES_QUEUE, deps.schedules.reportSchedules ?? '* * * * *');
   }
 }

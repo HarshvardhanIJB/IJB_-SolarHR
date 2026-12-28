@@ -802,6 +802,9 @@ importers:
       '@solarhr/module-people':
         specifier: workspace:*
         version: link:../people
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       '@solarhr/module-rules':
         specifier: workspace:*
         version: link:../rules-admin
@@ -1723,6 +1726,9 @@ importers:
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../org
+      '@solarhr/module-reports':
+        specifier: workspace:*
+        version: link:../reports
       jszip:
         specifier: 3.10.2
         version: 3.10.2

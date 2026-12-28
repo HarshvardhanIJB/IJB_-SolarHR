@@ -10,7 +10,8 @@
     "./reference": "./src/reference.ts",
     "./seed": "./src/seed.ts",
     "./reader/claude": "./src/reader/claude.server.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./datasets": "./src/datasets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -25,6 +26,7 @@
     "@solarhr/module-org": "workspace:*",
     "@solarhr/module-payroll-run": "workspace:*",
     "@solarhr/module-people": "workspace:*",
+    "@solarhr/module-reports": "workspace:*",
     "@solarhr/module-rules": "workspace:*",
     "@solarhr/rules": "workspace:*",
     "exceljs": "4.4.0",

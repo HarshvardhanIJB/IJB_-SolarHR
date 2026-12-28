@@ -259,7 +259,7 @@ export interface PersonSheet {
   releasedNet: string | null;
 }
 
-const monthWords = (iso: string) => {
+export const monthWords = (iso: string) => {
   const names = [
     'January',
     'February',

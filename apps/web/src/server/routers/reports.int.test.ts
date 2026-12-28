@@ -1182,6 +1182,42 @@ describe.skipIf(!gate.available)('reports and dashboards (database)', () => {
       download: (c) => c.reports.download({ id: ID }),
       dashboards: (c) => c.reports.dashboards(),
       dashboard: (c) => c.reports.dashboard({ key: 'hr' }),
+      // The report builder (WP-61a).
+      'builder.datasets': (c) => c.reports.builder.datasets(),
+      'builder.preview': (c) => c.reports.builder.preview({ datasetId: 'people', query: {} }),
+      'builder.export': (c) =>
+        c.reports.builder.export({ source: { reportId: ID }, format: 'csv' }),
+      'saved.list': (c) => c.reports.saved.list(),
+      'saved.get': (c) => c.reports.saved.get({ id: ID }),
+      'saved.run': (c) => c.reports.saved.run({ id: ID }),
+      'saved.create': (c) => c.reports.saved.create({ name: 'A', datasetId: 'people', query: {} }),
+      'saved.update': (c) => c.reports.saved.update({ id: ID, name: 'A', query: {} }),
+      'saved.remove': (c) => c.reports.saved.remove({ id: ID }),
+      'saved.duplicate': (c) => c.reports.saved.duplicate({ id: ID, name: 'B' }),
+      'saved.choices': (c) => c.reports.saved.choices(),
+      'saved.share': (c) => c.reports.saved.share({ id: ID, roleIds: [], userIds: [] }),
+      'schedules.list': (c) => c.reports.schedules.list({}),
+      'schedules.create': (c) =>
+        c.reports.schedules.create({
+          reportId: ID,
+          rule: { frequency: 'daily', at: '09:00', format: 'csv' },
+        }),
+      'schedules.update': (c) =>
+        c.reports.schedules.update({
+          id: ID,
+          rule: { frequency: 'daily', at: '09:00', format: 'csv' },
+        }),
+      'schedules.setStatus': (c) => c.reports.schedules.setStatus({ id: ID, status: 'paused' }),
+      'schedules.remove': (c) => c.reports.schedules.remove({ id: ID }),
+      'schedules.deliveries': (c) => c.reports.schedules.deliveries({}),
+      'schedules.download': (c) => c.reports.schedules.download({ id: ID }),
+      'boards.list': (c) => c.reports.boards.list(),
+      'boards.get': (c) => c.reports.boards.get({ id: ID }),
+      'boards.tile': (c) => c.reports.boards.tile({ boardId: ID, key: 'a' }),
+      'boards.create': (c) => c.reports.boards.create({ name: 'A', tiles: [] }),
+      'boards.update': (c) => c.reports.boards.update({ id: ID, name: 'A', tiles: [] }),
+      'boards.remove': (c) => c.reports.boards.remove({ id: ID }),
+      'boards.share': (c) => c.reports.boards.share({ id: ID, roleIds: [], userIds: [] }),
     };
     const code = async (promise: Promise<unknown>) => {
       try {

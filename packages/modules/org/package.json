@@ -7,7 +7,8 @@
     ".": "./src/index.ts",
     "./testing": "./src/testing.ts",
     "./chart": "./src/chart/index.ts",
-    "./reports": "./src/reports.ts"
+    "./reports": "./src/reports.ts",
+    "./datasets": "./src/datasets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

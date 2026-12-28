@@ -1,0 +1,405 @@
+'use client';
+
+import {
+  COUNT_KEY,
+  HIDDEN_WORDS,
+  showCell,
+  sumKey,
+  type FieldType,
+} from '@solarhr/module-reports/client';
+import {
+  Button,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  Dialog,
+  DialogContent,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  Page,
+  PageHeader,
+  Select,
+  Skeleton,
+  toast,
+} from '@solarhr/ui';
+import { BarChart, DonutChart, LineChart } from '@solarhr/ui/charts';
+import { ArrowLeft, ArrowRight, Plus, Share2, Trash2, X } from 'lucide-react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import { trpc } from '../../../trpc/client';
+import { LoadError } from '../../load-error';
+import { useErrorText } from '../hooks';
+import { ShareDialog, type SharesValue } from './share-dialog';
+import type { BoardView, KeptTile, TileData } from './types';
+
+/** One dashboard. Each tile is its own report, run as the person looking. */
+export function BoardPage({ id }: { id: string }) {
+  const t = useTranslations('reports.builder');
+  const errorText = useErrorText();
+  const board = trpc.reports.boards.get.useQuery({ id }, { retry: false });
+  if (board.data) return <Board board={board.data} />;
+  return (
+    <Page>
+      <PageHeader
+        title={t('boards')}
+        back={{ href: '/staff/reports/boards', label: t('boards') }}
+      />
+      {board.isLoading && <Skeleton className="h-64" rounded="card" />}
+      {board.isError && <LoadError query={board} title={errorText(board.error)} />}
+    </Page>
+  );
+}
+
+function Board({ board }: { board: BoardView }) {
+  const t = useTranslations('reports.builder');
+  const errorText = useErrorText();
+  const router = useRouter();
+  const utils = trpc.useUtils();
+  const [adding, setAdding] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [alsoReports, setAlsoReports] = useState(true);
+  const failed = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+  const tiles = board.mine ? (board.tiles as KeptTile[]) : [];
+
+  const update = trpc.reports.boards.update.useMutation({
+    onSuccess: () => {
+      setAdding(false);
+      void utils.reports.boards.get.invalidate({ id: board.id });
+      void utils.reports.boards.tile.invalidate();
+    },
+    onError: failed,
+  });
+  const save = (next: KeptTile[]) => update.mutate({ id: board.id, name: board.name, tiles: next });
+  const move = (index: number, by: -1 | 1) => {
+    const next = [...tiles];
+    const [tile] = next.splice(index, 1);
+    next.splice(index + by, 0, tile!);
+    save(next);
+  };
+  const remove = trpc.reports.boards.remove.useMutation({
+    onSuccess: () => {
+      void utils.reports.boards.list.invalidate();
+      router.push('/staff/reports/boards');
+    },
+    onError: failed,
+  });
+  const share = trpc.reports.boards.share.useMutation({ onError: failed });
+  const shareReport = trpc.reports.saved.share.useMutation({ onError: failed });
+
+  /** Sharing a dashboard shares no report; this adds the same people to your own ones if ticked. */
+  const shareAll = async (value: SharesValue) => {
+    try {
+      await share.mutateAsync({ id: board.id, ...value });
+      if (alsoReports) {
+        for (const reportId of new Set(tiles.map((tile) => tile.reportId))) {
+          const report = await utils.reports.saved.get.fetch({ id: reportId }).catch(() => null);
+          if (!report?.shares) continue;
+          await shareReport.mutateAsync({
+            id: reportId,
+            roleIds: [...new Set([...report.shares.roleIds, ...value.roleIds])],
+            userIds: [...new Set([...report.shares.userIds, ...value.userIds])],
+          });
+        }
+      }
+      setSharing(false);
+      void utils.reports.boards.get.invalidate({ id: board.id });
+      toast({ title: t('sharedDone'), tone: 'positive' });
+    } catch {
+      // Said by the mutation that failed.
+    }
+  };
+
+  return (
+    <Page>
+      <PageHeader
+        title={board.name}
+        subtitle={board.mine ? t('boardHint') : t('boardBy', { owner: board.ownerName })}
+        back={{ href: '/staff/reports/boards', label: t('boards') }}
+        actions={
+          board.mine ? (
+            <>
+              <Button leading={<Share2 />} onClick={() => setSharing(true)}>
+                {t('share')}
+              </Button>
+              <Button leading={<Trash2 />} onClick={() => setRemoving(true)}>
+                {t('delete')}
+              </Button>
+              <Button
+                variant="primary"
+                leading={<Plus />}
+                disabled={board.tiles.length >= 12}
+                onClick={() => setAdding(true)}
+                data-testid="add-tile"
+              >
+                {t('addTile')}
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
+      {board.tiles.length === 0 ? (
+        <EmptyState
+          illustration="chart"
+          title={t('noTiles')}
+          description={board.mine ? t('noTilesHint') : t('noTilesOther')}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {board.tiles.map((tile, index) => (
+            <Card key={tile.key} padding="md" data-testid={`board-tile-${tile.key}`}>
+              <TileView boardId={board.id} tileKey={tile.key} />
+              {board.mine && (
+                <div className="mt-3 flex justify-end gap-1">
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    label={t('moveEarlier', { title: tile.title ?? '' })}
+                    icon={<ArrowLeft />}
+                    disabled={index === 0 || update.isPending}
+                    onClick={() => move(index, -1)}
+                  />
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    label={t('moveLater', { title: tile.title ?? '' })}
+                    icon={<ArrowRight />}
+                    disabled={index === board.tiles.length - 1 || update.isPending}
+                    onClick={() => move(index, 1)}
+                  />
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    label={t('removeTile', { title: tile.title ?? '' })}
+                    icon={<X />}
+                    disabled={update.isPending}
+                    onClick={() => save(tiles.filter((x) => x.key !== tile.key))}
+                  />
+                </div>
+              )}
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <Dialog open={adding} onOpenChange={setAdding}>
+        {adding && <AddTile saving={update.isPending} onAdd={(tile) => save([...tiles, tile])} />}
+      </Dialog>
+      {board.shares && (
+        <ShareDialog
+          open={sharing}
+          onOpenChange={setSharing}
+          title={t('shareBoardTitle')}
+          hint={t('shareBoardHint')}
+          value={board.shares}
+          saving={share.isPending || shareReport.isPending}
+          extra={
+            <Checkbox
+              label={t('alsoReports')}
+              description={t('alsoReportsHint')}
+              checked={alsoReports}
+              onCheckedChange={(on) => setAlsoReports(on === true)}
+            />
+          }
+          onSave={(value) => void shareAll(value)}
+        />
+      )}
+      <ConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={t('deleteBoardTitle')}
+        description={t('deleteBoardHint')}
+        confirmLabel={t('delete')}
+        destructive
+        onConfirm={() => remove.mutate({ id: board.id })}
+      />
+    </Page>
+  );
+}
+
+/** Rupees for a chart only: the figures beside it are exact. */
+const plotted = (type: FieldType, value: string) =>
+  type === 'money' ? Number(BigInt(value) / 100n) : Number(value);
+
+function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
+  const t = useTranslations('reports.builder');
+  const errorText = useErrorText();
+  const tile = trpc.reports.boards.tile.useQuery(
+    { boardId, key: tileKey },
+    { retry: false, refetchOnWindowFocus: false, staleTime: 60_000 },
+  );
+  if (tile.isLoading) return <Skeleton className="h-40" />;
+  if (tile.isError) return <LoadError query={tile} title={errorText(tile.error)} />;
+  const data: TileData = tile.data!;
+  if (data.status !== 'ok') {
+    return <p className="py-8 text-center text-callout text-text-2">{t(`tile.${data.status}`)}</p>;
+  }
+  const format = (n: number) =>
+    (data.kind !== 'table' && data.type === 'money' ? '₹' : '') + n.toLocaleString('en-IN');
+  return (
+    <div className="flex flex-col gap-2">
+      <h2 className="text-headline">{data.title}</h2>
+      {data.kind === 'number' && (
+        <p className="num text-title-1" data-testid="tile-number">
+          {showCell(data.type, data.value)}
+        </p>
+      )}
+      {data.kind === 'table' && (
+        <table className="w-full text-callout">
+          <thead>
+            <tr>
+              {data.columns.map((c) => (
+                <th key={c.key} className="py-1 pr-2 text-left font-medium text-text-2">
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.rows.map((row, i) => (
+              <tr key={i} className="border-t border-border">
+                {data.columns.map((c) => (
+                  <td key={c.key} className="break-words py-1 pr-2">
+                    {showCell(c.type, row[c.key])}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(data.kind === 'bar' || data.kind === 'line') &&
+        (() => {
+          const Chart = data.kind === 'bar' ? BarChart : LineChart;
+          return (
+            <Chart
+              title={data.title}
+              data={data.points.map((p) => ({
+                label: p.label,
+                value: plotted(data.type, p.value),
+              }))}
+              x="label"
+              series={[{ key: 'value', label: data.measure }]}
+              format={format}
+              height={200}
+            />
+          );
+        })()}
+      {data.kind === 'donut' && (
+        <DonutChart
+          title={data.title}
+          data={data.points
+            .filter((p) => p.value !== HIDDEN_WORDS)
+            .map((p, i) => ({
+              key: String(i),
+              label: p.label,
+              value: plotted(data.type, p.value),
+            }))}
+          format={format}
+        />
+      )}
+      {data.truncated && <p className="text-callout text-warning">{t('cutSource')}</p>}
+      <Link
+        href={`/staff/reports/saved/${data.reportId}`}
+        className="text-callout text-accent hover:underline"
+      >
+        {t('openReport', { name: data.reportName })}
+      </Link>
+    </div>
+  );
+}
+
+const KINDS = ['number', 'table', 'bar', 'line', 'donut'] as const;
+
+function AddTile({ saving, onAdd }: { saving: boolean; onAdd: (tile: KeptTile) => void }) {
+  const t = useTranslations('reports.builder');
+  const errorText = useErrorText();
+  const list = trpc.reports.saved.list.useQuery(undefined, { retry: false });
+  const [reportId, setReportId] = useState('');
+  const report = trpc.reports.saved.get.useQuery(
+    { id: reportId },
+    { retry: false, enabled: reportId !== '' },
+  );
+  const datasets = trpc.reports.builder.datasets.useQuery(undefined, { retry: false });
+  const [kind, setKind] = useState<KeptTile['kind']>('number');
+  const [title, setTitle] = useState('');
+  const [measure, setMeasure] = useState<string>(COUNT_KEY);
+  const grouped = (report.data?.query.groups.length ?? 0) > 0;
+  const fields = datasets.data?.find((d) => d.id === report.data?.datasetId)?.fields ?? [];
+  const measures = [
+    { value: COUNT_KEY, label: t('count') },
+    ...(report.data?.query.sums ?? []).map((key) => ({
+      value: sumKey(key),
+      label: t('totalOf', { column: fields.find((f) => f.key === key)?.label ?? key }),
+    })),
+  ];
+  const chart = kind === 'bar' || kind === 'line' || kind === 'donut';
+  const usable = !chart || grouped;
+  return (
+    <DialogContent
+      title={t('addTile')}
+      footer={
+        <Button
+          variant="primary"
+          loading={saving}
+          disabled={!report.data || title.trim() === '' || !usable}
+          onClick={() =>
+            onAdd({
+              key: crypto.randomUUID().slice(0, 13),
+              reportId,
+              kind,
+              title: title.trim(),
+              ...(grouped && kind !== 'table' ? { measure } : {}),
+            })
+          }
+          data-testid="tile-save"
+        >
+          {t('addTile')}
+        </Button>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {list.isError && <LoadError query={list} title={errorText(list.error)} />}
+        {list.data?.length === 0 && <p className="text-body">{t('noSavedHint')}</p>}
+        <Field label={t('report')}>
+          <Select
+            aria-label={t('report')}
+            placeholder={t('chooseReport')}
+            value={reportId}
+            onValueChange={(v) => {
+              setReportId(v);
+              setMeasure(COUNT_KEY);
+              setTitle(list.data?.find((r) => r.id === v)?.name ?? '');
+            }}
+            options={(list.data ?? []).map((r) => ({ value: r.id, label: r.name }))}
+          />
+        </Field>
+        <Field label={t('shows')} {...(usable ? {} : { error: t('chartNeedsGroup') })}>
+          <Select
+            aria-label={t('shows')}
+            value={kind}
+            onValueChange={(v) => setKind(v as KeptTile['kind'])}
+            options={KINDS.map((k) => ({ value: k, label: t(`kind.${k}`) }))}
+          />
+        </Field>
+        {grouped && kind !== 'table' && (
+          <Field label={t('measure')}>
+            <Select
+              aria-label={t('measure')}
+              value={measure}
+              onValueChange={setMeasure}
+              options={measures}
+            />
+          </Field>
+        )}
+        <Field label={t('tileTitle')}>
+          <Input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
+        </Field>
+      </div>
+    </DialogContent>
+  );
+}

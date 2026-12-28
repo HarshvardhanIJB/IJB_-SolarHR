@@ -111,6 +111,7 @@ export interface JobDeps {
     statutoryReminders?: string;
     statutoryRegisters?: string;
     reportExports?: string;
+    reportSchedules?: string;
     expenseVouchers?: string;
     billRead?: string;
     billPlaces?: string;

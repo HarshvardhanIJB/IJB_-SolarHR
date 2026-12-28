@@ -51,6 +51,15 @@ export async function removeReportData(): Promise<void> {
     `delete from report_exports where org_id = $1 and requested_by in (${mine})`,
     params,
   );
+  // What the report builder made (WP-61a); shares go with their report or dashboard.
+  for (const table of [
+    'report_deliveries',
+    'report_schedules',
+    'report_dashboards',
+    'saved_reports',
+  ]) {
+    await pool.query(`delete from ${table} where org_id = $1 and owner_id in (${mine})`, params);
+  }
   await pool.query(
     `update people set user_id = null where org_id = $1 and user_id in (${mine})`,
     params,

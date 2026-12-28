@@ -7,7 +7,13 @@ import {
   type ReferenceContext,
 } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
-import { DOCUMENT_TYPE, FILE_ACCESS, XLSX_TYPE } from './constants';
+import {
+  CSV_TYPE,
+  DELIVERY_DOCUMENT_TYPE,
+  DOCUMENT_TYPE,
+  FILE_ACCESS,
+  XLSX_TYPE,
+} from './constants';
 import { ROLE_GRANTS } from './permissions';
 import { registerReportsModule } from './register-module';
 
@@ -33,6 +39,24 @@ export async function applyReportsReference(ctx: ReferenceContext): Promise<numb
         retentionDays: null,
       });
     }),
+  );
+  await documentTypeOnce(
+    ctx,
+    `reports:document-type:${DELIVERY_DOCUMENT_TYPE}`,
+    DELIVERY_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(ctx.orgId), async (s) => {
+        await upsertDocumentType(s, {
+          key: DELIVERY_DOCUMENT_TYPE,
+          name: 'Scheduled report',
+          allowedMediaTypes: [XLSX_TYPE, CSV_TYPE],
+          maxSizeBytes: 50 * 1024 * 1024,
+          sensitive: true,
+          readPermission: FILE_ACCESS,
+          // The worker removes the stored file after its days are over.
+          retentionDays: null,
+        });
+      }),
   );
   return permissions;
 }

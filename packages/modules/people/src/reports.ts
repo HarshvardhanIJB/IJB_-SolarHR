@@ -542,7 +542,10 @@ registerReport({
  * The active identifiers and bank account of each person, masked, for those the viewer may read
  * them of. Only the last four characters are ever selected.
  */
-async function maskedNumbers(s: ScopedSession, personIds: string[]): Promise<Map<string, Row>> {
+export async function maskedNumbers(
+  s: ScopedSession,
+  personIds: string[],
+): Promise<Map<string, Row>> {
   const out = new Map<string, Row>();
   if (personIds.length === 0) return out;
   const put = (personId: string, key: string, value: string) => {

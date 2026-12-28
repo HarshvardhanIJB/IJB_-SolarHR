@@ -5,11 +5,19 @@
  * report adds its line here and there.
  */
 import '@solarhr/module-reports';
+import '@solarhr/module-attendance/datasets';
 import '@solarhr/module-attendance/reports';
+import '@solarhr/module-expenses/datasets';
+import '@solarhr/module-leave/datasets';
 import '@solarhr/module-leave/reports';
+import '@solarhr/module-offboarding/datasets';
 import '@solarhr/module-offboarding/reports';
+import '@solarhr/module-org/datasets';
 import '@solarhr/module-org/reports';
 import '@solarhr/module-payroll-outputs/reports';
+import '@solarhr/module-payroll-run/datasets';
 import '@solarhr/module-payroll-run/reports';
+import '@solarhr/module-people/datasets';
 import '@solarhr/module-people/reports';
+import '@solarhr/module-recruitment/datasets';
 import '@solarhr/module-statutory/reports';

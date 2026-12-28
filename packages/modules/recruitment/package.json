@@ -10,7 +10,8 @@
     "./testing": "./src/testing.ts",
     "./client": "./src/client.ts",
     "./extraction/claude": "./src/extraction/claude.server.ts",
-    "./extraction/fake": "./src/extraction/fake.ts"
+    "./extraction/fake": "./src/extraction/fake.ts",
+    "./datasets": "./src/datasets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -22,6 +23,7 @@
     "@solarhr/core": "workspace:*",
     "@solarhr/db": "workspace:*",
     "@solarhr/module-org": "workspace:*",
+    "@solarhr/module-reports": "workspace:*",
     "jszip": "3.10.2",
     "zod": "4.6.7"
   },

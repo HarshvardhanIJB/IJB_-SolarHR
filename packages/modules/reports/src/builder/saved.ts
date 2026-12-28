@@ -1,0 +1,384 @@
+import { roles, savedReports, savedReportShares, users } from '@solarhr/db';
+import { and, desc, eq, inArray, or, sql, type SQL } from '@solarhr/db/orm';
+import {
+  AccessDeniedError,
+  businessDate,
+  hasPermission,
+  NotFoundError,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
+import { z } from 'zod';
+import { AUDIT_SAVED } from '../constants';
+import { emptyQuery, queryDefSchema, type QueryDef } from '../pure/query';
+import { findDataset, mayUse, visibleFields, type Dataset } from './datasets';
+import { roleIdsOf, staffHolding } from './people';
+import {
+  openDataset,
+  orgZone,
+  planFor,
+  runDataset,
+  type BuiltResult,
+  type BuildOptions,
+} from './run';
+
+/*
+ * Saved reports: a definition with a name. It holds no rows. Its owner changes and shares it;
+ * whoever it is shared with runs it under their own rights, sees only the parts of it they may
+ * see, and may copy it.
+ */
+
+export const nameSchema = z.string().trim().min(1).max(120);
+
+export function need(s: ScopedSession, permission: string): void {
+  if (!hasPermission(s.actor, permission)) throw new AccessDeniedError();
+}
+
+export function userOf(s: ScopedSession): string {
+  if (!s.actor.userId) throw new AccessDeniedError();
+  return s.actor.userId;
+}
+
+export async function todayOf(s: ScopedSession, now: Date = new Date()): Promise<string> {
+  return businessDate(await orgZone(s), now);
+}
+
+export type SavedRow = typeof savedReports.$inferSelect;
+
+export const queryOf = (row: SavedRow): QueryDef => queryDefSchema.parse(row.query);
+
+/** My own, and those shared with me or with a role I hold today. */
+async function mineOrShared(s: ScopedSession, now: Date): Promise<SQL> {
+  const me = userOf(s);
+  const myRoles = await roleIdsOf(s.tx, s.actor.orgId, me, await todayOf(s, now));
+  const shared = s.tx
+    .select({ id: savedReportShares.reportId })
+    .from(savedReportShares)
+    .where(
+      and(
+        eq(savedReportShares.orgId, s.actor.orgId),
+        or(
+          eq(savedReportShares.userId, me),
+          myRoles.length > 0 ? inArray(savedReportShares.roleId, myRoles) : sql`false`,
+        ),
+      ),
+    );
+  return and(
+    eq(savedReports.orgId, s.actor.orgId),
+    or(eq(savedReports.ownerId, me), inArray(savedReports.id, shared)),
+  )!;
+}
+
+export interface VisibleReport {
+  row: SavedRow;
+  dataset: Dataset;
+  mine: boolean;
+}
+
+/** A report this person owns or was given, whose dataset they may use. */
+export async function visibleReport(
+  s: ScopedSession,
+  id: string,
+  now: Date = new Date(),
+): Promise<VisibleReport> {
+  need(s, 'reports.report.read');
+  const [row] = await s.tx
+    .select()
+    .from(savedReports)
+    .where(and(await mineOrShared(s, now), eq(savedReports.id, id)));
+  if (!row) throw new NotFoundError();
+  return { row, dataset: openDataset(s, row.datasetId), mine: row.ownerId === userOf(s) };
+}
+
+export interface SavedSummary {
+  id: string;
+  name: string;
+  datasetId: string;
+  datasetTitle: string;
+  ownerName: string;
+  mine: boolean;
+  updatedAt: string;
+}
+
+/** Reports to open. One whose records the viewer may not read is not listed at all. */
+export async function listSaved(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<SavedSummary[]> {
+  need(s, 'reports.report.read');
+  const rows = await s.tx
+    .select({ report: savedReports, owner: users.name })
+    .from(savedReports)
+    .innerJoin(users, eq(users.id, savedReports.ownerId))
+    .where(await mineOrShared(s, options.now ?? new Date()))
+    .orderBy(desc(savedReports.updatedAt))
+    .limit(500);
+  return rows.flatMap(({ report, owner }) => {
+    const dataset = findDataset(report.datasetId);
+    if (!dataset || !mayUse(s.actor, dataset)) return [];
+    return [
+      {
+        id: report.id,
+        name: report.name,
+        datasetId: dataset.id,
+        datasetTitle: dataset.title,
+        ownerName: owner,
+        mine: report.ownerId === s.actor.userId,
+        updatedAt: report.updatedAt.toISOString(),
+      },
+    ];
+  });
+}
+
+/**
+ * The definition as this person may hold it: every column they may not see taken out, filters on
+ * one with its values. `blocked` when it filters or groups on such a column, so it cannot run.
+ */
+function definitionFor(
+  s: ScopedSession,
+  dataset: Dataset,
+  query: QueryDef,
+): { query: QueryDef; blocked: boolean } {
+  try {
+    return { query: planFor(s, dataset, query).query, blocked: false };
+  } catch (error) {
+    if (!(error instanceof AccessDeniedError) && !(error instanceof ValidationError)) throw error;
+    const seen = new Set(visibleFields(s.actor, dataset).map((f) => f.key));
+    return {
+      query: {
+        ...emptyQuery(),
+        columns: query.columns.filter((c) => seen.has(c)),
+        ...(query.period ? { period: query.period } : {}),
+      },
+      blocked: true,
+    };
+  }
+}
+
+export interface Shares {
+  roleIds: string[];
+  userIds: string[];
+}
+
+export interface SavedView {
+  id: string;
+  name: string;
+  datasetId: string;
+  datasetTitle: string;
+  ownerName: string;
+  mine: boolean;
+  query: QueryDef;
+  blocked: boolean;
+  /** Told to the owner only. */
+  shares: Shares | null;
+}
+
+export async function getSaved(
+  s: ScopedSession,
+  id: string,
+  options: { now?: Date } = {},
+): Promise<SavedView> {
+  const { row, dataset, mine } = await visibleReport(s, id, options.now);
+  const [owner] = await s.tx
+    .select({ name: users.name })
+    .from(users)
+    .where(eq(users.id, row.ownerId));
+  const shares = mine
+    ? await s.tx
+        .select({ roleId: savedReportShares.roleId, userId: savedReportShares.userId })
+        .from(savedReportShares)
+        .where(
+          and(eq(savedReportShares.orgId, s.actor.orgId), eq(savedReportShares.reportId, row.id)),
+        )
+    : null;
+  return {
+    id: row.id,
+    name: row.name,
+    datasetId: dataset.id,
+    datasetTitle: dataset.title,
+    ownerName: owner?.name ?? '',
+    mine,
+    ...definitionFor(s, dataset, queryOf(row)),
+    shares: shares && {
+      roleIds: shares.flatMap((x) => (x.roleId ? [x.roleId] : [])),
+      userIds: shares.flatMap((x) => (x.userId ? [x.userId] : [])),
+    },
+  };
+}
+
+export interface SaveInput {
+  name: string;
+  datasetId: string;
+  query: QueryDef;
+}
+
+export async function createSaved(s: ScopedSession, input: SaveInput): Promise<{ id: string }> {
+  need(s, 'reports.saved.manage');
+  const dataset = openDataset(s, input.datasetId);
+  // Stored as the maker may run it: a column they cannot see never gets into it.
+  const { query } = planFor(s, dataset, input.query);
+  const [row] = await s.tx
+    .insert(savedReports)
+    .values({
+      orgId: s.actor.orgId,
+      ownerId: userOf(s),
+      name: nameSchema.parse(input.name),
+      datasetId: dataset.id,
+      query,
+    })
+    .returning({ id: savedReports.id });
+  await s.audit({
+    action: 'reports.saved.created',
+    entityType: AUDIT_SAVED,
+    entityId: row!.id,
+    metadata: { dataset: dataset.id },
+  });
+  return { id: row!.id };
+}
+
+/** Only the owner changes a report; for anyone else it is not there to change. */
+async function ownReport(s: ScopedSession, id: string): Promise<SavedRow> {
+  const [row] = await s.tx
+    .select()
+    .from(savedReports)
+    .where(
+      and(
+        eq(savedReports.orgId, s.actor.orgId),
+        eq(savedReports.id, id),
+        eq(savedReports.ownerId, userOf(s)),
+      ),
+    )
+    .for('update');
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+export async function updateSaved(
+  s: ScopedSession,
+  input: { id: string; name: string; query: QueryDef },
+): Promise<void> {
+  need(s, 'reports.saved.manage');
+  const row = await ownReport(s, input.id);
+  const { query } = planFor(s, openDataset(s, row.datasetId), input.query);
+  await s.tx
+    .update(savedReports)
+    .set({ name: nameSchema.parse(input.name), query })
+    .where(eq(savedReports.id, row.id));
+  await s.audit({
+    action: 'reports.saved.changed',
+    entityType: AUDIT_SAVED,
+    entityId: row.id,
+    metadata: { dataset: row.datasetId },
+  });
+}
+
+export async function removeSaved(s: ScopedSession, id: string): Promise<void> {
+  need(s, 'reports.saved.manage');
+  const row = await ownReport(s, id);
+  // Its shares go with it; a schedule on it stays and tells its owner at its next run.
+  await s.tx.delete(savedReports).where(eq(savedReports.id, row.id));
+  await s.audit({
+    action: 'reports.saved.removed',
+    entityType: AUDIT_SAVED,
+    entityId: row.id,
+    metadata: { dataset: row.datasetId, name: row.name },
+  });
+}
+
+export async function duplicateSaved(
+  s: ScopedSession,
+  input: { id: string; name: string },
+): Promise<{ id: string }> {
+  need(s, 'reports.saved.manage');
+  const { row, dataset } = await visibleReport(s, input.id);
+  // Copying a report that filters on a hidden column would quietly answer a wider question.
+  const { query } = planFor(s, dataset, queryOf(row));
+  return createSaved(s, { name: input.name, datasetId: dataset.id, query });
+}
+
+/** Roles and people a report or dashboard can be shared with. */
+export async function sharingChoices(s: ScopedSession): Promise<{
+  roles: { id: string; name: string }[];
+  people: { id: string; name: string }[];
+}> {
+  need(s, 'reports.saved.share');
+  const holders = await staffHolding(s.tx, s.actor.orgId, 'reports.report.read', await todayOf(s));
+  const roleIds = [...new Set(holders.map((h) => h.roleId))];
+  const found =
+    roleIds.length === 0
+      ? []
+      : await s.tx
+          .select({ id: roles.id, name: roles.name })
+          .from(roles)
+          .where(and(eq(roles.orgId, s.actor.orgId), inArray(roles.id, roleIds)));
+  const people = new Map(holders.map((h) => [h.id, h.name]));
+  people.delete(userOf(s));
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+  return {
+    roles: found.sort(byName),
+    people: [...people].map(([id, name]) => ({ id, name })).sort(byName),
+  };
+}
+
+export const sharesSchema = z.object({
+  roleIds: z.array(z.uuid()).max(50),
+  userIds: z.array(z.uuid()).max(200),
+});
+
+/** The ids kept are those the picker offers; anything else is refused. */
+export async function checkedShares(s: ScopedSession, input: Shares): Promise<Shares> {
+  const offered = await sharingChoices(s);
+  const roleIds = [...new Set(input.roleIds)];
+  const userIds = [...new Set(input.userIds)].filter((id) => id !== s.actor.userId);
+  if (
+    roleIds.some((id) => !offered.roles.some((r) => r.id === id)) ||
+    userIds.some((id) => !offered.people.some((p) => p.id === id))
+  ) {
+    throw new ValidationError('errors.reports.share');
+  }
+  return { roleIds, userIds };
+}
+
+export const shareRows = (orgId: string, shares: Shares) => [
+  ...shares.roleIds.map((roleId) => ({ orgId, roleId })),
+  ...shares.userIds.map((userId) => ({ orgId, userId })),
+];
+
+export async function shareSaved(s: ScopedSession, input: { id: string } & Shares): Promise<void> {
+  need(s, 'reports.saved.share');
+  const row = await ownReport(s, input.id);
+  const shares = await checkedShares(s, input);
+  await s.tx.delete(savedReportShares).where(eq(savedReportShares.reportId, row.id));
+  const rows = shareRows(s.actor.orgId, shares).map((x) => ({ ...x, reportId: row.id }));
+  if (rows.length > 0) await s.tx.insert(savedReportShares).values(rows);
+  await s.audit({
+    action: 'reports.saved.shared',
+    entityType: AUDIT_SAVED,
+    entityId: row.id,
+    metadata: { roleIds: shares.roleIds, userIds: shares.userIds },
+  });
+}
+
+export interface SavedResult extends BuiltResult {
+  name: string;
+  mine: boolean;
+}
+
+/**
+ * A saved report run as the person opening it. To anyone but the owner the answer never says what,
+ * if anything, was left out for them: it reads the same whether the definition holds a hidden
+ * column or not.
+ */
+export async function runSaved(
+  s: ScopedSession,
+  input: { id: string },
+  options: BuildOptions = {},
+): Promise<SavedResult> {
+  const { row, dataset, mine } = await visibleReport(s, input.id, options.now);
+  const result = await runDataset(
+    s,
+    { datasetId: dataset.id, query: queryOf(row) },
+    { ...options, reportId: row.id },
+  );
+  return { ...result, dropped: mine && result.dropped, name: row.name, mine };
+}

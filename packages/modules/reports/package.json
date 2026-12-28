@@ -9,7 +9,8 @@
     "./pure": "./src/pure/index.ts",
     "./client": "./src/client.ts",
     "./reference": "./src/reference.ts",
-    "./seed": "./src/seed.ts"
+    "./seed": "./src/seed.ts",
+    "./datasets": "./src/builder/datasets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { SavedList } from './builder/saved-list';
 import { FilesPanel } from './files-panel';
 import { reportHref, useErrorText } from './hooks';
 
@@ -19,6 +20,7 @@ export function ReportsIndexPage() {
     <Page>
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <div className="flex flex-col gap-6">
+        <SavedList />
         {list.isLoading && <Skeleton className="h-64" rounded="card" />}
         {list.isError && <LoadError query={list} title={errorText(list.error)} />}
         <FilesPanel />

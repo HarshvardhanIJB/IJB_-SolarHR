@@ -8,7 +8,8 @@
     "./testing": "./src/testing.ts",
     "./reference": "./src/reference.ts",
     "./seed": "./src/seed.ts",
-    "./reports": "./src/reports.ts"
+    "./reports": "./src/reports.ts",
+    "./datasets": "./src/datasets.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
