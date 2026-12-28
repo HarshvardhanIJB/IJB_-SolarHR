@@ -1102,7 +1102,13 @@
         "eligible": "Eligible for overtime",
         "exempt": "Exempt: comp off only",
         "none": "No class set"
-      }
+      },
+      "weekSoFar": "Worked this week",
+      "dailyLimit": "Limit in a day",
+      "quarter": "Overtime this quarter",
+      "ofHours": "{used} of {limit} hours",
+      "quarterPast": "{used} of {limit} hours. This would pass the legal limit.",
+      "hoursOnly": "{hours} hours"
     }
   }
 }

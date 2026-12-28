@@ -9,6 +9,7 @@ type Facts = Extract<Answer, { state: 'ok' }>['facts'];
 type Say = (key: string, values?: Record<string, string | number>) => string;
 
 const day = (date: string) => formatDate(date, 'en-IN', 'medium');
+const hoursOf = (minutes: number) => Math.round((minutes / 60) * 10) / 10;
 
 /**
  * What the approver needs to decide: read from the owning module under their own session. When that
@@ -121,6 +122,31 @@ function rows(f: Facts, t: Say): { label: string; value: string }[] {
         ...line('plannedHours', String(f.plannedMinutes / 60)),
         ...line('reason', f.reason),
         ...line('late', f.lateness ? t(`lateness.${f.lateness}`) : null),
+        // Someone eligible for statutory overtime: the legal limits, as facts.
+        ...(f.standing
+          ? [
+              ...line(
+                'weekSoFar',
+                t('ofHours', {
+                  used: hoursOf(f.standing.weekWorkedMinutes),
+                  limit: hoursOf(f.standing.weeklyMinutes),
+                }),
+              ),
+              ...line('dailyLimit', t('hoursOnly', { hours: hoursOf(f.standing.dailyMinutes) })),
+              ...line(
+                'quarter',
+                t(
+                  f.standing.quarterUsedMinutes + f.plannedMinutes > f.standing.quarterLimitMinutes
+                    ? 'quarterPast'
+                    : 'ofHours',
+                  {
+                    used: hoursOf(f.standing.quarterUsedMinutes),
+                    limit: hoursOf(f.standing.quarterLimitMinutes),
+                  },
+                ),
+              ),
+            ]
+          : []),
       ];
     case 'people_overtime_class':
       return [
