@@ -579,30 +579,32 @@ export const isPeriodComplete = (period: PeriodDef | undefined): boolean =>
 export interface ChartPoints {
   points: { label: string; value: string }[];
   /** Groups with a figure that are not drawn. */
-  omitted: number;
-  /** Groups whose figure this viewer may not see, and groups with no figure at all. */
-  hidden: number;
+  more: number;
+  /** Groups left off because this viewer may not see their figure, and groups with none at all. */
+  withheld: number;
   empty: number;
 }
 
-/** The first groups of a grouped result as points, with everything left off counted. */
+/**
+ * The first groups of a grouped result as points, with everything left off counted. A point is
+ * named by every column it is grouped by, so two groups never read as one.
+ */
 export function chartPoints(
   result: { rows: Record<string, Cell>[]; total: number },
-  label: string,
+  labels: readonly string[],
   measure: string,
   most: number,
 ): ChartPoints {
-  let hidden = 0;
+  let withheld = 0;
   let empty = 0;
   const points: ChartPoints['points'] = [];
   for (const row of result.rows) {
     const value = row[measure];
-    if (value === HIDDEN_WORDS) hidden += 1;
+    if (value === HIDDEN_WORDS) withheld += 1;
     else if (value === null || value === undefined || value === '') empty += 1;
     else {
-      const name = row[label];
       points.push({
-        label: name === null || name === undefined ? '—' : String(name),
+        label: labels.map((key) => String(row[key] ?? '—')).join(' · '),
         value: String(value),
       });
     }
@@ -610,8 +612,8 @@ export function chartPoints(
   return {
     points: points.slice(0, most),
     // Groups past the screen's cap are not in `rows` at all.
-    omitted: Math.max(0, points.length - most) + (result.total - result.rows.length),
-    hidden,
+    more: Math.max(0, points.length - most) + (result.total - result.rows.length),
+    withheld,
     empty,
   };
 }

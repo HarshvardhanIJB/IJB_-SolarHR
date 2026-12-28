@@ -46,6 +46,9 @@ import {
   createSaved,
   createSchedule,
   downloadDelivery,
+  getBoard,
+  removeSchedule,
+  setScheduleStatus,
   duplicateSaved,
   exportBuilt,
   getSaved,
@@ -226,7 +229,7 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       expect((await as(lead, (s) => listSaved(s))).map((r) => r.id)).not.toContain(id);
       await expect(
         as(lead, (s) => shareSaved(s, { id, roleIds: [], userIds: [lead.userId!] })),
-      ).rejects.toMatchObject({ code: 'errors.core.notFound' });
+      ).rejects.toMatchObject({ code: 'errors.core.accessDenied' });
       // A login with no right to reports has no datasets and saves nothing.
       const employee = await t.actor('employee');
       await expect(as(employee, async (s) => listDatasets(s))).resolves.toEqual([]);
@@ -351,7 +354,7 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
           .where(eq(reportSchedules.id, scheduleId));
         expect(schedule).toMatchObject({ status: 'paused', pausedReason: 'noAccess' });
         expect((await noticesOf(lead)).map((n) => n.title)).toContain(
-          'Lost access was not delivered',
+          'Your scheduled report was not delivered',
         );
       } finally {
         await t.client.db.insert(roleAssignments).values(held);
@@ -665,8 +668,52 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
     });
   });
 
+  describe('only its owner, at the database too', () => {
+    it('refuses another’s schedule and dashboard, by service and by row-level policy', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'Owner only' });
+      const { id: scheduleId } = await weekly(lead, id);
+      for (const attempt of [
+        (s: ScopedSession) => setScheduleStatus(s, { id: scheduleId, status: 'paused' }),
+        (s: ScopedSession) => removeSchedule(s, scheduleId),
+        (s: ScopedSession) =>
+          updateSchedule(s, { id: scheduleId, frequency: 'daily', at: '08:00', format: 'csv' }),
+      ]) {
+        await expect(as(hr, attempt)).rejects.toMatchObject({ code: 'errors.core.notFound' });
+      }
+      // The policy itself, with no service in front of it.
+      await expect(
+        as(hr, (s) =>
+          s.tx.select().from(reportSchedules).where(eq(reportSchedules.id, scheduleId)),
+        ),
+      ).resolves.toEqual([]);
+      await expect(
+        as(hr, (s) =>
+          s.tx
+            .delete(reportSchedules)
+            .where(eq(reportSchedules.id, scheduleId))
+            .returning({ id: reportSchedules.id }),
+        ),
+      ).resolves.toEqual([]);
+      const { id: boardId } = await as(hr, (s) => createBoard(s, { name: 'Private', tiles: [] }));
+      await expect(as(lead, (s) => getBoard(s, boardId))).rejects.toMatchObject({
+        code: 'errors.core.notFound',
+      });
+    });
+
+    it('does not let a weekly or monthly schedule be stored without its day', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'No day' });
+      const { id: scheduleId } = await weekly(lead, id);
+      for (const change of [{ weekDay: null }, { frequency: 'monthly', monthDay: null }]) {
+        await expect(
+          t.client.db.update(reportSchedules).set(change).where(eq(reportSchedules.id, scheduleId)),
+        ).rejects.toThrow();
+      }
+    });
+  });
+
   describe('pay figures', () => {
     let runsOnly: Actor;
+    let runsRole: string;
 
     beforeAll(async () => {
       await seedOpeningPay(t.client.db, t.orgId);
@@ -718,6 +765,7 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
         effectiveFrom: '2024-04-01',
       });
       runsOnly = await t.actor('hrexec');
+      runsRole = made!.id;
     }, 300_000);
 
     const reveals = async (reportId: string) =>
@@ -733,7 +781,7 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
             query: query({ groups: [{ field: 'entity' }], sums }),
           }),
         );
-        await as(payroll, (s) => shareSaved(s, { id, roleIds: [], userIds: [runsOnly.userId!] }));
+        await as(payroll, (s) => shareSaved(s, { id, roleIds: [runsRole], userIds: [] }));
         return id;
       };
       const withPay = await make('Runs by company, with net', ['net']);

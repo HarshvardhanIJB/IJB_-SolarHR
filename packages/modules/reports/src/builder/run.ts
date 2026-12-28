@@ -58,6 +58,8 @@ export interface BuildOptions {
   reportId?: string | undefined;
   timeoutMs?: number;
   sourceLimit?: number;
+  /** For a chart over time: the latest groups come first, so a cut leaves out the oldest. */
+  newestFirst?: boolean;
 }
 
 export interface BuiltResult {
@@ -146,7 +148,15 @@ export async function runDataset(
   const dataset = openDataset(s, input.datasetId);
   const timeZone = await orgZone(s);
   const today = businessDate(timeZone, options.now ?? new Date());
-  const { visible, query, dropped } = planFor(s, dataset, input.query);
+  const planned = planFor(s, dataset, input.query);
+  const { visible, dropped } = planned;
+  let query = planned.query;
+  if (options.newestFirst) {
+    const time = query.groups.find(
+      (g) => dataset.fields.find((f) => f.key === g.field)?.type === 'date',
+    );
+    if (time) query = { ...query, sort: [{ field: time.field, dir: 'desc' }] };
+  }
 
   const period = periodOf(dataset, query, today);
 

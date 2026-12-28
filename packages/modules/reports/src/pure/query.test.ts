@@ -192,12 +192,12 @@ describe('what is missing is said', () => {
 
   it('counts the groups a chart does not draw', () => {
     const made = run(query({ groups: [{ field: 'name' }], sums: ['pay'] }));
-    const chart = chartPoints({ rows: made.rows, total: 6 }, 'name', 'sum_pay', 1);
+    const chart = chartPoints({ rows: made.rows, total: 6 }, ['name'], 'sum_pay', 1);
     expect(chart).toEqual({
       points: [{ label: 'Asha', value: '5000000' }],
       // Bala past the limit, and two groups past the screen's cap.
-      omitted: 3,
-      hidden: 1,
+      more: 3,
+      withheld: 1,
       empty: 1,
     });
   });

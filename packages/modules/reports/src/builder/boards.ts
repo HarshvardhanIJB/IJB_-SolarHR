@@ -2,6 +2,7 @@ import { reportDashboards, reportDashboardShares, users } from '@solarhr/db';
 import { and, desc, eq, inArray, or, sql, type SQL } from '@solarhr/db/orm';
 import {
   AccessDeniedError,
+  hasPermission,
   NotFoundError,
   ValidationError,
   type ScopedSession,
@@ -18,6 +19,7 @@ import {
   need,
   runSaved,
   shareRows,
+  sharesOf,
   todayOf,
   userOf,
   visibleReport,
@@ -118,6 +120,7 @@ export interface BoardView {
   name: string;
   ownerName: string;
   mine: boolean;
+  canShare: boolean;
   /** The owner gets each tile whole, to arrange; others only its place and shape. */
   tiles: (Pick<Tile, 'key' | 'kind'> & Partial<Tile>)[];
   shares: Shares | null;
@@ -141,11 +144,9 @@ export async function getBoard(s: ScopedSession, id: string): Promise<BoardView>
     name: row.name,
     ownerName: owner?.name ?? '',
     mine,
+    canShare: mine && hasPermission(s.actor, 'reports.saved.share'),
     tiles: tilesOf(row).map((t) => (mine ? t : { key: t.key, kind: t.kind })),
-    shares: shares && {
-      roleIds: shares.flatMap((x) => (x.roleId ? [x.roleId] : [])),
-      userIds: shares.flatMap((x) => (x.userId ? [x.userId] : [])),
-    },
+    shares: shares && sharesOf(shares),
   };
 }
 
@@ -233,7 +234,11 @@ export async function removeBoard(s: ScopedSession, id: string): Promise<void> {
 export async function shareBoard(s: ScopedSession, input: { id: string } & Shares): Promise<void> {
   need(s, 'reports.saved.share');
   const row = await ownBoard(s, input.id);
-  const shares = await checkedShares(s, input);
+  const already = await s.tx
+    .select({ roleId: reportDashboardShares.roleId, userId: reportDashboardShares.userId })
+    .from(reportDashboardShares)
+    .where(eq(reportDashboardShares.dashboardId, row.id));
+  const shares = await checkedShares(s, input, sharesOf(already));
   await s.tx.delete(reportDashboardShares).where(eq(reportDashboardShares.dashboardId, row.id));
   const rows = shareRows(s.actor.orgId, shares).map((x) => ({ ...x, dashboardId: row.id }));
   if (rows.length > 0) await s.tx.insert(reportDashboardShares).values(rows);
@@ -277,8 +282,8 @@ export type TileData =
           columns: OutColumn[];
           rows: Record<string, Cell>[];
           total: number;
-          /** Columns of the report the tile does not show. */
-          moreColumns: number;
+          /** What the report has that the tile does not show. */
+          more: { rows: number; columns: number };
         }
       | ({
           kind: 'bar' | 'line' | 'donut';
@@ -305,9 +310,10 @@ export async function tileData(
   const board = await visibleBoard(s, input.boardId, options.now);
   const tile = tilesOf(board).find((t) => t.key === input.key);
   if (!tile) throw new NotFoundError();
+  const charted = tile.kind === 'bar' || tile.kind === 'line' || tile.kind === 'donut';
   let result;
   try {
-    result = await runSaved(s, { id: tile.reportId }, options);
+    result = await runSaved(s, { id: tile.reportId }, { ...options, newestFirst: charted });
   } catch (error) {
     if (error instanceof NotFoundError) return { status: 'not_shared' };
     if (error instanceof AccessDeniedError) {
@@ -327,13 +333,14 @@ export async function tileData(
   };
   if (tile.kind === 'table') {
     const columns = result.columns.slice(0, TILE_COLUMNS);
+    const rows = result.rows.slice(0, TILE_ROWS);
     return {
       ...head,
       kind: 'table',
       columns,
-      rows: result.rows.slice(0, TILE_ROWS),
+      rows,
       total: result.total,
-      moreColumns: result.columns.length - columns.length,
+      more: { rows: result.total - rows.length, columns: result.columns.length - columns.length },
     };
   }
   const grouped = result.query.groups.length > 0;
@@ -352,11 +359,16 @@ export async function tileData(
     return { ...head, kind: 'number', type: measure.type, value: result.totals[wanted] ?? null };
   }
   if (!grouped || !measure) return { status: 'measure_gone' };
+  const groups = result.query.groups.map((g) => g.field);
+  const chart = chartPoints(result, groups, measure.key, CHART_POINTS);
+  // Over time the newest were taken; they are drawn oldest to newest.
+  const overTime = groups.some((key) => result.fields.find((f) => f.key === key)?.type === 'date');
   return {
     ...head,
     kind: tile.kind,
     type: measure.type,
     measure: measure.label,
-    ...chartPoints(result, result.columns[0]!.key, measure.key, CHART_POINTS),
+    ...chart,
+    points: overTime ? [...chart.points].reverse() : chart.points,
   };
 }

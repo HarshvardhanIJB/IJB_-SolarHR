@@ -338,12 +338,13 @@
     "notApplied": "{count, plural, one {# filter is not finished and was not applied} other {# filters are not finished and were not applied}}",
     "finishFirst": "Finish or remove the filters and dates marked above before saving.",
     "mySchedules": "Your scheduled reports",
-    "removedReport": "A removed report",
+    "removedReport": "A report you can no longer open",
     "tileCut": "Showing {shown} of {total} rows{columns, plural, =0 {} one { and leaving out # column} other { and leaving out # columns}}.",
     "chartOmitted": "{count, plural, one {# more group is} other {# more groups are}} not drawn.",
     "chartHidden": "{count, plural, one {# group has a figure} other {# groups have figures}} not shown to you.",
     "chartEmpty": "{count, plural, one {# group has} other {# groups have}} no figure.",
     "tileShort": "Not the whole report: open it to see what is missing.",
-    "sharedPartly": "The dashboard is shared, but these reports could not be: {reports}. Try again."
+    "sharedPartly": "The dashboard is shared, but these reports could not be: {reports}. Try again.",
+    "keepOthers": "{count, plural, one {Keep # share made earlier that is not listed here} other {Keep # shares made earlier that are not listed here}}"
   }
 }

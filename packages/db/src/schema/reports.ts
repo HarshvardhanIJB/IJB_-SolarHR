@@ -166,8 +166,10 @@ export const reportSchedules = pgTable(
     check('report_schedules_time_ck', sql`${t.atTime} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'`),
     check(
       'report_schedules_day_ck',
-      sql`(${t.frequency} <> 'weekly' or ${t.weekDay} between 1 and 7)
-        and (${t.frequency} <> 'monthly' or ${t.monthDay} between 1 and 31)`,
+      // `between` alone lets NULL through a CHECK: the day must be there as well.
+      sql`(${t.frequency} <> 'weekly' or (${t.weekDay} is not null and ${t.weekDay} between 1 and 7))
+        and (${t.frequency} <> 'monthly'
+          or (${t.monthDay} is not null and ${t.monthDay} between 1 and 31))`,
     ),
     orgIsolation(t.orgId),
     requesterOnly(t.ownerId),

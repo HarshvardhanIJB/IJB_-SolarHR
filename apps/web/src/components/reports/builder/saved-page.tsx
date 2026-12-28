@@ -101,14 +101,16 @@ export function SavedReportPage({ id }: { id: string }) {
               )}
               {view.mine && (
                 <>
-                  <Button
-                    variant="secondary"
-                    leading={<Share2 />}
-                    onClick={() => setSharing(true)}
-                    data-testid="saved-share"
-                  >
-                    {t('share')}
-                  </Button>
+                  {view.canShare && (
+                    <Button
+                      variant="secondary"
+                      leading={<Share2 />}
+                      onClick={() => setSharing(true)}
+                      data-testid="saved-share"
+                    >
+                      {t('share')}
+                    </Button>
+                  )}
                   <Button
                     variant="secondary"
                     leading={<Trash2 />}

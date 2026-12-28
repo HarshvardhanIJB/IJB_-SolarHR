@@ -12,6 +12,7 @@ import {
 import { z } from 'zod';
 import { AUDIT_SAVED } from '../constants';
 import { COUNT_KEY, emptyQuery, queryDefSchema, type QueryDef } from '../pure/query';
+import { visibleColleagues } from './colleagues';
 import { findDataset, mayUse, visibleFields, type Dataset } from './datasets';
 import { roleIdsOf, staffHolding } from './people';
 import {
@@ -206,6 +207,8 @@ export interface SavedView {
   datasetTitle: string;
   ownerName: string;
   mine: boolean;
+  /** The owner holds the right to share. */
+  canShare: boolean;
   query: QueryDef;
   blocked: boolean;
   /** What saving or copying would leave out. Told to the owner only. */
@@ -239,11 +242,9 @@ export async function getSaved(
     datasetTitle: dataset.title,
     ownerName: owner?.name ?? '',
     mine,
+    canShare: mine && hasPermission(s.actor, 'reports.saved.share'),
     ...heldBy(s, dataset, row, mine),
-    shares: shares && {
-      roleIds: shares.flatMap((x) => (x.roleId ? [x.roleId] : [])),
-      userIds: shares.flatMap((x) => (x.userId ? [x.userId] : [])),
-    },
+    shares: shares && sharesOf(shares),
   };
 }
 
@@ -374,7 +375,9 @@ export async function sharingChoices(s: ScopedSession): Promise<{
           .select({ id: roles.id, name: roles.name })
           .from(roles)
           .where(and(eq(roles.orgId, s.actor.orgId), inArray(roles.id, roleIds)));
-  const people = new Map(holders.map((h) => [h.id, h.name]));
+  // Only people this person may already see; a role names nobody.
+  const seen = await visibleColleagues(s);
+  const people = new Map(holders.filter((h) => seen.has(h.id)).map((h) => [h.id, h.name]));
   people.delete(userOf(s));
   const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
   return {
@@ -388,19 +391,35 @@ export const sharesSchema = z.object({
   userIds: z.array(z.uuid()).max(200),
 });
 
-/** The ids kept are those the picker offers; anything else is refused. */
-export async function checkedShares(s: ScopedSession, input: Shares): Promise<Shares> {
+/**
+ * The ids kept are those the picker offers, and those already shared with: someone who has since
+ * moved out of the sharer's view is not dropped without a word. Anything else is refused.
+ */
+export async function checkedShares(
+  s: ScopedSession,
+  input: Shares,
+  already: Shares,
+): Promise<Shares> {
   const offered = await sharingChoices(s);
   const roleIds = [...new Set(input.roleIds)];
   const userIds = [...new Set(input.userIds)].filter((id) => id !== s.actor.userId);
   if (
-    roleIds.some((id) => !offered.roles.some((r) => r.id === id)) ||
-    userIds.some((id) => !offered.people.some((p) => p.id === id))
+    roleIds.some(
+      (id) => !already.roleIds.includes(id) && !offered.roles.some((r) => r.id === id),
+    ) ||
+    userIds.some((id) => !already.userIds.includes(id) && !offered.people.some((p) => p.id === id))
   ) {
     throw new ValidationError('errors.reports.share');
   }
   return { roleIds, userIds };
 }
+
+export const sharesOf = (
+  rows: readonly { roleId: string | null; userId: string | null }[],
+): Shares => ({
+  roleIds: rows.flatMap((x) => (x.roleId ? [x.roleId] : [])),
+  userIds: rows.flatMap((x) => (x.userId ? [x.userId] : [])),
+});
 
 export const shareRows = (orgId: string, shares: Shares) => [
   ...shares.roleIds.map((roleId) => ({ orgId, roleId })),
@@ -410,7 +429,11 @@ export const shareRows = (orgId: string, shares: Shares) => [
 export async function shareSaved(s: ScopedSession, input: { id: string } & Shares): Promise<void> {
   need(s, 'reports.saved.share');
   const row = await ownReport(s, input.id);
-  const shares = await checkedShares(s, input);
+  const already = await s.tx
+    .select({ roleId: savedReportShares.roleId, userId: savedReportShares.userId })
+    .from(savedReportShares)
+    .where(eq(savedReportShares.reportId, row.id));
+  const shares = await checkedShares(s, input, sharesOf(already));
   await s.tx.delete(savedReportShares).where(eq(savedReportShares.reportId, row.id));
   const rows = shareRows(s.actor.orgId, shares).map((x) => ({ ...x, reportId: row.id }));
   if (rows.length > 0) await s.tx.insert(savedReportShares).values(rows);

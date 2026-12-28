@@ -119,9 +119,11 @@ function Board({ board }: { board: BoardView }) {
         actions={
           board.mine ? (
             <>
-              <Button leading={<Share2 />} onClick={() => setSharing(true)}>
-                {t('share')}
-              </Button>
+              {board.canShare && (
+                <Button leading={<Share2 />} onClick={() => setSharing(true)}>
+                  {t('share')}
+                </Button>
+              )}
               <Button leading={<Trash2 />} onClick={() => setRemoving(true)}>
                 {t('delete')}
               </Button>
@@ -268,12 +270,12 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
           </tbody>
         </table>
       )}
-      {data.kind === 'table' && (data.total > data.rows.length || data.moreColumns > 0) && (
+      {data.kind === 'table' && (data.more.rows > 0 || data.more.columns > 0) && (
         <p className="text-callout text-text-2" data-testid="tile-cut">
           {t('tileCut', {
             shown: data.rows.length,
             total: data.total,
-            columns: data.moreColumns,
+            columns: data.more.columns,
           })}
         </p>
       )}
@@ -298,11 +300,11 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
         />
       )}
       {(data.kind === 'bar' || data.kind === 'line' || data.kind === 'donut') &&
-        (data.omitted > 0 || data.hidden > 0 || data.empty > 0) && (
+        (data.more > 0 || data.withheld > 0 || data.empty > 0) && (
           <p className="text-callout text-text-2" data-testid="tile-cut">
             {[
-              data.omitted > 0 ? t('chartOmitted', { count: data.omitted }) : null,
-              data.hidden > 0 ? t('chartHidden', { count: data.hidden }) : null,
+              data.more > 0 ? t('chartOmitted', { count: data.more }) : null,
+              data.withheld > 0 ? t('chartHidden', { count: data.withheld }) : null,
               data.empty > 0 ? t('chartEmpty', { count: data.empty }) : null,
             ]
               .filter(Boolean)

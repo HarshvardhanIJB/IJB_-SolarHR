@@ -66,8 +66,9 @@ CREATE TABLE "report_schedules" (
 	CONSTRAINT "report_schedules_format_ck" CHECK ("report_schedules"."format" in ('xlsx', 'csv')),
 	CONSTRAINT "report_schedules_status_ck" CHECK ("report_schedules"."status" in ('active', 'paused')),
 	CONSTRAINT "report_schedules_time_ck" CHECK ("report_schedules"."at_time" ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'),
-	CONSTRAINT "report_schedules_day_ck" CHECK (("report_schedules"."frequency" <> 'weekly' or "report_schedules"."week_day" between 1 and 7)
-        and ("report_schedules"."frequency" <> 'monthly' or "report_schedules"."month_day" between 1 and 31))
+	CONSTRAINT "report_schedules_day_ck" CHECK (("report_schedules"."frequency" <> 'weekly' or ("report_schedules"."week_day" is not null and "report_schedules"."week_day" between 1 and 7))
+        and ("report_schedules"."frequency" <> 'monthly'
+          or ("report_schedules"."month_day" is not null and "report_schedules"."month_day" between 1 and 31)))
 );
 --> statement-breakpoint
 ALTER TABLE "report_schedules" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

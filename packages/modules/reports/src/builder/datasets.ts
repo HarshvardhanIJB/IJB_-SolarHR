@@ -12,6 +12,7 @@ import type { ReportGroup } from '../registry';
  */
 
 export { HIDDEN, type DataCell, type DataRow, type FieldType } from '../pure/query';
+export { registerColleagueRule, type ColleagueRule } from './colleagues';
 
 export interface DatasetField extends FieldDef {
   /**

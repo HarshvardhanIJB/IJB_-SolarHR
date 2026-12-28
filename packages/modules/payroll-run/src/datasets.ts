@@ -147,7 +147,27 @@ registerDataset({
         ),
       )
       .orderBy(payrollRuns.periodFrom, payrollRuns.createdAt);
-    if (runs.length === 0) return { rows: [] };
+    // Runs the viewer may open and not see the amounts of are said to be missing: a total by
+    // company would otherwise read as the whole.
+    const openable = await s.tx
+      .select({ id: payrollRuns.id })
+      .from(payrollRuns)
+      .where(
+        and(
+          await s.where(runsResource, p['payroll.run.read']),
+          ne(payrollRuns.status, 'cancelled'),
+          gte(payrollRuns.periodTo, period!.from),
+          lte(payrollRuns.periodTo, period!.to),
+        ),
+      );
+    const unseen = openable.length - runs.length;
+    const unseenNotes =
+      unseen > 0
+        ? [
+            `Not listed: ${unseen} pay ${unseen === 1 ? 'run' : 'runs'} whose amounts you may not see.`,
+          ]
+        : [];
+    if (runs.length === 0) return { rows: [], notes: unseenNotes };
     const { runs: views } = await allRuns(s);
     const view = new Map(views.map((v) => [v.id, v]));
     const members = await s.tx
@@ -228,7 +248,7 @@ registerDataset({
       }
     }
     const people = (n: number) => `${n.toLocaleString('en-IN')} ${n === 1 ? 'person' : 'people'}`;
-    const notes: string[] = [];
+    const notes = [...unseenNotes];
     if (uncalculated > 0)
       notes.push(`Not listed: ${people(uncalculated)} in these runs with no calculated pay.`);
     if (blocked > 0)

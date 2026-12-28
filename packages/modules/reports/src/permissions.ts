@@ -16,21 +16,22 @@ const open = [
   'reports.report.read',
   'reports.report.export',
   'reports.saved.manage',
-  'reports.saved.share',
   'reports.schedule.manage',
 ];
+/** Choosing who else is given a report is not a hiring manager's to do. */
+const sharer = [...open, 'reports.saved.share'];
 
 export const ROLE_GRANTS: Record<string, string[]> = {
   admin: [
-    ...open,
+    ...sharer,
     'reports.dashboard.hr',
     'reports.dashboard.director',
     'reports.dashboard.manager',
     'reports.dashboard.payroll',
   ],
-  hr_admin: [...open, 'reports.dashboard.hr'],
-  hr_executive: [...open, 'reports.dashboard.hr'],
-  director: [...open, 'reports.dashboard.director'],
-  payroll: [...open, 'reports.dashboard.payroll'],
+  hr_admin: [...sharer, 'reports.dashboard.hr'],
+  hr_executive: [...sharer, 'reports.dashboard.hr'],
+  director: [...sharer, 'reports.dashboard.director'],
+  payroll: [...sharer, 'reports.dashboard.payroll'],
   hiring_manager: [...open, 'reports.dashboard.manager'],
 };

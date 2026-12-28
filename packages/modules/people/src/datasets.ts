@@ -1,6 +1,11 @@
 import { grantsFor } from '@solarhr/core';
 import { sql } from '@solarhr/db/orm';
-import { HIDDEN, registerDataset, type DataRow } from '@solarhr/module-reports/datasets';
+import {
+  HIDDEN,
+  registerColleagueRule,
+  registerDataset,
+  type DataRow,
+} from '@solarhr/module-reports/datasets';
 import { seatOn, seenOn, services } from '@solarhr/module-reports/pure';
 import { peoplePermissions as p } from './permissions';
 import { maskedNumbers, namedAsOf, peopleHistory, personCells, seatCoverage } from './reports';
@@ -16,6 +21,23 @@ const EXITS = 'offboarding.case.read';
 const identifiers = [p['people.identifier.read']] as const;
 const bank = [p['people.bank.read']] as const;
 const NUMBERS = ['pan', 'aadhaar', 'uan', 'esic', 'bank'] as const;
+
+/*
+ * Whom a person may be offered when sharing a report: the colleagues whose record, full or basic,
+ * they may already open.
+ */
+registerColleagueRule(async (s) => {
+  const seen = new Set<string>();
+  for (const permission of [p['people.profile.read'], p['people.profile.basic.read']]) {
+    if (grantsFor(s.actor, permission).length === 0) continue;
+    const found = await s.tx.execute<{ user_id: string }>(
+      sql`select people.user_id from people
+           where people.user_id is not null and ${await personCondition(s, permission)}`,
+    );
+    for (const row of found.rows) seen.add(row.user_id);
+  }
+  return seen;
+});
 
 registerDataset({
   id: 'people',
@@ -77,6 +99,9 @@ registerDataset({
         allowed.has(svc.personId)
           ? ((numbers.get(svc.personId)?.[key] as string | undefined) ?? null)
           : HIDDEN;
+      // A past person's last day is shown to a basic reader of one the directory lists: the
+      // record page shows it to them too (the basic profile keeps the employment's end date;
+      // job-tab.tsx, "exitDate").
       rows.push({
         ...personCells(history, svc, shown),
         status: joins

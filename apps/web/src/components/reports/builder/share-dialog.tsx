@@ -67,16 +67,25 @@ function ShareBody({
   const errorText = useErrorText();
   const choices = trpc.reports.saved.choices.useQuery(undefined, { retry: false });
   const [chosen, setChosen] = useState<SharesValue>(value);
+  // Shared with earlier and not in this person's list today: kept unless they say otherwise.
+  const [keepOthers, setKeepOthers] = useState(true);
   const toggle = (part: keyof SharesValue, id: string, on: boolean) =>
     setChosen((now) => ({
       ...now,
       [part]: on ? [...now[part], id] : now[part].filter((x) => x !== id),
     }));
-  // Someone who has since lost the right to reports is not offered, and not kept.
-  const offered = (): SharesValue => ({
-    roleIds: chosen.roleIds.filter((id) => choices.data?.roles.some((r) => r.id === id)),
-    userIds: chosen.userIds.filter((id) => choices.data?.people.some((p) => p.id === id)),
-  });
+  const listed = (part: keyof SharesValue, id: string) =>
+    (part === 'roleIds' ? choices.data?.roles : choices.data?.people)?.some((x) => x.id === id) ??
+    false;
+  const others = choices.data
+    ? value.userIds.filter((id) => !listed('userIds', id)).length +
+      value.roleIds.filter((id) => !listed('roleIds', id)).length
+    : 0;
+  const offered = (): SharesValue => {
+    const kept = (part: keyof SharesValue) =>
+      chosen[part].filter((id) => listed(part, id) || (keepOthers && value[part].includes(id)));
+    return { roleIds: kept('roleIds'), userIds: kept('userIds') };
+  };
   const group = (part: keyof SharesValue, label: string, list: { id: string; name: string }[]) => (
     <fieldset>
       <legend className="mb-2 text-headline">{label}</legend>
@@ -116,6 +125,13 @@ function ShareBody({
           <>
             {group('roleIds', t('roles'), choices.data.roles)}
             {group('userIds', t('people'), choices.data.people)}
+            {others > 0 && (
+              <Checkbox
+                label={t('keepOthers', { count: others })}
+                checked={keepOthers}
+                onCheckedChange={(on) => setKeepOthers(on === true)}
+              />
+            )}
             {extra}
             <Banner tone="info" title={t('shareNote')} />
           </>

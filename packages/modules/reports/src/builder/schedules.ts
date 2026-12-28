@@ -9,7 +9,7 @@ import {
   users,
   type Database,
 } from '@solarhr/db';
-import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, lte, ne, or } from '@solarhr/db/orm';
 import {
   AccessDeniedError,
   businessDate,
@@ -55,7 +55,7 @@ import {
 } from './files';
 import { staffHolding } from './people';
 import { FILE_ROWS, orgZone, periodOf, planFor, ReportTimeoutError, runDataset } from './run';
-import { need, queryOf, todayOf, userOf, visibleReport } from './saved';
+import { listSaved, need, queryOf, todayOf, userOf, visibleReport } from './saved';
 
 /*
  * Scheduled reports (WP-61a). A schedule belongs to the person who made it, and only they are sent
@@ -132,16 +132,37 @@ export interface ScheduleView {
   lastRunAt: string | null;
 }
 
+/** What each schedule's report was called at its latest delivery of a file. */
+async function lastNames(
+  ex: Pick<Database, 'select'>,
+  scheduleIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (scheduleIds.length === 0) return new Map();
+  const rows = await ex
+    .select({ id: reportDeliveries.scheduleId, name: reportDeliveries.reportName })
+    .from(reportDeliveries)
+    .where(
+      and(
+        inArray(reportDeliveries.scheduleId, [...scheduleIds]),
+        isNotNull(reportDeliveries.documentId),
+      ),
+    )
+    .orderBy(asc(reportDeliveries.ranAt));
+  return new Map(rows.map((r) => [r.id!, r.name]));
+}
+
 /** The person's own schedules. Nobody lists another's. */
 export async function listSchedules(
   s: ScopedSession,
   input: { reportId?: string | undefined } = {},
 ): Promise<ScheduleView[]> {
   mayHave(s);
+  // A report's name is told only while the person can still open it: it may have been renamed
+  // since it was taken back from them.
+  const open = new Map((await listSaved(s)).map((r) => [r.id, r.name]));
   const rows = await s.tx
-    .select({ row: reportSchedules, name: savedReports.name })
+    .select()
     .from(reportSchedules)
-    .leftJoin(savedReports, eq(savedReports.id, reportSchedules.reportId))
     .where(
       and(
         eq(reportSchedules.orgId, s.actor.orgId),
@@ -151,10 +172,14 @@ export async function listSchedules(
     )
     .orderBy(desc(reportSchedules.createdAt))
     .limit(100);
-  return rows.map(({ row, name }) => ({
+  const last = await lastNames(
+    s.tx,
+    rows.map((r) => r.id),
+  );
+  return rows.map((row) => ({
     id: row.id,
     reportId: row.reportId,
-    reportName: name ?? '',
+    reportName: (row.reportId && open.get(row.reportId)) || last.get(row.id) || '',
     frequency: row.frequency as Recurrence['frequency'],
     at: row.atTime,
     weekDay: row.weekDay,
@@ -858,6 +883,28 @@ async function refuse(
   );
 }
 
+/**
+ * The report's name as its schedule's owner may be told it: the one it has now while they can open
+ * it, else the one on their last file, else neutral words.
+ */
+async function nameFor(
+  db: Database,
+  actor: Actor,
+  due: Due,
+  now: Date,
+  gone: boolean,
+): Promise<string> {
+  const { row } = due;
+  if (row.reportId && !gone) {
+    try {
+      return (await withScope(db, actor, (s) => visibleReport(s, row.reportId!, now))).row.name;
+    } catch (error) {
+      if (!(error instanceof NotFoundError) && !(error instanceof AccessDeniedError)) throw error;
+    }
+  }
+  return (await lastNames(db, [row.id])).get(row.id) ?? NEUTRAL_REPORT;
+}
+
 /** One due schedule. Whatever goes wrong, its owner finds a record of it. */
 async function runOne(
   db: Database,
@@ -867,19 +914,14 @@ async function runOne(
 ): Promise<boolean> {
   const { row, timezone } = due;
   const ids = { schedule: row.id, org: row.orgId };
-  let name = 'A removed report';
+  let name = NEUTRAL_REPORT;
   let missed: Date[] = [];
   try {
     const today = businessDate(timezone, now);
-    const [saved] = row.reportId
-      ? await db
-          .select({ name: savedReports.name })
-          .from(savedReports)
-          .where(and(eq(savedReports.orgId, row.orgId), eq(savedReports.id, row.reportId)))
-      : [];
-    name = saved?.name ?? name;
     const actor = await loadActor(db, { orgId: row.orgId, userId: row.ownerId, on: today });
-    if (!actor.active || (await hasLeft(db, row.orgId, row.ownerId, today))) {
+    const gone = !actor.active || (await hasLeft(db, row.orgId, row.ownerId, today));
+    name = await nameFor(db, actor, due, now, gone);
+    if (gone) {
       await orphaned(db, due, name, now, today, options);
       return false;
     }

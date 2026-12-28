@@ -19,7 +19,7 @@ const SEAT_STATUS: Record<string, string> = {
 registerDataset({
   id: 'positions',
   title: 'Positions',
-  note: 'One row for each seat in force today, filled or empty.',
+  note: 'One row for each seat in force today, filled or empty. Closed seats are listed too, which the org chart leaves out: filter Seat status to leave them out.',
   group: 'people',
   anyOf: [p['org.position.read']],
   fields: [
@@ -53,7 +53,8 @@ registerDataset({
         entity: named(seat.legalEntityId),
         location: named(seat.locationId),
         status: SEAT_STATUS[seat.status] ?? seat.status,
-        filled: seat.holder ? 'Filled' : 'Empty',
+        // A closed seat is not one waiting to be filled.
+        filled: seat.status === 'closed' && !seat.holder ? null : seat.holder ? 'Filled' : 'Empty',
         holder: mayName ? (seat.holder?.fullName ?? null) : HIDDEN,
       });
     }
