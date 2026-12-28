@@ -17,7 +17,13 @@ import { lossOfPay, unrecordedDays } from '@solarhr/module-leave';
 import { payableDays } from '@solarhr/module-period-close';
 import { delegated, today } from './context';
 import { monthsPaidBefore } from './opening-facts';
-import { attendancePeriodOf, payGroupOfPerson, type RunPersonRow, type RunRow } from './gather';
+import {
+  attendancePeriodOf,
+  closedToLastDay,
+  payGroupOfPerson,
+  type RunPersonRow,
+  type RunRow,
+} from './gather';
 import { addDays } from '@solarhr/rules';
 import { monthOf, payPeriodOf } from './pure';
 
@@ -192,7 +198,8 @@ export interface OwedMonth {
 /**
  * The months of an absence nothing has paid yet. A month is released only when a locked run holds a
  * full row for the person, or when its attendance period is closed and the close record gives them
- * no paid day at all. How many days are paid is the close record's figure, never counted here; what
+ * no paid day at all. How many days are paid is the close record's figure, up to the last working
+ * day (`closedToLastDay`), never counted here; what
  * HR chose, and who left the person out of a run, do not enter into it. The span runs from the month
  * of the last attended day to the month the case closed (today's for an open one). The month the
  * employment ends in is the final settlement's once there is one, and until then is named like any
@@ -370,7 +377,7 @@ async function serviceOf(
 async function monthRecord(
   s: ScopedSession,
   of: { personId: string; legalEntityId: string | null },
-  job: Pick<Service, 'liveId' | 'ids'>,
+  job: Pick<Service, 'liveId' | 'ids' | 'to'>,
   month: string,
 ): Promise<{
   from: string;
@@ -431,10 +438,16 @@ async function monthRecord(
     : [];
   let paidDaysMilli: number | null = null;
   if (period?.status === 'closed') {
-    const record = await payableDays(delegated(s, ['period.snapshot.read']), {
-      periodId: period.id,
-      personIds: [of.personId],
-    });
+    // Up to the last working day, as the run that pays the month reads it: a record closed before
+    // the end was recorded still counts the days after it.
+    const record = await closedToLastDay(
+      s,
+      await payableDays(delegated(s, ['period.snapshot.read']), {
+        periodId: period.id,
+        personIds: [of.personId],
+      }),
+      new Map([[of.personId, job.to]]),
+    );
     paidDaysMilli = record.people[0]?.milli.paidDays ?? null;
   }
   return {

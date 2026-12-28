@@ -7,19 +7,17 @@ import {
   type SalaryVersion,
   type StatutorySettings,
 } from '@solarhr/payroll';
-import { computePayableDays } from '@solarhr/module-period-close/pure';
+import { computePayableDays, type PayableFigures } from '@solarhr/module-period-close/pure';
 import { statutoryBook } from '@solarhr/rules/packs';
 import { timeFactsOf, type RunEnv } from './gather';
-import { assembleInput } from './pure';
+import { assembleInput, endedOnLastDay, lossAfter, type RecordedDays } from './pure';
 
 /*
- * An exit recorded after the month's attendance snapshot was closed. The close counts loss of pay
- * only on days the person was employed, as the employment stood then; the snapshot keeps the total,
- * not the days. When the last working day is recorded later, the engine prorates the month to that
- * day and also takes off the whole total, days after the last working day included. Through the real
- * functions: the close's day count, the run's reading of it, the assembly and the engine. An
- * invented person on ₹30,000 a month (basic only), November 2026, last working day 10 November, loss
- * of pay on 11 to 30 November: 10 of 30 days worked, ₹10,000 due.
+ * An exit recorded after the month's attendance closed. The close counts loss of pay on the days
+ * the person was employed as the employment stood then, so days after the last working day are in
+ * its total. Through the real functions: the close's day count, the rule that ends the record on
+ * the last day, the run's reading of it, the assembly and the engine. An invented person on ₹30,000
+ * a month (basic only), November 2026, last working day 10 November. Worked by hand: ₹1,000 a day.
  */
 
 const NOVEMBER = { from: '2026-11-01', to: '2026-11-30' };
@@ -54,24 +52,63 @@ const statutory: StatutorySettings = {
   minimumWage: null,
 };
 
-const days = Array.from({ length: 30 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
+const day = (n: number) => `2026-11-${String(n).padStart(2, '0')}`;
+const span = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => day(from + i));
+/** Sundays of November 2026, the only days off. */
+const SUNDAYS = [1, 8, 15, 22, 29].map(day);
 
-/** November's pay when the exit was, or was not yet, on record as the attendance closed. */
-async function november(exitKnownAtClose: boolean): Promise<EmployeeResult> {
-  const figures = computePayableDays({
+/** The close record of November, with the employment's end as it stood when the period closed. */
+function close(absent: readonly string[], endKnown: string | null, netted: readonly string[] = []) {
+  return computePayableDays({
     period: NOVEMBER,
-    employment: { from: '2024-01-01', to: exitKnownAtClose ? LAST_DAY : null },
-    workingDays: days.map((date) => ({ date, working: true })),
+    employment: { from: '2024-01-01', to: endKnown },
+    workingDays: span(1, 30).map((date) => ({ date, working: !SUNDAYS.includes(date) })),
     lop: {
-      entries: days
-        .filter((date) => date > LAST_DAY)
-        .map((workDate) => ({ id: workDate, workDate, milliDays: 1000 })),
-      reversals: [],
+      entries: absent.map((workDate) => ({ id: workDate, workDate, milliDays: 1000 })),
+      reversals: netted.map((date) => ({
+        id: `back-${date}`,
+        originalWorkDate: date,
+        effectiveOn: NOVEMBER.to,
+        milliDays: 1000,
+      })),
     },
     lateLop: [],
     periodStartOf: () => NOVEMBER.from,
   });
-  // The snapshot's row as the run reads it.
+}
+
+const counts = (f: PayableFigures): RecordedDays => ({
+  daysEmployed: f.daysEmployedMilli,
+  workingDaysEmployed: f.workingDaysEmployedMilli,
+  lop: f.lopMilli,
+  paidDays: f.paidDaysMilli,
+});
+
+/** That record read once the last working day is known; `takenBack`: days corrected after the close. */
+function ended(
+  absent: readonly string[],
+  record: PayableFigures,
+  takenBack: readonly string[] = [],
+) {
+  const dated = (date: string, id = date) => ({ id, date, milliDays: 1000 });
+  return endedOnLastDay(counts(record), {
+    daysMilli: 20_000,
+    lossMilli: lossAfter(
+      LAST_DAY,
+      record.employedTo,
+      absent.map((date) => dated(date)),
+      [
+        ...record.nettedReversalIds.map((id) => dated(id.replace('back-', ''), id)),
+        ...takenBack.map((date) => dated(date, `later-${date}`)),
+      ],
+      new Set(record.nettedReversalIds),
+    ),
+  });
+}
+
+/** November's pay from a record's day counts. */
+async function november(milli: RecordedDays): Promise<EmployeeResult> {
   const env = {
     attendance: {
       aligned: true,
@@ -80,13 +117,7 @@ async function november(exitKnownAtClose: boolean): Promise<EmployeeResult> {
         people: [
           {
             personId: 'p1',
-            employedFrom: figures.employedFrom,
-            employedTo: figures.employedTo,
-            milli: {
-              lop: figures.lopMilli,
-              workingDaysInPeriod: figures.workingDaysInPeriodMilli,
-              workingDaysEmployed: figures.workingDaysEmployedMilli,
-            },
+            milli: { ...milli, workingDaysInPeriod: 25_000 },
             lateLop: [],
             earlierReversals: [],
             overtimeMinutes: 0,
@@ -128,13 +159,49 @@ async function november(exitKnownAtClose: boolean): Promise<EmployeeResult> {
 }
 
 const basic = (r: EmployeeResult) => r.lines.find((l) => l.code === 'earning.basic')?.amount;
+const payable = (r: EmployeeResult) => r.facts.time?.payableDays;
 
-describe('loss of pay after the last working day', () => {
-  it('exit on record when the attendance closed: the ten days worked are paid, ₹10,000', async () => {
-    expect(basic(await november(true))).toBe(10_000_00n);
+describe('an exit recorded after the attendance closed', () => {
+  it('pays the ten days worked, ₹10,000, where the record as closed paid nothing', async () => {
+    const absent = span(11, 30);
+    const record = close(absent, null);
+    // As closed: 10 days employed less 20 days of loss of pay.
+    expect(basic(await november(counts(record)))).toBe(0n);
+    expect(basic(await november(ended(absent, record)))).toBe(10_000_00n);
   });
 
-  it('exit recorded after the attendance closed: the ten days worked are still paid, ₹10,000', async () => {
-    expect(basic(await november(false))).toBe(10_000_00n);
+  it('comes to the record a close that knew the exit would have made', () => {
+    // Every working day after the 10th is loss of pay; the three Sundays are not.
+    const absent = span(11, 30).filter((date) => !SUNDAYS.includes(date));
+    const late = close(absent, null);
+    expect(late.paidDaysMilli).toBe(13_000);
+    expect(ended(absent, late)).toEqual(counts(close(absent, LAST_DAY)));
+    expect(ended(absent, late).paidDays).toBe(10_000);
+  });
+
+  it('pays all the days worked when only the last days of the month were recorded, too', async () => {
+    // Loss of pay on 26 to 30 November alone: the record as closed took five of the ten days.
+    const absent = span(26, 30);
+    const record = close(absent, null);
+    expect(basic(await november(counts(record)))).toBe(5_000_00n);
+    expect(basic(await november(ended(absent, record)))).toBe(10_000_00n);
+  });
+
+  it('keeps the loss of pay of a day before the last one: nine days, ₹9,000', async () => {
+    const absent = [day(4), ...span(11, 30)];
+    const result = await november(ended(absent, close(absent, null)));
+    expect(payable(result)).toBe('9');
+    expect(basic(result)).toBe(9_000_00n);
+  });
+
+  it('takes out only what the record holds: a day given back after the close costs nothing', () => {
+    const absent = span(11, 30);
+    // The 15th given back before the close is out of the record's total already.
+    const before = close(absent, null, [day(15)]);
+    expect(before.lopMilli).toBe(19_000);
+    expect(ended(absent, before)).toMatchObject({ lop: 0, paidDays: 10_000 });
+    // Given back after it, the 15th is still in the total and goes with the other nineteen.
+    const after = close(absent, null);
+    expect(ended(absent, after, [day(15)])).toMatchObject({ lop: 0, paidDays: 10_000 });
   });
 });
