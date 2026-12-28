@@ -27,6 +27,7 @@ import {
 import { employmentFactsList, gradePolicyFor } from '@solarhr/module-compensation';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
 import {
+  payGroupsOfPeople,
   monthCanBeRun,
   ISSUE_WORDS,
   owedAfterAbsence,
@@ -41,7 +42,7 @@ import {
 } from '@solarhr/payroll';
 import { RECOVERY_ENTITY } from '@solarhr/module-assets';
 import { assertRulesVerified } from '@solarhr/module-rules';
-import { isBusinessDate, RulesError } from '@solarhr/rules';
+import { daysInMonth, isBusinessDate, parseDate, RulesError } from '@solarhr/rules';
 import { refuseBlocked, settlementBlocks, type SettlementBlock } from './gates';
 import { lateAssetRecoveries } from './late';
 import { recoveryAccount } from './receipts';
@@ -325,6 +326,18 @@ export async function openSettlement(
     .select({ type: employmentDetails.employmentType })
     .from(employmentDetails)
     .where(eq(employmentDetails.employmentId, input.employmentId));
+  // The group that pays this person the leaving month, by the rule a run uses; a person no group
+  // takes in is left with the entity's first, and the settlement then says what is wrong.
+  const month = input.lastWorkingDay.slice(0, 7);
+  const last = parseDate(input.lastWorkingDay);
+  const theirs = (
+    await payGroupsOfPeople(trustedSession(s), {
+      legalEntityId: facts.legalEntityId,
+      periodFrom: `${month}-01`,
+      periodTo: `${month}-${String(daysInMonth(last.year, last.month)).padStart(2, '0')}`,
+      personIds: [input.personId],
+    })
+  ).get(input.personId)?.[0];
   const [group] = await s.tx
     .select({ id: payrollPayGroups.id })
     .from(payrollPayGroups)
@@ -359,7 +372,7 @@ export async function openSettlement(
     employmentId: input.employmentId,
     legalEntityId: facts.legalEntityId,
     departmentId: facts.departmentId,
-    payGroupId: group?.id ?? null,
+    payGroupId: theirs ?? group?.id ?? null,
     personUserId: person?.userId ?? null,
     reason: input.reason,
     lastWorkingDay: input.lastWorkingDay,

@@ -42,6 +42,7 @@ import {
 import { pdfImages, pdfPages, pdfText, testPng } from '@solarhr/module-payroll-outputs/testing-pdf';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
+  createPayGroup,
   approveRun,
   createRun,
   getVariance,
@@ -189,6 +190,25 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
   });
 
   it('opens a settlement: ends the employment, sets the deadline from the pack and computes it', async () => {
+    // Another pay group of the entity, first by its code, which does not take the leaver in.
+    const [elsewhere] = await db()
+      .select({ id: departments.id })
+      .from(departments)
+      .where(and(eq(departments.orgId, t.orgId), ne(departments.id, st.team.fx.departmentId)))
+      .limit(1);
+    await as(st, st.team.hr, (s) =>
+      createPayGroup(s, {
+        legalEntityId: st.team.fx.entityId,
+        code: 'AAA-OTHER',
+        name: 'Another department payroll',
+        settings: {
+          effectiveFrom: '2026-04-01',
+          payDate: { kind: 'last_day' },
+          attendanceRule: 'period_ending_in_month',
+          narrowing: { departmentIds: [elsewhere!.id] },
+        },
+      }),
+    );
     const row = await as(st, st.preparer, (s) =>
       startSettlement(
         s,
@@ -204,6 +224,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     );
     settlementId = row.id;
     expect(row.status).toBe('draft');
+    expect(row.payGroupId).toBe(st.team.payGroupId);
     // Friday 18 Sep + two working days (Sunday is the weekly off): Saturday 19, Monday 21.
     expect(row.dueOn).toBe('2026-09-21');
     expect(row.dueRule).toBe('wage_payment');
