@@ -1,9 +1,13 @@
 import { randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import { zonedMs } from '@solarhr/module-attendance/client';
 import type { Browser, Page } from '@playwright/test';
 import { expect, hydrated, test } from '../auth/fixtures';
 import { enrolTotp, finishEnrolment, requestCandidateCode, typeCode } from '../auth/flows';
 import { latestOtp, otpCount } from '../auth/otp';
 import { closeOrgDb } from '../org/db';
+import { ATTENDANCE_CLOCK_FILE } from '../attendance/env';
+import { pinClockFile, restoreClockFile } from '../shared/clock-files';
 import {
   JNG_APPROVER_STATE,
   JNG_HR_STATE,
@@ -28,6 +32,16 @@ import { closeJoiningDb, makeDocuments, query, readEnv, uniqueEmail } from './su
 test.describe.configure({ mode: 'serial' });
 
 const FLOW = JOINERS.flow!;
+
+/** Where this group records what the attendance clock file held. */
+const CLOCKS_DIR = join(import.meta.dirname, '.auth');
+
+/** 10:00 in India on the first weekday from `date` on: a time the new employee can punch at. */
+function workingMorning(date: string): string {
+  const day = new Date(`${date}T00:00:00Z`);
+  while (day.getUTCDay() === 0 || day.getUTCDay() === 6) day.setUTCDate(day.getUTCDate() + 1);
+  return new Date(zonedMs(day.toISOString().slice(0, 10), '10:00', 'Asia/Kolkata')).toISOString();
+}
 
 async function open(
   browser: Browser,
@@ -67,6 +81,7 @@ async function signHere(page: Page, name: string) {
 }
 
 test.afterAll(async () => {
+  restoreClockFile(ATTENDANCE_CLOCK_FILE, CLOCKS_DIR);
   await closeJoiningDb();
   await closeOrgDb();
 });
@@ -376,6 +391,9 @@ test('the joining day: HR records the report, the joiner signs, someone else con
   await expect(
     page.getByTestId('policy-row').filter({ hasText: 'Leave and attendance rules' }),
   ).toBeVisible();
+  // The punch is made on a working morning from the joining day on, not at whatever time an earlier
+  // group left the attendance clock.
+  pinClockFile(ATTENDANCE_CLOCK_FILE, CLOCKS_DIR, workingMorning(env.today));
   await page.goto('/staff/attendance');
   await page.getByTestId('punch-button').click();
   // This grade's punches are location checked: the first one shows the location notice, and only
@@ -387,6 +405,7 @@ test('the joining day: HR records the report, the joiner signs, someone else con
   await expect(page.getByText(/Punched in at/).first()).toBeVisible();
   // This browser is given no location permission, so the punch says that none was recorded.
   await expect(page.getByText('No location was recorded.')).toBeVisible();
+  restoreClockFile(ATTENDANCE_CLOCK_FILE, CLOCKS_DIR);
   await page.goto('/staff/leave');
   await expect(page.getByRole('heading', { name: 'My leave', level: 1 })).toBeVisible();
   await expect(page.getByText('Balances').first()).toBeVisible();

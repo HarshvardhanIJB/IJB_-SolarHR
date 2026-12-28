@@ -1,6 +1,6 @@
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { findOrgIdBySlug, getEnv, loadActor, withScope } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { openingWorkbook, templateRow } from '@solarhr/module-opening-pay';
 import { createRun, setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
 import {
@@ -19,9 +19,9 @@ import { IDS_FILE, NOW, PAYROLL_CLOCK_FILE, PREFIX, SUFFIX } from './env';
  * people and logins named `… Demo-Opening`) and is removed again.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeOpeningDb(): Promise<void> {

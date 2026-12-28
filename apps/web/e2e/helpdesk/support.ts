@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { findOrgIdBySlug, getEnv } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { MATTER_FILE, SUFFIX } from './env';
 
 /*
@@ -11,9 +11,9 @@ import { MATTER_FILE, SUFFIX } from './env';
  * as the owner with triggers off, inside one transaction.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeHelpDb(): Promise<void> {

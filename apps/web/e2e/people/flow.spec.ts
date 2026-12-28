@@ -91,6 +91,15 @@ test('HR completes an employee record, a second person approves, and the reveal 
 
   // ── Job: the employee code is issued once.
   await tab(page, 'Job');
+  // On a 360 px phone the button stays clear of the card's heading.
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 360, height: size.height });
+  const heading = await page
+    .getByRole('heading', { name: 'Employment', exact: true })
+    .boundingBox();
+  const issue = await page.getByRole('button', { name: 'Issue employee code' }).boundingBox();
+  expect(issue!.y).toBeGreaterThanOrEqual(heading!.y + heading!.height);
+  await page.setViewportSize(size);
   await page.getByRole('button', { name: 'Issue employee code' }).click();
   await expect(page.getByTestId('employee-code')).toHaveText(/^DHE\d{4}$/);
   await expect(page.getByRole('button', { name: 'Issue employee code' })).toHaveCount(0);

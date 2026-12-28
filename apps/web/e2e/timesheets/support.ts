@@ -1,5 +1,5 @@
 import { findOrgIdBySlug, getEnv } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { sql } from '@solarhr/db/orm';
 import { createTeamFixture, removeTeamFixture } from '@solarhr/module-period-close/testing';
 import { PREFIX } from './env';
@@ -10,9 +10,9 @@ import { PREFIX } from './env';
  * removing it touches nothing of another package's.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeSheetDb(): Promise<void> {

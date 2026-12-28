@@ -11,7 +11,8 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { eq } from '@solarhr/db/orm';
-import { createDb, roles, users } from '@solarhr/db';
+import { roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { zonedMs } from '@solarhr/module-attendance/client';
 import { decideLine, finishVerification, setExpensesClockOverride } from '@solarhr/module-expenses';
 import {
@@ -48,9 +49,9 @@ import { IDS_FILE, NOW, PREFIX, SUFFIX, TRAVEL_CLOCK_FILE } from './env';
  * services, and moves both when the story moves on a day.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeTravelDb(): Promise<void> {
