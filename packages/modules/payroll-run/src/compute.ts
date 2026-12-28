@@ -67,6 +67,7 @@ import { payrollRunPermissions as p } from './permissions';
 import { lockRunRow, paysRelease } from './release-check';
 import {
   assembleInput,
+  endedMark,
   isRecurringSource,
   fullMonthInput,
   monthOf,
@@ -443,15 +444,7 @@ export async function buildRows(
     }
     const comp = await compensationOf(s, run, member.employmentId);
     const mine = earlier.get(row.personId) ?? [];
-    const paySignature = keyedHash(orgId, {
-      comp: {
-        scope: comp.scope,
-        salary: comp.salary,
-        statutory: comp.statutory,
-        problems: comp.problems,
-      },
-      member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
-    });
+    const paySignature = paySignatureOf(orgId, comp, member, recordedTo(env, row));
     const extra: OneOffs = oneOffs.get(row.personId) ?? {
       earnings: [],
       deductions: [],
@@ -619,6 +612,33 @@ async function declarationMarks(
   const { start, label } = env.taxYear;
   if (!source || label === null || personIds.length === 0) return {};
   return Object.fromEntries(await source.signatures(s, { personIds, taxYear: { start, label } }));
+}
+
+/** The end of the attendance a row reads: none for a one-off row, which reads no attendance. */
+const recordedTo = (env: RunEnv, row: { mode: string }): string | null =>
+  row.mode === 'one_off' ? null : (env.attendance.period?.toDate ?? null);
+
+/** What a person's pay is worked out from, as a keyed hash: the same for a compute and a later look. */
+export function paySignatureOf(
+  orgId: string,
+  comp: Awaited<ReturnType<typeof compensationOf>>,
+  member: Pick<Member, 'joiningDate' | 'exitDate' | 'dateOfBirth'>,
+  attendanceTo: string | null,
+): string {
+  return keyedHash(orgId, {
+    comp: {
+      scope: comp.scope,
+      salary: comp.salary,
+      statutory: comp.statutory,
+      problems: comp.problems,
+    },
+    member: {
+      j: member.joiningDate,
+      x: member.exitDate,
+      b: member.dateOfBirth,
+      ...endedMark(member.exitDate, attendanceTo),
+    },
+  });
 }
 
 export async function fingerprintOf(
@@ -911,15 +931,7 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
       input: null,
       extras: null,
       problems: [],
-      paySignature: keyedHash(orgId, {
-        comp: {
-          scope: comp.scope,
-          salary: comp.salary,
-          statutory: comp.statutory,
-          problems: comp.problems,
-        },
-        member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
-      }),
+      paySignature: paySignatureOf(orgId, comp, member, recordedTo(env, row)),
       sourceSignature: keyedHash(orgId, (oneOffs.get(row.personId) ?? { sources: [] }).sources),
     });
   }

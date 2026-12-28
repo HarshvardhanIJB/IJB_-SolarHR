@@ -44,11 +44,13 @@ import {
   excludePerson,
   getVariance,
   liftHold,
+  listAdjustmentTypes,
   listRunPeople,
   lockRun,
   markReviewed,
   queueCompute,
   recordPayment,
+  requestAdjustment,
   requestHold,
   runChecks,
   runComputeSweep,
@@ -685,6 +687,47 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     await as(st.approver, (s) => approveRun(s, { runId }));
   }
 
+  /** Pays someone salary for days worked by a locked one-off of the month; what it came to, net. */
+  async function payDaysWorked(key: Key, month: string, amount: string): Promise<bigint> {
+    const run = await as(st.preparer, (s) =>
+      createRun(s, {
+        payGroupId: st.team.payGroupId,
+        kind: 'supplementary',
+        month,
+        label: 'Days worked, not paid',
+        payDate: `${month}-28`,
+      }),
+    );
+    expect(
+      await as(st.preparer, (s) => addOneOffPeople(s, { runId: run.id, personIds: [person(key)] })),
+    ).toBe(1);
+    const type = (await as(st.preparer, (s) => listAdjustmentTypes(s))).find(
+      (x) => x.key === 'salary_days_worked',
+    )!;
+    const entered = await as(st.preparer, (s) =>
+      requestAdjustment(s, {
+        runId: run.id,
+        personId: person(key),
+        typeId: type.id,
+        amount,
+        reason: 'Days worked and not paid.',
+      }),
+    );
+    const [asked] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, entered.id));
+    await as(st.approver, (s) => approveRequest(s, asked!.id, { comment: null }));
+    await lock(run.id);
+    const rows = await as(st.preparer, (s) => listRunPeople(s, { runId: run.id }));
+    return BigInt(rows.find((r) => r.personId === person(key))!.net!);
+  }
+
+  it('pays more days of the locked month as a one-off while the case is open', async () => {
+    // ₹2,000 less provident fund at 12 %.
+    expect(await payDaysWorked('asha', '2026-10', '200000')).toBe(1_760_00n);
+  });
+
   it('ends services for abandonment only after every notice, approved by a second person', async () => {
     const send = async (sentOn: string, channel: 'registered_post' | 'by_hand') => {
       today(sentOn);
@@ -983,8 +1026,10 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
     // 750 (not prorated) + special 2,797 = 14,476, less PF 1,122, ESI 71 and PT 200 = ₹13,083.
     const back = result.items.find((i) => i.code === 'paid_after_leaving')!;
     expect(back.kind).toBe('recovery');
+    // The one-off for days worked in October paid ₹1,760 more of the same month: ₹18,224 from the
+    // run and that ₹1,760 are ₹19,984. Left out, it would be paid a second time.
     expect(ashaPaid).toBe(3130700n);
-    expect(back.amount).toBe(1822400n);
+    expect(back.amount).toBe(1998400n);
 
     await as(hrAdmin, (s) =>
       overrideClearance(s, { caseId: exit!.id, reason: 'Nothing was issued to her.' }),

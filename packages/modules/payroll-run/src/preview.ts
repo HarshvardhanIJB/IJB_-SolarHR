@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, lte, ne, type SQL } from '@solarhr/db/orm';
 import { payrollPayGroups, payrollRunPeople, payrollRuns } from '@solarhr/db';
 import {
   ConflictError,
@@ -51,12 +51,14 @@ import { payrollRunPermissions as p } from './permissions';
 import { paidReleaseWhere } from './release-check';
 import {
   assembleInput,
+  endedMark,
   isRecurringDeduction,
   isRecurringSource,
   fullMonthInput,
   payDateFor,
   payDateRuleOf,
   payPeriodOf,
+  paysDaysWorked,
   priceExtras,
   rebuildHistory,
 } from './pure';
@@ -323,7 +325,12 @@ export async function previewPersonPay(
   }
   const facts = {
     comp: { scope: comp.scope, salary: comp.salary, statutory: comp.statutory },
-    member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
+    member: {
+      j: member.joiningDate,
+      x: member.exitDate,
+      b: member.dateOfBirth,
+      ...(mode === 'one_off' ? {} : endedMark(member.exitDate, env.attendance.period?.toDate)),
+    },
     attendance: {
       id: env.attendance.period?.id ?? null,
       v: env.attendance.period?.currentVersion ?? null,
@@ -560,7 +567,7 @@ async function addOpeningWages(
   }
 }
 
-/** One locked or paid run that paid a person's month in full. */
+/** One locked or paid row of a person: their month in full, or one-offs of it (`daysWorkedPaid`). */
 export interface PaidMonth {
   periodFrom: string;
   rowId: string;
@@ -582,6 +589,36 @@ export async function paidMonthsFrom(
   s: ScopedSession,
   input: { personId: string; from: string },
 ): Promise<PaidMonth[]> {
+  return lockedRows(s, input.personId, [
+    eq(payrollRunPeople.mode, 'full'),
+    inArray(payrollRuns.kind, ['regular', 'supplementary']),
+    gte(payrollRuns.periodFrom, input.from),
+  ]);
+}
+
+/**
+ * The one-off rows of locked supplementary runs of a pay month (given by its first day) that paid
+ * the person salary for days worked. The whole row: what else it paid is the caller's to take off
+ * (`withoutDaysWorked`). An off-cycle run belongs to a day, not to a pay month, so what one paid is
+ * not in here. Needs `payroll.result.read`, as above.
+ */
+export async function daysWorkedPaid(
+  s: ScopedSession,
+  input: { personId: string; month: string },
+): Promise<PaidMonth[]> {
+  const rows = await lockedRows(s, input.personId, [
+    eq(payrollRunPeople.mode, 'one_off'),
+    eq(payrollRuns.kind, 'supplementary'),
+    eq(payrollRuns.periodFrom, input.month),
+  ]);
+  return rows.filter((r) => paysDaysWorked(r.input));
+}
+
+async function lockedRows(
+  s: ScopedSession,
+  personId: string,
+  which: readonly SQL[],
+): Promise<PaidMonth[]> {
   require_(s, p['payroll.result.read']);
   const rows = await s.tx
     .select({ row: payrollRunPeople, run: payrollRuns })
@@ -590,12 +627,10 @@ export async function paidMonthsFrom(
     .where(
       and(
         eq(payrollRunPeople.orgId, s.actor.orgId),
-        eq(payrollRunPeople.personId, input.personId),
-        eq(payrollRunPeople.mode, 'full'),
+        eq(payrollRunPeople.personId, personId),
         ne(payrollRunPeople.state, 'excluded'),
         inArray(payrollRuns.status, ['locked', 'paid']),
-        inArray(payrollRuns.kind, ['regular', 'supplementary']),
-        gte(payrollRuns.periodFrom, input.from),
+        ...which,
       ),
     )
     .orderBy(asc(payrollRuns.periodFrom), asc(payrollRuns.lockedAt));

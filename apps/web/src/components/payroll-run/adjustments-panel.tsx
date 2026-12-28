@@ -1,5 +1,6 @@
 'use client';
 
+import { SALARY_DAYS_WORKED } from '@solarhr/module-payroll-run/client';
 import {
   Badge,
   Banner,
@@ -132,6 +133,9 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
                   </Button>
                 )}
               </div>
+              {a.status === 'pending' && a.typeKey === SALARY_DAYS_WORKED.key && (
+                <DaysWorkedNote paidDays={a.paidDays} />
+              )}
               {a.status === 'pending' && a.approvalId && (
                 <div className="mt-3 flex flex-col gap-3" data-testid="approval">
                   <ApprovalCard requestId={a.approvalId} texts={texts} />
@@ -167,6 +171,22 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
   );
 }
 
+/** Nothing stops this one-off paying days the month's run already paid, so it says so. */
+function DaysWorkedNote({ paidDays }: { paidDays: string | null | undefined }) {
+  const t = useTranslations('payrollRun.adjustments');
+  return (
+    <div
+      className="mt-3 rounded-control bg-surface-2 px-3 py-2 text-callout"
+      data-testid="days-worked-note"
+    >
+      <p>{t('daysWorked')}</p>
+      {paidDays != null && (
+        <p className="text-text-2">{t('daysPaid', { days: Number(paidDays) })}</p>
+      )}
+    </div>
+  );
+}
+
 function AdjustmentDialog({
   run,
   people,
@@ -190,6 +210,11 @@ function AdjustmentDialog({
   const person = personId || choices[0]?.personId || '';
   const type = typeId || usable[0]?.id || '';
   const paise = rupeesToPaise(amount);
+  const forDays = usable.find((x) => x.id === type)?.key === SALARY_DAYS_WORKED.key;
+  const paidDays = trpc.payrollRun.adjustments.paidDays.useQuery(
+    { runId: run.id, personId: person },
+    { enabled: forDays && !!person, retry: false },
+  );
   const lost = useLostRefusal(errorText);
   const create = trpc.payrollRun.adjustments.request.useMutation({
     onError: lost.onError,
@@ -249,6 +274,7 @@ function AdjustmentDialog({
               aria-label={t('type')}
             />
           </Field>
+          {forDays && <DaysWorkedNote paidDays={paidDays.data} />}
           <Field
             label={t('amount')}
             hint={t('amountHint')}

@@ -54,3 +54,15 @@ export function endedOnLastDay<T extends RecordedDays>(
     paidDays: Math.max(0, daysEmployed - lop),
   };
 }
+
+/**
+ * Marks, in what a run or a preview hashes of a person, that the rule above can apply to them: their
+ * job ends before the attendance period does. Figures worked out before the rule existed carry no
+ * mark, so they no longer match and are worked out again; nobody else's change.
+ */
+export function endedMark(
+  lastDay: string | null,
+  recordedTo: string | null | undefined,
+): { ended?: true } {
+  return lastDay && recordedTo && lastDay < recordedTo ? { ended: true } : {};
+}

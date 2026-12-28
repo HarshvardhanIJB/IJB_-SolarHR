@@ -250,4 +250,52 @@ describe('salary for days worked, paid later as a one-off', () => {
     expect(line(later, 'esi.employer')).toBe(325_00n);
     expect(line(later, 'esi.employer')).toBe(line(inMonth, 'esi.employer'));
   });
+
+  it('applies the PF ceiling to each row by itself: ₹2,400 where one row would take ₹1,800', () => {
+    // A question for the CA, not a rule (docs/handoffs/late-exit.md). Basic ₹60,000, June 2026
+    // (ceiling ₹15,000), last working day the 10th: ₹2,000 a day. The locked row paid five of the
+    // ten days, the one-off the other five.
+    const sixty: SalaryVersion = {
+      ...basicOnly,
+      components: [{ name: 'basic', formula: '₹60000', pay: pay('basic', true) }],
+    };
+    const june = {
+      period: { from: '2026-06-01', to: '2026-06-30', payDate: '2026-06-30' },
+      salary: [sixty],
+      salaryRange: [sixty],
+      exitDate: '2026-06-10',
+    };
+    const time = (lopMilli: number) => ({
+      lopMilli,
+      workingDays: null,
+      lateLop: [],
+      reversals: [],
+    });
+    const whole = run({ ...june, time: time(0) });
+    const lockedRow = run({ ...june, time: time(5_000) });
+    const oneOff = run({
+      ...june,
+      mode: 'one_off',
+      time: null,
+      oneOffEarnings: [
+        {
+          code: `adj.${SALARY_DAYS_WORKED.key}.1`,
+          labelKey: SALARY_DAYS_WORKED.label,
+          amount: 10_000_00n,
+          category: SALARY_DAYS_WORKED.category,
+          taxable: SALARY_DAYS_WORKED.taxable,
+        },
+      ],
+    });
+    expect([lockedRow, oneOff, whole].map((r) => r.totals.gross)).toEqual([
+      10_000_00n,
+      10_000_00n,
+      20_000_00n,
+    ]);
+    expect([lockedRow, oneOff, whole].map((r) => line(r, 'pf.employee'))).toEqual([
+      1_200_00n,
+      1_200_00n,
+      1_800_00n,
+    ]);
+  });
 });

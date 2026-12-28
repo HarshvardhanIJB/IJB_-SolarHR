@@ -510,6 +510,8 @@
     "type": "Kind",
     "amount": "Amount",
     "amountHint": "In rupees, for example 5000 or 5000.50",
+    "daysWorked": "Check the locked payslip; enter what is due less what was paid.",
+    "daysPaid": "{days, plural, one {The locked run already paid # day of this month.} other {The locked run already paid # days of this month.}}",
     "reason": "Reason",
     "status": "Status",
     "by": "Asked by {name}",

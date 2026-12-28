@@ -10,7 +10,7 @@ import {
 import { computePayableDays, type PayableFigures } from '@solarhr/module-period-close/pure';
 import { statutoryBook } from '@solarhr/rules/packs';
 import { timeFactsOf, type RunEnv } from './gather';
-import { assembleInput, endedOnLastDay, lossAfter, type RecordedDays } from './pure';
+import { assembleInput, endedMark, endedOnLastDay, lossAfter, type RecordedDays } from './pure';
 
 /*
  * An exit recorded after the month's attendance closed. The close counts loss of pay on the days
@@ -204,5 +204,16 @@ describe('an exit recorded after the attendance closed', () => {
     // Given back after it, the 15th is still in the total and goes with the other nineteen.
     const after = close(absent, null);
     expect(ended(absent, after, [day(15)])).toMatchObject({ lop: 0, paidDays: 10_000 });
+  });
+});
+
+describe('the mark in what a run or a preview hashes of a person', () => {
+  it('is there only for a job that ends before the attendance period does', () => {
+    expect(endedMark('2026-11-10', '2026-11-30')).toEqual({ ended: true });
+    expect(endedMark('2026-11-30', '2026-11-30')).toEqual({});
+    expect(endedMark('2026-12-04', '2026-11-30')).toEqual({});
+    // Nobody else's hash changes: nothing at all is added for them.
+    expect(Object.keys(endedMark(null, '2026-11-30'))).toEqual([]);
+    expect(Object.keys(endedMark('2026-11-10', null))).toEqual([]);
   });
 });

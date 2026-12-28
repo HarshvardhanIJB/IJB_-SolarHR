@@ -3,6 +3,7 @@ import { and, eq } from '@solarhr/db/orm';
 import {
   approvalRequests,
   leaveLossOfPay,
+  payrollRuns,
   periodCloseSettings,
   type AbsenceCaseRow,
 } from '@solarhr/db';
@@ -17,20 +18,25 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, reverseLossOfPay, setLeaveClockOverride } from '@solarhr/module-leave';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
 import { payableDays, setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import { computeEmployee, salaryTaxCalculator } from '@solarhr/payroll';
+import { paySignatureOf } from './compute';
 import { SALARY_DAYS_WORKED } from './constants';
-import { loadEnv, loadRun, timeFactsOf } from './gather';
+import { compensationOf, loadEnv, loadMembers, loadRun, timeFactsOf } from './gather';
 import {
   addOneOffPeople,
   approveRun,
   createRun,
+  daysWorkedPaid,
   getPersonSheet,
   getRun,
   getVariance,
   listAdjustmentTypes,
+  listAdjustments,
   listRunPeople,
   lockRun,
   markReviewed,
   owedOfCases,
+  paidDaysFor,
   previewPersonPay,
   queueCompute,
   requestAdjustment,
@@ -38,6 +44,8 @@ import {
   sendForVerification,
   setPayrollRunClockOverride,
   verifyRun,
+  withoutDaysWorked,
+  type Fingerprint,
 } from './index';
 import {
   addTeamKyc,
@@ -99,8 +107,8 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
   const stale = async () => (await as(preparer, (s) => getRun(s, { runId }))).stale.length > 0;
   const end = (of: PayrollTeam, key: TeamKey, endDate: string) =>
     as(of.hr, (s) => endEmployment(s, of.employments[key], { endDate, reason: 'Recorded late.' }));
-  /** Takes a computed run through checking and approval to locked. */
-  const lock = async (id: string) => {
+  /** Takes a computed run through checking and approval. */
+  const toApproved = async (id: string) => {
     await as(preparer, (s) => sendForVerification(s, { runId: id }));
     const variance = await as(verifier, (s) => getVariance(s, { runId: id }));
     const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
@@ -108,8 +116,37 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
       await as(verifier, (s) => markReviewed(s, { runId: id, personIds: flagged }));
     await as(verifier, (s) => verifyRun(s, { runId: id }));
     await as(team.reviewer, (s) => approveRun(s, { runId: id }));
+  };
+  const lock = async (id: string) => {
+    await toApproved(id);
     return as(preparer, (s) => lockRun(s, { runId: id }));
   };
+  const storedFingerprint = async () => {
+    const [run] = await t.client.db.select().from(payrollRuns).where(eq(payrollRuns.id, runId));
+    return run!.fingerprint as unknown as Fingerprint;
+  };
+  const store = (fingerprint: Fingerprint) =>
+    t.client.db
+      .update(payrollRuns)
+      .set({ fingerprint: fingerprint as never })
+      .where(eq(payrollRuns.id, runId));
+  /** A person's hash as a run made before the leaver's mark existed stored it. */
+  const unmarked = (key: TeamKey) =>
+    as(systemActor(t.orgId), async (s) => {
+      const run = await loadRun(s, runId);
+      const member = (await loadMembers(s, run)).find((m) => m.personId === person(key))!;
+      return paySignatureOf(
+        t.orgId,
+        await compensationOf(s, run, member.employmentId),
+        member,
+        null,
+      );
+    });
+  /** The run as one computed before the change left it: the same facts, no mark for Asha. */
+  const asComputedBefore = async (stored: Fingerprint): Promise<Fingerprint> => ({
+    ...stored,
+    pay: { ...stored.pay, [person('asha')]: await unmarked('asha') },
+  });
   /** What an absence case would ask of the same person. */
   const owed = (of: PayrollTeam) => {
     const asked = {
@@ -289,8 +326,37 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
     expect(basic(await sheet('asha'))).toBe('800000');
   });
 
-  it('leaves a locked month as it is; a supplementary run pays what HR enters', async () => {
-    expect((await lock(runId)).status).toBe('locked');
+  it('shows figures worked out before the rule existed as out of date, for the leaver alone', async () => {
+    const stored = await storedFingerprint();
+    // Nobody who stays, or leaves after the attendance period, is touched: the same hash as before.
+    for (const key of ['chetan', 'dev'] as const)
+      expect(stored.pay[person(key)], key).toBe(await unmarked(key));
+    expect(stored.pay[person('asha')]).not.toBe(await unmarked('asha'));
+    await store(await asComputedBefore(stored));
+    const { stale: findings } = await as(preparer, (s) => getRun(s, { runId }));
+    expect(findings.map((f) => [f.reason, f.people.map((x) => x.id)])).toEqual([
+      ['pay_changed', [person('asha')]],
+    ]);
+    // Computed again, it is current.
+    await compute(runId);
+    expect(await stale()).toBe(false);
+  });
+
+  it('leaves a locked month as it is; a supplementary run pays the difference HR enters', async () => {
+    // Approved before the change shipped: the lock refuses the old figure until it is computed again.
+    await toApproved(runId);
+    const stored = await storedFingerprint();
+    await store(await asComputedBefore(stored));
+    const refused = await as(preparer, (s) => lockRun(s, { runId })).then(
+      () => 'LOCKED',
+      (error: { code?: string; message: string }) => error.code ?? error.message,
+    );
+    expect(refused).toBe('errors.payrollRun.stale');
+    await store(stored);
+    expect((await as(preparer, (s) => lockRun(s, { runId }))).status).toBe('locked');
+    // It paid eight days, ₹8,000. Then the last working day turns out to be the 10th after all: ten
+    // days, ₹10,000, are due, and ₹2,000 of it is not paid.
+    await end(team, 'asha', ASHA_LAST);
     const extra = await as(preparer, (s) =>
       createRun(s, {
         payGroupId: team.payGroupId,
@@ -307,19 +373,27 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
     const type = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
       (x) => x.key === SALARY_DAYS_WORKED.key,
     )!;
+    // Beside the entry: the days the locked run paid, so that only the rest is entered.
+    expect(
+      await as(preparer, (s) => paidDaysFor(s, { runId: extra.id, personId: person('asha') })),
+    ).toBe('8');
     const entered = await as(preparer, (s) =>
       requestAdjustment(s, {
         runId: extra.id,
         personId: person('asha'),
         typeId: type.id,
-        amount: '1000000',
-        reason: 'Ten days worked in September, not paid.',
+        amount: '200000',
+        reason: 'Ten days worked in September, eight of them paid.',
       }),
     );
     const [request] = await t.client.db
       .select()
       .from(approvalRequests)
       .where(eq(approvalRequests.entityId, entered.id));
+    // The approver sees them too.
+    expect(await as(team.reviewer, (s) => listAdjustments(s, { runId: extra.id }))).toEqual([
+      expect.objectContaining({ typeKey: SALARY_DAYS_WORKED.key, paidDays: '8' }),
+    ]);
     await as(team.reviewer, (s) =>
       approveRequest(s, request!.id, { comment: null }, { now: clock }),
     );
@@ -327,17 +401,31 @@ describe.skipIf(!gate.available)('exits recorded after the attendance closed (da
     const paid = await as(preparer, (s) =>
       getPersonSheet(s, { runId: extra.id, personId: person('asha') }),
     );
-    // ₹10,000 before deductions, and no salary a second time.
-    expect(paid.totals.gross).toBe('1000000');
+    // ₹2,000 before deductions, ₹10,000 in all, and no salary a second time.
+    expect(paid.totals.gross).toBe('200000');
     const lines = paid.sections.flatMap((x) => x.lines);
-    // Named and treated as the salary it is: provident fund at 12 %, ₹1,200.
+    // Named and treated as the salary it is: provident fund at 12 %, ₹240.
     expect(lines.find((l) => l.code.startsWith('oneoff.'))).toMatchObject({
       label: 'Salary for days worked',
-      amount: '1000000',
+      amount: '200000',
       taxable: true,
     });
-    expect(lines.find((l) => l.code === 'pf.employee')?.amount).toBe('120000');
+    expect(lines.find((l) => l.code === 'pf.employee')?.amount).toBe('24000');
+    const counted = () =>
+      as(systemActor(t.orgId), (s) =>
+        daysWorkedPaid(s, { personId: person('asha'), month: '2026-09-01' }),
+      );
+    expect(await counted()).toEqual([]);
     expect((await lock(extra.id)).status).toBe('locked');
+    // What a final settlement that works September out again counts as paid by it: ₹1,760.
+    const [row] = await counted();
+    const { book } = await as(systemActor(t.orgId), async (s) =>
+      loadEnv(s, await loadRun(s, extra.id), { withSnapshot: false }),
+    );
+    const rest = computeEmployee(book, withoutDaysWorked(row!.input), {
+      taxCalculator: salaryTaxCalculator,
+    });
+    expect(row!.net - rest.totals.net).toBe(1_760_00n);
   });
 
   it('gives the run and the owed list the same ten days, where the attendance is the calendar month', async () => {
