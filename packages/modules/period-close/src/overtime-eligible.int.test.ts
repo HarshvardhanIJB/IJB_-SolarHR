@@ -1,0 +1,336 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, desc, eq } from '@solarhr/db/orm';
+import {
+  approvalRequests,
+  attendanceDailyRecords,
+  attendanceDutyRequests,
+  companyChangeRequests,
+  personOvertimeClasses,
+  ruleVersions,
+} from '@solarhr/db';
+import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import {
+  createSeededTestDatabase,
+  databaseTestGate,
+  type SeededTestDatabase,
+} from '@solarhr/core/testing';
+import {
+  answerDutyProposal,
+  countingDutyRequests,
+  dutyRequestFacts,
+  giveRestDay,
+  proposeDuty,
+  recomputeForPeople,
+  requestDuty,
+  restDays,
+  setClockOverride,
+} from '@solarhr/module-attendance';
+import { zonedMs } from '@solarhr/module-attendance/client';
+import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
+import { seedPeopleRequests } from '@solarhr/module-people/seed';
+import {
+  overtimeRegister,
+  periodsFor,
+  preCloseChecks,
+  setPeriodCloseClockOverride,
+  trustedSession,
+  verifyOvertimeRegister,
+} from './index';
+import { registerPeriodCloseLock } from './lock';
+import { periodRow } from './periods';
+import { buildSnapshotFigures } from './snapshot';
+import { loadPeriodState } from './state';
+import {
+  addEmployeeLogin,
+  addWorkedDay,
+  createTeamFixture,
+  seedPeriodCloseForTest,
+  TEST_PERIOD,
+  workingDays,
+  type TeamFixture,
+} from './testing';
+
+/*
+ * What someone eligible for statutory overtime is owed beside the pay: consent in both directions, the
+ * quarterly ceiling, the register HR verifies, and the rest day. asha is eligible, bala exempt and
+ * chetan has no class. Invented people; the period is 26 September to 25 October 2026. The tests run
+ * in order.
+ */
+
+const gate = await databaseTestGate();
+const at = (date: string, hhmm: string) => new Date(zonedMs(date, hhmm, 'Asia/Kolkata'));
+const NOW = at('2026-10-28', '10:00');
+const SUNDAY = '2026-10-04';
+
+describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
+  let t: SeededTestDatabase;
+  let fx: TeamFixture;
+  let hr: Actor;
+  let other: Actor;
+  let lead: Actor;
+  let asha: Actor;
+  let bala: Actor;
+  let periodId: string;
+
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(t.client.db, actor, work);
+  const approve = async (actor: Actor, entityId: string, when: Date) => {
+    const [request] = await t.client.db
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, entityId))
+      .orderBy(desc(approvalRequests.createdAt));
+    return as(actor, (s) => approveRequest(s, request!.id, { comment: null }, { now: when }));
+  };
+  const row = async (id: string) =>
+    (
+      await t.client.db
+        .select()
+        .from(attendanceDutyRequests)
+        .where(eq(attendanceDutyRequests.id, id))
+    )[0]!;
+  const counted = async (date: string) =>
+    (await as(hr, (s) => countingDutyRequests(s, [fx.persons.asha], date, date))).size;
+  const propose = (workDate: string, kind: 'overtime' | 'off_day', when: Date) =>
+    as(lead, (s) =>
+      proposeDuty(
+        s,
+        {
+          personId: fx.persons.asha,
+          workDate,
+          kind,
+          plannedMinutes: kind === 'off_day' ? 480 : 120,
+          reason: 'Grid connection.',
+        },
+        { now: when },
+      ),
+    );
+  const answer = (actor: Actor, id: string, accept: boolean, when: Date) =>
+    as(actor, (s) => answerDutyProposal(s, { id, accept }, { now: when }));
+  const ask = (workDate: string, when: Date, plannedMinutes = 120) =>
+    as(asha, (s) =>
+      requestDuty(
+        s,
+        { workDate, kind: 'overtime', plannedMinutes, reason: 'Grid connection.' },
+        { now: when },
+      ),
+    );
+  const waiting = async () =>
+    (await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }))).checks.find(
+      (c) => c.key === 'register_unverified',
+    )!.count;
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await seedPeriodCloseForTest(t);
+    await seedPeopleRequests(t.client.db, t.orgId);
+    registerLeaveSeams();
+    for (const set of [setClockOverride, setLeaveClockOverride, setPeriodCloseClockOverride])
+      set(() => NOW);
+    fx = await createTeamFixture(t.client.db, t.orgId, { prefix: 'OTE' });
+    const login = (key: 'lead' | 'asha' | 'bala' | 'head', roleKey: string) =>
+      addEmployeeLogin(t, { name: fx.names[key], personId: fx.persons[key], roleKey });
+    lead = await login('lead', 'hiring_manager');
+    asha = await login('asha', 'employee');
+    bala = await login('bala', 'employee');
+    other = await login('head', 'hr_executive');
+    hr = await t.actor('hradmin');
+    const admin = await t.actor('admin');
+    await t.client.db.insert(personOvertimeClasses).values(
+      (
+        [
+          ['asha', 'eligible'],
+          ['bala', 'exempt'],
+        ] as const
+      ).map(([key, overtimeClass]) => ({
+        orgId: t.orgId,
+        personId: fx.persons[key],
+        overtimeClass,
+        effectiveFrom: '2026-01-01',
+        reason: 'Duties checked.',
+        status: 'approved' as const,
+        decidedAt: at('2026-09-20', '12:00'),
+        decidedBy: hr.userId,
+        createdBy: admin.userId,
+      })),
+    );
+    for (const key of ['asha', 'bala', 'chetan'] as const)
+      for (const date of workingDays(TEST_PERIOD.from, TEST_PERIOD.to)) {
+        if (key === 'chetan' && date < '2026-10-12') continue;
+        await addWorkedDay(t.client.db, t.orgId, fx.persons[key], date, '09:00', '18:00');
+      }
+    await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, SUNDAY, '09:00', '17:00');
+    const [period] = await as(hr, (s) =>
+      periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }),
+    );
+    periodId = period!.id;
+    await as(hr, (s) =>
+      recomputeForPeople(
+        s,
+        {
+          personIds: [fx.persons.asha, fx.persons.bala, fx.persons.chetan],
+          from: TEST_PERIOD.from,
+          to: TEST_PERIOD.to,
+        },
+        { now: NOW },
+      ),
+    );
+  }, 300_000);
+  afterAll(() => {
+    for (const set of [setClockOverride, setLeaveClockOverride, setPeriodCloseClockOverride])
+      set(null);
+    registerPeriodCloseLock();
+    return t?.drop();
+  });
+
+  it('takes the worker’s own request as their consent', async () => {
+    const asked = await ask('2026-10-13', at('2026-10-12', '09:00'));
+    expect(await row(asked.id)).toMatchObject({ askedBy: 'worker', status: 'pending' });
+    expect((await row(asked.id)).consentAt).not.toBeNull();
+    await approve(lead, asked.id, at('2026-10-12', '18:00'));
+    expect(await counted('2026-10-13')).toBe(1);
+  });
+
+  it('counts a manager’s proposal only once the worker accepts it themself', async () => {
+    const { id } = await propose(SUNDAY, 'off_day', at('2026-10-02', '09:00'));
+    expect(await row(id)).toMatchObject({ status: 'proposed', consentAt: null });
+    expect(await counted(SUNDAY)).toBe(0);
+    // Nobody else answers for them.
+    await expect(answer(bala, id, true, at('2026-10-02', '10:00'))).rejects.toThrow();
+    await answer(asha, id, true, at('2026-10-02', '12:00'));
+    expect(await row(id)).toMatchObject({ status: 'approved', late: false });
+    expect((await row(id)).consentAt).not.toBeNull();
+    expect(await counted(SUNDAY)).toBe(1);
+  });
+
+  it('records a refusal, which counts for nothing', async () => {
+    const { id } = await propose('2026-10-07', 'overtime', at('2026-10-06', '09:00'));
+    await answer(asha, id, false, at('2026-10-06', '12:00'));
+    expect(await row(id)).toMatchObject({ status: 'declined', consentAt: null });
+    expect((await row(id)).declinedAt).not.toBeNull();
+    expect(await counted('2026-10-07')).toBe(0);
+    await expect(answer(asha, id, true, at('2026-10-06', '13:00'))).rejects.toThrow(
+      'errors.attendance.dutyNotProposed',
+    );
+  });
+
+  it('makes a proposal accepted after the work began a late one, for two approvers', async () => {
+    const { id } = await propose('2026-10-08', 'overtime', at('2026-10-07', '09:00'));
+    await answer(asha, id, true, at('2026-10-08', '23:00'));
+    expect(await row(id)).toMatchObject({ status: 'pending', late: true });
+    await approve(lead, id, at('2026-10-09', '10:00'));
+    expect(await counted('2026-10-08')).toBe(0);
+    await approve(hr, id, at('2026-10-09', '11:00'));
+    expect(await counted('2026-10-08')).toBe(1);
+  });
+
+  it('fixes statutory overtime on the close for the eligible only', async () => {
+    const built = await as(hr, async (s) => {
+      const trusted = trustedSession(s);
+      const state = await loadPeriodState(trusted, await periodRow(s, periodId), NOW);
+      return buildSnapshotFigures(trusted, state);
+    });
+    const of = (id: string) => built.find((b) => b.personId === id)!;
+    expect(of(fx.persons.asha).overtimeStatutory!.minutes).toBeGreaterThanOrEqual(480);
+    expect(of(fx.persons.asha).overtimeStatutory!.multipleHundredths).toBe(200);
+    expect(of(fx.persons.bala).overtimeStatutory).toBeNull();
+    expect(of(fx.persons.chetan).overtimeStatutory).toBeNull();
+  });
+
+  it('holds the close for a verified register, never verified by an approver of it', async () => {
+    const [chosen] = await t.client.db
+      .insert(companyChangeRequests)
+      .values({
+        orgId: t.orgId,
+        subject: 'setting',
+        kind: 'update',
+        label: 'Overtime rules',
+        payload: {
+          overtimeRules: {
+            weeklyOffMoney: 'larger',
+            holidayRestDay: false,
+            rateMultipleHundredths: 200,
+            registerRequired: true,
+          },
+        },
+        effectiveOn: '2026-09-01',
+        createdBy: (await t.actor('admin')).userId,
+      })
+      .returning({ id: companyChangeRequests.id });
+    await t.client.db
+      .update(companyChangeRequests)
+      .set({ status: 'approved', decidedAt: at('2026-09-01', '12:00'), decidedBy: hr.userId })
+      .where(eq(companyChangeRequests.id, chosen!.id));
+    expect(await waiting()).toBeGreaterThan(0);
+    // HR passed a late request above, so another person verifies.
+    await expect(
+      as(hr, (s) => verifyOvertimeRegister(s, { periodId }, { now: NOW })),
+    ).rejects.toThrow('errors.periodClose.registerApprover');
+    await as(other, (s) => verifyOvertimeRegister(s, { periodId }, { now: NOW }));
+    expect(await waiting()).toBe(0);
+    const view = await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
+    expect(view.verification).toMatchObject({ stale: false });
+    expect(view.lines.find((l) => l.date === SUNDAY)).toMatchObject({
+      restDayDueBy: '2026-12-31',
+    });
+    expect(view.lines.every((l) => l.personId !== fx.persons.bala)).toBe(true);
+  });
+
+  it('owes a rest day for the weekly off worked, given as a day off and never paid', async () => {
+    const owed = async () => (await as(hr, (s) => restDays(s, { now: NOW }))).owed;
+    expect(await owed()).toMatchObject([
+      { personId: fx.persons.asha, workedOn: SUNDAY, dueBy: '2026-12-31', overdue: false },
+    ]);
+    // A day already worked is not one that can be given.
+    const give = (takenOn: string) =>
+      as(hr, (s) =>
+        giveRestDay(s, { personId: fx.persons.asha, workedOn: SUNDAY, takenOn }, { now: NOW }),
+      );
+    await expect(give('2026-10-14')).rejects.toThrow('errors.attendance.restDayNotWorkingDay');
+    await give('2026-10-27');
+    expect(await owed()).toEqual([]);
+    const [record] = await t.client.db
+      .select({ dayType: attendanceDailyRecords.dayType })
+      .from(attendanceDailyRecords)
+      .where(
+        and(
+          eq(attendanceDailyRecords.personId, fx.persons.asha),
+          eq(attendanceDailyRecords.workDate, '2026-10-27'),
+        ),
+      );
+    expect(record!.dayType).toBe('weekly_off');
+    // The register changed: verified again before the close.
+    expect(await waiting()).toBeGreaterThan(0);
+  });
+
+  it('warns past the quarterly ceiling, and refuses once the figure is verified', async () => {
+    // 144 hours approved for days still to come.
+    for (let d = 2; d <= 7; d += 1)
+      await t.client.db.insert(attendanceDutyRequests).values({
+        orgId: t.orgId,
+        personId: fx.persons.asha,
+        workDate: `2026-11-0${d}`,
+        kind: 'overtime',
+        plannedMinutes: 1440,
+        reason: 'Grid connection.',
+        status: 'approved',
+        consentAt: at('2026-10-01', '09:00'),
+        decidedAt: at('2026-10-01', '12:00'),
+      });
+    const first = await ask('2026-11-09', NOW, 60);
+    const facts = await as(hr, (s) => dutyRequestFacts(s, first.id, { now: NOW }));
+    expect(facts!.standing!.quarterUsedMinutes).toBeGreaterThanOrEqual(8640);
+    expect(facts!.standing).toMatchObject({ quarterLimitMinutes: 8640, limitVerified: false });
+    await approve(lead, first.id, NOW);
+    expect((await row(first.id)).status).toBe('approved');
+    await t.client.db
+      .update(ruleVersions)
+      .set({ verified: true })
+      .where(and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.packKey, 'worker_protection')));
+    const second = await ask('2026-11-10', NOW, 60);
+    await expect(approve(lead, second.id, NOW)).rejects.toThrow(
+      'errors.attendance.dutyOverQuarter',
+    );
+    expect((await row(second.id)).status).toBe('pending');
+  });
+});
