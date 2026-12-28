@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, gte, inArray, ne, sql } from '@solarhr/db/orm';
 import {
-  exitCases,
   legalEntities,
   payrollPayGroups,
   payrollRunPeople,
   payrollRuns,
+  periodCloseSnapshotPeople,
   type Database,
   type StatutoryWorkFigures,
 } from '@solarhr/db';
@@ -33,7 +33,9 @@ import {
 } from '@solarhr/payroll';
 import {
   RulesError,
+  addDays,
   compileFormula,
+  daysInclusive,
   evaluateFormula,
   toDecimal,
   type RuleBook,
@@ -46,6 +48,8 @@ import { ageBandOf, policyBook, readPolicy, type PolicySettings } from './policy
 import {
   addMonths,
   attendancePeriodsFor,
+  endedOnLastDay,
+  lossAfter,
   monthOf,
   payMonthOfAttendance,
   payPeriodOf,
@@ -315,77 +319,66 @@ export interface RunEnv {
 }
 
 /**
- * For a person whose services ended through an absence case: a month closed before that was recorded
- * still counts them as employed to its end, with loss of pay for the days after their last day.
- * Proration to the last working day already leaves those days out, so their loss of pay is taken out
- * here: counted twice it would wipe out the days worked. Only exits an absence case raised: the same
- * holds for any exit recorded late, but changing what those are paid waits for the owner.
+ * The close record of people whose last working day fell inside its period but was recorded after
+ * the close: the days after it, and the loss of pay the record holds for them, taken out (see
+ * `endedOnLastDay`). `lastDays` is the end the pay is prorated to, however the exit was raised: that
+ * of the job asked about, since a person may have been rehired or hold a second one.
  */
-async function clipAfterLeaving(
+export async function closedToLastDay(
   s: ScopedSession,
   payable: PayableDaysResult,
+  lastDays: ReadonlyMap<string, string | null>,
 ): Promise<PayableDaysResult> {
-  if (payable.people.length === 0) return payable;
-  const exits = await s.tx
-    .select({ personId: exitCases.personId, lastDay: exitCases.approvedLastDay })
-    .from(exitCases)
+  const left = payable.people.flatMap((p) => {
+    const lastDay = lastDays.get(p.personId);
+    return lastDay && lastDay < p.employedTo ? [{ person: p, lastDay }] : [];
+  });
+  if (left.length === 0) return payable;
+  const personIds = left.map((x) => x.person.personId);
+  const register = await lossOfPay(delegated(s, READ_GRANTS.lop), {
+    from: payable.period.from,
+    to: payable.period.to,
+    personIds,
+  });
+  const records = await s.tx
+    .select({
+      personId: periodCloseSnapshotPeople.personId,
+      netted: periodCloseSnapshotPeople.nettedReversalIds,
+    })
+    .from(periodCloseSnapshotPeople)
     .where(
       and(
-        eq(exitCases.orgId, s.actor.orgId),
-        eq(exitCases.noticeUnserved, true),
-        inArray(exitCases.stage, ['approved', 'left']),
-        inArray(
-          exitCases.personId,
-          payable.people.map((p) => p.personId),
-        ),
+        eq(periodCloseSnapshotPeople.orgId, s.actor.orgId),
+        eq(periodCloseSnapshotPeople.snapshotId, payable.snapshotId),
+        inArray(periodCloseSnapshotPeople.personId, personIds),
       ),
     );
-  const left = new Map<string, { from: string; to: string }>();
-  for (const p of payable.people) {
-    const exit = exits.find(
-      (e) =>
-        e.personId === p.personId &&
-        e.lastDay !== null &&
-        e.lastDay >= p.employedFrom &&
-        e.lastDay < p.employedTo,
-    );
-    if (exit) left.set(p.personId, { from: exit.lastDay!, to: p.employedTo });
-  }
-  if (left.size === 0) return payable;
-  const spans = [...left.values()];
-  const register = await lossOfPay(delegated(s, READ_GRANTS.lop), {
-    from: spans.map((x) => x.from).sort()[0]!,
-    to: spans
-      .map((x) => x.to)
-      .sort()
-      .at(-1)!,
-    personIds: [...left.keys()],
-  });
-  const after = (personId: string, date: string) => {
-    const span = left.get(personId);
-    return !!span && date > span.from && date <= span.to;
-  };
-  const clip = new Map<string, number>();
-  const add = (personId: string, milli: number) =>
-    clip.set(personId, (clip.get(personId) ?? 0) + milli);
-  for (const d of register.days) if (after(d.personId, d.workDate)) add(d.personId, d.milliDays);
-  for (const r of register.reversalsOfDays)
-    if (after(r.personId, r.originalWorkDate)) add(r.personId, -r.milliDays);
+  const ended = new Map(
+    left.map(({ person: p, lastDay }) => {
+      const mine = <T extends { personId: string }>(rows: readonly T[]) =>
+        rows.filter((r) => r.personId === p.personId);
+      const from = addDays(lastDay, 1);
+      return [
+        p.personId,
+        endedOnLastDay(p.milli, {
+          daysMilli:
+            daysInclusive(from > p.employedFrom ? from : p.employedFrom, p.employedTo) * 1000,
+          lossMilli: lossAfter(
+            lastDay,
+            p.employedTo,
+            mine(register.days).map((d) => ({ ...d, date: d.workDate })),
+            mine(register.reversalsOfDays).map((r) => ({ ...r, date: r.originalWorkDate })),
+            new Set(mine(records).flatMap((r) => r.netted)),
+          ),
+        }),
+      ] as const;
+    }),
+  );
   return {
     ...payable,
     people: payable.people.map((p) => {
-      const milli = Math.min(Math.max(0, clip.get(p.personId) ?? 0), p.milli.lop);
-      return milli === 0
-        ? p
-        : {
-            ...p,
-            milli: {
-              ...p.milli,
-              lop: p.milli.lop - milli,
-              workingDaysEmployed: Math.max(0, p.milli.workingDaysEmployed - milli),
-              paidDays: p.milli.paidDays + milli,
-            },
-          };
+      const milli = ended.get(p.personId);
+      return milli ? { ...p, milli } : p;
     }),
   };
 }
@@ -469,7 +462,7 @@ export async function loadEnv(
   }
   let payable: PayableDaysResult | null = null;
   if (options.withSnapshot && period && period.status === 'closed') {
-    payable = await clipAfterLeaving(s, await payableDays(d, { periodId: period.id }));
+    payable = await payableDays(d, { periodId: period.id });
   }
   const cache = new Map<string, string | null>();
   return {
@@ -524,9 +517,10 @@ export async function attendancePeriodOf(
 
 /** What period close handed over for a person, mapped to the pay periods it belongs to. */
 export async function timeFactsOf(
+  s: ScopedSession,
   env: RunEnv,
-  run: Pick<RunRow, 'periodTo'>,
-  personId: string,
+  /** The job being paid: the record ends on its last day, not on that of another of theirs. */
+  member: Pick<Member, 'personId' | 'exitDate'>,
 ): Promise<{
   time: TimeFacts | null;
   overtimeMinutes: number;
@@ -536,7 +530,17 @@ export async function timeFactsOf(
   inSnapshot: boolean;
 }> {
   const payable = env.attendance.payable;
-  const row = payable?.people.find((p) => p.personId === personId);
+  const closed = payable?.people.find((p) => p.personId === member.personId);
+  const row =
+    payable && closed
+      ? (
+          await closedToLastDay(
+            s,
+            { ...payable, people: [closed] },
+            new Map([[member.personId, member.exitDate]]),
+          )
+        ).people[0]
+      : undefined;
   if (!row)
     return {
       time: null,
@@ -556,7 +560,6 @@ export async function timeFactsOf(
     const at = await env.attendance.payPeriodFromOf(r.periodFrom);
     if (at) rev.set(at, (rev.get(at) ?? 0) + r.milliDays);
   }
-  void run;
   return {
     time: {
       lopMilli: row.milli.lop,

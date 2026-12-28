@@ -290,7 +290,7 @@
       },
       "absence_owed": {
         "title": "After an absence: months still unpaid",
-        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which takes in everyone not paid for the month, so leave the others out by hand."
+        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which takes in everyone not paid for the month, so leave the others out by hand. The days are counted over the attendance dates shown; the payslip counts the days of the month itself, so the two can differ."
       },
       "absence_days_undecided": {
         "title": "Absent days not yet recorded",
@@ -510,6 +510,8 @@
     "type": "Kind",
     "amount": "Amount",
     "amountHint": "In rupees, for example 5000 or 5000.50",
+    "daysWorked": "Check the locked payslip; enter what is due less what was paid.",
+    "daysPaid": "{days, plural, one {The locked run already paid # day of this month.} other {The locked run already paid # days of this month.}}",
     "reason": "Reason",
     "status": "Status",
     "by": "Asked by {name}",

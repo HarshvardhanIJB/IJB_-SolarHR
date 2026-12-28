@@ -186,18 +186,18 @@ function Notices({ view }: { view: SettlementView }) {
   const tp = useTranslations('settlements.problem');
   const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
-  const dayLabel = useDayLabel();
+  const day = useDayLabel();
   // Two of these carry dates after their code.
   const problemText = (code: string) => {
     const [name, from, to] = code.split(':');
     if (name === 'OVERTIME_MONTH_OPEN')
-      return tp('OVERTIME_MONTH_OPEN', { from: dayLabel(from!), to: dayLabel(to!) });
+      return tp('OVERTIME_MONTH_OPEN', { from: day(from!), to: day(to!) });
     return tp.has(code as never) ? tp(code as never) : tp('other');
   };
   const warningText = (code: string) => {
     const [name, days] = code.split(':');
     if (name === 'REST_DAYS_OWED')
-      return tw('REST_DAYS_OWED', { days: days!.split(',').map(dayLabel).join(', ') });
+      return tw('REST_DAYS_OWED', { days: days!.split(',').map(day).join(', ') });
     return tw.has(code as never) ? tw(code as never) : tw('other');
   };
   const month = useMonthLabel();
@@ -279,7 +279,12 @@ function Notices({ view }: { view: SettlementView }) {
                   {o.state === 'not_run'
                     ? t('owedNotRun', { month: month(o.month) })
                     : o.state === 'owed'
-                      ? t('owedMonth', { month: month(o.month), days: o.days })
+                      ? t('owedMonth', {
+                          month: month(o.month),
+                          days: o.days,
+                          from: day(o.from),
+                          to: day(o.to),
+                        })
                       : o.noRun
                         ? t('owedNoRun', { month: month(o.month) })
                         : o.unknown > 0

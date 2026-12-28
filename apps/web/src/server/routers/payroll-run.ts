@@ -17,6 +17,7 @@ import {
   liftHold,
   listAdjustmentTypes,
   listAdjustments,
+  paidDaysFor,
   listHolds,
   listPayGroups,
   listRunPeople,
@@ -258,6 +259,9 @@ const adjustments = router({
   list: adjustmentRead
     .input(z.object({ runId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => listAdjustments(s, input))),
+  paidDays: adjustmentRequest
+    .input(z.object({ runId: id, personId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => paidDaysFor(s, input))),
   request: adjustmentRequest
     .input(
       z.object({

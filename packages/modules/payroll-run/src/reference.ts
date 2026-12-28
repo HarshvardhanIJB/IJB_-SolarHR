@@ -1,15 +1,23 @@
 import { defineReferenceData, grantOnce, workflowOnce, type ReferenceContext } from '@solarhr/core';
+import { payrollAdjustmentTypes } from '@solarhr/db';
 import { packsReference } from '@solarhr/module-rules';
-import { ADJUSTMENT_ENTITY, APPROVE_ENTITY, HOLD_ENTITY, VERIFY_ENTITY } from './constants';
+import {
+  ADJUSTMENT_ENTITY,
+  APPROVE_ENTITY,
+  HOLD_ENTITY,
+  SALARY_DAYS_WORKED,
+  VERIFY_ENTITY,
+} from './constants';
 import { PAYROLL_RUN_PACKS } from './packs';
 import { ROLE_GRANTS } from './permissions';
 import { registerPayrollRunModule } from './register';
 
 /*
  * Payroll run's reference data (WP-33), applied once per organisation: grants on the starter roles,
- * the four approval workflows (each a one-step approval held as data) and the payroll policy pack
- * (its shape only). The policy's values, the catalogue of one-off earnings and deductions and the
- * pay groups are the company's own: a real site enters them; the demo seed adds invented ones.
+ * the four approval workflows (each a one-step approval held as data), the payroll policy pack (its
+ * shape only) and the one one-off whose treatment is the law's: salary for days worked. The policy's
+ * values, the rest of the catalogue of one-off earnings and deductions and the pay groups are the
+ * company's own: a real site enters them; the demo seed adds invented ones.
  */
 
 const WORKFLOWS = [
@@ -60,6 +68,15 @@ export async function applyPayrollRunReference(ctx: ReferenceContext): Promise<n
     });
   }
   await packsReference(ctx, 'payroll-run', PAYROLL_RUN_PACKS);
+  const item = `payroll-run:adjustment-type:${SALARY_DAYS_WORKED.key}`;
+  await ctx.once(item, async () => {
+    const inserted = await ctx.db
+      .insert(payrollAdjustmentTypes)
+      .values({ id: ctx.id(item), orgId: ctx.orgId, ...SALARY_DAYS_WORKED })
+      .onConflictDoNothing()
+      .returning({ id: payrollAdjustmentTypes.id });
+    return inserted.length > 0;
+  });
   return permissions;
 }
 

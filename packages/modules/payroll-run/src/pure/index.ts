@@ -6,6 +6,7 @@ export * from './arrears';
 export * from './assemble';
 export * from './extras';
 export * from './head-detail';
+export * from './leaving';
 export * from './names';
 export * from './totals';
 export * from './stale';
