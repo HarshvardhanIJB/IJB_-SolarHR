@@ -374,7 +374,8 @@ async function debitedAccounts(s: ScopedSession, runId: string) {
 
 const bankNeed = (accountId: string, labels: ReadonlyMap<string, string>): KeyNeed => ({
   key: bankKey(accountId),
-  label: `Bank: ${labels.get(accountId) ?? ''}`.trim(),
+  // As long as the mapping screen may send back (a ledger's words are up to 120 characters).
+  label: `Bank: ${labels.get(accountId) ?? ''}`.trim().slice(0, 120),
   side: 'credit',
   kind: 'bank',
 });
