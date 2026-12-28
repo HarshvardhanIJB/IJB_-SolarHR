@@ -430,7 +430,7 @@
     "lastDayReason": "Say why the last working day is not the last day on record.",
     "proposedAbsence": "You proposed how this absence ends, so someone else approves the resignation.",
     "payMonthLocked": "A pay run for that month is already locked, so how it was paid cannot change.",
-    "monthLeftOut": "A locked pay run has already left them out of this month. Pay it with a supplementary run for that month, once the case is closed.",
+    "monthLeftOut": "A locked pay run has already left them out of this month. Once the case is closed, include them in a supplementary run for that month to pay it.",
     "payChoiceWaiting": "A choice for that month is already waiting for approval.",
     "notPosted": "Only a registered post is marked delivered or returned.",
     "badDeliveryDate": "The date must be from the day it was posted up to today.",

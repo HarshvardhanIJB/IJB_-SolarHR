@@ -118,11 +118,11 @@
     "noticeWaivedBy": "Notice days waived by {name}: {reason}",
     "issuesTitle": "The calculation flagged",
     "owedTitle": "Still unpaid from the absence",
-    "owedMonth": "{month}: its pay run was locked without them, and {days, plural, one {# day is} other {# days are}} to be paid. Pay it by a supplementary run of that month.",
+    "owedMonth": "{month}: its pay run was locked without them, and {days, plural, one {# day is} other {# days are}} to be paid. Pay it by a supplementary run of that month, including them in it.",
     "owedNotRun": "{month}: the month's pay run has still to be locked.",
     "owedNoRun": "{month}: which pay run covers them cannot be told. Check their pay group for that month.",
     "owedNoRecord": "{month}: the closed attendance has no figure for them, so what is due cannot be told.",
-    "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record, so what is due cannot be told. Record them; where the month's attendance is closed, pay the month by a supplementary run."
+    "owedUnknown": "{month}: {count, plural, one {# day} other {# days}} with no attendance record, so what is due cannot be told. Record them; where the month's attendance is closed, pay the month by a supplementary run that includes them."
   },
   "stale": {
     "pay_changed": "Pay, attendance or a payroll input changed, for the leaving month or an earlier one.",
@@ -155,9 +155,9 @@
     "ACCESS_DENIED": "You may not read everything this settlement needs.",
     "FACTS_FAILED": "The facts could not be gathered.",
     "ASSET_RECOVERY_TWICE": "The person has an asset clearance and an asset recovery is also typed here. Remove the typed one, or settle the item through the asset clearance: the settlement cannot go on with both.",
-    "LEFT_OUT_OWED": "A month's pay run was locked without them while they were away and it is still unpaid. Pay each by a supplementary run of that month, then compute again.",
+    "LEFT_OUT_OWED": "A month's pay run was locked without them while they were away and it is still unpaid. Pay each by a supplementary run of that month that includes them, then compute again.",
     "LEFT_OUT_NOT_RUN": "An earlier month of the absence has not had its pay run locked yet. Lock it, then compute again.",
-    "LEFT_OUT_UNKNOWN": "What is due for an earlier month of the absence cannot be told: days have no attendance record, or the closed attendance has no figure. Put the record right, or where attendance is closed pay the month by a supplementary run, then compute again.",
+    "LEFT_OUT_UNKNOWN": "What is due for an earlier month of the absence cannot be told: days have no attendance record, or the closed attendance has no figure. Put the record right, or where attendance is closed pay the month by a supplementary run that includes them, then compute again.",
     "other": "A fact the settlement needs is missing."
   },
   "actions": {
@@ -497,7 +497,7 @@
         "compute_settlement": "Their final settlement pays it: compute the settlement again.",
         "reopen_settlement": "Their final settlement pays it: send it back (or reopen it if approved) and compute it again.",
         "pay_month_run": "Paid with the {month} payroll when it is computed.",
-        "supplementary_run": "Not in any payroll yet: add them to a supplementary run for one-off payments; the bonus comes with them.",
+        "supplementary_run": "Not in any payroll yet: include them in a supplementary run, or add them to one for one-off payments; the bonus comes with them.",
         "include_in_pay_month_run": "Left out of the {month} payroll: send that run back if it has gone on, put them back in it and compute it again.",
         "after_exit_start_run": "Left before {month}: payroll pays it after exit. Start a supplementary run for {month} and add them as a former employee.",
         "after_exit_add_to_run": "Left before {month}: payroll pays it after exit. Add them as a former employee to the supplementary run for {month} that is open.",
@@ -633,8 +633,8 @@
     "statementNotReady": "The statement is not ready yet.",
     "verifierIsPreparer": "You prepared this settlement: a second person checks it.",
     "yearNotEnded": "The accounting year has not ended yet.",
-    "heldForRun": "This person's settlement is on hold: send the run back and exclude them; a supplementary run of the month pays them once the settlement's hold is lifted.",
-    "excludeLeaver": "The leaver's pay is held in this run: send the run back, lift the hold and exclude them; a supplementary run of the month pays the final month with the settlement.",
+    "heldForRun": "This person's settlement is on hold: send the run back and exclude them; once the settlement's hold is lifted, include them in a supplementary run of the month to pay them.",
+    "excludeLeaver": "The leaver's pay is held in this run: send the run back, lift the hold and exclude them; then include them in a supplementary run of the month, which pays the final month with the settlement.",
     "releaseHeldPay": "The settlement counts pay held earlier: send the run back and choose that held pay to be released in this run.",
     "monthLocked": "That month's payroll is locked: compute it again only as a correction, with a reason.",
     "revealReason": "Say why you need the figures (3 to 200 characters).",

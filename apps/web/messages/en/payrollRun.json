@@ -290,7 +290,7 @@
       },
       "absence_owed": {
         "title": "After an absence: months still unpaid",
-        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which takes in everyone not paid for the month, so leave the others out by hand."
+        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which lists everyone not paid for the month as left out: include the ones to pay."
       },
       "absence_days_undecided": {
         "title": "Absent days not yet recorded",

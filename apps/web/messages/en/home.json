@@ -211,7 +211,7 @@
     "offboarding_proposedAbsence": "You proposed how this absence ends, so someone else approves the resignation.",
     "offboarding_payMonthLocked": "A pay run for that month is already locked. Reject this request.",
     "offboarding_enquiryRecorder": "You recorded the domestic enquiry on this case, so another person approves it.",
-    "offboarding_monthLeftOut": "A locked pay run has already left them out of this month. Reject this request; a supplementary run for that month pays it.",
+    "offboarding_monthLeftOut": "A locked pay run has already left them out of this month. Reject this request; include them in a supplementary run for that month to pay it.",
     "offboarding_absenceNotOpen": "The absence case is closed. Reject this request.",
     "offboarding_noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio, then approve again.",
     "offboarding_commentRequired": "Say why you send it back.",
