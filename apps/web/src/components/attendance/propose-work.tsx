@@ -116,7 +116,7 @@ export function ProposeWork() {
           </Button>
         </div>
       </form>
-      {proposed.isLoadingError && <LoadError query={proposed} title={errorText(proposed.error)} />}
+      {proposed.isError && <LoadError query={proposed} title={errorText(proposed.error)} />}
       {proposed.data && proposed.data.length > 0 && (
         <ul className="mt-4 flex flex-col divide-y divide-border" data-testid="proposed-work">
           {proposed.data.map((row) => (
