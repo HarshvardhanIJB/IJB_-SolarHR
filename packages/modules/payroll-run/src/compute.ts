@@ -70,6 +70,7 @@ import {
   isRecurringSource,
   fullMonthInput,
   monthOf,
+  compareOvertime,
   priceExtras,
   salaryKeyOf,
   sumRun,
@@ -691,10 +692,10 @@ async function computeInTransaction(
   for (const b of built) {
     if (!b.input || !b.extras) continue;
     const t = b.extras.time;
-    if (t.overtimeMinutes === 0 && t.holidayClaims === 0 && !t.overtimeStatutory) continue;
+    if (t.overtimeMinutes === 0 && t.holidayClaims === 0 && !t.overtimeStatutory?.minutes) continue;
     const first = computeEmployee(env.book, fullMonthInput(b.input), calculator);
     const wage = first.facts.wageBases?.['ordinary_rate_wage'] ?? 0n;
-    const priced = priceExtras({
+    const extrasInput = {
       book: env.book,
       scope: b.input.scope,
       payDate: run.payDate,
@@ -707,7 +708,10 @@ async function computeInTransaction(
       weeklyOffClaims: t.weeklyOffClaims ?? 0,
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
-    });
+    };
+    const priced = priceExtras(extrasInput);
+    const comparison = compareOvertime(extrasInput, priced);
+    if (comparison) b.extras.overtimeComparison = comparison;
     b.input = {
       ...b.input,
       oneOffEarnings: [...b.input.oneOffEarnings, ...priced.map((x) => x.earning)],

@@ -232,7 +232,7 @@ async function workOutOvertime(
     const before = rowOf.get(person.personId);
     const work = statutoryBook?.people.get(person.personId)?.figures ?? null;
     // Nothing is recorded for an exempt person: extra hours on a working day earn nothing.
-    if (((raw === 0 && !work) || classed === 'exempt') && !before) continue;
+    if (((raw === 0 && !work?.minutes) || classed === 'exempt') && !before) continue;
 
     // The statutory limit, as a flag.
     const lastDay = recs.length > 0 ? recs[recs.length - 1]!.workDate : period.toDate;
@@ -295,17 +295,8 @@ async function workOutOvertime(
     }
 
     const policyVersionIds = [...versionIds].sort();
-    // The statutory figures join the hash only where there are some: every other row hashes as before.
-    const inputHash = sha(
-      JSON.stringify({
-        days,
-        counted,
-        raw,
-        needsApproval,
-        policyVersionIds,
-        ...(work ? { work } : {}),
-      }),
-    );
+    // The statutory figures are beside the company's count, so they never send it back for approval.
+    const inputHash = sha(JSON.stringify({ days, counted, raw, needsApproval, policyVersionIds }));
     const requiresApproval = counted > 0 && needsApproval;
     const values = {
       legalEntityId: period.legalEntityId,
@@ -321,10 +312,13 @@ async function workOutOvertime(
     };
     if (before && before.inputHash === inputHash) {
       // The figures did not move; keep the decision, only the statutory standing may have.
-      if (JSON.stringify(before.statutory) !== JSON.stringify(statutory)) {
+      if (
+        JSON.stringify(before.statutory) !== JSON.stringify(statutory) ||
+        JSON.stringify(before.statutoryWork) !== JSON.stringify(work)
+      ) {
         await t.tx
           .update(periodCloseOvertime)
-          .set({ statutory, updatedAt: new Date() })
+          .set({ statutory, statutoryWork: work, updatedAt: new Date() })
           .where(eq(periodCloseOvertime.id, before.id));
       }
       summary.unchanged += 1;

@@ -103,7 +103,7 @@ export interface ExtrasInput {
   holidayClaims: number;
   overtimeCategory: string;
   holidayWorkCategory: string;
-  /** Statutory overtime of someone eligible for it, from the close; absent or null for anyone else. */
+  /** The statutory figures of someone eligible for overtime, from the close; absent for anyone else. */
   statutory?: StatutoryWorkFigures | null;
   /** The wage the Labour Codes define, which the statutory figure is worked from. */
   codeWage?: bigint;
@@ -113,115 +113,169 @@ export interface ExtrasInput {
 
 const rupees = (paise: bigint) => `${paise / 100n}.${String(paise % 100n).padStart(2, '0')}`;
 
-/**
- * The overtime line of someone eligible: the larger of the company's formula and the statutory
- * figure, less what the holiday-work line already pays for the same weekly-off hours where the company
- * pays the larger of the two. The label says which won.
- */
-function eligibleOvertime(
-  input: ExtrasInput,
-  statutory: StatutoryWorkFigures,
-  company: Evaluated | null,
-  weeklyOffHolidayPaise: bigint,
-): PricedExtra | null {
-  const rate = {
-    wagePaise: input.codeWage ?? 0n,
-    multipleHundredths: statutory.multipleHundredths,
-    dayDivisor: statutory.dayDivisor,
-    dailyMinutes: statutory.dailyMinutes,
+/** The company's formula (the working-hours pack's) for so many minutes. */
+function companyOvertime(input: ExtrasInput, minutes: number): Evaluated | null {
+  if (minutes <= 0 || input.ordinaryWage <= 0n) return null;
+  return evaluatePack(input.book, input.scope, input.payDate, 'working_hours', 'overtime_pay', {
+    ordinary_monthly_wage: input.ordinaryWage,
+    overtime_hours: rational(BigInt(minutes), 60n),
+  });
+}
+
+/** Holiday-work pay for so many claims. */
+function holidayWork(input: ExtrasInput, claims: number): Evaluated | null {
+  if (claims <= 0 || input.ordinaryWage <= 0n) return null;
+  const { book, scope, payDate } = input;
+  const divisor = book
+    .resolve('working_hours', { date: payDate, scope })
+    .count('overtime_day_divisor');
+  const daily = evaluatePolicy(
+    book,
+    scope,
+    payDate,
+    input.policy.formulas.averageDailyWage,
+    { wage: 'money', days: 'number' },
+    { wage: input.ordinaryWage, days: divisor },
+  );
+  const priced = evaluatePack(book, scope, payDate, 'holiday_work', 'extra_pay', {
+    daily_wage: daily.value,
+    holidays_worked: BigInt(claims),
+    substitute_taken: false,
+  });
+  return {
+    value: priced.value,
+    steps: [...daily.steps, ...priced.steps],
+    versionIds: [...new Set([...daily.versionIds, ...priced.versionIds])].sort(),
   };
-  const statutoryPaise = statutoryOvertimePay(rate, statutory.minutes);
+}
+
+function statutoryPay(
+  input: ExtrasInput,
+  figures: StatutoryWorkFigures,
+  minutes: number,
+  multipleHundredths: number,
+): bigint {
+  return statutoryOvertimePay(
+    {
+      wagePaise: input.codeWage ?? 0n,
+      multipleHundredths,
+      dayDivisor: figures.dayDivisor,
+      dailyMinutes: figures.dailyMinutes,
+    },
+    minutes,
+  );
+}
+
+/** The minutes the company's formula is applied to: its own count, or the statutory one if chosen. */
+const paidMinutes = (input: ExtrasInput) =>
+  input.statutory?.statutoryHours ? input.statutory.minutes : input.overtimeMinutes;
+
+/**
+ * The overtime line of someone eligible where the company has made a statutory figure bind: the
+ * statutory hours, the statutory floor, or both. The label says which figure won.
+ */
+function boundOvertime(input: ExtrasInput, figures: StatutoryWorkFigures): PricedExtra | null {
+  const company = companyOvertime(input, paidMinutes(input));
+  const floor = figures.statutoryFloor && (input.codeWage ?? 0n) > 0n;
+  const multiple = Math.max(figures.multipleHundredths, figures.rateMultipleHundredths);
+  const holiday = holidayWork(input, input.weeklyOffClaims ?? 0);
   const due = overtimeDue({
     companyPaise: company?.value ?? 0n,
-    statutoryPaise,
-    offDayPaise: statutoryOvertimePay(rate, statutory.offDayMinutes),
-    offDayHolidayPaise: weeklyOffHolidayPaise,
-    weeklyOffMoney: statutory.weeklyOffMoney,
+    companyOffDayPaise: figures.statutoryHours
+      ? (companyOvertime(input, figures.offDayMinutes)?.value ?? 0n)
+      : 0n,
+    statutory: floor
+      ? {
+          paise: statutoryPay(input, figures, figures.minutes, multiple),
+          offDayPaise: statutoryPay(input, figures, figures.offDayMinutes, multiple),
+        }
+      : null,
+    offDayHolidayPaise: holiday?.value ?? 0n,
+    weeklyOffMoney: figures.weeklyOffMoney,
   });
   if (due.paise <= 0n) return null;
   return {
     earning: {
       code: 'ot.overtime',
-      labelKey:
-        due.basis === 'company'
+      labelKey: !floor
+        ? 'Overtime (statutory hours)'
+        : due.basis === 'company'
           ? 'Overtime (company rate)'
-          : `Overtime (statutory, ${statutory.basis} basis)`,
+          : `Overtime (statutory, ${figures.basis} basis)`,
       amount: due.paise,
       category: input.overtimeCategory,
       taxable: true,
     },
     explain: [
       ...(company?.steps ?? []),
-      `statutory: ${statutory.minutes} minutes (${statutory.basis} basis) x ` +
-        `${statutory.multipleHundredths / 100} x wages ${rupees(rate.wagePaise)} / ` +
-        `${statutory.dayDivisor} days / ${statutory.dailyMinutes} minutes = ${rupees(statutoryPaise)}`,
+      ...(floor
+        ? [
+            `statutory: ${figures.minutes} minutes (${figures.basis} basis) x ${multiple / 100} x ` +
+              `wages ${rupees(input.codeWage ?? 0n)} / ${figures.dayDivisor} days / ` +
+              `${figures.dailyMinutes} minutes`,
+          ]
+        : []),
       ...(due.alreadyPaidPaise > 0n
         ? [`of which paid as holiday work: ${rupees(due.alreadyPaidPaise)}`]
         : []),
-      `paid: ${rupees(due.paise)} (${due.basis === 'company' ? 'company' : 'statutory'} figure)`,
+      `paid: ${rupees(due.paise)} (${due.basis} figure)`,
     ],
-    versionIds: [...new Set([...(company?.versionIds ?? []), ...statutory.versionIds])].sort(),
+    versionIds: [...new Set([...(company?.versionIds ?? []), ...figures.versionIds])].sort(),
+  };
+}
+
+/** For HR only, never on a payslip: what an eligible person is paid beside what the statute gives. */
+export interface OvertimeComparison {
+  paidMinutes: number;
+  statutoryMinutes: number;
+  basis: 'daily' | 'weekly';
+  overtimePaise: bigint;
+  /** Holiday-work pay for the weekly offs, which pays for some of the same hours. */
+  weeklyOffHolidayPaise: bigint;
+  statutoryPaise: bigint;
+}
+
+/** The comparison for a priced person; null for anyone with no statutory figures or no wage. */
+export function compareOvertime(
+  input: ExtrasInput,
+  priced: readonly PricedExtra[],
+): OvertimeComparison | null {
+  const figures = input.statutory;
+  if (!figures || (input.codeWage ?? 0n) <= 0n) return null;
+  return {
+    paidMinutes: paidMinutes(input),
+    statutoryMinutes: figures.minutes,
+    basis: figures.basis,
+    overtimePaise: priced.find((x) => x.earning.code === 'ot.overtime')?.earning.amount ?? 0n,
+    weeklyOffHolidayPaise: holidayWork(input, input.weeklyOffClaims ?? 0)?.value ?? 0n,
+    statutoryPaise: statutoryPay(input, figures, figures.minutes, figures.multipleHundredths),
   };
 }
 
 /** Overtime and holiday-work pay for one person, as one-off earnings with how each was worked out. */
 export function priceExtras(input: ExtrasInput): PricedExtra[] {
   const out: PricedExtra[] = [];
-  const { book, scope, payDate } = input;
-  const company =
-    input.overtimeMinutes > 0 && input.ordinaryWage > 0n
-      ? evaluatePack(book, scope, payDate, 'working_hours', 'overtime_pay', {
-          ordinary_monthly_wage: input.ordinaryWage,
-          overtime_hours: rational(BigInt(input.overtimeMinutes), 60n),
-        })
-      : null;
-  const holidayPay = (claims: number) => {
-    const divisor = book
-      .resolve('working_hours', { date: payDate, scope })
-      .count('overtime_day_divisor');
-    const daily = evaluatePolicy(
-      book,
-      scope,
-      payDate,
-      input.policy.formulas.averageDailyWage,
-      { wage: 'money', days: 'number' },
-      { wage: input.ordinaryWage, days: divisor },
-    );
-    const priced = evaluatePack(book, scope, payDate, 'holiday_work', 'extra_pay', {
-      daily_wage: daily.value,
-      holidays_worked: BigInt(claims),
-      substitute_taken: false,
-    });
-    return {
-      value: priced.value,
-      steps: [...daily.steps, ...priced.steps],
-      versionIds: [...new Set([...daily.versionIds, ...priced.versionIds])].sort(),
-    };
-  };
-  const holiday =
-    input.holidayClaims > 0 && input.ordinaryWage > 0n ? holidayPay(input.holidayClaims) : null;
+  const figures = input.statutory;
+  const holiday = holidayWork(input, input.holidayClaims);
 
-  if (input.statutory && (input.codeWage ?? 0n) > 0n) {
-    const weeklyOffs = holiday ? (input.weeklyOffClaims ?? 0) : 0;
-    const line = eligibleOvertime(
-      input,
-      input.statutory,
-      company,
-      weeklyOffs > 0 ? holidayPay(weeklyOffs).value : 0n,
-    );
+  if (figures && (figures.statutoryFloor || figures.statutoryHours)) {
+    const line = boundOvertime(input, figures);
     if (line) out.push(line);
-  } else if (company && company.value > 0n) {
-    out.push({
-      earning: {
-        code: 'ot.overtime',
-        labelKey: 'Overtime',
-        amount: company.value,
-        category: input.overtimeCategory,
-        taxable: true,
-      },
-      explain: company.steps,
-      versionIds: company.versionIds,
-    });
+  } else {
+    // Nothing statutory binds: exactly the company's formula on the company's count, as for anyone.
+    const company = companyOvertime(input, input.overtimeMinutes);
+    if (company && company.value > 0n)
+      out.push({
+        earning: {
+          code: 'ot.overtime',
+          labelKey: 'Overtime',
+          amount: company.value,
+          category: input.overtimeCategory,
+          taxable: true,
+        },
+        explain: company.steps,
+        versionIds: company.versionIds,
+      });
   }
   if (holiday && holiday.value > 0n)
     out.push({

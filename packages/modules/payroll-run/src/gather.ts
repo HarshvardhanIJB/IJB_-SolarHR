@@ -63,6 +63,7 @@ import {
   type PayrollSourcePerson,
   type PayrollSourcePurpose,
 } from './sources';
+import type { OvertimeComparison } from './pure/extras';
 
 /*
  * Loading what a run needs, through the other modules' exported functions only, under a session that
@@ -93,6 +94,8 @@ export interface RowExtras {
   }[];
   adjustments: { id: string; label: string; kind: string; amount: bigint; reason: string }[];
   priced: { code: string; label: string; explain: string[]; versionIds: string[] }[];
+  /** For HR: what an eligible person is paid beside the statutory figure. Never on a payslip. */
+  overtimeComparison?: OvertimeComparison;
   time: {
     attendanceFrom: string | null;
     attendanceTo: string | null;

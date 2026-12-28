@@ -1,7 +1,7 @@
 import type { PayrollPolicy } from '@solarhr/payroll';
 import { statutoryBook } from '@solarhr/rules/packs';
 import { describe, expect, it } from 'vitest';
-import { priceExtras, type ExtrasInput } from './extras';
+import { compareOvertime, priceExtras, type ExtrasInput } from './extras';
 
 /*
  * Overtime on a payslip, for invented wages of ₹26,000 a month in Maharashtra, whose Shops Act
@@ -21,47 +21,68 @@ const base: ExtrasInput = {
   overtimeCategory: 'other',
   holidayWorkCategory: 'other',
 };
-const statutory = {
+/** The statutory figures of an eligible person, with nothing statutory made binding. */
+const figures = {
   minutes: 600,
   offDayMinutes: 0,
   basis: 'daily' as const,
   multipleHundredths: 200,
+  rateMultipleHundredths: 200,
   dayDivisor: 26,
   dailyMinutes: 480,
   weeklyOffMoney: 'larger' as const,
+  statutoryFloor: false,
+  statutoryHours: false,
   versionIds: ['worker_protection'],
 };
+const floored = { ...figures, statutoryFloor: true };
 const lines = (input: ExtrasInput) =>
   priceExtras(input).map((x) => [x.earning.code, x.earning.labelKey, x.earning.amount]);
 
 describe('overtime on the payslip', () => {
-  it('leaves someone unclassed or exempt exactly as before', () => {
+  it('pays someone classed eligible exactly as before while nothing statutory binds', () => {
+    // The whole priced result, working and rule versions too, is what anyone unclassed gets.
+    for (const overtimeMinutes of [0, 600, 720])
+      for (const holidayClaims of [0, 1]) {
+        const input = { ...base, overtimeMinutes, holidayClaims, weeklyOffClaims: holidayClaims };
+        expect(priceExtras({ ...input, statutory: figures })).toEqual(priceExtras(input));
+      }
     expect(lines(base)).toEqual([['ot.overtime', 'Overtime', 222_200n]]);
-    expect(lines({ ...base, statutory: null, weeklyOffClaims: 0 })).toEqual(lines(base));
-    expect(lines({ ...base, overtimeMinutes: 0 })).toEqual([]);
   });
 
-  it('pays an eligible person twice the hourly wage where the company figure is under it', () => {
-    expect(lines({ ...base, statutory })).toEqual([
+  it('still tells HR what the statute would give, beside what was paid', () => {
+    const input = { ...base, statutory: figures };
+    expect(compareOvertime(input, priceExtras(input))).toMatchObject({
+      overtimePaise: 222_200n,
+      statutoryPaise: 250_000n,
+      paidMinutes: 600,
+      statutoryMinutes: 600,
+    });
+    expect(compareOvertime(base, priceExtras(base))).toBeNull();
+  });
+
+  it('with the floor on, pays twice the hourly wage where the company figure is under it', () => {
+    expect(lines({ ...base, statutory: floored })).toEqual([
       ['ot.overtime', 'Overtime (statutory, daily basis)', 250_000n],
     ]);
-  });
-
-  it('pays an eligible person the company figure where it gives more, and says so', () => {
     // Twelve hours by the company count: ₹2,667, over the statutory ₹2,500.
-    expect(lines({ ...base, overtimeMinutes: 720, statutory })).toEqual([
+    expect(lines({ ...base, overtimeMinutes: 720, statutory: floored })).toEqual([
       ['ot.overtime', 'Overtime (company rate)', 266_700n],
     ]);
-  });
-
-  it('pays statutory overtime where the grade policy counted nothing', () => {
     expect(
       lines({
         ...base,
         overtimeMinutes: 0,
-        statutory: { ...statutory, minutes: 480, basis: 'weekly' },
+        statutory: { ...floored, minutes: 480, basis: 'weekly' },
       }),
     ).toEqual([['ot.overtime', 'Overtime (statutory, weekly basis)', 200_000n]]);
+  });
+
+  it('with statutory hours on, applies the company formula to those hours', () => {
+    // Eight statutory hours in place of the company's ten: ₹222.22 x 8, to the rupee.
+    expect(
+      lines({ ...base, statutory: { ...figures, statutoryHours: true, minutes: 480 } }),
+    ).toEqual([['ot.overtime', 'Overtime (statutory hours)', 177_800n]]);
   });
 
   it('never pays a weekly-off hour twice, and the two lines together are not under the floor', () => {
@@ -70,7 +91,7 @@ describe('overtime on the payslip', () => {
       overtimeMinutes: 0,
       holidayClaims: 1,
       weeklyOffClaims: 1,
-      statutory: { ...statutory, minutes: 480, offDayMinutes: 480 },
+      statutory: { ...floored, minutes: 480, offDayMinutes: 480 },
     };
     const paid = new Map(priceExtras(input).map((x) => [x.earning.code, x.earning.amount]));
     const holiday = paid.get('ot.holiday_work') ?? 0n;

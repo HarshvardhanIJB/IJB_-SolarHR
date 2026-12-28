@@ -308,7 +308,10 @@ export async function previewPersonPay(
         .filter((d) => isRecurringDeduction(d.code))
         .map((d) => ({ label: d.labelKey ?? d.code, amount: d.amount }))
     : [];
-  if (!outside && (tf.overtimeMinutes > 0 || tf.holidayClaims > 0 || tf.overtimeStatutory)) {
+  if (
+    !outside &&
+    (tf.overtimeMinutes > 0 || tf.holidayClaims > 0 || tf.overtimeStatutory?.minutes)
+  ) {
     const first = computeEmployee(env.book, fullMonthInput(built), {
       taxCalculator: salaryTaxCalculator,
     });

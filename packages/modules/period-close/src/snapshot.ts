@@ -161,6 +161,10 @@ export interface BuiltPerson {
   fingerprint: string;
 }
 
+/** The statutory rules count among what made the figures only where they can change pay. */
+const statutoryVersions = (figures: StatutoryWorkFigures | undefined): string[][] =>
+  figures && (figures.statutoryFloor || figures.statutoryHours) ? [figures.versionIds] : [];
+
 /** Works out the snapshot of a period from the live state (no writes). */
 export async function buildSnapshotFigures(
   t: ScopedSession,
@@ -275,7 +279,7 @@ export async function buildSnapshotFigures(
       ruleVersionIds: unique([
         ...(state.records.get(id) ?? []).map((r) => r.versionIds),
         ot ? ot.policyVersionIds : [],
-        statutory?.people.get(id)?.figures?.versionIds ?? [],
+        ...statutoryVersions(statutory?.people.get(id)?.figures),
         ...(exempt ? [] : holidayWork.map((h) => h.policyVersionIds)),
       ]),
       fingerprint: state.fingerprints.get(id) ?? '',

@@ -26,22 +26,34 @@ describe('the pay for statutory overtime', () => {
 });
 
 describe('what is paid', () => {
-  const none = { offDayPaise: 0n, offDayHolidayPaise: 0n, weeklyOffMoney: 'larger' as const };
+  const none = {
+    companyOffDayPaise: 0n,
+    offDayHolidayPaise: 0n,
+    weeklyOffMoney: 'larger' as const,
+  };
+  const floor = (paise: bigint) => ({ paise, offDayPaise: 0n });
 
-  it('is the company formula where it gives more, else the statutory figure', () => {
+  it('is the company formula where the statutory figure is not a floor', () => {
+    expect(overtimeDue({ ...none, companyPaise: 222_222n, statutory: null })).toMatchObject({
+      paise: 222_222n,
+      basis: 'company',
+    });
+  });
+
+  it('is the larger of the two where it is', () => {
     expect(
-      overtimeDue({ ...none, companyPaise: 300_000n, statutoryPaise: 250_000n }),
+      overtimeDue({ ...none, companyPaise: 300_000n, statutory: floor(250_000n) }),
     ).toMatchObject({ paise: 300_000n, basis: 'company' });
     expect(
-      overtimeDue({ ...none, companyPaise: 222_222n, statutoryPaise: 250_000n }),
+      overtimeDue({ ...none, companyPaise: 222_222n, statutory: floor(250_000n) }),
     ).toMatchObject({ paise: 250_000n, basis: 'statutory' });
   });
 
-  it('never pays a weekly-off hour twice, and never leaves the two together under the law', () => {
+  it('never pays a weekly-off hour twice, and never leaves the two together under the floor', () => {
     const weeklyOff = {
       companyPaise: 0n,
-      statutoryPaise: 200_000n,
-      offDayPaise: 200_000n,
+      companyOffDayPaise: 0n,
+      statutory: { paise: 200_000n, offDayPaise: 200_000n },
       offDayHolidayPaise: 100_000n,
     };
     // ₹1,000 as holiday work already: ₹1,000 more makes the statutory ₹2,000.

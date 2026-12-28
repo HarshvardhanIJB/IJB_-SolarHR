@@ -27,17 +27,27 @@ import { people } from './org-structure';
  * of thousandths of a day (as in leave): no floats. Rates, limits and eligibility are rule-pack data.
  */
 
-/** What the pay for statutory overtime is worked out from. */
+/**
+ * What someone eligible for overtime is compared against, and paid from where the company has made
+ * the statutory figures bind.
+ */
 export interface StatutoryWorkFigures {
   minutes: number;
   /** Of those, what working on weekly offs added. */
   offDayMinutes: number;
   /** 'weekly' where a week's figure over its days added to the period. */
   basis: 'daily' | 'weekly';
+  /** The statute's multiple, which the comparison always uses. */
   multipleHundredths: number;
+  /** The company's multiple, used where the statutory figure is its floor. */
+  rateMultipleHundredths: number;
   dayDivisor: number;
   dailyMinutes: number;
   weeklyOffMoney: 'larger' | 'both';
+  /** The company pays at least the statutory figure. */
+  statutoryFloor: boolean;
+  /** The company counts overtime hours the statutory way. */
+  statutoryHours: boolean;
   versionIds: string[];
 }
 

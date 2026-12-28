@@ -16,12 +16,12 @@ import {
 /*
  * The statutory overtime of the people classed eligible, for a period. It reads the weeks that touch
  * the period, so the days before it too: a week is worked out whole. It stands beside the company's
- * own count and never replaces it; the pay run pays the larger.
+ * own count for HR to compare; whether it changes pay is the company's choice, kept with it.
  */
 
 export interface StatutoryPerson {
-  /** Kept with the row and the close; null where the period has no statutory overtime. */
-  figures: StatutoryWorkFigures | null;
+  /** Kept with the row and the close, with no minutes too: it is the person's comparison. */
+  figures: StatutoryWorkFigures;
   days: StatutoryWorkDay[];
   result: StatutoryMinutes;
 }
@@ -84,22 +84,19 @@ export async function statutoryPeriod(
     people.set(personId, {
       days,
       result,
-      figures:
-        result.minutes === 0
-          ? null
-          : {
-              minutes: result.minutes,
-              offDayMinutes: result.offDayMinutes,
-              basis: weekly ? 'weekly' : 'daily',
-              multipleHundredths: Math.max(
-                rules.multipleHundredths,
-                company.rateMultipleHundredths,
-              ),
-              dayDivisor: rules.dayDivisor,
-              dailyMinutes: rules.dailyMinutes,
-              weeklyOffMoney: company.weeklyOffMoney,
-              versionIds: [...rules.versionIds],
-            },
+      figures: {
+        minutes: result.minutes,
+        offDayMinutes: result.offDayMinutes,
+        basis: weekly ? 'weekly' : 'daily',
+        multipleHundredths: rules.multipleHundredths,
+        rateMultipleHundredths: company.rateMultipleHundredths,
+        dayDivisor: rules.dayDivisor,
+        dailyMinutes: rules.dailyMinutes,
+        weeklyOffMoney: company.weeklyOffMoney,
+        statutoryFloor: company.statutoryFloor,
+        statutoryHours: company.statutoryHours,
+        versionIds: [...rules.versionIds],
+      },
     });
   }
   return { rules, company, people };
