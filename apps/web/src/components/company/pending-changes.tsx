@@ -37,6 +37,8 @@ function useValueText() {
     if (field === 'placeKind') return tc(`kind.${value}` as never);
     if (field === 'allowedMediaTypes') return value;
     if (field === 'overtimeDefaultClass') return t(`class.${value}` as never);
+    if (field === 'overtimeRules.weeklyOffMoney') return t(`weeklyOffMoney.${value}` as never);
+    if (field === 'overtimeRules.rateMultipleHundredths') return `${Number(value) / 100}×`;
     if (value === 'true') return t('yes');
     if (value === 'false') return t('no');
     return value;

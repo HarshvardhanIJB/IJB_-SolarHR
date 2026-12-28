@@ -45,9 +45,11 @@ export async function overtimeDefaults(
     .from(companyChangeRequests)
     .where(approvedSetting(orgId))
     .orderBy(desc(companyChangeRequests.decidedAt), desc(companyChangeRequests.id));
-  if (changes.length === 0) return null;
+  // Other settings are changed the same way; only those that choose the default count here.
+  const chosen = changes.filter((c) => c.payload['overtimeDefaultClass'] !== undefined);
+  if (chosen.length === 0) return null;
   return (date) => {
-    const change = changes.find((c) => c.effectiveOn !== null && c.effectiveOn <= date);
+    const change = chosen.find((c) => c.effectiveOn !== null && c.effectiveOn <= date);
     const value = change?.payload['overtimeDefaultClass'];
     return value === 'eligible' || value === 'exempt' ? value : null;
   };
@@ -76,16 +78,18 @@ export async function getOvertimeDefault(s: ScopedSession): Promise<OvertimeDefa
   const orgId = s.actor.orgId;
   const current = await overtimeDefaultOn(s.tx, orgId, await companyToday(s.tx, orgId));
   if (!(await mayChange(s))) return { current, canChange: false, pending: null };
-  const [waiting] = await s.tx
-    .select({ id: companyChangeRequests.id, payload: companyChangeRequests.payload })
-    .from(companyChangeRequests)
-    .where(
-      and(
-        eq(companyChangeRequests.orgId, orgId),
-        eq(companyChangeRequests.subject, 'setting'),
-        eq(companyChangeRequests.status, 'pending'),
-      ),
-    );
+  const waiting = (
+    await s.tx
+      .select({ id: companyChangeRequests.id, payload: companyChangeRequests.payload })
+      .from(companyChangeRequests)
+      .where(
+        and(
+          eq(companyChangeRequests.orgId, orgId),
+          eq(companyChangeRequests.subject, 'setting'),
+          eq(companyChangeRequests.status, 'pending'),
+        ),
+      )
+  ).find((c) => c.payload['overtimeDefaultClass'] !== undefined);
   if (!waiting) return { current, canChange: true, pending: null };
   const [approval] = await s.tx
     .select({ id: approvalRequests.id })

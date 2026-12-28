@@ -20,6 +20,7 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useCan } from '../org/hooks';
 import { mayCheckExemptions } from '../people/overtime-check-page';
+import { OvertimeRulesCard } from './overtime-rules-card';
 import { PendingChanges } from './pending-changes';
 import {
   CompanySectionNav,
@@ -142,6 +143,7 @@ export function OvertimeSettingPage() {
               </form>
             )}
           </Card>
+          <OvertimeRulesCard />
           <Card>
             <CardHeader title={t('checkTitle')} subtitle={t('checkNote')} />
             {mayCheckExemptions(can) ? (

@@ -20,8 +20,11 @@ import {
   proposeLimit,
   proposeLocationChange,
   getOvertimeDefault,
+  getOvertimeRules,
   overtimeDefaultSchema,
+  overtimeRulesSchema,
   proposeOvertimeDefault,
+  proposeOvertimeRules,
 } from '@solarhr/core';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
 
@@ -69,6 +72,14 @@ export const company = router({
     propose: permissionProcedure(p['core.entity.manage'])
       .input(overtimeDefaultSchema)
       .mutation(({ ctx, input }) => ctx.scope((s) => proposeOvertimeDefault(s, input))),
+  }),
+  overtimeRules: router({
+    get: permissionProcedure(p['core.entity.manage']).query(({ ctx }) =>
+      ctx.scope((s) => getOvertimeRules(s)),
+    ),
+    propose: permissionProcedure(p['core.entity.manage'])
+      .input(overtimeRulesSchema)
+      .mutation(({ ctx, input }) => ctx.scope((s) => proposeOvertimeRules(s, input))),
   }),
   /** One proposal with its before-and-after list, for the person it is sent to (any kind). */
   changes: router({

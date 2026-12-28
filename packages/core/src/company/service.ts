@@ -1219,7 +1219,9 @@ async function applyChange(
     entityType = 'core.org';
     entityId = orgId;
     summary = {
-      overtimeDefaultClass: payload['overtimeDefaultClass'],
+      ...(payload['overtimeRules']
+        ? (payload['overtimeRules'] as Record<string, unknown>)
+        : { overtimeDefaultClass: payload['overtimeDefaultClass'] }),
       from: from < today ? today : from,
     };
   } else if (change.subject === 'document_type') {

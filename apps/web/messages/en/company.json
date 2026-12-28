@@ -431,7 +431,13 @@
       "consentPurpose": "Consent purpose",
       "consentTextVersion": "Consent wording version",
       "active": "Offered for new uploads",
-      "overtimeDefaultClass": "Overtime class of new joiners"
+      "overtimeDefaultClass": "Overtime class of new joiners",
+      "overtimeRules": {
+        "weeklyOffMoney": "Pay for work on a weekly off",
+        "holidayRestDay": "Rest day for work on a public holiday",
+        "rateMultipleHundredths": "Overtime multiple of wages",
+        "registerRequired": "Close needs a verified register"
+      }
     },
     "previewLabel": "What this change does",
     "colField": "Field",
@@ -455,6 +461,10 @@
     "class": {
       "eligible": "Eligible for overtime",
       "exempt": "Exempt: comp off only"
+    },
+    "weeklyOffMoney": {
+      "larger": "The larger of the two",
+      "both": "Both"
     }
   },
   "states": {
@@ -505,6 +515,24 @@
     "checkNote": "Who is classed exempt on a wage at or under the supervisory wage.",
     "changesFailed": "Proposals waiting for approval could not be loaded.",
     "noPayAccess": "The list is for those who see pay and propose classes, so it is not shown to you.",
-    "openCheck": "Open the list"
+    "openCheck": "Open the list",
+    "rules": {
+      "title": "Overtime for eligible staff",
+      "subtitle": "Each choice has a default until the company chooses. None goes under the law.",
+      "weeklyOffMoney": "Pay for work on a weekly off",
+      "weeklyOffHint": "Such work can be paid as holiday work and also count as overtime.",
+      "larger": "The larger of the two, for those hours",
+      "both": "Both",
+      "holidayRestDay": "A rest day for work on a public holiday too",
+      "rate": "Overtime pay as a multiple of wages",
+      "rateHint": "Never under 2: twice the wages is the law.",
+      "registerRequired": "A month closes only with a verified overtime register",
+      "yes": "Yes",
+      "no": "No",
+      "propose": "Propose",
+      "sent": "Sent for approval",
+      "waiting": "A change is waiting for approval.",
+      "loadFailed": "The overtime rules could not be loaded."
+    }
   }
 }
