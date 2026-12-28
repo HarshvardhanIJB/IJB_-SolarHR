@@ -1,0 +1,145 @@
+/*
+ * Statutory overtime minutes for someone eligible for it. Pure: the days come in, minutes come out.
+ * No statutory value is written here: the hours and the rounding steps are read from the
+ * `worker_protection` pack by the caller.
+ *
+ * Each week (from midnight on Saturday) is worked out on a daily basis (each day's time over the daily
+ * hours) and on a weekly basis (the week's time over the weekly hours), and the larger is taken.
+ * Overtime counts only up to the minutes approved. Where a week crosses two pay periods, the daily
+ * figures belong to the period of their day and any weekly top-up to the period where the week ends.
+ */
+
+export interface OvertimeRounding {
+  /** A fraction of an hour from this many minutes counts as half an hour. */
+  halfHourFromMinutes: number;
+  /** A fraction above this many minutes counts as a whole hour. */
+  hourAboveMinutes: number;
+}
+
+export interface StatutoryHours extends OvertimeRounding {
+  dailyMinutes: number;
+  weeklyMinutes: number;
+}
+
+/** Overtime minutes rounded by the rule: only the fraction of an hour moves. */
+export function roundOvertimeMinutes(minutes: number, rule: OvertimeRounding): number {
+  if (!Number.isInteger(minutes) || minutes < 0)
+    throw new RangeError('minutes must be a non-negative integer');
+  const whole = minutes - (minutes % 60);
+  const fraction = minutes % 60;
+  if (fraction < rule.halfHourFromMinutes) return whole;
+  return whole + (fraction > rule.hourAboveMinutes ? 60 : 30);
+}
+
+const DAY_MS = 86_400_000;
+const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
+const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+/** The week a date falls in: seven days from midnight on Saturday, so Sunday to Saturday. */
+export function weekOf(date: string): { from: string; to: string } {
+  const from = at(date) - new Date(at(date)).getUTCDay() * DAY_MS;
+  return { from: dayOf(from), to: dayOf(from + 6 * DAY_MS) };
+}
+
+export interface StatutoryWorkDay {
+  date: string;
+  /** Time worked, unpaid breaks already off. */
+  workedMinutes: number;
+  /** Minutes approved for the day; 0 where nothing was approved. */
+  approvedMinutes: number;
+  /** A weekly off the person worked (not a public holiday). */
+  weeklyOff: boolean;
+}
+
+export interface StatutoryWeek {
+  from: string;
+  to: string;
+  workedMinutes: number;
+  /** The approved daily excess of the week, all its days. */
+  dailyMinutes: number;
+  /** The approved weekly excess. */
+  weeklyMinutes: number;
+  /** What the weekly basis adds over the daily one, belonging where the week ends. */
+  topUpMinutes: number;
+  basis: 'daily' | 'weekly';
+  /** Worked past the weekly hours, approved or not. */
+  pastWeeklyHours: boolean;
+}
+
+export interface StatutoryMinutes {
+  /** The days of the period with daily overtime. */
+  days: { date: string; minutes: number }[];
+  /** The weeks that touch the period. */
+  weeks: StatutoryWeek[];
+  /** The overtime of this period. */
+  minutes: number;
+  /** Of those, what working on weekly offs added. */
+  offDayMinutes: number;
+}
+
+function minutesOf(
+  days: readonly StatutoryWorkDay[],
+  period: { from: string; to: string },
+  rule: StatutoryHours,
+): Omit<StatutoryMinutes, 'offDayMinutes'> {
+  const weeks = new Map<string, StatutoryWorkDay[]>();
+  for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
+    const key = weekOf(day.date).from;
+    weeks.set(key, [...(weeks.get(key) ?? []), day]);
+  }
+  const inPeriod = (date: string) => date >= period.from && date <= period.to;
+  const out: Omit<StatutoryMinutes, 'offDayMinutes'> = { days: [], weeks: [], minutes: 0 };
+  for (const [from, list] of weeks) {
+    const { to } = weekOf(from);
+    if (to < period.from || from > period.to) continue;
+    let daily = 0;
+    let approved = 0;
+    let worked = 0;
+    for (const day of list) {
+      const over = Math.max(0, day.workedMinutes - rule.dailyMinutes);
+      const counted = Math.min(roundOvertimeMinutes(over, rule), day.approvedMinutes);
+      daily += counted;
+      approved += day.approvedMinutes;
+      worked += day.workedMinutes;
+      if (counted > 0 && inPeriod(day.date)) {
+        out.days.push({ date: day.date, minutes: counted });
+        out.minutes += counted;
+      }
+    }
+    const weekly = Math.min(
+      roundOvertimeMinutes(Math.max(0, worked - rule.weeklyMinutes), rule),
+      approved,
+    );
+    const topUp = Math.max(0, weekly - daily);
+    if (inPeriod(to)) out.minutes += topUp;
+    out.weeks.push({
+      from,
+      to,
+      workedMinutes: worked,
+      dailyMinutes: daily,
+      weeklyMinutes: weekly,
+      topUpMinutes: topUp,
+      basis: topUp > 0 ? 'weekly' : 'daily',
+      pastWeeklyHours: worked > rule.weeklyMinutes,
+    });
+  }
+  return out;
+}
+
+/**
+ * The statutory overtime of a period. `days` holds every day worked in the weeks that touch the
+ * period, so including days before it starts and after it ends.
+ */
+export function statutoryMinutes(
+  days: readonly StatutoryWorkDay[],
+  period: { from: string; to: string },
+  rule: StatutoryHours,
+): StatutoryMinutes {
+  const all = minutesOf(days, period, rule);
+  const without = minutesOf(
+    days.map((d) => (d.weeklyOff ? { ...d, workedMinutes: 0, approvedMinutes: 0 } : d)),
+    period,
+    rule,
+  );
+  return { ...all, offDayMinutes: Math.max(0, all.minutes - without.minutes) };
+}
