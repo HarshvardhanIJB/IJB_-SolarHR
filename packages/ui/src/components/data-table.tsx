@@ -51,6 +51,7 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../lib/cn';
+import { newTabHref } from '../lib/row-link';
 import { staggerDelay } from '../motion/presets';
 import { usePreset } from '../motion/provider';
 import { useThemeOptional } from '../theme/theme-provider';
@@ -167,6 +168,11 @@ export interface DataTableProps<T extends RowData> {
   bulkActions?: (selectedIds: string[], clear: () => void) => ReactNode;
   /** Open a row (Enter / click). Usually opens the inspector. */
   onRowOpen?: (row: T) => void;
+  /**
+   * The page a row stands for: Cmd, Ctrl, Shift or the middle button then open it in a new tab, as
+   * on a link. A plain click and Enter still go to `onRowOpen`.
+   */
+  rowHref?: (row: T) => string | null;
   activeRowId?: string | null;
   searchPlaceholder?: string;
   /** File name for CSV export (without extension). Omit to hide export. */
@@ -184,6 +190,8 @@ export interface DataTableProps<T extends RowData> {
   selectable?: boolean;
 }
 
+const openInNewTab = (href: string) => void window.open(href, '_blank', 'noopener');
+
 export function DataTable<T extends RowData>({
   data,
   columns,
@@ -194,6 +202,7 @@ export function DataTable<T extends RowData>({
   onSaveView,
   bulkActions,
   onRowOpen,
+  rowHref,
   activeRowId,
   searchPlaceholder,
   exportFileName,
@@ -300,10 +309,13 @@ export function DataTable<T extends RowData>({
         e.preventDefault();
         focusRow(rows.length - 1);
         break;
-      case 'Enter':
+      case 'Enter': {
         e.preventDefault();
-        onRowOpen?.(row.original);
+        const href = newTabHref({ ...e, button: 0 }, rowHref?.(row.original));
+        if (href) openInNewTab(href);
+        else onRowOpen?.(row.original);
         break;
+      }
       case ' ':
       case 'x':
         if (!selectable) break;
@@ -525,6 +537,7 @@ export function DataTable<T extends RowData>({
           return (
             <m.li
               key={row.id}
+              data-row-enter
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ ...spring, delay: staggerDelay(i) }}
@@ -630,11 +643,25 @@ export function DataTable<T extends RowData>({
                 <m.tr
                   key={row.id}
                   data-row
+                  data-row-enter
                   tabIndex={i === focusIndex ? 0 : -1}
                   aria-selected={selectable ? selected : undefined}
                   onFocus={() => setFocusIndex(i)}
                   onKeyDown={(e) => onRowKeyDown(e, row, i)}
-                  onClick={() => onRowOpen?.(row.original)}
+                  onClick={(e) => {
+                    const href = newTabHref(e, rowHref?.(row.original));
+                    if (href) openInNewTab(href);
+                    else onRowOpen?.(row.original);
+                  }}
+                  onAuxClick={(e) => {
+                    const href = e.button === 1 && newTabHref(e, rowHref?.(row.original));
+                    if (href) openInNewTab(href);
+                  }}
+                  // The middle button would start the browser's scroll mode instead of clicking.
+                  onMouseDown={(e) => {
+                    if (e.button === 1 && newTabHref(e, rowHref?.(row.original)))
+                      e.preventDefault();
+                  }}
                   initial={{ opacity: 0, y: 6 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ ...spring, delay: staggerDelay(i) }}

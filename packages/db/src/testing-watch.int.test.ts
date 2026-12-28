@@ -29,6 +29,15 @@ describe.skipIf(!available)('a test database and overlapping queries', () => {
     await expect(test.drop()).rejects.toThrow(/1 query\(ies\) started[\s\S]*select 6/);
   });
 
+  it('does not count a query the driver refused on the spot as still running', async () => {
+    const test = await createTestDatabase(baseUrl, { migrate: false });
+    const connection = await test.client.pool.connect();
+    expect(() => connection.query(null as never)).toThrow();
+    await connection.query('select 8');
+    connection.release();
+    await expect(test.drop()).resolves.toBeUndefined();
+  });
+
   it('leaves a patch of the driver’s prototype in charge, so tests that count queries still do', async () => {
     const test = await createTestDatabase(baseUrl, { migrate: false });
     const connection = await test.client.pool.connect();

@@ -116,6 +116,7 @@ export function SchemesPage() {
               getRowId={(r) => r.id}
               label={t('title')}
               selectable={false}
+              rowHref={(r) => `/staff/incentives/schemes/${r.id}`}
               onRowOpen={(r) => router.push(`/staff/incentives/schemes/${r.id}`)}
               empty={
                 <EmptyState

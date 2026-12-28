@@ -228,6 +228,12 @@ describe.skipIf(!gate.available)('exit cases, the rest (database)', { timeout: 1
     await link('POS-0008', 'employee');
     const employee = await t.actor('employee');
     const { id } = await as(employee, (s) => resign(s, {}));
+    // Turned down with no comment: refused by the server, and nothing is decided.
+    const approver = await approverFor((await caseRow(id)).approvalRequestId!);
+    expect(
+      await refusal(as(approver, (s) => decideExit(s, { caseId: id, action: 'reject' }))),
+    ).toBe('errors.approvals.commentRequired');
+    expect((await caseRow(id)).stage).toBe('pending');
     await decide(id, 'reject');
     expect((await caseRow(id)).stage).toBe('rejected');
     expect((await as(employee, (s) => myExit(s))).canResign).toBe(true);

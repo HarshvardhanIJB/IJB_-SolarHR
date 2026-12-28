@@ -99,6 +99,7 @@ function Requisitions({ rows, pick }: { rows: RowsOf<'requisitions'>; pick: stri
       data={rows}
       getRowId={(r) => r.requisitionId}
       selectable={false}
+      rowHref={(r) => requisitionPath(r.requisitionId)}
       onRowOpen={(r) => router.push(requisitionPath(r.requisitionId))}
       columns={[
         helper.accessor('number', {
@@ -147,6 +148,7 @@ function Applications({ rows }: { rows: RowsOf<'applications'> }) {
       data={rows}
       getRowId={(r) => r.key}
       selectable={false}
+      rowHref={(r) => (r.candidateId ? `/staff/hiring/candidates/${r.candidateId}` : null)}
       onRowOpen={(r) => {
         if (r.candidateId) router.push(`/staff/hiring/candidates/${r.candidateId}`);
       }}
@@ -224,6 +226,7 @@ function Costs({ rows }: { rows: RowsOf<'costs'> }) {
       data={rows}
       getRowId={(r) => r.requisitionId}
       selectable={false}
+      rowHref={(r) => requisitionPath(r.requisitionId)}
       onRowOpen={(r) => router.push(requisitionPath(r.requisitionId))}
       columns={[
         helper.accessor('number', {

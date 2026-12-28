@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, ne, sql } from '@solarhr/db/orm';
 import {
   people,
   timesheetBreaks,
@@ -720,7 +720,19 @@ export async function submitWeek(
   const days = (await loadDays(s, [personId], range)).get(personId)!;
   const previous = versions.find((v) => v.version === week.approvedVersion);
   const sent = sentOf(current, week.approvedVersion);
-  const { lines, unsent } = standingLines(current, week.approvedVersion, written, locked);
+  const standing = standingLines(current, week.approvedVersion, written, locked);
+  // Hours set aside when their day was closed count again once it is open: the cell shows them.
+  const unsent = standing.unsent.filter((e) => locked.has(e.date));
+  const back = standing.unsent.filter((e) => !locked.has(e.date));
+  const reopened = new Set(back.map((e) => e.date));
+  const folded = oneLineEach([
+    ...standing.lines.entries.filter((e) => reopened.has(e.date)),
+    ...back,
+  ]).map((e) => ({ ...e, leftOut: false }));
+  const lines = {
+    entries: [...standing.lines.entries.filter((e) => !reopened.has(e.date)), ...folded],
+    breaks: standing.lines.breaks,
+  };
   if (previous) {
     const approved = await linesOf(s, previous.id);
     if (dates.every((d) => sameCounted(d, approved, lines))) {
@@ -795,6 +807,29 @@ export async function submitWeek(
         })),
       );
     }
+  }
+  if (reopened.size > 0) {
+    await s.tx
+      .delete(timesheetEntries)
+      .where(
+        and(
+          eq(timesheetEntries.versionId, current.id),
+          inArray(timesheetEntries.workDate, [...reopened]),
+        ),
+      );
+    await s.tx.insert(timesheetEntries).values(
+      folded.map((e) => ({
+        orgId: s.actor.orgId,
+        versionId: current.id,
+        personId,
+        workDate: e.date,
+        projectCode: e.projectCode,
+        taskId: e.taskId,
+        minutes: e.minutes,
+        note: e.note,
+        leftOut: false,
+      })),
+    );
   }
   if (!previous) {
     const open = dates.filter((d) => !locked.has(d));
@@ -970,6 +1005,35 @@ export async function startCorrection(
   });
 }
 
+/** The request of the person's own correction that was sent back and is still open, if any. */
+async function openCorrectionRequest(
+  s: ScopedSession,
+  weekId: string,
+  personId: string,
+): Promise<string | null> {
+  const [row] = await s.tx
+    .select({ request: timesheetVersions.approvalRequestId })
+    .from(timesheetWeeks)
+    .innerJoin(
+      timesheetVersions,
+      and(
+        eq(timesheetVersions.weekId, timesheetWeeks.id),
+        eq(timesheetVersions.version, timesheetWeeks.currentVersion),
+      ),
+    )
+    .where(
+      and(
+        eq(timesheetWeeks.orgId, s.actor.orgId),
+        eq(timesheetWeeks.id, weekId),
+        eq(timesheetWeeks.personId, personId),
+        eq(timesheetVersions.status, 'sent_back'),
+        isNotNull(timesheetWeeks.approvedVersion),
+        ne(timesheetVersions.version, timesheetWeeks.approvedVersion),
+      ),
+    );
+  return row?.request ?? null;
+}
+
 /** Drops a correction that is not waiting: the approved version stands again. */
 export async function discardCorrection(
   s: ScopedSession,
@@ -978,6 +1042,10 @@ export async function discardCorrection(
 ): Promise<WeekView> {
   const { personId } = await me(s);
   await lockPerson(s, personId);
+  // A sent-back request is still open: it is withdrawn with the correction. Before the week is
+  // held, because whoever acts on a request holds it first and the week second.
+  const sentBack = await openCorrectionRequest(s, input.weekId, personId);
+  if (sentBack) await withdrawRequest(s, sentBack, {}, { now: options.now ?? clockNow() });
   const week = await ownWeekRow(s, input.weekId, personId);
   const versions = await versionsOf(s, week.id);
   const current = versions.find((v) => v.version === week.currentVersion)!;
@@ -987,10 +1055,6 @@ export async function discardCorrection(
     !EDITABLE.has(current.status)
   ) {
     throw new ConflictError('errors.timesheets.notEditable');
-  }
-  // A sent-back request is still open: it is withdrawn with the correction.
-  if (current.status === 'sent_back' && current.approvalRequestId) {
-    await withdrawRequest(s, current.approvalRequestId, {}, { now: options.now ?? clockNow() });
   }
   await s.tx
     .update(timesheetVersions)
