@@ -222,7 +222,14 @@ describe.skipIf(!gate.available)(
     });
 
     it('overtime rules: set up only by those who may, never under twice, approved by another', async () => {
+      // Nothing statutory binds until the company says so.
       const rules = {
+        statutoryFloor: false,
+        statutoryHours: false,
+        ceilingBinds: false,
+        dailyHoursBind: false,
+        weeklyHoursBind: false,
+        restDayBinds: false,
         weeklyOffMoney: 'larger',
         holidayRestDay: false,
         rateMultipleHundredths: 200,

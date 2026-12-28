@@ -436,7 +436,13 @@
         "weeklyOffMoney": "Pay for work on a weekly off",
         "holidayRestDay": "Rest day for work on a public holiday",
         "rateMultipleHundredths": "Overtime multiple of wages",
-        "registerRequired": "Close needs a verified register"
+        "registerRequired": "Close needs a verified register",
+        "statutoryFloor": "Pay at least the statutory figure",
+        "statutoryHours": "Count overtime hours the statutory way",
+        "ceilingBinds": "Refuse approvals past the quarterly limit",
+        "dailyHoursBind": "Refuse approvals past the daily limit",
+        "weeklyHoursBind": "Refuse approvals past the weekly limit",
+        "restDayBinds": "Hold the close for an overdue rest day"
       }
     },
     "previewLabel": "What this change does",
@@ -518,9 +524,9 @@
     "openCheck": "Open the list",
     "rules": {
       "title": "Overtime for eligible staff",
-      "subtitle": "Each choice has a default until the company chooses. None goes under the law.",
+      "subtitle": "The law supplies the figures shown for comparison. You decide what changes pay or refuses anything: all of that is off until you choose.",
       "weeklyOffMoney": "Pay for work on a weekly off",
-      "weeklyOffHint": "Such work can be paid as holiday work and also count as overtime.",
+      "weeklyOffHint": "Applies only when either pay choice above is on.",
       "larger": "The larger of the two, for those hours",
       "both": "Both",
       "holidayRestDay": "A rest day for work on a public holiday too",
@@ -532,7 +538,24 @@
       "propose": "Propose",
       "sent": "Sent for approval",
       "waiting": "A change is waiting for approval.",
-      "loadFailed": "The overtime rules could not be loaded."
+      "loadFailed": "The overtime rules could not be loaded.",
+      "payHeading": "Pay",
+      "bindHeading": "What is enforced",
+      "otherHeading": "Also",
+      "statutoryFloor": "Pay at least the statutory figure",
+      "statutoryFloorHint": "Yes: the larger of your formula and twice the hourly wage on the statutory hours. No: your formula alone.",
+      "statutoryHours": "Count overtime hours the statutory way",
+      "statutoryHoursHint": "Yes: hours past 8 in a day or 48 in a week. No: your own count against the shift. This can pay more or less.",
+      "ceilingBinds": "Refuse approvals past the quarterly limit",
+      "ceilingBindsHint": "No: the approver sees the figure and HR has it listed.",
+      "dailyHoursBind": "Refuse approvals past the daily limit",
+      "dailyHoursBindHint": "Yes: no extra work beyond 8 hours in a day, which rules out most overtime after a full shift.",
+      "weeklyHoursBind": "Refuse approvals past the weekly limit",
+      "weeklyHoursBindHint": "Yes: no extra work that takes a week past 48 hours.",
+      "restDayBinds": "Hold the month close while a rest day is overdue",
+      "restDayBindsHint": "No: rest days owed are recorded and shown only.",
+      "holidayRestDayHint": "A rest day is always owed for a weekly off worked.",
+      "registerRequiredHint": "HR verifies the register under Overtime."
     }
   }
 }

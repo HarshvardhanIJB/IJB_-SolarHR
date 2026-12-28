@@ -7,11 +7,19 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useCompanyErrorText } from './shared';
 
-interface Rules {
+type Switch =
+  | 'statutoryFloor'
+  | 'statutoryHours'
+  | 'ceilingBinds'
+  | 'dailyHoursBind'
+  | 'weeklyHoursBind'
+  | 'restDayBinds'
+  | 'holidayRestDay'
+  | 'registerRequired';
+
+interface Rules extends Record<Switch, boolean> {
   weeklyOffMoney: 'larger' | 'both';
-  holidayRestDay: boolean;
   rateMultipleHundredths: number;
-  registerRequired: boolean;
 }
 
 /**
@@ -43,20 +51,16 @@ export function OvertimeRulesCard() {
   }
   const data = setting.data;
   if (!data) return <Skeleton className="h-40" />;
-  const form = draft ?? {
-    weeklyOffMoney: data.current.weeklyOffMoney,
-    holidayRestDay: data.current.holidayRestDay,
-    registerRequired: data.current.registerRequired,
-    rate: String(data.current.rateMultipleHundredths / 100),
-  };
+  const { rateMultipleHundredths, ...current } = data.current;
+  const form = draft ?? { ...current, rate: String(rateMultipleHundredths / 100) };
   const hundredths = Math.round(Number(form.rate) * 100);
   const rateValid = hundredths >= 200 && hundredths <= 500;
-  const yesNo = (value: boolean, set: (next: boolean) => void, label: string) => (
-    <Field label={label}>
+  const yesNo = (name: Switch) => (
+    <Field label={t(name)} hint={t(`${name}Hint`)}>
       <Select
-        aria-label={label}
-        value={value ? 'yes' : 'no'}
-        onValueChange={(v) => set(v === 'yes')}
+        aria-label={t(name)}
+        value={form[name] ? 'yes' : 'no'}
+        onValueChange={(v) => setDraft({ ...form, [name]: v === 'yes' })}
         options={(['no', 'yes'] as const).map((v) => ({ value: v, label: t(v) }))}
       />
     </Field>
@@ -76,6 +80,12 @@ export function OvertimeRulesCard() {
           e.preventDefault();
           if (!rateValid) return;
           propose.mutate({
+            statutoryFloor: form.statutoryFloor,
+            statutoryHours: form.statutoryHours,
+            ceilingBinds: form.ceilingBinds,
+            dailyHoursBind: form.dailyHoursBind,
+            weeklyHoursBind: form.weeklyHoursBind,
+            restDayBinds: form.restDayBinds,
             weeklyOffMoney: form.weeklyOffMoney,
             holidayRestDay: form.holidayRestDay,
             registerRequired: form.registerRequired,
@@ -83,6 +93,9 @@ export function OvertimeRulesCard() {
           });
         }}
       >
+        <h3 className="text-headline">{t('payHeading')}</h3>
+        {yesNo('statutoryFloor')}
+        {yesNo('statutoryHours')}
         <Field label={t('weeklyOffMoney')} hint={t('weeklyOffHint')}>
           <Select
             aria-label={t('weeklyOffMoney')}
@@ -93,11 +106,6 @@ export function OvertimeRulesCard() {
             options={(['larger', 'both'] as const).map((v) => ({ value: v, label: t(v) }))}
           />
         </Field>
-        {yesNo(
-          form.holidayRestDay,
-          (holidayRestDay) => setDraft({ ...form, holidayRestDay }),
-          t('holidayRestDay'),
-        )}
         <Field label={t('rate')} hint={t('rateHint')}>
           <Input
             inputMode="decimal"
@@ -106,11 +114,14 @@ export function OvertimeRulesCard() {
             onChange={(e) => setDraft({ ...form, rate: e.target.value.replace(/[^0-9.]/g, '') })}
           />
         </Field>
-        {yesNo(
-          form.registerRequired,
-          (registerRequired) => setDraft({ ...form, registerRequired }),
-          t('registerRequired'),
-        )}
+        <h3 className="text-headline">{t('bindHeading')}</h3>
+        {yesNo('ceilingBinds')}
+        {yesNo('dailyHoursBind')}
+        {yesNo('weeklyHoursBind')}
+        {yesNo('restDayBinds')}
+        <h3 className="text-headline">{t('otherHeading')}</h3>
+        {yesNo('holidayRestDay')}
+        {yesNo('registerRequired')}
         {data.pending ? (
           <p className="text-callout text-text-2">{t('waiting')}</p>
         ) : (

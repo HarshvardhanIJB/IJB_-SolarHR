@@ -14,21 +14,40 @@ import {
 } from './record';
 
 /*
- * The company's own choices about overtime for eligible staff. Each has a default that applies until
- * the company chooses, and none goes under the law: the multiple cannot be set below twice. Changed
- * like the rest of the company set-up (one proposes, a second approves); the approved changes are its
- * history, so a period is worked out by what was in force in it.
+ * The company's own choices about overtime for eligible staff. The statute supplies the figures and
+ * the comparison; the company decides what binds, so everything that would change pay or refuse
+ * something is off until it chooses. Changed like the rest of the company set-up (one proposes, a
+ * second approves); the approved changes are its history, so a period is worked out by what was in
+ * force in it.
  */
 
 export const overtimeRulesValueSchema = z.object({
   /**
+   * Pay at least the statutory figure: the larger of the company's formula and twice the hourly wage
+   * on the statutory minutes. Off: priced by the company's formula alone.
+   */
+  statutoryFloor: z.boolean(),
+  /**
+   * Count hours the statutory way (past the day's and the week's hours) in place of the company's
+   * count. Off: the company's count.
+   */
+  statutoryHours: z.boolean(),
+  /** Refuse an approval that would take the person past the quarter's hours. */
+  ceilingBinds: z.boolean(),
+  /** Refuse an approval that would take a day past the daily hours. */
+  dailyHoursBind: z.boolean(),
+  /** Refuse an approval that would take a week past the weekly hours. */
+  weeklyHoursBind: z.boolean(),
+  /** A month cannot close while a rest day owed is past its window. */
+  restDayBinds: z.boolean(),
+  /**
    * A weekly off worked, paid as holiday work and also counting as overtime: the `larger` of the two
-   * for those hours, or `both`.
+   * for those hours, or `both`. It arises only with the floor or statutory hours on.
    */
   weeklyOffMoney: z.enum(['larger', 'both']),
   /** Whether work on a public holiday that is not a weekly off also earns a rest day. */
   holidayRestDay: z.boolean(),
-  /** The multiple of wages paid for overtime, in hundredths; never under twice. */
+  /** The multiple of wages the floor pays, in hundredths; never under twice. */
   rateMultipleHundredths: z.number().int().min(200).max(500),
   /** Whether a month can close only once its overtime register is verified. */
   registerRequired: z.boolean(),
@@ -36,6 +55,12 @@ export const overtimeRulesValueSchema = z.object({
 export type OvertimeRules = z.infer<typeof overtimeRulesValueSchema>;
 
 export const DEFAULT_OVERTIME_RULES: OvertimeRules = {
+  statutoryFloor: false,
+  statutoryHours: false,
+  ceilingBinds: false,
+  dailyHoursBind: false,
+  weeklyHoursBind: false,
+  restDayBinds: false,
   weeklyOffMoney: 'larger',
   holidayRestDay: false,
   rateMultipleHundredths: 200,
