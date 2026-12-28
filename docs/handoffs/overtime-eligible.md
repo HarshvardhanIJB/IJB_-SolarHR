@@ -7,7 +7,7 @@
 
 Both are part A, already on `main`. **Part B, with every setting off, changes nobody's pay against `main`** and refuses nothing: an eligible person is paid by their grade's formula on the company's count (tests: `extras.test.ts`).
 
-Branch `claude/overtime-eligible`, migration 0067. **Pay: the owner approves before it lands.** The law supplies the default figures and the comparison; HR decides what binds.
+Branch `claude/overtime-eligible`, migration 0068. **Pay: the owner approves before it lands.** The law supplies the default figures and the comparison; HR decides what binds.
 
 For information: with the floor off, today's formula in Maharashtra gives about ₹2,222 against a statutory ₹2,500 for 10 hours on wages of ₹26,000.
 
