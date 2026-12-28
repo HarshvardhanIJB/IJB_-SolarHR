@@ -231,5 +231,6 @@ export const REASONS = [
   'end_of_contract',
   'death',
   'disablement',
+  'abandonment',
 ] as const;
 export type Reason = (typeof REASONS)[number];

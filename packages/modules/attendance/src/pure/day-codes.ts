@@ -4,6 +4,19 @@
  * each leave type). Browser-safe and pure.
  */
 
+/**
+ * The day statuses that mean the person attended, in full or in part: on site, at home, on duty or
+ * half a day. The one definition, for whoever asks whether someone came.
+ */
+export const ATTENDED_STATUSES: ReadonlySet<string> = new Set([
+  'present',
+  'work_from_home',
+  'on_duty',
+  'half_day',
+]);
+
+export const isAttended = (status: string): boolean => ATTENDED_STATUSES.has(status);
+
 export const DAY_SITUATIONS = [
   'present',
   'work_from_home',

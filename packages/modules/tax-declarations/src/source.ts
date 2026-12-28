@@ -81,10 +81,12 @@ export const declarationSource: TaxDeclarationSource = {
     const rules = { ...query.taxYear, heads: version.heads };
     const read = await payRows(s, query.personId, rules.label);
     if (!read) return 'withheld';
-    const inForce = await inForceOf(s, query.personId, rules, read.versions);
+    const inForce = await inForceOf(s, query.personId, rules, read.versions, {
+      ...(query.unseen ? { unseen: true } : {}),
+    });
     if (!inForce) return null;
     // The joining declaration was audited as it was read; a submitted version is audited here.
-    if (inForce.versionId)
+    if (inForce.versionId && !query.unseen)
       await s.audit({
         action: 'reveal',
         entityType: AUDIT.declaration,

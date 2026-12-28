@@ -163,6 +163,10 @@
     "settlements_gateMissing": "A check that stands in front of settlements is not running, so this cannot be approved. Ask whoever runs the system.",
     "settlements_blocked": "This final settlement is waiting: exit clearance is not complete. Once every item is cleared, or an override is recorded on the exit, approve again.",
     "settlements_notVerifying": "This final settlement is no longer waiting to be checked.",
+    "settlements_noticeDaysDecision": "Days counted as notice served have turned out absent. Open the settlement and recover or waive them.",
+    "settlements_noticeStillRunning": "The notice period is still running: approve once its last day has passed.",
+    "settlements_stale": "Something changed after these figures were computed. Send the settlement back to be computed again.",
+    "settlements_notChecked": "Whether these figures are still current could not be checked. Try again.",
     "settlements_notVerified": "This final settlement has not been checked yet, so it cannot be approved.",
     "settlements_notComputed": "This final settlement has no figures without problems yet: ask the person preparing it to compute it again.",
     "settlements_notFound": "This final settlement no longer exists, or you may not see it.",
@@ -198,6 +202,17 @@
     "offboarding_notApproved": "The exit is no longer approved, so this change cannot be applied.",
     "offboarding_lastDayPassed": "The last working day has passed, so the exit can no longer change. Reject this request.",
     "offboarding_changePending": "Another change of this exit is already waiting.",
+    "offboarding_daysUndecided": "Some absent days are neither approved leave nor loss of pay yet. Decide them on the case, then approve.",
+    "offboarding_leaveWaiting": "A leave request for these days is still waiting. Decide it first, then approve.",
+    "offboarding_daysUnknown": "Some working days have no attendance record, so this cannot be approved yet. Record attendance for them first.",
+    "unknownDays": "No record for: {days}.",
+    "offboarding_cameBack": "The person has attended since the absence began. Reject this request and close the case as returned.",
+    "offboarding_leaveSince": "Approved leave covers days since the absence began. Reject this request.",
+    "offboarding_proposedAbsence": "You proposed how this absence ends, so someone else approves the resignation.",
+    "offboarding_payMonthLocked": "A pay run for that month is already locked. Reject this request.",
+    "offboarding_enquiryRecorder": "You recorded the domestic enquiry on this case, so another person approves it.",
+    "offboarding_monthLeftOut": "A locked pay run has already left them out of this month. Reject this request; a supplementary run for that month pays it.",
+    "offboarding_absenceNotOpen": "The absence case is closed. Reject this request.",
     "offboarding_noPolicy": "The organisation has no offboarding policy for this date. Someone who manages rules adds it in the rules studio, then approve again.",
     "offboarding_commentRequired": "Say why you send it back.",
     "offboarding_releaseNeeded": "The last working day is before the notice ends: say whether it is an early release or a waiver.",
@@ -885,6 +900,14 @@
       "offboarding_change": {
         "name": "Exit change",
         "needs": "{count, plural, one {# exit change} other {# exit changes}} to decide"
+      },
+      "offboarding_absence_pay": {
+        "name": "Pay during an absence",
+        "needs": "{count, plural, one {# pay choice} other {# pay choices}} during an absence to decide"
+      },
+      "offboarding_absence_return": {
+        "name": "Return from absence",
+        "needs": "{count, plural, one {# return from absence} other {# returns from absence}} to decide"
       },
       "offboarding_termination": {
         "name": "Termination",

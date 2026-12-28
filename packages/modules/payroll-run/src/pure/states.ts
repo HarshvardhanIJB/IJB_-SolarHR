@@ -137,5 +137,6 @@ export type StaleReason =
   | 'pay_changed'
   | 'source_changed'
   | 'declaration_changed'
+  | 'absence_changed'
   | 'people_changed'
   | 'policy_changed';

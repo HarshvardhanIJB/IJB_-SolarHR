@@ -10,7 +10,15 @@ import { now as clockNow } from './clock';
 import { APPROVE_ENTITY, VERIFY_ENTITY } from './constants';
 import { settlementPermissions as p } from './permissions';
 import { refuseActor } from './pure';
-import { digestOf, moveSettlement, resultOf, submitStage, type SettlementRow } from './settlements';
+import {
+  digestOf,
+  moveSettlement,
+  resultOf,
+  submitStage,
+  type SettlementRow,
+  refuseNoticeRunning,
+  refuseStale,
+} from './settlements';
 import { registerBonusApproval } from './bonus';
 import { refuseBlocked } from './gates';
 
@@ -76,6 +84,7 @@ export function registerSettlementApprovals(): void {
       if (row.status !== 'verifying') throw new ConflictError('errors.settlements.notVerifying');
       refuse('verify', session, row);
       await refuseBlocked(trusted, row);
+      await refuseStale(trusted, row);
       const moved = await moveSettlement(
         session,
         row,
@@ -109,6 +118,16 @@ export function registerSettlementApprovals(): void {
       const result = await resultOf(trusted, row);
       if (!result || result.status !== 'ok')
         throw new ConflictError('errors.settlements.notComputed');
+      // Whichever screen approves: the approver has decided the days found absent, and the notice
+      // period counted by attendance is over.
+      if (
+        row.noticeExtraDays > 0 &&
+        !(row.noticeExtraDecision === 'recover' && row.noticeExtraBy === session.actor.userId)
+      )
+        throw new ConflictError('errors.settlements.noticeDaysDecision');
+      await refuseNoticeRunning(trusted, row);
+      // Last: what attendance, pay and the rest say now is what the figures were worked from.
+      await refuseStale(trusted, row);
       await moveSettlement(
         session,
         row,

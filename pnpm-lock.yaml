@@ -1290,9 +1290,15 @@ importers:
       '@solarhr/module-assets':
         specifier: workspace:*
         version: link:../assets
+      '@solarhr/module-attendance':
+        specifier: workspace:*
+        version: link:../attendance
       '@solarhr/module-compensation':
         specifier: workspace:*
         version: link:../compensation
+      '@solarhr/module-leave':
+        specifier: workspace:*
+        version: link:../leave
       '@solarhr/module-org':
         specifier: workspace:*
         version: link:../org
@@ -1318,15 +1324,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
-      '@solarhr/module-attendance':
-        specifier: workspace:*
-        version: link:../attendance
       '@solarhr/module-joining':
         specifier: workspace:*
         version: link:../joining
-      '@solarhr/module-leave':
-        specifier: workspace:*
-        version: link:../leave
       '@solarhr/module-movements':
         specifier: workspace:*
         version: link:../movements

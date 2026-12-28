@@ -53,6 +53,7 @@ import {
 import { addDays, addMonths, businessDateOf, eachDay, hashOf, lastDayOf, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, periodPlan, PUNCH_KEY, timeline, type Timeline } from '../timeline';
+import { awayOn, STOPPED_COMING } from './absence';
 import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
@@ -1253,6 +1254,7 @@ export const timeChapter: Chapter = {
     await saveDemoCodes(ctx, tally);
     const holidays = await fixedHolidays(ctx);
     const places = await logins(ctx);
+    const away = await awayOn(ctx);
     let closingWaits = false;
     let accruedOnce = false;
     for (const month of line.months) {
@@ -1298,6 +1300,11 @@ export const timeChapter: Chapter = {
             'absent',
           );
       }
+      // The person who stops coming (the absence chapter): no punch from then on.
+      const gone = team.find((t) => t.fullName === STOPPED_COMING);
+      if (gone)
+        for (const date of days)
+          if (away(date)) special.days.set(`${gone.personId}:${date}`, 'absent');
       for (const planned of LATE_CASES.filter((x) => x.month === index)) {
         const person = team.find((t) => t.fullName === planned.name);
         if (!person) continue;

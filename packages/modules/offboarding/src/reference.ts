@@ -18,7 +18,12 @@ import {
 } from '@solarhr/core';
 import { upsertDocumentType } from '@solarhr/core/documents';
 import { packsReference } from '@solarhr/module-rules';
+import { absencePolicyPack } from './absence/policy';
 import {
+  ABSENCE_DOCUMENT_TYPE,
+  ABSENCE_NOTICE_TEMPLATE_KEYS,
+  ABSENCE_PAY_ENTITY,
+  ABSENCE_RETURN_ENTITY,
   CHANGE_ENTITY,
   LETTER_DOCUMENT_TYPE,
   LETTER_TEMPLATES,
@@ -61,7 +66,59 @@ const FIELDS = [
   field('department', 'Department'),
   field('serviceStart', 'In service since'),
   field('lastWorkingDay', 'Last working day'),
+  field('noticeDates', 'Notices sent on'),
 ];
+
+const NOTICE_FIELDS = [
+  field('employeeName', 'Employee name'),
+  field('employeeCode', 'Employee code'),
+  field('designation', 'Designation'),
+  field('department', 'Department'),
+  field('lastAttendedOn', 'Last attended on'),
+  field('absentFrom', 'Absent from'),
+  field('noticeNumber', 'Notice number'),
+  field(
+    'noticeHeading',
+    'Notice heading (“Final notice” only where the policy sends more than one)',
+  ),
+  field('replyDays', 'Days to reply'),
+  field('earlierNotices', 'Earlier notices'),
+];
+
+/** Invented starting wording of the absence notices; a company edits it in Settings. */
+const NOTICES = {
+  first: {
+    name: 'Absence notice: first',
+    subject: 'Your absence from work since {{absentFrom}}',
+    body: `
+<p class="subject">Your absence from work</p>
+<p>Dear {{employeeName}} ({{employeeCode}}),</p>
+<p>You work with us as <strong>{{designation}}</strong> in the {{department}} department. Our records show that you last attended on <strong>{{lastAttendedOn}}</strong> and have been absent since <strong>{{absentFrom}}</strong> without leave and without telling us why.</p>
+<p>Please report to work, or write to us with the reason for your absence, within <strong>{{replyDays}} days</strong> of the day this notice is posted or handed to you. You can reply from your sign-in, by post or in person.</p>
+<p>If you are unwell or in difficulty, tell us: we will hear you.</p>
+<p>For the company, Human Resources</p>`,
+  },
+  reminder: {
+    name: 'Absence notice: reminder',
+    subject: 'Reminder: your absence from work since {{absentFrom}}',
+    body: `
+<p class="subject">Reminder about your absence (notice {{noticeNumber}})</p>
+<p>Dear {{employeeName}} ({{employeeCode}}),</p>
+<p>We wrote to you about your absence since <strong>{{absentFrom}}</strong> ({{earlierNotices}}). We have not heard from you in the time given.</p>
+<p>Please report to work, or write to us with your reason, within <strong>{{replyDays}} days</strong> of the day this notice is posted or handed to you.</p>
+<p>For the company, Human Resources</p>`,
+  },
+  final: {
+    name: 'Absence notice: final',
+    subject: '{{noticeHeading}}: your absence from work since {{absentFrom}}',
+    body: `
+<p class="subject">{{noticeHeading}} about your absence (notice {{noticeNumber}})</p>
+<p>Dear {{employeeName}} ({{employeeCode}}),</p>
+<p>You have been absent since <strong>{{absentFrom}}</strong> without leave. Earlier notices: {{earlierNotices}}.</p>
+<p>Please report to work, or write to us with your reason, within <strong>{{replyDays}} days</strong> of the day this notice is posted or handed to you. If we do not hear from you, the company may treat you as having left the service without notice and end your employment from the last day you attended, <strong>{{lastAttendedOn}}</strong>. Your dues will be settled as company policy and the law require.</p>
+<p>For the company, Human Resources</p>`,
+  },
+} as const;
 
 /** Starting wording. Neither letter names the reason for leaving, pay or any identifier. */
 const LETTERS = {
@@ -82,6 +139,16 @@ const LETTERS = {
 <p class="subject">Experience letter</p>
 <p>To whom it may concern,</p>
 <p>This is to certify that {{employeeName}} ({{employeeCode}}) worked with us from <strong>{{serviceStart}}</strong> to <strong>{{lastWorkingDay}}</strong>, and last held the position of <strong>{{designation}}</strong> in the {{department}} department.</p>
+<p>For the company, authorised signatory</p>`,
+  },
+  termination: {
+    name: 'Termination of service letter',
+    subject: 'End of your service: {{employeeName}}',
+    body: `
+<p class="subject">End of your service</p>
+<p>Dear {{employeeName}} ({{employeeCode}}),</p>
+<p>You stopped attending work as <strong>{{designation}}</strong> in the {{department}} department, and did not return after our notices of {{noticeDates}}.</p>
+<p>Your employment has therefore ended, with <strong>{{lastWorkingDay}}</strong> as your last working day. Your dues will be settled, and your statement of settlement given to you, as company policy and the law require. Please return any company property you hold.</p>
 <p>For the company, authorised signatory</p>`,
   },
 } as const;
@@ -111,6 +178,20 @@ const WORKFLOWS = [
     name: 'Exit recorded by HR',
     steps: [
       { name: 'Approval', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 72 },
+    ],
+  },
+  {
+    entityType: ABSENCE_RETURN_ENTITY,
+    name: 'Return from absence without notice',
+    steps: [
+      { name: 'HR approves', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 48 },
+    ],
+  },
+  {
+    entityType: ABSENCE_PAY_ENTITY,
+    name: 'Pay during an absence',
+    steps: [
+      { name: 'HR approves', approver: { kind: 'role' as const, ref: 'hr_admin' }, slaHours: 48 },
     ],
   },
   {
@@ -223,13 +304,47 @@ export async function applyOffboardingReference(
       }),
   );
 
-  await packsReference(ctx, 'offboarding', [offboardingPolicyPack]);
+  await documentTypeOnce(
+    ctx,
+    `offboarding:document-type:${ABSENCE_DOCUMENT_TYPE}`,
+    ABSENCE_DOCUMENT_TYPE,
+    () =>
+      withScope(ctx.db, systemActor(orgId), async (s) => {
+        const [type] = await s.tx
+          .select({ id: documentTypes.id })
+          .from(documentTypes)
+          .where(and(eq(documentTypes.orgId, orgId), eq(documentTypes.key, ABSENCE_DOCUMENT_TYPE)));
+        if (type) return false;
+        await upsertDocumentType(s, {
+          key: ABSENCE_DOCUMENT_TYPE,
+          name: 'Absence record',
+          allowedMediaTypes: ['application/pdf', 'image/png', 'image/jpeg', 'text/plain'],
+          maxSizeBytes: 5 * 1024 * 1024,
+          // Replies may name an illness; only those who read sensitive documents open them outside
+          // the case.
+          sensitive: true,
+        });
+        return true;
+      }),
+  );
 
-  for (const [kind, letter] of Object.entries(LETTERS) as [
-    keyof typeof LETTERS,
-    (typeof LETTERS)[keyof typeof LETTERS],
-  ][]) {
-    const key = LETTER_TEMPLATES[kind];
+  await packsReference(ctx, 'offboarding', [offboardingPolicyPack, absencePolicyPack]);
+
+  const templates = [
+    ...Object.entries(LETTERS).map(([kind, letter]) => ({
+      key: LETTER_TEMPLATES[kind as keyof typeof LETTERS],
+      letter,
+      fields: FIELDS,
+      documentTypeKey: LETTER_DOCUMENT_TYPE,
+    })),
+    ...Object.entries(NOTICES).map(([kind, letter]) => ({
+      key: ABSENCE_NOTICE_TEMPLATE_KEYS[kind as keyof typeof NOTICES],
+      letter,
+      fields: NOTICE_FIELDS,
+      documentTypeKey: ABSENCE_DOCUMENT_TYPE,
+    })),
+  ];
+  for (const { key, letter, fields, documentTypeKey } of templates) {
     await ctx.once(`offboarding:template:${key}`, async () => {
       const templateId = rid(ctx, 'template', key);
       const inserted = await ctx.db
@@ -244,7 +359,7 @@ export async function applyOffboardingReference(
             ? `${letter.name} (demo wording).`
             : `${letter.name} (starting wording).`,
           numberKind: 'hr_letter',
-          documentTypeKey: LETTER_DOCUMENT_TYPE,
+          documentTypeKey,
         })
         .onConflictDoNothing()
         .returning({ id: documentTemplates.id });
@@ -257,7 +372,7 @@ export async function applyOffboardingReference(
         status: 'published',
         subject: letter.subject,
         bodyHtml: letter.body,
-        fields: FIELDS.filter((f) => `${letter.subject}${letter.body}`.includes(`{{${f.key}}}`)),
+        fields: fields.filter((f) => `${letter.subject}${letter.body}`.includes(`{{${f.key}}}`)),
         options: {},
         publishedAt: new Date('2024-04-01T00:00:00+05:30'),
       });

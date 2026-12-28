@@ -66,6 +66,14 @@ describe('notice', () => {
     expect(
       releaseProblem({ ...base, reason: 'death', release: 'waiver', releaseReason: null }),
     ).toBe('releaseNotNeeded');
+    // A resignation counted by attendance may be short though the calendar says it was served.
+    const served = { ...base, lastDay: '2027-03-31', reason: 'resignation' };
+    const waiver = { ...served, release: 'waiver' as const, releaseReason: why };
+    expect(releaseProblem(waiver)).toBe('releaseNotNeeded');
+    expect(releaseProblem({ ...waiver, counted: true })).toBeNull();
+    expect(releaseProblem({ ...waiver, counted: true, releaseReason: null })).toBe(
+      'releaseReasonNeeded',
+    );
     // Pay in lieu: the days are told as they are.
     expect(
       noticeSummary({ ...base, reason: 'termination', release: 'in_lieu' }).forSettlement,
@@ -150,6 +158,10 @@ describe('stages', () => {
     expect(shownToPerson({ reason: 'termination', stage: 'approved' })).toBe(true);
     expect(shownToPerson({ reason: 'end_of_contract', stage: 'proposed' })).toBe(false);
     expect(shownToPerson({ reason: 'death', stage: 'approved' })).toBe(false);
+    // A resignation HR recorded for them is shown once approved, like any exit HR raised.
+    const recorded = { reason: 'resignation', origin: 'hr' };
+    expect(shownToPerson({ ...recorded, stage: 'pending' })).toBe(false);
+    expect(shownToPerson({ ...recorded, stage: 'approved' })).toBe(true);
   });
   it('allows a change only to an approved exit before its last day with a draft settlement', () => {
     const base = {

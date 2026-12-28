@@ -48,6 +48,7 @@ import {
   type WireLine,
   type WireResult,
 } from './hooks';
+import { approvalOf, confirmedInput, type Step } from './approval';
 import { RevealGate } from './reveal';
 import { NoOtherApprover } from '../records/no-other-approver';
 import { FullStatement } from '../pay-documents/full-copy';
@@ -185,6 +186,8 @@ function Notices({ view }: { view: SettlementView }) {
   const tp = useTranslations('settlements.problem');
   const tb = useTranslations('settlements.block');
   const tw = useTranslations('settlements.warning');
+  const month = useMonthLabel();
+  const ti = useTranslations('settlements.issue');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const recompute = trpc.settlements.settlement.recompute.useMutation({
@@ -204,6 +207,7 @@ function Notices({ view }: { view: SettlementView }) {
           </Banner>
         </div>
       )}
+      {view.staleUnchecked && <Banner tone="warning" title={t('staleUnchecked')} />}
       {view.stale.length > 0 && (
         <div data-testid="stale">
           <Banner
@@ -238,6 +242,53 @@ function Notices({ view }: { view: SettlementView }) {
         // A locked run pays these figures: the settlement cannot be reopened; corrections go later.
         <div data-testid="reopen-blocked">
           <Banner tone="info" title={t('reopenBlocked')} />
+        </div>
+      )}
+      {view.noticeExtra.days > 0 && view.noticeExtra.decision !== 'waive' && (
+        <Banner tone="warning" title={t('noticeExtra', { days: view.noticeExtra.days })} />
+      )}
+      {view.noticeExtra.decision === 'waive' && (
+        <Banner
+          tone="info"
+          title={t('noticeWaivedBy', {
+            name: view.noticeExtra.by ?? '',
+            reason: view.noticeExtra.reason ?? '',
+          })}
+        />
+      )}
+      {view.owedMonths.length > 0 && (
+        <div data-testid="owed-months">
+          <Banner tone="negative" title={t('owedTitle')}>
+            <ul className="list-disc pl-5">
+              {view.owedMonths.map((o) => (
+                <li key={o.month}>
+                  {o.state === 'not_run'
+                    ? t('owedNotRun', { month: month(o.month) })
+                    : o.state === 'owed'
+                      ? t('owedMonth', { month: month(o.month), days: o.days })
+                      : o.noRun
+                        ? t('owedNoRun', { month: month(o.month) })
+                        : o.unknown > 0
+                          ? t('owedUnknown', { month: month(o.month), count: o.unknown })
+                          : t('owedNoRecord', { month: month(o.month) })}
+                </li>
+              ))}
+            </ul>
+          </Banner>
+        </div>
+      )}
+      {view.issues.length > 0 && (
+        <div data-testid="issues">
+          <Banner tone="warning" title={t('issuesTitle')}>
+            <ul className="list-disc pl-5">
+              {view.issues.map((code) => (
+                <li key={code}>{ti.has(code as never) ? ti(code as never) : ti('other')}</li>
+              ))}
+              {view.engineReasons.map((words) => (
+                <li key={words}>{words}</li>
+              ))}
+            </ul>
+          </Banner>
         </div>
       )}
       {view.warnings.length > 0 && (
@@ -338,8 +389,7 @@ function LateRecoveries({ view }: { view: SettlementView }) {
   );
 }
 
-type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen';
-type Step = 'send' | 'verify' | 'approve';
+type Pending = null | 'sendBack' | 'hold' | 'cancel' | 'recovered' | 'reopen' | 'waiveNotice';
 
 /** `reason`: the reason given to open the figures; staff download a statement only with one. */
 function Actions({ view, reason }: { view: SettlementView; reason: string | null }) {
@@ -438,6 +488,7 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
   const version = JSON.stringify([
     state,
     view.noPayRun,
+    view.noticeExtra,
     view.can.send,
     view.can.verify,
     view.can.approve,
@@ -508,6 +559,8 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         {t('verify')}
       </Button>,
     );
+  // Days found absent since the exit was approved: approving says they are recovered.
+  const approval = approvalOf(view);
   if (view.can.approve)
     buttons.push(
       <Button
@@ -517,7 +570,13 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
         onClick={() => ask('approve')}
         data-testid="approve"
       >
-        {t('approve')}
+        {t(approval.label, approval.values)}
+      </Button>,
+    );
+  if (view.can.approve && approval.recover)
+    buttons.push(
+      <Button key="waive" onClick={() => setPending('waiveNotice')} data-testid="waive-notice">
+        {t('waiveNotice')}
       </Button>,
     );
   if (view.can.sendBack)
@@ -602,19 +661,37 @@ function Actions({ view, reason }: { view: SettlementView; reason: string | null
       <div className="flex flex-wrap gap-2" data-testid="actions">
         {buttons}
       </div>
-      {(['send', 'verify', 'approve'] as const).map((step) => (
-        <ConfirmDialog
-          key={step}
-          open={asked.asked?.step === step && !outdated}
-          onOpenChange={asked.onOpenChange}
-          title={t(`confirm.${step}Title`, { name: view.personName })}
-          description={`${amount} ${words(step)}`.trim()}
-          confirmLabel={t(`confirm.${step}`)}
-          confirmLoading={stages[step].isPending}
-          error={stages[step].error ? errorText(stages[step].error) : undefined}
-          onConfirm={() => stages[step].mutate({ id: view.id })}
+      {(['send', 'verify', 'approve'] as const).map((step) => {
+        // Approving with days to recover says so, on the button and in the words.
+        const recovers = step === 'approve' && approval.recover;
+        return (
+          <ConfirmDialog
+            key={step}
+            open={asked.asked?.step === step && !outdated}
+            onOpenChange={asked.onOpenChange}
+            title={t(`confirm.${step}Title`, { name: view.personName })}
+            description={[
+              amount,
+              words(step),
+              recovers ? t('confirm.recoverText', approval.values) : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            confirmLabel={recovers ? t(approval.label, approval.values) : t(`confirm.${step}`)}
+            confirmLoading={stages[step].isPending}
+            error={stages[step].error ? errorText(stages[step].error) : undefined}
+            onConfirm={() => stages[step].mutate(confirmedInput(step, view))}
+          />
+        );
+      })}
+      {pending === 'waiveNotice' && (
+        <TextDialog
+          kind="waiveNotice"
+          id={view.id}
+          onClose={() => setPending(null)}
+          onDone={done(t('noticeWaived'))}
         />
-      ))}
+      )}
       {pending === 'sendBack' && (
         <TextDialog
           kind="sendBack"
@@ -665,7 +742,7 @@ function TextDialog({
   onClose,
   onDone,
 }: {
-  kind: 'sendBack' | 'hold' | 'cancel' | 'reopen';
+  kind: 'sendBack' | 'hold' | 'cancel' | 'reopen' | 'waiveNotice';
   id: string;
   onClose: () => void;
   onDone: () => void;
@@ -692,12 +769,18 @@ function TextDialog({
     onSuccess: onDone,
     onError: fail,
   });
-  const busy = sendBack.isPending || hold.isPending || cancel.isPending || reopen.isPending;
+  const waive = trpc.settlements.settlement.waiveNotice.useMutation({
+    onSuccess: onDone,
+    onError: fail,
+  });
+  const busy =
+    sendBack.isPending || hold.isPending || cancel.isPending || reopen.isPending || waive.isPending;
   const submit = () => {
     const value = text.trim();
     if (kind === 'sendBack') sendBack.mutate({ id, comment: value });
     else if (kind === 'hold') hold.mutate({ id, onHold: true, reason: value });
     else if (kind === 'reopen') reopen.mutate({ id, reason: value });
+    else if (kind === 'waiveNotice') waive.mutate({ id, reason: value });
     else cancel.mutate({ id, reason: value });
   };
   return (
@@ -711,7 +794,7 @@ function TextDialog({
             <Button onClick={onClose}>{t('close')}</Button>
             <Button
               variant="primary"
-              disabled={text.trim().length < 3}
+              disabled={text.trim().length < (kind === 'waiveNotice' ? 5 : 3)}
               loading={busy}
               onClick={submit}
               data-testid="dialog-confirm"
@@ -1083,9 +1166,20 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
     );
   const groups: Group[] = ['final', 'settlement', 'inputs', 'statutory', 'recoveries', 'employer'];
   const net = BigInt(r.totals.net);
+  const unbalanced = r.issues.find((i) => i.code === 'PAID_MONTH_UNBALANCED');
+  // What is due less what these figures and the pay already made come to: either way round.
+  const gap = BigInt(unbalanced?.params['amount'] ?? '0');
   return (
     <div className="flex flex-col gap-6" data-testid="figures">
       {failed}
+      {unbalanced && (
+        <Banner
+          tone="negative"
+          title={t(gap < 0n ? 'unbalancedOver' : 'unbalancedShort', {
+            amount: money(String(gap < 0n ? -gap : gap)),
+          })}
+        />
+      )}
       <Card padding="md" data-testid="totals">
         <CardHeader title={t('totals')} />
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">

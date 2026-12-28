@@ -34,7 +34,7 @@ import { settlementsResource } from './resources';
 import { bonusRunSettled, itemWords, runMayTake } from './pure';
 import { claimRows, lockDueRows, markClaimsPaid, releaseRunClaims } from './claims';
 import { serviceSince } from './employed';
-import { digestOf, moveSettlement, resultOf, storedOf } from './settlements';
+import { digestOf, moveSettlement, paidAsOneOff, resultOf, storedOf } from './settlements';
 
 /*
  * Paying through payroll (PAY-13, PAY-14). An approved settlement that is not held is carried by
@@ -310,8 +310,11 @@ export function registerSettlementPayroll(): void {
     const t = trustedSession(s);
     // Excluded people are not in this list: an excluded leaver is never carried by this run.
     const runPeople = await lockedPeople(s, event.runId);
-    const full = runPeople.filter((p) => p.mode === 'full');
-    const byPerson = new Map(full.map((p) => [p.personId, p]));
+    // One row per person: paid in full, or added for one-off payments (which carries only a
+    // settlement worked out for a month already paid).
+    const byPerson = new Map(
+      runPeople.filter((p) => p.mode !== 'release').map((p) => [p.personId, p]),
+    );
     // One definition with payroll-run's lock and the paid hook: a release paid by an included row.
     const releases = new Set(paidReleases(runPeople));
     // Every settlement not yet paid whose leaver this run computes in full for the leaving month,
@@ -325,6 +328,7 @@ export function registerSettlementPayroll(): void {
     );
     for (const row of pending) {
       const person = byPerson.get(row.personId)!;
+      if (person.mode === 'one_off' && !(await paidAsOneOff(t, row))) continue;
       // Held inside this run: the final month would wait without the settlement. Exclude instead.
       if (person.state !== 'included') throw new ConflictError('errors.settlements.excludeLeaver');
       if (row.status !== 'approved') throw new ConflictError('errors.settlements.openForRun');
@@ -401,13 +405,16 @@ export function registerSettlementPayroll(): void {
     if (event.kind === 'off_cycle') return;
     const t = trustedSession(s);
     const runPeople = await lockedPeople(s, event.runId);
-    const paidHere = new Set(
-      runPeople.filter((p) => p.mode === 'full' && p.state === 'included').map((p) => p.personId),
+    const paidHere = new Map(
+      runPeople
+        .filter((p) => p.mode !== 'release' && p.state === 'included')
+        .map((p) => [p.personId, p.mode]),
     );
     const touchedBonusRuns = new Set<string>();
     const paidSettlements: string[] = [];
-    for (const row of await carried(t, event, [...paidHere])) {
+    for (const row of await carried(t, event, [...paidHere.keys()])) {
       if (row.onHold) continue;
+      if (paidHere.get(row.personId) === 'one_off' && !(await paidAsOneOff(t, row))) continue;
       await moveSettlement(
         t,
         row,

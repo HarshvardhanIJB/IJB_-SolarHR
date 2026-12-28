@@ -1,9 +1,13 @@
 import { and, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import { payrollPayGroups, payrollRunPeople, payrollRuns } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
+import { COUNTRY } from './constants';
+import { trustedSession } from './context';
 import { loadMembers, taxMonthFactsOf } from './gather';
 import { openingPaySource, type ApprovedCover } from './opening';
+import { policyBook } from './policy';
 import {
+  addMonths,
   monthOf,
   openingStanding,
   type EntitySpan,
@@ -279,3 +283,38 @@ const nothingPaid = (month: string): OpeningMonth => ({
 /** The regime applied in the latest month that was paid, if any. */
 export const appliedRegime = (months: readonly OpeningMonth[]): 'new' | 'old' | undefined =>
   [...months].reverse().find((m) => m.regime !== null)?.regime ?? undefined;
+
+/**
+ * The months approved opening figures say were paid before this product, as
+ * `personId|legalEntityId|first day of the month`. Read as the system does: it takes no amount.
+ */
+export async function monthsPaidBefore(
+  s: ScopedSession,
+  query: { personIds: readonly string[]; from: string; to: string },
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  const source = openingPaySource();
+  if (!source || query.personIds.length === 0) return out;
+  const t = trustedSession(s);
+  const book = await policyBook(t);
+  // The tax years the months lie in, by the income-tax pack in force in each.
+  const years = new Map<string, { start: string; label: string }>();
+  for (let month = `${monthOf(query.from)}-01`; month <= query.to;) {
+    try {
+      const r = book.resolve('income_tax', { date: month, scope: { country: COUNTRY } });
+      years.set(r.text('tax_year'), { start: r.date('tax_year_start'), label: r.text('tax_year') });
+    } catch {
+      // No pack for that month: no figures can have been brought in under it.
+    }
+    month = `${addMonths(monthOf(month), 1)}-01`;
+  }
+  for (const taxYear of years.values()) {
+    const coverage = await source.coverage(t, { personIds: query.personIds, taxYear });
+    for (const [personId, covers] of coverage)
+      for (const cover of covers)
+        if (cover.kind === 'figures')
+          for (const month of cover.months)
+            out.add(`${personId}|${cover.legalEntityId}|${month}-01`);
+  }
+  return out;
+}

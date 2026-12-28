@@ -4,6 +4,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
+import { ConflictError } from '@solarhr/core';
 import { sql } from '@solarhr/db/orm';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
@@ -88,6 +89,12 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
   let balaId: string;
   let brought: string[];
   let settlementId: string;
+  /** A user the source refuses, as the real one refuses who may not open brought-in figures. */
+  let noOpeningRights: string | null = null;
+  const refused = (s: { actor: { userId: string | null } }) => {
+    if (noOpeningRights !== null && s.actor.userId === noOpeningRights)
+      throw new ConflictError('errors.openingPay.withheld');
+  };
   const db = () => t.client.db;
 
   beforeAll(async () => {
@@ -125,14 +132,17 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
     registerOpeningPaySource({
       coverage: async (_s, query) =>
         new Map(query.personIds.map((id) => [id, [coverOf(id) ?? nothing]] as const)),
-      months: async (_s, query) =>
-        new Map(
+      months: async (s, query) => {
+        refused(s);
+        return new Map(
           query.versionIds
             .filter((id) => id === figures.id || id === stays.id)
             .map((id) => [id, [AUGUST, SEPTEMBER]] as const),
-        ),
-      monthsBetween: async (_s, query) =>
-        [
+        );
+      },
+      monthsBetween: async (s, query) => {
+        refused(s);
+        return [
           ...brought.flatMap((personId) =>
             [AUGUST, SEPTEMBER].map((month) => ({
               personId,
@@ -153,7 +163,8 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
             (!query.legalEntityId || query.legalEntityId === x.legalEntityId) &&
             query.from.slice(0, 7) <= x.month.month &&
             query.to.slice(0, 7) >= x.month.month,
-        ),
+        );
+      },
     });
     // A loan's instalment falls due each month: the old system took September's from the pay.
     registerPayrollInputSource({
@@ -228,7 +239,15 @@ describe.skipIf(!gate.available)('a settlement of a month brought in (database)'
   it('is paid by the month’s run, which pays no salary for it either', async () => {
     await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
     await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
+    // An approver who may not open the brought-in figures: the page says what the approval will
+    // find, that nothing changed, not that something did.
+    noOpeningRights = st.approver.userId;
+    expect(await as(st, st.approver, (s) => getSettlement(s, { id: settlementId }))).toMatchObject({
+      stale: [],
+      staleUnchecked: false,
+    });
     await as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }));
+    noOpeningRights = null;
     pinAllClocks(at('2026-09-28'));
     // Overtime Bala worked in September, already inside what the old system paid.
     st.periods.sep = await closeAttendancePeriod(st.t, st.team, {

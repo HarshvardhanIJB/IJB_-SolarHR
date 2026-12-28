@@ -91,6 +91,7 @@
         "pay_changed": "Pay or contribution settings changed for {names}.",
         "source_changed": "Items from another part of payroll changed for {names}.",
         "declaration_changed": "The tax declaration changed for {names}.",
+        "absence_changed": "The absence case or the pay choice changed for {names}.",
         "people_changed": "The people in the run changed.",
         "policy_changed": "The payroll policy changed."
       }
@@ -274,6 +275,34 @@
       "pending_adjustments": {
         "title": "A one-off earning or deduction is waiting for approval",
         "text": "It does not count until someone else approves it. Approve, reject or withdraw it."
+      },
+      "absence_pay_choice": {
+        "title": "Absent without notice: choose how this month is paid",
+        "text": "HR chooses, on the absence case: pay the days worked, with every absent day recorded as loss of pay, or leave the person out of this run and pay everything later. Nothing is forfeited either way."
+      },
+      "absence_pay_waiting": {
+        "title": "Absent without notice: a pay choice waits for approval",
+        "text": "Someone else approves or refuses the choice on the absence case before this run goes on."
+      },
+      "month_already_paid": {
+        "title": "Already in another locked run of this month",
+        "text": "Another locked run of this month holds pay for these people, paid or held. Leave them out of this run, or the month is paid twice. If held pay was chosen for one of them here, take that off first."
+      },
+      "absence_owed": {
+        "title": "After an absence: months still unpaid",
+        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which takes in everyone not paid for the month, so leave the others out by hand."
+      },
+      "absence_days_undecided": {
+        "title": "Absent days not yet recorded",
+        "text": "The days worked are to be paid: every absent day of the month must be loss of pay or approved leave first. HR chooses the month again on the absence case."
+      },
+      "absence_leave_out": {
+        "title": "Absent without notice: leave out of this run",
+        "text": "Leave the person out of the run. Their pay for this month follows when they return or resign, or in their settlement."
+      },
+      "absence_held": {
+        "title": "Absent without notice: pay is held",
+        "text": "Lift the hold, then choose how the month is paid: a month left held would block their settlement."
       },
       "pending_holds": {
         "title": "A hold is waiting for approval",
@@ -779,8 +808,10 @@
     "computing": "The run is being calculated. Wait for it to finish.",
     "notComputed": "Calculate the run first.",
     "blockingChecks": "Something still stops this run. Fix the checks first.",
+    "monthAlreadyPaid": "Another locked run of this month already holds pay for some of these people, paid or held. Send this run back and leave them out:",
     "stale": "Something changed since the run was calculated. Calculate again.",
     "blockedPeople": "Someone in the run cannot be calculated. Fix them, or hold or leave them out.",
+    "absenceBlocking": "An absence case still needs a decision for someone in this run. Send the run back, settle it on their case and compute again.",
     "replayDiffers": "The run could not be reproduced exactly, so it was not locked.",
     "notVerifying": "The run is not with the verifier.",
     "notApproving": "The run is not with the approver.",

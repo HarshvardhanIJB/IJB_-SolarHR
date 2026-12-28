@@ -79,6 +79,7 @@ import {
   type TotalsRow,
 } from './pure';
 import { codesNoLongerOwed } from './sources';
+import { absenceMarkers } from './absence-checks';
 
 /*
  * Compute. A draft run is computed by a job: for each person the input is built from the modules,
@@ -151,6 +152,42 @@ export async function syncRunPeople(s: ScopedSession, run: RunRow): Promise<numb
   if (fresh.length === 0) return 0;
   await trustedInsert(s, run, fresh, 'full');
   return fresh.length;
+}
+
+/**
+ * The people of a run for whom another locked run of the month already holds a full row. A run takes in
+ * whoever no locked run had paid then, so two drafts for one month can both hold a person, and a
+ * full row pays the whole month again.
+ */
+export async function paidElsewhere(
+  s: ScopedSession,
+  run: Pick<RunRow, 'id' | 'legalEntityId' | 'periodFrom'>,
+  rows: readonly RunPersonRow[],
+): Promise<string[]> {
+  const full = rows.filter((r) => r.mode === 'full' && r.state !== 'excluded');
+  if (full.length === 0) return [];
+  // By person: a seat move between two runs of a month changes the employment row, not who is paid.
+  const paid = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(
+          payrollRunPeople.personId,
+          full.map((r) => r.personId),
+        ),
+        ne(payrollRuns.id, run.id),
+        eq(payrollRuns.legalEntityId, run.legalEntityId),
+        eq(payrollRuns.periodFrom, run.periodFrom),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        eq(payrollRunPeople.mode, 'full'),
+        ne(payrollRunPeople.state, 'excluded'),
+      ),
+    );
+  const done = new Set(paid.map((r) => r.personId));
+  return full.filter((r) => done.has(r.personId)).map((r) => r.personId);
 }
 
 export async function trustedInsert(
@@ -596,6 +633,7 @@ export async function fingerprintOf(
   declarations: Record<string, string>,
   opening: Record<string, string> = {},
 ): Promise<Fingerprint> {
+  const absences = await absenceMarkers(s, run, rows);
   const adjustments = await s.tx.execute<{ id: string }>(
     sql`select id from payroll_adjustments where org_id = ${s.actor.orgId}::uuid and run_id = ${run.id}::uuid and status = 'approved'`,
   );
@@ -619,6 +657,7 @@ export async function fingerprintOf(
     sources: Object.fromEntries(built.map((b) => [b.row.personId, b.sourceSignature])),
     members: members.map((m) => m.personId).sort(),
     policy: [...env.policy.versionIds].sort(),
+    ...(Object.keys(absences).length > 0 ? { absences } : {}),
     ...(Object.keys(declarations).length > 0 ? { declarations } : {}),
     ...(Object.keys(opening).length > 0 ? { opening } : {}),
   };

@@ -11,11 +11,12 @@ import {
   users,
 } from '@solarhr/db';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
+import { absenceFindings, owedDays, type AbsenceCheckKey } from './absence-checks';
 import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
 import { COUNTRY, SEAL } from './constants';
-import { afterExitBasis, currentFingerprint } from './compute';
+import { afterExitBasis, currentFingerprint, paidElsewhere } from './compute';
 import { delegated, namesOf, require_, today } from './context';
 import {
   attendancePeriodOf,
@@ -66,7 +67,13 @@ export type CheckKey =
   // Held pay released here to someone its payslip would not reach.
   | 'release_reaches_no_one'
   // Tax first year: months the person's pay group locked without them, counted as months of no pay.
-  | 'tax_nil_months';
+  | 'tax_nil_months'
+  // Absent without notice: how this month is paid, as approved.
+  | AbsenceCheckKey
+  // Another locked run of the month has already paid them.
+  | 'month_already_paid'
+  // After an absence: months of it nothing has paid yet.
+  | 'absence_owed';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -74,7 +81,9 @@ export type CheckLink =
   | { kind: 'adjustments' }
   | { kind: 'holds' }
   | { kind: 'opening_pay' }
-  | { kind: 'compute' };
+  | { kind: 'compute' }
+  /** Each person's absence case, by person id. */
+  | { kind: 'absence'; cases: Record<string, string> };
 
 export interface CheckItem {
   personId: string | null;
@@ -164,6 +173,80 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   };
   const live = rows.filter((r) => r.state === 'included' && r.mode !== 'release');
   const counted = rows.filter((r) => r.state !== 'excluded' && r.mode !== 'release');
+
+  if (run.status !== 'locked' && run.status !== 'paid') {
+    const twice = await paidElsewhere(s, run, rows);
+    out({
+      key: 'month_already_paid',
+      severity: 'blocking',
+      items: twice.map((id) => item(id, names)),
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
+  }
+
+  if (run.kind !== 'off_cycle') {
+    const absent = await absenceFindings(s, run, rows);
+    for (const key of [
+      'absence_pay_choice',
+      'absence_pay_waiting',
+      'absence_days_undecided',
+      'absence_leave_out',
+      'absence_held',
+    ] as const) {
+      const mine = absent.filter((a) => a.key === key);
+      out({
+        key,
+        severity: draft ? 'blocking' : 'info',
+        items: mine.map((a) =>
+          item(a.personId, names, a.days ? `No attendance record: ${a.days.join(', ')}` : null),
+        ),
+        count: 0,
+        link: {
+          kind: 'absence',
+          cases: Object.fromEntries(mine.map((a) => [a.personId, a.caseId])),
+        },
+      });
+    }
+    const owed = await owedDays(s, run, rows);
+    // A leaver warned of here is in none of the run's rows.
+    for (const [id, name] of await namesOf(
+      s,
+      owed.map((o) => o.personId).filter((id) => !names.has(id)),
+    ))
+      names.set(id, name);
+    const monthWords = new Intl.DateTimeFormat('en-IN', {
+      month: 'long',
+      year: 'numeric',
+      timeZone: 'UTC',
+    });
+    out({
+      key: 'absence_owed',
+      severity: 'warning',
+      items: owed.map((o) =>
+        item(
+          o.personId,
+          names,
+          `${monthWords.format(new Date(`${o.month}T00:00:00Z`))}: ${
+            o.state === 'not_run'
+              ? 'its pay run has still to be locked'
+              : o.state === 'owed'
+                ? `${o.days} paid days, not paid: left out of the locked run`
+                : o.noRun
+                  ? 'not known (no pay run can be named for them)'
+                  : o.unknown > 0
+                    ? `not known (${o.unknown} days with no attendance record)`
+                    : 'not known (no close record for the person)'
+          }`,
+        ),
+      ),
+      count: 0,
+      link: {
+        kind: 'absence',
+        cases: Object.fromEntries(owed.map((o) => [o.personId, o.caseId])),
+      },
+    });
+  }
 
   // Attendance: closed, and not reopened since the last compute.
   if (run.kind !== 'off_cycle') {

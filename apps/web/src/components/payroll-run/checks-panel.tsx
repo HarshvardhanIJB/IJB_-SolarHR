@@ -45,6 +45,7 @@ function linkOf(check: CheckRow, personId: string | null): string | null {
   if (l.kind === 'opening_pay')
     return personId ? `/staff/payroll/opening/people/${personId}` : '/staff/payroll/opening';
   if (l.kind === 'attendance_period') return `/staff/attendance/periods/${l.periodId}`;
+  if (l.kind === 'absence' && personId) return `/staff/people/exits/absence/${l.cases[personId]}`;
   if (l.kind === 'person' && personId)
     return `/staff/people/${personId}${l.section === 'pay' ? '?tab=pay' : ''}`;
   return null;

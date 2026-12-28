@@ -51,22 +51,24 @@ async function itemStatus(s: ScopedSession, caseId: string, key: string): Promis
 export async function joiningTaxDeclaration(
   s: ScopedSession,
   personId: string,
-  options: { reason?: string } = {},
+  /** `unseen`: the amounts go to no person, so no "reveal" is written (see the settlement recount). */
+  options: { reason?: string; unseen?: boolean } = {},
 ): Promise<JoiningTaxDeclaration | null> {
   const row = await caseOfPerson(s, personId);
   if (!row) return null;
   if (!hasPermission(s.actor, revealPermission('salary'))) throw new AccessDeniedError();
   const [tax] = await s.tx.select().from(onboardingTax).where(eq(onboardingTax.caseId, row.id));
   if (!tax || !tax.regime) return null;
-  await s.audit({
-    action: 'reveal',
-    entityType: 'onboarding.tax',
-    entityId: row.id,
-    metadata: {
-      field: 'taxDeclaration',
-      reason: options.reason ?? 'Joining tax declaration read for tax set-up',
-    },
-  });
+  if (!options.unseen)
+    await s.audit({
+      action: 'reveal',
+      entityType: 'onboarding.tax',
+      entityId: row.id,
+      metadata: {
+        field: 'taxDeclaration',
+        reason: options.reason ?? 'Joining tax declaration read for tax set-up',
+      },
+    });
   const cipher = getFieldCipher();
   const orgId = s.actor.orgId;
   const heads = tax.headsEnc

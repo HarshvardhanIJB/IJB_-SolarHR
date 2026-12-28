@@ -25,6 +25,8 @@ export interface Fingerprint {
   declarations?: Record<string, string>;
   /** Person → the approved opening-figure versions read (absent in runs with none). */
   opening?: Record<string, string>;
+  /** Person → their open absence case and approved pay choice (absent in runs with none). */
+  absences?: Record<string, string>;
 }
 
 export interface StaleFinding {
@@ -66,6 +68,8 @@ export function staleFindings(stored: Fingerprint, current: Fingerprint): StaleF
   if (src.length > 0) out.push({ reason: 'source_changed', personIds: src });
   const declared = differing(stored.declarations ?? {}, current.declarations ?? {});
   if (declared.length > 0) out.push({ reason: 'declaration_changed', personIds: declared });
+  const away = differing(stored.absences ?? {}, current.absences ?? {});
+  if (away.length > 0) out.push({ reason: 'absence_changed', personIds: away });
   if (!same(stored.policy, current.policy)) out.push({ reason: 'policy_changed', personIds: [] });
   return out;
 }

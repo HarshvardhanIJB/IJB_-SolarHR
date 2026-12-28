@@ -28,6 +28,7 @@ import {
   compensationOf,
   keyedHash,
   loadEarlier,
+  loadEarlierByIds,
   loadEnv,
   loadMembers,
   loadOneOffs,
@@ -57,6 +58,7 @@ import {
   payDateRuleOf,
   payPeriodOf,
   priceExtras,
+  rebuildHistory,
 } from './pure';
 import { codesNoLongerOwed } from './sources';
 
@@ -85,6 +87,8 @@ export interface PersonPayPreview {
   sources: RowExtras['sources'];
   /** Keyed hash of everything the input was built from (no amounts): equal hash, equal input. */
   signature: string;
+  /** The signature without the declared tax set-up. */
+  openSignature?: string;
   policyVersionIds: string[];
   /**
    * The caller may not read this person's tax declaration: the pay is worked on the default regime
@@ -113,9 +117,17 @@ export async function previewPersonPay(
     skipSources?: string[];
     /** Replaces the registered declaration source (the tax of a draft declaration). */
     declaredBy?: DeclarationReader;
+    /**
+     * `one_off`: the input of a person added to a supplementary run for one-off payments, who is
+     * paid no salary again (the month is already paid).
+     */
+    mode?: 'full' | 'one_off';
+    /** The result is compared and never shown (see `DeclarationQuery.unseen`). */
+    unseen?: boolean;
   },
 ): Promise<PersonPayPreview> {
   require_(s, p['payroll.result.read']);
+  const mode = input.mode ?? 'full';
   const [group] = await s.tx
     .select()
     .from(payrollPayGroups)
@@ -193,7 +205,11 @@ export async function previewPersonPay(
   const salaryRange = range
     ? (await compensationOf(s, run, member.employmentId, { from: range.input.period.from })).salary
     : comp.salary;
-  const tf = await timeFactsOf(env, run, member.personId);
+  // As the compute does: a one-off row reads no attendance.
+  const tf =
+    mode === 'one_off'
+      ? { time: null, overtimeMinutes: 0, holidayClaims: 0, inSnapshot: false }
+      : await timeFactsOf(env, run, member.personId);
   const standing = (
     await openingStandings(s, {
       personIds: [member.personId],
@@ -208,6 +224,7 @@ export async function previewPersonPay(
     declaredBy: input.declaredBy,
     ifWithheld: 'default',
     openingRegime: appliedRegime(before),
+    unseen: input.unseen,
   });
   const taxMonths = (await taxMonthFactsOf(s, run, env.taxYear, [member.personId])).get(
     member.personId,
@@ -236,7 +253,7 @@ export async function previewPersonPay(
             status: 'draft',
           })
           .returning();
-        sourceRun = { ...temp!, kind: 'regular' } as RunRow;
+        sourceRun = { ...temp!, kind: mode === 'one_off' ? 'supplementary' : 'regular' } as RunRow;
       }
       const loaded = await loadOneOffs(
         session,
@@ -253,7 +270,7 @@ export async function previewPersonPay(
   }
 
   const assembled = assembleInput({
-    mode: 'full',
+    mode,
     period: { from: period.from, to: period.to, payDate },
     employeeId: member.employmentId,
     joiningDate: member.joiningDate,
@@ -274,7 +291,7 @@ export async function previewPersonPay(
     noLongerOwed: await codesNoLongerOwed(s, [earlier]),
     oneOffEarnings: oneOffs.earnings,
     deductions: oneOffs.deductions,
-    skipMonthlyLevies: false,
+    skipMonthlyLevies: mode === 'one_off' && env.policy.offCyclePtExempt,
   });
   let built = assembled.input;
   // A month brought in was paid outside, its overtime and holiday work with it.
@@ -304,7 +321,7 @@ export async function previewPersonPay(
       oneOffEarnings: [...built.oneOffEarnings, ...priced.map((x) => x.earning)],
     };
   }
-  const signature = keyedHash(s.actor.orgId, {
+  const facts = {
     comp: { scope: comp.scope, salary: comp.salary, statutory: comp.statutory },
     member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
     attendance: {
@@ -322,7 +339,10 @@ export async function previewPersonPay(
     ...(leftOut.length > 0 ? { leftOut } : {}),
     tax,
     policy: env.policy.versionIds,
-  });
+  };
+  const signature = keyedHash(s.actor.orgId, facts);
+  // Without the declared tax set-up, which not everyone who checks a figure may read.
+  const openSignature = keyedHash(s.actor.orgId, { ...facts, tax: undefined });
   return {
     input: built,
     problems: [],
@@ -335,6 +355,7 @@ export async function previewPersonPay(
     },
     sources: outside ? oneOffs.sources.filter((x) => !isRecurringSource(x.key)) : oneOffs.sources,
     signature,
+    openSignature,
     policyVersionIds: [...env.policy.versionIds],
     ...(leftOut.length > 0 ? { leftOut } : {}),
     ...(withheld ? { declarationWithheld: true as const } : {}),
@@ -537,6 +558,92 @@ async function addOpeningWages(
       openingVersionIds: [...new Set(months.map((x) => x.versionId))].sort(),
     });
   }
+}
+
+/** One locked or paid run that paid a person's month in full. */
+export interface PaidMonth {
+  periodFrom: string;
+  rowId: string;
+  /** Held in that run and not released since: nothing of it has reached the person. */
+  unreleasedHold: boolean;
+  /** Net pay of the row as computed then. */
+  net: bigint;
+  /** The input the run computed from (its history rebuilt), and the attendance days it covered. */
+  input: EmployeeInput;
+  attendanceFrom: string | null;
+  attendanceTo: string | null;
+}
+
+/**
+ * A person's months from `from` on that locked runs computed in full. Needs `payroll.result.read`;
+ * the caller checks its own permission and scope for the person first.
+ */
+export async function paidMonthsFrom(
+  s: ScopedSession,
+  input: { personId: string; from: string },
+): Promise<PaidMonth[]> {
+  require_(s, p['payroll.result.read']);
+  const rows = await s.tx
+    .select({ row: payrollRunPeople, run: payrollRuns })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRunPeople.personId, input.personId),
+        eq(payrollRunPeople.mode, 'full'),
+        ne(payrollRunPeople.state, 'excluded'),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        inArray(payrollRuns.kind, ['regular', 'supplementary']),
+        gte(payrollRuns.periodFrom, input.from),
+      ),
+    )
+    .orderBy(asc(payrollRuns.periodFrom), asc(payrollRuns.lockedAt));
+  const out: PaidMonth[] = [];
+  for (const { row, run } of rows) {
+    if (!row.resultEnc || !row.inputEnc) continue;
+    const result = fromJson<EmployeeResult>(await unseal(s, SEAL.result, row.resultEnc));
+    if (result.status !== 'ok') continue;
+    const extras = row.extrasEnc
+      ? fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc))
+      : null;
+    let unreleasedHold = false;
+    if (row.state === 'held') {
+      const [release] = await s.tx
+        .select({ id: payrollRunPeople.id })
+        .from(payrollRunPeople)
+        .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+        .where(
+          and(
+            eq(payrollRunPeople.releasesRowId, row.id),
+            paidReleaseWhere(payrollRunPeople),
+            inArray(payrollRuns.status, ['locked', 'paid']),
+          ),
+        )
+        .limit(1);
+      unreleasedHold = !release;
+    }
+    out.push({
+      periodFrom: run.periodFrom,
+      rowId: row.id,
+      unreleasedHold,
+      net: result.totals.net,
+      // Stored without its history, which arrears and late loss of pay are worked from.
+      input: {
+        ...fromJson<EmployeeInput>(await unseal(s, SEAL.input, row.inputEnc)),
+        history: rebuildHistory(
+          await loadEarlierByIds(
+            s,
+            (extras?.historyRefs ?? []).map((h) => h.rowId),
+          ),
+          extras?.historyRefs ?? [],
+        ),
+      },
+      attendanceFrom: extras?.time.attendanceFrom ?? null,
+      attendanceTo: extras?.time.attendanceTo ?? null,
+    });
+  }
+  return out;
 }
 
 export interface HeldPay {

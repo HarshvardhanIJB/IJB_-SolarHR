@@ -33,7 +33,7 @@ on:
   workflow_dispatch:
     inputs:
       groups:
-        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off shell demo demo-sweep goals real help openpay sheets petty benefits engage learn analytics reports muster'
+        description: 'all, auto (what this branch changed against main), or names: basics org rules people comp hiring pipeline interviews attendance leave close offers onboarding joining payroll payout stat exp fnf ast home off absence shell demo demo-sweep goals real help openpay sheets petty benefits engage learn analytics reports muster'
         type: string
         default: all
       pin_now:
@@ -136,7 +136,7 @@ jobs:
             ['offers', 'onboarding', 'joining'],
             ['payroll', 'payout', 'stat'],
             ['exp', 'fnf', 'ast', 'loan', 'trv'],
-            ['home', 'off', 'shell', 'demo'],
+            ['home', 'off', 'absence', 'shell', 'demo'],
             ['goals', 'real'],
             ['live'],
             ['help', 'sheets'],
@@ -210,7 +210,7 @@ jobs:
             settlements: ['fnf'],
             assets: ['ast'],
             movements: ['ast'],
-            offboarding: ['off'],
+            offboarding: ['off', 'absence'],
             goLive: ['live'],
             backup: ['live'],
             performance: ['goals'],
@@ -233,7 +233,7 @@ jobs:
           const STAFF_AREA = {
             hiring: ['hiring', 'pipeline', 'interviews', 'offers', 'onboarding', 'analytics'],
             payroll: ['payroll', 'payout', 'fnf'],
-            people: ['people', 'ast', 'joining', 'off'],
+            people: ['people', 'ast', 'joining', 'off', 'absence'],
             me: ['home', 'ast', 'exp', 'payout', 'off', 'rev', 'loan', 'trv', 'inc', 'benefits', 'tax'],
             company: ['home', 'ast'],
             settings: ['org', 'rules', 'live', 'help', 'sheets'],
@@ -606,6 +606,7 @@ jobs:
               home) projects='home*' only=E2E_HOME_ONLY ;;
               # Not `off*`: that pattern is also every `offers` project.
               off) projects='off off-*' only=E2E_OFF_ONLY ;;
+              absence) projects='absence*' only=E2E_ABSENCE_ONLY ;;
               shell) projects='shell*' only=E2E_SHELL_ONLY ;;
               goals) projects='goals*' only=E2E_GOALS_ONLY ;;
               live) projects='live*' only=E2E_LIVE_ONLY ;;

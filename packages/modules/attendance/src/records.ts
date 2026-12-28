@@ -25,6 +25,7 @@ import { checkInsOn } from './punch';
 import { can, dayContext, ownPerson } from './person';
 import { correctionWindow, type CorrectionWindow } from './regularisation';
 import { recordsResource } from './resources';
+import { isAttended } from './pure/day-codes';
 
 export type DailyRecord = typeof attendanceDailyRecords.$inferSelect;
 
@@ -393,8 +394,6 @@ export interface TeamFilter {
   onlyIssues?: boolean | undefined;
 }
 
-const IN_STATUSES = new Set(['present', 'work_from_home', 'on_duty', 'half_day']);
-
 /** People in the caller's team (or wider scope) by days, with who is in today. Excludes the caller. */
 export async function teamGrid(
   s: ScopedSession,
@@ -465,7 +464,7 @@ export async function teamGrid(
     const cell = row.cells[today];
     if (!cell) tally.other += 1;
     else if (cell.flags.includes('not_in_yet')) tally.notIn += 1;
-    else if (IN_STATUSES.has(cell.status)) tally.present += 1;
+    else if (isAttended(cell.status)) tally.present += 1;
     else if (cell.status === 'on_leave') tally.onLeave += 1;
     else if (cell.status === 'weekly_off' || cell.status === 'holiday') tally.off += 1;
     else tally.other += 1;

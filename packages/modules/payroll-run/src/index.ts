@@ -146,10 +146,12 @@ export { registerPayrollRunModule };
 registerPayrollRunModule();
 export {
   heldPayOf,
+  paidMonthsFrom,
   previewPersonPay,
   wageHistory,
   monthCanBeRun,
   type HeldPay,
+  type PaidMonth,
   type PersonPayPreview,
   type WageMonth,
 } from './preview';
@@ -163,3 +165,10 @@ export {
   RELEASE_INCLUDED_CONSTRAINT,
   RELEASE_ONCE_INDEX,
 } from './release-check';
+export {
+  monthWindow,
+  owedAfterAbsence,
+  owedOfCases,
+  type OwedMonth,
+  type OwedState,
+} from './absence-checks';
