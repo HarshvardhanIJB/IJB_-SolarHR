@@ -85,6 +85,8 @@ function logOf(dates: readonly string[], ids: readonly string[]): string {
 export const devicesChapter: Chapter = {
   key: 'devices',
   dependsOn: ['time'],
+  // A guess (one device, some thirty reads over five days), to be set from GitHub's printed count.
+  statementBudget: 800,
   order: ['punches from the gate'],
   async run(ctx: StoryContext, tally: Tally) {
     if (await devicesTold(ctx)) return;

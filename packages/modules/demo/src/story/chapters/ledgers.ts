@@ -52,6 +52,9 @@ function ledgerFor(need: KeyNeed): string {
 export const ledgersChapter: Chapter = {
   key: 'ledgers',
   dependsOn: ['pay'],
+  // A guess (the needs of every locked run, some forty ledgers, one file), to be set from GitHub's
+  // printed count.
+  statementBudget: 900,
   order: ['ledgers mapped', 'journal files'],
   async run(ctx: StoryContext, tally: Tally) {
     const [made] = await ctx.db
