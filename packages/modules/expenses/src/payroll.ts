@@ -10,6 +10,7 @@ import {
 import type { ScopedSession } from '@solarhr/core';
 import {
   paidReleaseWhere,
+  paidTheMonth,
   registerPayrollInputSource,
   registerRunPaidHook,
   type PayrollInputItem,
@@ -21,8 +22,8 @@ import { trustedSession } from './person';
 import { recordEvent } from './trail';
 
 /*
- * Paid with salary (EXP-10). The payroll run asks this source, on every compute, for the approved
- * claims of its people that were routed to salary; each claim arrives as its own line (the taxable
+ * Paid with salary (EXP-10). A run that pays a month (regular, or supplementary for someone the
+ * regular run left out) asks this source, on every compute, for the approved claims of its people that were routed to salary; each claim arrives as its own line (the taxable
  * part and the non-taxable part separate, as policy said at approval). A claim is held by one run
  * at a time (the link is rewritten on every compute of that run) and becomes paid when that run is
  * paid. A claim that is not in the run's list when it is recomputed is released.
@@ -41,7 +42,7 @@ export function registerExpensePayrollSource(): void {
     label: PAYROLL_SOURCE_LABEL,
     async load(s, { run, people }) {
       const out = new Map<string, PayrollInputItem[]>();
-      if (run.kind !== 'regular' || people.length === 0) return out;
+      if (run.kind === 'off_cycle' || people.length === 0) return out;
       const t = trustedSession(s);
       const orgId = t.actor.orgId;
       const [state] = await t.tx
@@ -49,7 +50,7 @@ export function registerExpensePayrollSource(): void {
         .from(payrollRuns)
         .where(eq(payrollRuns.id, run.id));
       const sealed = state && ['locked', 'paid'].includes(state.status);
-      const personIds = people.map((x) => x.personId);
+      const personIds = await paidTheMonth(t, run, people);
       if (!sealed) {
         // The claims this run may take: routed to salary, approved, this entity, not held by another live run.
         const candidates = await t.tx

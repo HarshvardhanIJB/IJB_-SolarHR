@@ -29,6 +29,9 @@ import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import {
   createRun,
+  markReviewed,
+  getVariance,
+  excludePerson,
   getPersonSheet,
   requestHold,
   selectRelease,
@@ -47,6 +50,7 @@ import {
   addTeamKyc,
   closeAttendancePeriod,
   createPayrollTeam,
+  includeListed,
   type PayrollTeam,
 } from '@solarhr/module-payroll-run/testing';
 import { addEmployeeLogin } from './testing';
@@ -1270,5 +1274,73 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       // Nothing was paid twice: one payment row for the claim, and the August run's own claim is unchanged.
       expect(await claimRow(claimA)).toMatchObject({ status: 'paid', paidOn: '2026-08-31' });
     });
+  });
+
+  // ---------------------------------------------------------------------------------------------
+  describe('a claim of someone the regular run left out', () => {
+    it('is paid by the supplementary run that pays them the month', async () => {
+      const { id } = await fileClaim(chetan, 'Cab to the site office', [
+        bill({ billDate: '2026-09-23', vendor: 'Demo Cabs', amountPaise: 85_000n }),
+      ]);
+      await verifyAll(id);
+      await decide(lead, 'expenses.claim', id);
+      await as(payer, (s) => chooseRoute(s, id, 'salary'));
+      await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
+      const personId = team.fx.persons.chetan;
+
+      const payRun = async (kind: 'regular' | 'supplementary') => {
+        const run = await as(preparer, (s) =>
+          createRun(
+            s,
+            {
+              payGroupId: team.payGroupId,
+              kind,
+              month: '2026-09',
+              ...(kind === 'supplementary' ? { label: 'Left out of September' } : {}),
+            },
+            { now: clock },
+          ),
+        );
+        if (kind === 'regular')
+          await as(preparer, (s) =>
+            excludePerson(s, {
+              runId: run.id,
+              personId,
+              reason: 'Left out of this run for the test.',
+            }),
+          );
+        else await includeListed(db(), preparer, run.id, [personId]);
+        await as(preparer, (s) => queueCompute(s, { runId: run.id }, { now: clock }));
+        expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+        await as(preparer, (s) => sendForVerification(s, { runId: run.id }));
+        const variance = await as(runVerifier, (s) => getVariance(s, { runId: run.id }));
+        const flagged = variance.people.filter((x) => x.flagged).map((x) => x.personId);
+        if (flagged.length > 0)
+          await as(runVerifier, (s) => markReviewed(s, { runId: run.id, personIds: flagged }));
+        await as(runVerifier, (s) => verifyRun(s, { runId: run.id }));
+        await as(runApprover, (s) => approveRun(s, { runId: run.id }));
+        await as(preparer, (s) => lockRun(s, { runId: run.id }));
+        await as(runVerifier, (s) =>
+          recordPayment(
+            s,
+            { runId: run.id, paidOn: '2026-09-28', bankReference: `UTR-EXP-${kind}` },
+            { now: clock },
+          ),
+        );
+        return run.id;
+      };
+
+      await payRun('regular');
+      expect(await claimRow(id)).toMatchObject({ status: 'approved', paidPaise: null });
+      const supplementary = await payRun('supplementary');
+      expect(await claimRow(id)).toMatchObject({ status: 'paid', paidPaise: 85_000n });
+      const payments = await db()
+        .select()
+        .from(expensePayments)
+        .where(eq(expensePayments.claimId, id));
+      expect(payments.map((x) => [x.payrollRunId, x.amountPaise])).toEqual([
+        [supplementary, 85_000n],
+      ]);
+    }, 600_000);
   });
 });
