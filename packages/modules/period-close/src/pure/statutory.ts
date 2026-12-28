@@ -19,6 +19,8 @@ export interface OvertimeRounding {
 export interface StatutoryHours extends OvertimeRounding {
   dailyMinutes: number;
   weeklyMinutes: number;
+  /** The weekday a week begins on, 0 for Sunday (midnight on Saturday, the Code's default). */
+  firstWeekday?: number;
 }
 
 /** Overtime minutes rounded by the rule: only the fraction of an hour moves. */
@@ -35,9 +37,10 @@ const DAY_MS = 86_400_000;
 const at = (date: string) => Date.parse(`${date}T00:00:00Z`);
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** The week a date falls in: seven days from midnight on Saturday, so Sunday to Saturday. */
-export function weekOf(date: string): { from: string; to: string } {
-  const from = at(date) - new Date(at(date)).getUTCDay() * DAY_MS;
+/** The week a date falls in: seven days from the first weekday (Sunday unless said otherwise). */
+export function weekOf(date: string, firstWeekday = 0): { from: string; to: string } {
+  const back = (new Date(at(date)).getUTCDay() - firstWeekday + 7) % 7;
+  const from = at(date) - back * DAY_MS;
   return { from: dayOf(from), to: dayOf(from + 6 * DAY_MS) };
 }
 
@@ -84,13 +87,13 @@ function minutesOf(
 ): Omit<StatutoryMinutes, 'offDayMinutes'> {
   const weeks = new Map<string, StatutoryWorkDay[]>();
   for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
-    const key = weekOf(day.date).from;
+    const key = weekOf(day.date, rule.firstWeekday).from;
     weeks.set(key, [...(weeks.get(key) ?? []), day]);
   }
   const inPeriod = (date: string) => date >= period.from && date <= period.to;
   const out: Omit<StatutoryMinutes, 'offDayMinutes'> = { days: [], weeks: [], minutes: 0 };
   for (const [from, list] of weeks) {
-    const { to } = weekOf(from);
+    const { to } = weekOf(from, rule.firstWeekday);
     if (to < period.from || from > period.to) continue;
     let daily = 0;
     let approved = 0;
