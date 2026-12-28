@@ -19,7 +19,7 @@ import {
 import { maskPhone } from '@solarhr/module-org';
 import { PERSON_AUDIT } from './permissions';
 import { requireFullPerson, requireVisiblePerson, today, type PersonAccess } from './scope';
-import { loadSummaries, type PersonSummary } from './summary';
+import { loadSummaries, reducedSummary, type PersonSummary } from './summary';
 import {
   addressInput,
   assertNomineeShares,
@@ -91,8 +91,8 @@ export async function readProfile(s: ScopedSession, personId: string): Promise<P
   );
   if (!summary) throw new NotFoundError();
   if (access.level === 'basic') {
-    // The reduced set carries no contact data beyond the work email.
-    return { level: 'basic', access, summary: { ...summary, phone: null } };
+    // The reduced set: no contact data beyond the work email, no terms of employment.
+    return { level: 'basic', access, summary: reducedSummary(summary) };
   }
   const orgId = s.actor.orgId;
   const asOf = await today(s.tx, orgId);

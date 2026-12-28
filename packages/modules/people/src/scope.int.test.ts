@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq } from '@solarhr/db/orm';
-import { auditLog } from '@solarhr/db';
+import { auditLog, employmentDetails } from '@solarhr/db';
 import { AccessDeniedError, NotFoundError, withScope, type Actor } from '@solarhr/core';
 import { databaseTestGate } from '@solarhr/core/testing';
 import {
@@ -86,6 +86,34 @@ describe.skipIf(!gate.available)('who can see which record (database)', () => {
       (await as('hrexec', (s) => updateDetails(s, person('POS-0005'), { bloodGroup: 'A+' })))
         .changed,
     ).toEqual(['bloodGroup']);
+  });
+
+  it('a reduced row and record carry no employment type, confirmation date or contract end', async () => {
+    const id = person('POS-0005');
+    const { summary } = await as('hradmin', (s) => readProfile(s, id));
+    await t.client.db
+      .update(employmentDetails)
+      .set({
+        employmentType: 'fixed_term',
+        confirmationDate: '2026-05-01',
+        contractEndDate: '2027-04-30',
+      })
+      .where(eq(employmentDetails.employmentId, summary.employmentId!));
+    const full = (await as('hradmin', (s) => listDirectory(s))).find((r) => r.personId === id)!;
+    expect(full).toMatchObject({
+      employmentType: 'fixed_term',
+      confirmationDate: '2026-05-01',
+      contractEndDate: '2027-04-30',
+    });
+
+    const row = (await as('manager', (s) => listDirectory(s))).find((r) => r.personId === id)!;
+    const record = (await as('manager', (s) => readProfile(s, id))).summary;
+    for (const field of ['employmentType', 'confirmationDate', 'contractEndDate'] as const) {
+      expect(row[field], `${field} in the list`).toBeNull();
+      expect(record[field], `${field} on the record`).toBeNull();
+    }
+    // The joining date stays: the directory shows it to every reader.
+    expect(row.dateOfJoining).toBe(full.dateOfJoining);
   });
 
   it('a manager sees their own line with the reduced field set and nothing else', async () => {

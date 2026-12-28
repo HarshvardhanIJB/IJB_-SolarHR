@@ -104,28 +104,34 @@ export function JobTab({ personId, profile }: { personId: string; profile: Profi
                 dash
               ),
             },
-            {
-              label: t('employmentType'),
-              value: s.employmentType ? t(`types.${s.employmentType}` as never) : dash,
-            },
-            {
-              label: t('confirmationDate'),
-              value: s.confirmationDate ? (
-                <span className="num">{formatDate(s.confirmationDate)}</span>
-              ) : (
-                dash
-              ),
-            },
-            ...(s.employmentType === 'fixed_term'
+            // The terms of employment are the full record's: a reduced one does not carry them, and
+            // a dash there would read as "not confirmed".
+            ...(full
               ? [
                   {
-                    label: t('contractEndDate'),
-                    value: s.contractEndDate ? (
-                      <span className="num">{formatDate(s.contractEndDate)}</span>
+                    label: t('employmentType'),
+                    value: s.employmentType ? t(`types.${s.employmentType}` as never) : dash,
+                  },
+                  {
+                    label: t('confirmationDate'),
+                    value: s.confirmationDate ? (
+                      <span className="num">{formatDate(s.confirmationDate)}</span>
                     ) : (
                       dash
                     ),
                   },
+                  ...(s.employmentType === 'fixed_term'
+                    ? [
+                        {
+                          label: t('contractEndDate'),
+                          value: s.contractEndDate ? (
+                            <span className="num">{formatDate(s.contractEndDate)}</span>
+                          ) : (
+                            dash
+                          ),
+                        },
+                      ]
+                    : []),
                 ]
               : []),
             {

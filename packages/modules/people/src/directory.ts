@@ -5,7 +5,7 @@ import { maskPhone } from '@solarhr/module-org';
 import { computeCompleteness, type CompletenessKey } from './completeness';
 import { peoplePermissions as p } from './permissions';
 import { personCondition } from './scope';
-import { loadSummaries, type PersonStatus, type PersonSummary } from './summary';
+import { loadSummaries, reducedSummary, type PersonStatus, type PersonSummary } from './summary';
 
 /*
  * Directory and people search (PPL-05). The list is every person the viewer may see at either
@@ -122,9 +122,11 @@ export async function listDirectory(
   let result: DirectoryRow[] = rows.map(({ userId: _userId, ...row }) => {
     const isFull = fullSet.has(row.personId);
     const c = isFull ? completeness.get(row.personId) : undefined;
+    const shown = !isFull
+      ? reducedSummary(row)
+      : { ...row, phone: contactSet.has(row.personId) ? row.phone : maskPhone(row.phone) };
     return {
-      ...row,
-      phone: !isFull ? null : contactSet.has(row.personId) ? row.phone : maskPhone(row.phone),
+      ...shown,
       level: isFull ? 'full' : 'basic',
       missing: c ? c.missing : null,
       blockingCount: c ? c.blocking.length : null,

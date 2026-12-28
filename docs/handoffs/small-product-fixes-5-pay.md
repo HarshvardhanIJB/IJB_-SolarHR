@@ -15,3 +15,5 @@
 **Expense claims paid with salary.** The same: an approved claim is paid by the supplementary run that pays the month, not held for the next regular run. Example, a ₹850 cab claim of someone left out of September: before, it was paid with October's salary; now with September's.
 
 **Leave encashment (left as it is).** Regular runs only, and on purpose: its own rule says someone left out "goes with a later one" (`leave-pay/src/source.ts`).
+
+**What a reduced record shows.** Directors (the whole company) and hiring managers (their team) read the reduced record. Before: the directory sent them, and a record's Job tab printed, each person's kind of employment, confirmation date and contract end date. After: none of the three, in the list, the record or the tab; HR and payroll see them as before. They still see the joining date and, for someone leaving, the last day: the directory card, the team calendar, the company page and the reports show those on purpose, though the permission's description ("name, title, department, grade, code, work email and manager") does not list them. Say if those two should go as well.

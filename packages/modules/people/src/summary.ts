@@ -46,6 +46,21 @@ export interface PersonSummary {
   userId: string | null;
 }
 
+/**
+ * A summary as a `people.profile.basic.read` holder gets it: no contact data and nothing of the
+ * terms of employment (the kind of contract, when it was confirmed, when it ends). The joining date
+ * and the last day stay: the directory, the team calendar and the reports show them to every reader.
+ */
+export function reducedSummary<T extends Omit<PersonSummary, 'userId'>>(summary: T): T {
+  return {
+    ...summary,
+    phone: null,
+    employmentType: null,
+    confirmationDate: null,
+    contractEndDate: null,
+  };
+}
+
 interface Row extends Record<string, unknown> {
   person_id: string;
   full_name: string;
