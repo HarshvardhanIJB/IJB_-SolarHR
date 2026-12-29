@@ -70,12 +70,14 @@ import {
   listDeliveries,
   listSaved,
   listSchedules,
+  removeBoard,
   removeSaved,
   runDataset,
   runSaved,
   runScheduleSweep,
   shareBoard,
   shareSaved,
+  sharingChoices,
   tileData,
   updateBoard,
   updateSaved,
@@ -216,7 +218,11 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
         datasetId: 'people',
         query: query({
           columns: ['name'],
-          filters: [{ field: 'bank', op: 'contains', values: ['1234'] }],
+          filters: [
+            { field: 'bank', op: 'contains', values: ['1234'] },
+            // A column they can see: its value is the owner's all the same.
+            { field: 'name', op: 'contains', values: [fx.names.asha] },
+          ],
         }),
       });
       await expect(as(lead, (s) => runSaved(s, { id }, { now: NOW }))).rejects.toMatchObject({
@@ -225,6 +231,8 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       const view = await as(lead, (s) => getSaved(s, id));
       expect(view.blocked).toBe(true);
       expect(JSON.stringify(view)).not.toContain('1234');
+      expect(JSON.stringify(view)).not.toContain(fx.names.asha);
+      expect(view.query).toMatchObject({ columns: ['name'], filters: [], groups: [], sort: [] });
       await expect(as(lead, (s) => duplicateSaved(s, { id, name: 'Mine' }))).rejects.toMatchObject({
         code: 'errors.reports.hiddenColumn',
       });
@@ -790,6 +798,74 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       });
     });
 
+    it('keeps a delivery to its owner at the database too', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'Delivery rows' });
+      const { id: scheduleId } = await weekly(lead, id);
+      await sweep(scheduleId);
+      const theirs = eq(reportDeliveries.scheduleId, scheduleId);
+      await expect(
+        as(lead, (s) => s.tx.select().from(reportDeliveries).where(theirs)),
+      ).resolves.toHaveLength(1);
+      await expect(
+        as(hr, (s) => s.tx.select().from(reportDeliveries).where(theirs)),
+      ).resolves.toEqual([]);
+      await expect(
+        as(hr, (s) =>
+          s.tx
+            .update(reportDeliveries)
+            .set({ status: 'expired' })
+            .where(theirs)
+            .returning({ id: reportDeliveries.id }),
+        ),
+      ).resolves.toEqual([]);
+    });
+
+    it('lets nobody but the owner change a report or a dashboard, one who may share included', async () => {
+      const director = await t.actor('director');
+      const roleIds = [role('director')];
+      const { id } = await as(hr, (s) => createSaved(s, { ...EMPLOYEES, name: 'For directors' }));
+      await as(hr, (s) => shareSaved(s, { id, roleIds, userIds: [] }));
+      const { id: boardId } = await as(hr, (s) =>
+        createBoard(s, { name: 'For directors', tiles: [] }),
+      );
+      await as(hr, (s) => shareBoard(s, { id: boardId, roleIds, userIds: [] }));
+      await expect(as(director, (s) => getBoard(s, boardId))).resolves.toMatchObject({
+        mine: false,
+        canShare: false,
+      });
+      for (const attempt of [
+        (s: ScopedSession) =>
+          updateSaved(s, { id, name: 'Theirs now', query: query({ columns: ['name'] }) }),
+        (s: ScopedSession) => removeSaved(s, id),
+        (s: ScopedSession) => shareSaved(s, { id, roleIds: [], userIds: [] }),
+        (s: ScopedSession) => updateBoard(s, { id: boardId, name: 'Theirs now', tiles: [] }),
+        (s: ScopedSession) => shareBoard(s, { id: boardId, roleIds: [], userIds: [] }),
+        (s: ScopedSession) => removeBoard(s, boardId),
+      ]) {
+        await expect(as(director, attempt)).rejects.toMatchObject({ code: 'errors.core.notFound' });
+      }
+    });
+
+    it('never tells a schedule’s owner a name given after the report was taken back', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'Team list' });
+      const { id: scheduleId } = await weekly(lead, id);
+      await sweep(scheduleId);
+      await as(hr, (s) => shareSaved(s, { id, roleIds: [], userIds: [] }));
+      await as(hr, (s) => updateSaved(s, { id, name: 'Redundancy list', query: EMPLOYEES.query }));
+      await runScheduleSweep(t.client.db, {
+        now: ist('2026-12-29', '10:00'),
+        scheduleIds: [scheduleId],
+        deps: { store: objects.store },
+      });
+      const told = JSON.stringify([
+        await as(lead, (s) => listSchedules(s)),
+        await as(lead, (s) => listDeliveries(s, {}, { now: LATER })),
+        (await noticesOf(lead)).map((n) => [n.title, n.body]),
+      ]);
+      expect(told).not.toContain('Redundancy list');
+      expect(told).toContain('Team list was not delivered');
+    });
+
     it('does not let a weekly or monthly schedule be stored without its day', async () => {
       const id = await shared({ ...EMPLOYEES, name: 'No day' });
       const { id: scheduleId } = await weekly(lead, id);
@@ -1173,6 +1249,89 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
         // A report that totals no pay is missing nothing.
         const counted = await askFor(all, 'pay_runs', { groups: [{ field: 'entity' }] });
         expect(counted.notes).toEqual([]);
+      });
+
+      it('gives no row of any dataset to an empty department or to someone with no team', async () => {
+        const nowhere = await login([RIGHTS, { scopeType: 'department', scopeRef: randomUUID() }]);
+        const noTeam = await login([RIGHTS, { scopeType: 'team' }]);
+        for (const id of DATASETS) {
+          const part = id === 'pay_lines' ? AUGUST : {};
+          expect((await askFor(nowhere, id, part)).total, `${id}, department`).toBe(0);
+          expect((await askFor(noTeam, id, part)).total, `${id}, team`).toBe(0);
+        }
+      });
+
+      it('offers only people the sharer may already see, and takes no one else', async () => {
+        const sharer = await login([
+          [
+            'reports.report.read',
+            'reports.saved.manage',
+            'reports.saved.share',
+            'people.profile.basic.read',
+          ],
+          { scopeType: 'entity', scopeRef: fx.entityId },
+        ]);
+        // Holds the right to reports, and has no person record for anyone to see.
+        const unseen = await login([['reports.report.read'], { scopeType: 'all' }]);
+        const offered = (await as(sharer, (s) => sharingChoices(s))).people.map((x) => x.id);
+        expect(offered).toContain(lead.userId);
+        expect(offered).not.toContain(unseen.userId);
+        const { id } = await as(sharer, (s) =>
+          createSaved(s, {
+            name: 'My own',
+            datasetId: 'people',
+            query: query({ columns: ['name'] }),
+          }),
+        );
+        await expect(
+          as(sharer, (s) => shareSaved(s, { id, roleIds: [], userIds: [unseen.userId!] })),
+        ).rejects.toMatchObject({ code: 'errors.reports.share' });
+      });
+
+      it('refuses a shared pay report to someone without pay access', async () => {
+        const admin = await t.actor('admin');
+        const { id } = await as(admin, (s) =>
+          createSaved(s, {
+            name: 'Pay lines, shared',
+            datasetId: 'pay_lines',
+            query: query({ columns: ['name', 'component'], ...AUGUST }),
+          }),
+        );
+        await as(admin, (s) => shareSaved(s, { id, roleIds: [runsRole], userIds: [] }));
+        for (const attempt of [
+          (s: ScopedSession) => runSaved(s, { id }),
+          (s: ScopedSession) => getSaved(s, id),
+          (s: ScopedSession) => exportBuilt(s, { reportId: id }, 'csv'),
+        ]) {
+          await expect(as(runsOnly, attempt)).rejects.toMatchObject({
+            code: 'errors.core.accessDenied',
+          });
+        }
+        expect((await as(runsOnly, (s) => listSaved(s))).map((r) => r.id)).not.toContain(id);
+        expect(await reveals(id)).toEqual([]);
+      });
+
+      it('lists a sealed column’s values only to a run that uses it, and writes that down', async () => {
+        const all = await everything();
+        const names = query({ columns: ['name'], ...AUGUST });
+        const plain = await askFor(all, 'pay_lines', { columns: ['name'], ...AUGUST });
+        expect(plain.choices).not.toHaveProperty('component');
+        expect(plain.choices).not.toHaveProperty('effect');
+        expect(plain.choices).toHaveProperty('department');
+        const asked = await as(all, (s) =>
+          runDataset(
+            s,
+            { datasetId: 'pay_lines', query: names, choicesFor: ['component'] },
+            { now: NOW },
+          ),
+        );
+        expect(asked.choices.component!.length).toBeGreaterThan(0);
+        expect(asked.choices).not.toHaveProperty('section');
+        const written = (await audits('reveal'))
+          .filter((a) => a.actorUserId === all.userId)
+          .map((a) => (a.metadata as { columns: string[] }).columns);
+        expect(written).toHaveLength(2);
+        expect(written).toEqual(expect.arrayContaining([[], ['component']]));
       });
 
       const oneCompany = () =>

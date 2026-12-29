@@ -109,7 +109,8 @@ function Builder({
   const run = (of: string, what: QueryDef) => {
     const ready = readyQuery(what);
     setRan({ datasetId: of, query: ready, skipped: what.filters.length - ready.filters.length });
-    preview.mutate({ datasetId: of, query: ready });
+    // A filter just added has no value yet: ask for its column's choices all the same.
+    preview.mutate({ datasetId: of, query: ready, choicesFor: what.filters.map((f) => f.field) });
   };
   // One look when the page opens, so the filter lists have their choices; after that, on asking.
   const started = useRef(false);

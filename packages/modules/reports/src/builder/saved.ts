@@ -256,8 +256,17 @@ function heldBy(s: ScopedSession, dataset: Dataset, row: SavedRow, mine: boolean
   const held = read.success
     ? definitionFor(s, dataset, read.data)
     : { query: emptyQuery(), blocked: true, removed: ['The whole definition'] };
+  if (mine) return held;
   // Which columns are hidden is not said to someone the report was shared with.
-  return mine ? held : { ...held, removed: [] };
+  if (!held.blocked) return { ...held, removed: [] };
+  // One that cannot run for them tells nothing of what it looks for, on any column: a filter's
+  // value is the owner's, and here it would be read without the report it belongs to.
+  const { columns, period } = held.query;
+  return {
+    blocked: true,
+    removed: [],
+    query: { ...emptyQuery(), columns, ...(period ? { period } : {}) },
+  };
 }
 
 export interface SaveInput {

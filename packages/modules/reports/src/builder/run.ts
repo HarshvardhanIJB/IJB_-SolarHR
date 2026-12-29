@@ -48,6 +48,8 @@ export class ReportTimeoutError extends ValidationError {
 export interface RunInput {
   datasetId: string;
   query: QueryDef;
+  /** Columns a filter is being built on, so their values are wanted though nothing reads them yet. */
+  choicesFor?: readonly string[] | undefined;
 }
 
 export interface BuildOptions {
@@ -160,7 +162,9 @@ export async function runDataset(
 
   const period = periodOf(dataset, query, today);
 
+  // Asking for a column's values is using it: it is read, and written down like any other use.
   const uses = fieldsUsed(query);
+  for (const key of input.choicesFor ?? []) if (visible.some((f) => f.key === key)) uses.add(key);
   const budget = options.timeoutMs ?? TIMEOUT_MS;
   const started = Date.now();
   const check = () => {
@@ -195,7 +199,11 @@ export async function runDataset(
     today,
     period,
     fields: visible.map((f) => ({ key: f.key, label: f.label, type: f.type })),
-    choices: choicesOf(visible, rows),
+    // What a sealed column holds is listed only when the run uses that column.
+    choices: choicesOf(
+      visible.filter((f) => !f.sealed || uses.has(f.key)),
+      rows,
+    ),
     columns: made.columns,
     rows: made.rows.slice(0, cap),
     total: made.rows.length,

@@ -75,7 +75,13 @@ const builderRouter = router({
   datasets: read.query(({ ctx }) => ctx.scope(async (s) => listDatasets(s))),
   // A mutation: a long definition does not fit an address, and each look is a new run.
   preview: read
-    .input(z.object({ datasetId, query: queryDefSchema }))
+    .input(
+      z.object({
+        datasetId,
+        query: queryDefSchema,
+        choicesFor: z.array(z.string().max(60)).max(15).optional(),
+      }),
+    )
     .mutation(({ ctx, input }) => ctx.scope((s) => runDataset(s, input))),
   export: take
     .input(z.object({ source, format: z.enum(BUILT_FORMATS) }))
