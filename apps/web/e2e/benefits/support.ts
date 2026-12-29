@@ -11,7 +11,8 @@ import {
 } from '@solarhr/core';
 import { storeOwnedDocument } from '@solarhr/core/documents';
 import { eq } from '@solarhr/db/orm';
-import { createDb, roles, users } from '@solarhr/db';
+import { roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   addDependant,
   createEndorsement,
@@ -33,9 +34,9 @@ import { FAMILY, HOSPITAL, IDS_FILE, POLICY, PREFIX, SUFFIX } from './env';
  * ends in `Demo-Cover`, so nothing shows to another package's people and cleanup finds it all again.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeBenefitsDb(): Promise<void> {

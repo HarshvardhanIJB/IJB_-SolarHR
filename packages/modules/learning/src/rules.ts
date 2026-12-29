@@ -94,6 +94,15 @@ export async function saveRule(s: ScopedSession, input: RuleInput): Promise<{ id
     .values({ orgId: s.actor.orgId, ...values, name, joinersFrom, createdBy: s.actor.userId })
     .returning({ id: learningRules.id });
   if (replaces) {
+    // Held in id order first, the order everyone who holds assignments takes them in.
+    await s.tx
+      .select({ id: learningAssignments.id })
+      .from(learningAssignments)
+      .where(
+        and(eq(learningAssignments.orgId, s.actor.orgId), eq(learningAssignments.ruleId, replaces)),
+      )
+      .orderBy(asc(learningAssignments.id))
+      .for('update');
     // The open rows follow the change, those of people between two positions too: the job cannot
     // judge them again, and without this would take the old rule's end for the need's.
     await s.tx

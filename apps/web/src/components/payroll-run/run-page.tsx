@@ -259,7 +259,11 @@ function ComputeState({ run }: { run: RunDetail }) {
   if (c.state === 'failed')
     return (
       <Banner tone="negative" title={t('computeFailed.title')}>
-        {t('computeFailed.text')}
+        {t(
+          c.error === 'errors.payrollRun.computeStopped'
+            ? 'computeFailed.stopped'
+            : 'computeFailed.text',
+        )}
       </Banner>
     );
   if (c.state === 'idle')

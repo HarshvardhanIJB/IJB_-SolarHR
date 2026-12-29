@@ -28,6 +28,16 @@ export interface WeekProblem {
 
 export const NOTE_MAX = 300;
 
+/**
+ * The notes of two parts shown as one line: both are kept whole where they differ, never cut. A
+ * joined note over `NOTE_MAX` is refused with words when its day is next saved or sent.
+ */
+export const joinNotes = (a: string | null, b: string | null): string | null =>
+  !a ? b : !b || a === b ? a : `${a}; ${b}`;
+
+/** The longest note two full ones make, which a screen may send back for a day it cannot change. */
+export const JOINED_NOTE_MAX = 2 * NOTE_MAX + 2;
+
 export function validateWeek(input: {
   entries: readonly EntryInput[];
   breaks: readonly BreakInput[];
@@ -120,7 +130,7 @@ export function oneLineEach<T extends EntryInput>(entries: readonly T[]): T[] {
     const had = out.get(lineOf(e));
     out.set(
       lineOf(e),
-      had ? { ...had, minutes: had.minutes + e.minutes, note: had.note ?? e.note } : e,
+      had ? { ...had, minutes: had.minutes + e.minutes, note: joinNotes(had.note, e.note) } : e,
     );
   }
   return [...out.values()];

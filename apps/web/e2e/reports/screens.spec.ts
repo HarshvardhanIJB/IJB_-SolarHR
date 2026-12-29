@@ -23,9 +23,8 @@ async function sound(page: Page, name: string, rows?: Locator) {
     await setTheme(page, theme);
     await page.reload();
     await settle(page);
-    // A list's rows fade in one after another, and a slow machine can still be doing so here.
-    // The sweep reads colours as drawn, so wait until the last row is fully shown.
-    if (rows) await expect(rows.last()).toHaveCSS('opacity', '1');
+    // The sweep must not pass on a report that is still a skeleton.
+    if (rows) await expect(rows.last()).toBeVisible();
     await expectNoAxeViolations(page, `${name} ${theme}`);
     expect(
       await page.evaluate(

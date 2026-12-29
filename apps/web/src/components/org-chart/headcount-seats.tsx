@@ -183,6 +183,7 @@ export function HeadcountSeats() {
             selectable={false}
             searchPlaceholder={tp('search')}
             exportFileName="headcount-positions"
+            rowHref={(p) => `/staff/organisation/positions/${p.positionId}`}
             onRowOpen={(p) => router.push(`/staff/organisation/positions/${p.positionId}`)}
             renderMobileRow={(p) => (
               <span className="flex items-center gap-3">
