@@ -1,5 +1,5 @@
 {
-  "id": "537eb682-2aba-456e-a4b9-3c0686adcb58",
+  "id": "04de5d5c-eef9-43ff-9682-9c648c5cf588",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -4690,6 +4690,70 @@
           ],
           "using": "\"notifications\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
           "withCheck": "\"notifications\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.calendar_feed_settings": {
+      "name": "calendar_feed_settings",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "offered": {
+          "name": "offered",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "changed_by": {
+          "name": "changed_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "calendar_feed_settings_org_id_orgs_id_fk": {
+          "name": "calendar_feed_settings_org_id_orgs_id_fk",
+          "tableFrom": "calendar_feed_settings",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"calendar_feed_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"calendar_feed_settings\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {},

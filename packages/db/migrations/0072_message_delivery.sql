@@ -1,3 +1,11 @@
+CREATE TABLE "calendar_feed_settings" (
+	"org_id" uuid PRIMARY KEY NOT NULL,
+	"offered" boolean DEFAULT false NOT NULL,
+	"changed_by" uuid NOT NULL,
+	"changed_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+ALTER TABLE "calendar_feed_settings" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "calendar_feeds" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
@@ -58,12 +66,14 @@ CREATE TABLE "notification_delivery_extras" (
 );
 --> statement-breakpoint
 ALTER TABLE "notification_delivery_extras" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "calendar_feed_settings" ADD CONSTRAINT "calendar_feed_settings_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "calendar_feeds" ADD CONSTRAINT "calendar_feeds_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "calendar_feeds" ADD CONSTRAINT "calendar_feeds_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notification_channel_states" ADD CONSTRAINT "notification_channel_states_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notification_channel_templates" ADD CONSTRAINT "notification_channel_templates_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notification_delivery_extras" ADD CONSTRAINT "notification_delivery_extras_delivery_id_notification_deliveries_id_fk" FOREIGN KEY ("delivery_id") REFERENCES "public"."notification_deliveries"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notification_delivery_extras" ADD CONSTRAINT "notification_delivery_extras_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "calendar_feed_settings" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("calendar_feed_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("calendar_feed_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "calendar_feeds" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("calendar_feeds"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("calendar_feeds"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "notification_channel_states" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_channel_states"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_channel_states"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "notification_channel_templates" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_channel_templates"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_channel_templates"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
