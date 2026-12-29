@@ -397,7 +397,7 @@
       "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
       "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
       "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR",
-      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid: a run of the month they left pays it. Leave this person out of this run, or cancel the run; any bonus this run held then shows under Not yet paid on its bonus run, for the settlement to take when it is reopened",
+      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid. Pay the run of the month they left first: it carries their final salary and settlement, and tax on this payment depends on it. Leave this person out of this run, or cancel the run",
       "OVERTIME_WAGE_UNKNOWN": "Statutory overtime cannot be worked out: the wage it is paid on is missing from this pay structure"
     }
   },
@@ -884,7 +884,7 @@
     "notFormerEmployee": "That person is not a former employee of this legal entity for the month: they left after it began, or are employed in it.",
     "formerOtherGroup": "Another pay group paid that person last: add them to a supplementary run of that group.",
     "formerNotPayable": "What is due to that person is not paid through payroll after they left: ask HR.",
-    "formerSettlementUnpaid": "That person's final settlement is approved and not yet paid. A supplementary run of the month they left pays it, with its contributions and taxes worked out; pay it there instead.",
+    "formerSettlementUnpaid": "That person's final settlement is approved and not yet paid. Pay the run of the month they left first: it carries their final salary and settlement, and tax on a later payment depends on it.",
     "formerCheckMissing": "A check that stands in front of payments after leaving is not running, so nobody can be added. Ask whoever runs the system.",
     "alreadyInRun": "That person is already in this run.",
     "entityClosed": "That legal entity is closed, so no pay group can be added for it.",

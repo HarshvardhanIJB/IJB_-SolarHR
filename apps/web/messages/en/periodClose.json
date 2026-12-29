@@ -273,7 +273,7 @@
       },
       "leaver_extra_owed": {
         "title": "Extra work owed to people who have left",
-        "text": "Their settlements went ahead without it. Once its month is closed, pay it in a supplementary run: add them as former employees."
+        "text": "Their settlements went ahead without it. Once its month is closed and the run of the month they left has paid them, add them as former employees to a supplementary run."
       },
       "owed_overtime_uncomputed": {
         "title": "Overtime owed to someone who has left is not worked out",

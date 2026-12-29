@@ -37,6 +37,7 @@ import {
   previewPersonPay,
   priceClosedMonth,
   registerFormerPaymentCheck,
+  registerPayrollInputSource,
   requestAdjustment,
   runChecks,
   queueCompute,
@@ -238,9 +239,34 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       .flatMap((section) => section.lines.map((line) => line.label))
       .filter((label) => label.startsWith('Overtime'));
 
+  /** Whom the invented bonus source pays after exit, while a test sets one. */
+  let bonusFor = '';
+
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedSettlementsForTest(t);
+    registerPayrollInputSource({
+      key: 'test_bonus',
+      label: 'Test bonus',
+      load: async (_s, { people }) =>
+        new Map(
+          people
+            .filter((p) => p.afterExit && p.personId === bonusFor)
+            .map((p) => [
+              p.personId,
+              [
+                {
+                  code: 'bonus',
+                  label: 'Statutory bonus (test)',
+                  kind: 'earning' as const,
+                  amount: 3_000_000n,
+                  category: 'statutory_bonus',
+                  taxable: true,
+                },
+              ],
+            ]),
+        ),
+    });
     st = await startStory(t, { prefix: 'OTO' });
     await lockAugust(st);
     chetanId = st.team.fx.persons.chetan;
@@ -496,17 +522,11 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       }),
     );
     expect((unpriced?.overtime ?? 0n) + (unpriced?.holiday ?? 0n)).toBe(0n);
-    // With the month closed, what is owed prices above nothing: a settlement with nothing left for
-    // a run to pay lets that line past, and says whether money is due.
-    for (const recoverable of [0n, 500_000n]) {
-      const restore = await withTotals(ids.chetan, { payable: 0n, recoverable });
-      expect(await findingOf(chetanId)).toMatchObject({
-        reason: 'settlement_unpaid',
-        only: ['overtime_owed'],
-        moneyDue: recoverable > 0n,
-      });
-      await restore();
-    }
+    // With the month closed, what is owed prices above nothing; but tax has not seen the last
+    // salary, so a settlement with nothing left to pay lets nothing past yet.
+    const early = await withTotals(ids.chetan, { payable: 0n, recoverable: 500_000n });
+    expect((await findingOf(chetanId))?.only).toBeUndefined();
+    await early();
     // An end date corrected after approval: the month is still left out, by the job and not the date.
     const [settlement] = await t.client.db
       .select({ employmentId: settlements.employmentId })
@@ -533,6 +553,17 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     );
     await toLocked(run.id, at('2026-09-28'));
     expect(await linesOf(run.id)).toEqual([]);
+    // Carried by a locked run, its payment not yet recorded: owed work alone may go past it, and
+    // says whether money is due.
+    for (const recoverable of [0n, 500_000n]) {
+      const restore = await withTotals(ids.chetan, { payable: 0n, recoverable });
+      expect(await findingOf(chetanId)).toMatchObject({
+        reason: 'settlement_unpaid',
+        only: ['overtime_owed'],
+        moneyDue: recoverable > 0n,
+      });
+      await restore();
+    }
     // The month's register and comparison say where the money goes.
     const register = await as(st, st.team.hr, (s) =>
       closedOvertimeRegister(s, { periodId: st.periods.sep! }, { now: at('2026-09-28') }),
@@ -678,7 +709,20 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     await as(st, st.preparer, (s) =>
       addFormerEmployees(s, { runId: again, personIds: [chetanId] }),
     );
-    // Anything else for them on top of the owed work is refused with the settlement's reason.
+    // Anything else for them on top of the owed work is refused with the settlement's reason: a
+    // bonus from another source first, then an adjustment.
+    const issuesOf = async () => {
+      await as(st, st.preparer, (s) => queueCompute(s, { runId: again }, { now }));
+      expect((await runComputeSweep(t.client.db, { now })).failed).toBe(0);
+      const [found] = await t.client.db
+        .select({ issues: payrollRunPeople.issueCodes, result: payrollRunPeople.resultEnc })
+        .from(payrollRunPeople)
+        .where(and(eq(payrollRunPeople.runId, again), eq(payrollRunPeople.personId, chetanId)));
+      return found!;
+    };
+    bonusFor = chetanId;
+    expect((await issuesOf()).issues).toContain('SETTLEMENT_UNPAID');
+    bonusFor = '';
     const [award] = (await as(st, st.preparer, (s) => listAdjustmentTypes(s))).filter(
       (x) => x.key === 'spot_award',
     );
@@ -692,15 +736,10 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       }),
     );
     await decide(st, st.approver, 'payroll.adjustment', extra.id);
-    await as(st, st.preparer, (s) => queueCompute(s, { runId: again }, { now }));
-    expect((await runComputeSweep(t.client.db, { now })).failed).toBe(0);
-    const [blocked] = await t.client.db
-      .select({ issues: payrollRunPeople.issueCodes, result: payrollRunPeople.resultEnc })
-      .from(payrollRunPeople)
-      .where(and(eq(payrollRunPeople.runId, again), eq(payrollRunPeople.personId, chetanId)));
-    expect(blocked!.issues).toContain('SETTLEMENT_UNPAID');
+    const blocked = await issuesOf();
+    expect(blocked.issues).toContain('SETTLEMENT_UNPAID');
     // Refused whole: nothing is worked out for them at all.
-    expect(blocked!.result).toBeNull();
+    expect(blocked.result).toBeNull();
     lift();
     expect(await owed('chetan')).toMatchObject([{ paidRunId: after }]);
     expect(await listed(st.periods.oct, now)).toBe(0);

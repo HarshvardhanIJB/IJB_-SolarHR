@@ -36,7 +36,14 @@ import { settlementsResource } from './resources';
 import { bonusRunSettled, itemWords, runMayTake } from './pure';
 import { claimRows, lockDueRows, markClaimsPaid, releaseRunClaims } from './claims';
 import { serviceSince } from './employed';
-import { digestOf, moveSettlement, paidAsOneOff, resultOf, storedOf } from './settlements';
+import {
+  carriedByLockedRun,
+  digestOf,
+  moveSettlement,
+  paidAsOneOff,
+  resultOf,
+  storedOf,
+} from './settlements';
 
 /*
  * Paying through payroll (PAY-13, PAY-14). An approved settlement that is not held is carried by
@@ -120,8 +127,12 @@ const lockedPeople = (s: ScopedSession, runId: string) =>
   runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId });
 
 /**
- * An approved settlement no run has anything of to pay, with owed extra work beside it that would
- * price above nothing: null otherwise. `moneyDue`: the person owes the company under it.
+ * An approved settlement with nothing left to pay, with owed extra work beside it that would price
+ * above nothing, once tax has seen the person's last salary: null otherwise. A payment after exit is
+ * taxed on what is recorded by then, and the leaving month's run never counts a later month's
+ * payment, so nothing goes ahead of the locked run that carries the settlement. No other condition
+ * is taken as proof: a supplementary run of that month can still carry it at any time.
+ * `moneyDue`: the person owes the company under it.
  */
 async function onlyOwedExtraWaits(
   t: ScopedSession,
@@ -129,6 +140,7 @@ async function onlyOwedExtraWaits(
 ): Promise<{ moneyDue: boolean } | null> {
   const result = await resultOf(t, row);
   if (result === null || result.totals.payable !== 0n) return null;
+  if (!(await carriedByLockedRun(t, row))) return null;
   return (await owedExtraPayable(t, row)) ? { moneyDue: result.totals.recoverable > 0n } : null;
 }
 

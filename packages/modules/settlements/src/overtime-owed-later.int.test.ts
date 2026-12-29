@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, sql } from '@solarhr/db/orm';
+import { and, eq } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
   personOvertimeClasses,
   settlementOvertimeOwed,
-  settlements,
 } from '@solarhr/db';
 import { approveRequest } from '@solarhr/core';
 import {
@@ -30,7 +29,6 @@ import {
   sendForVerification as sendRun,
   verifyRun,
 } from '@solarhr/module-payroll-run';
-import type { SettlementResult } from '@solarhr/payroll';
 import {
   approveSettlement,
   getSettlement,
@@ -38,8 +36,6 @@ import {
   startSettlement,
   verifySettlement,
 } from './index';
-import { SEAL } from './constants';
-import { sealJson, unsealJson } from './context';
 import {
   addBank,
   as,
@@ -54,14 +50,10 @@ import {
 
 /*
  * A leaver who goes after the attendance month their last pay reads, with approved work in the month
- * after it, and a settlement with nothing payable. The work is recorded as owed with nothing asked of
- * HR, and paid after exit through to a recorded payment before the leaving month's own run has
- * carried the settlement; that run then pays the settlement, and the work is not paid again. Invented
- * team; every date fixed and the clocks pinned.
- *
- * It does not show that the tax is right in this order, and it is not: with tax due, the payment
- * after exit is taxed without the leaving month's salary (not yet paid), and that month's run never
- * counts a later month's payment, so the tax on it is deducted by neither. See the handoff.
+ * after it, paid enough that tax is due. The work is recorded as owed with nothing asked of HR. It
+ * cannot be paid after exit before the run of the leaving month has carried the settlement, because
+ * tax on the later payment depends on that salary; once it has, the payment after exit deducts the
+ * tax on it. Invented team; every date fixed and the clocks pinned.
  */
 
 const gate = await databaseTestGate();
@@ -119,13 +111,6 @@ describe.skipIf(!gate.available)('work owed for a later month (database)', () =>
     (await as(st, st.preparer, (s) => getPersonSheet(s, { runId, personId: ashaId }))).sections
       .flatMap((section) => section.lines.map((line) => line.label))
       .filter((label) => label.startsWith('Overtime'));
-  /** Test data only: an approved settlement's figures do not change in the product. */
-  const setResult = (resultEnc: string) =>
-    t.client.db.transaction(async (tx) => {
-      await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.update(settlements).set({ resultEnc }).where(eq(settlements.id, settlementId));
-    });
-
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedSettlementsForTest(t);
@@ -209,20 +194,7 @@ describe.skipIf(!gate.available)('work owed for a later month (database)', () =>
     await as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }));
   });
 
-  it('pays it through to a recorded payment before the leaving month’s run has carried the rest', async () => {
-    const [kept] = await t.client.db
-      .select({ resultEnc: settlements.resultEnc })
-      .from(settlements)
-      .where(eq(settlements.id, settlementId));
-    const result = await as(st, st.preparer, (s) =>
-      unsealJson<SettlementResult>(s, SEAL.result, kept!.resultEnc!),
-    );
-    // As though nothing were payable under it: no run has anything of it to pay.
-    await setResult(
-      await as(st, st.preparer, (s) =>
-        sealJson(s, SEAL.result, { ...result, totals: { ...result.totals, payable: 0n } }),
-      ),
-    );
+  it('is not paid before the last salary, and then is, with its tax', async () => {
     pinAllClocks(at('2026-10-28'));
     await closeAttendancePeriod(st.t, st.team, {
       from: '2026-08-26',
@@ -246,17 +218,24 @@ describe.skipIf(!gate.available)('work owed for a later month (database)', () =>
     await paid(regularSep, 'OTX-SEP-001');
     await paid(await run('regular', '2026-10'), 'OTX-OCT-001');
     const after = await run('supplementary', '2026-10', 'Owed on leaving');
-    await as(st, st.preparer, (s) => addFormerEmployees(s, { runId: after, personIds: [ashaId] }));
-    await paid(after, 'OTX-OCT-002');
-    expect(await overtimeLines(after)).toEqual(['Overtime, owed on leaving']);
-    expect(await owed()).toMatchObject([{ paidRunId: after }]);
+    const add = () =>
+      as(st, st.preparer, (s) => addFormerEmployees(s, { runId: after, personIds: [ashaId] }));
+    await expect(add()).rejects.toThrow('errors.payrollRun.formerSettlementUnpaid');
 
-    // Then the leaving month's own run carries the settlement, and pays no overtime again.
-    await setResult(kept!.resultEnc!);
     const carried = await run('supplementary', '2026-09', 'Final settlements of September');
     await paid(carried, 'OTX-SEP-002');
     expect((await view()).status).toBe('paid');
     expect(await overtimeLines(carried)).toEqual([]);
+
+    await add();
+    await paid(after, 'OTX-OCT-002');
     expect(await owed()).toMatchObject([{ paidRunId: after }]);
+    const sheet = await as(st, st.preparer, (s) =>
+      getPersonSheet(s, { runId: after, personId: ashaId }),
+    );
+    expect(sheet.sections.flatMap((x) => x.lines.map((l) => [l.label, String(l.amount)]))).toEqual([
+      ['Overtime, owed on leaving', '2730300'],
+      ['Income tax (TDS)', '629000'],
+    ]);
   });
 });
