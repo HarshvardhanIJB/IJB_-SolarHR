@@ -1,7 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { expectNoAxeViolations } from '../auth/fixtures';
 import { open, session } from '../loans/helpers';
-import { rowsSettled } from '../org-chart/helpers';
 import { HR_STATE, PREPARER_STATE, SEATS, VERIFIER_STATE } from './env';
 import { closeOpeningDb, figuresFile, readIds } from './support';
 
@@ -57,8 +56,6 @@ test('the block, the import with errors, the approval and the statement', async 
     await open(mine, '/staff/payroll/opening');
     await expect(mine.getByText(name).locator('visible=true').first()).toBeVisible();
     await noSidewaysScroll(mine);
-    // The rows fade in one after another; contrast is judged once they have.
-    await rowsSettled(mine);
     await expectNoAxeViolations(mine, 'opening pay list');
     await open(mine, '/staff/payroll/opening/bring');
     await mine.getByTestId('opening-file').setInputFiles({

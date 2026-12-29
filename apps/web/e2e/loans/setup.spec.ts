@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { test as setup } from '@playwright/test';
+import { expect, test as setup } from '@playwright/test';
 import { closeOrgDb } from '../org/db';
 import { signInAs } from '../org/session';
 import { APPROVER_STATE, ASHA_STATE, HR_STATE, IDS_FILE, PAYER_STATE, PEOPLE } from './env';
@@ -50,6 +50,16 @@ setup('remove earlier data, make the story and sign in', async ({ browser, baseU
     payer: staff.payer!.id,
   });
   writeFileSync(IDS_FILE, JSON.stringify(ids));
+
+  // The first visit compiles each route on a cold development server: paid here, not by the first
+  // screen test.
+  const warm = await browser.newContext({ ...own(baseURL!), storageState: HR_STATE });
+  const page = await warm.newPage();
+  for (const path of ['/staff/loans', `/staff/loans/${ids.loans.running}`]) {
+    await page.goto(path, { timeout: 120_000 });
+    await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 90_000 });
+  }
+  await warm.close();
   await closeLoansDb();
   await closeOrgDb();
 });

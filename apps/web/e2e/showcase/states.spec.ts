@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { rowsEntered } from '../shared/rows';
 import { open, type Theme } from './helpers';
 
 /**
@@ -11,6 +12,7 @@ import { open, type Theme } from './helpers';
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 async function axe(page: Page, scope?: string) {
+  await rowsEntered(page);
   let builder = new AxeBuilder({ page }).withTags(TAGS);
   if (scope) builder = builder.include(scope);
   const results = await builder.analyze();

@@ -187,6 +187,7 @@ export function JoinersPage() {
             searchPlaceholder={t('search')}
             exportFileName="joiners"
             selectable={false}
+            rowHref={(r) => JOINING_PATHS.joiner(r.id)}
             onRowOpen={(r) => router.push(JOINING_PATHS.joiner(r.id))}
             renderMobileRow={(r) => (
               <span className="flex items-center gap-3">

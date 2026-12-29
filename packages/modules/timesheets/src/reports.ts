@@ -176,7 +176,18 @@ async function closedUnsent(
   if (weeks.length === 0) return out;
   const ids = members.map((m) => m.personId);
   const rows = await s.tx
-    .select({ week: timesheetWeeks, typed: timesheetVersions.totalMinutes })
+    .select({
+      week: timesheetWeeks,
+      // Everything typed: every line of the version, and what was typed on closed days and set
+      // aside. The version's total counts only what can still be approved.
+      typed: sql<number>`((
+        select coalesce(sum(e.minutes), 0) from timesheet_entries e
+         where e.version_id = ${timesheetVersions.id}
+      ) + (
+        select coalesce(sum((u ->> 'minutes')::int), 0)
+          from jsonb_array_elements(coalesce(${timesheetVersions.sent} -> 'unsent', '[]'::jsonb)) u
+      ))::int`,
+    })
     .from(timesheetWeeks)
     .innerJoin(
       timesheetVersions,

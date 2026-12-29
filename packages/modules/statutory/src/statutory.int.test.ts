@@ -4,6 +4,7 @@ import ExcelJS from 'exceljs';
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
   auditLog,
+  leaveLedgerEntries,
   notifications,
   statutoryChallans,
   statutoryFilingFiles,
@@ -20,6 +21,7 @@ import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { inspectPdf } from '@solarhr/core/testing/pdf';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { requestDownload } from '@solarhr/core/documents';
+import { seedLeaveForTest } from '@solarhr/module-leave/testing';
 import { proposeIdentifier } from '@solarhr/module-people';
 import { runSummary } from '@solarhr/module-payroll-run';
 import {
@@ -70,6 +72,7 @@ import {
   type Sources,
 } from './index';
 import type { SourcePerson } from './pure';
+import { registerData } from './register-data';
 
 const gate = await databaseTestGate();
 const refusal = async (promise: PromiseLike<unknown>) => {
@@ -943,6 +946,44 @@ describe.skipIf(!gate.available)('statutory filings and calendar (database)', ()
         downloadRegister(s, { fileId: queued.id }, deps()),
       );
       expect((await fetchBytes(pdf.url)).subarray(0, 4).toString()).toBe('%PDF');
+    });
+
+    it('opens and closes each leave balance on the ledger’s own dates in the leave register', async () => {
+      await seedLeaveForTest(t);
+      const personId = st.team.fx.persons.bala;
+      const [type] = (
+        await db().execute<{ id: string; name: string }>(
+          sql`select id, name from leave_types where org_id = ${t.orgId} and code = 'CL'`,
+        )
+      ).rows;
+      // Two days brought in before August, one taken back in it and one earned; five added, four
+      // earned and half a day taken only after it.
+      for (const [effectiveOn, milliDays, kind, sourceType] of [
+        ['2026-07-01', 2000, 'adjustment', 'adjustment'],
+        ['2026-08-10', -1000, 'adjustment', 'adjustment'],
+        ['2026-08-02', 1000, 'credit', 'accrual'],
+        ['2026-09-01', 5000, 'adjustment', 'adjustment'],
+        ['2026-09-02', 4000, 'credit', 'accrual'],
+        ['2026-09-03', -500, 'debit', 'adjustment'],
+      ] as const)
+        await db()
+          .insert(leaveLedgerEntries)
+          .values({
+            orgId: t.orgId,
+            personId,
+            leaveTypeId: type!.id,
+            kind,
+            milliDays,
+            effectiveOn,
+            sourceType,
+            idempotencyKey: `register-test:${effectiveOn}`,
+          });
+      const register = await as(st, st.preparer, (s) =>
+        registerData(s, { legalEntityId: entity(), month: '2026-08-01', kind: 'leave' }),
+      );
+      expect(
+        register.rows.find((r) => r.name === st.team.fx.names.bala && r.leave_type === type!.name),
+      ).toMatchObject({ opening: '2', accrued_year: '1', taken_year: '0', closing: '2' });
     });
 
     it('draws a register on the page its template declares: a landscape register prints landscape', async () => {

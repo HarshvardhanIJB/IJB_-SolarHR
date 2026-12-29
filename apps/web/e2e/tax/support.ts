@@ -8,7 +8,8 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { and, desc, eq } from '@solarhr/db/orm';
-import { approvalRequests, createDb, roles, users } from '@solarhr/db';
+import { approvalRequests, roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { setPayrollRunClockOverride } from '@solarhr/module-payroll-run';
 import { createPayrollTeam, removePayrollTeam } from '@solarhr/module-payroll-run/testing';
 import { proposeWindow } from '@solarhr/module-tax-declarations';
@@ -21,9 +22,9 @@ import { IDS_FILE, NOW, PAYROLL_CLOCK_FILE, PREFIX, SEATS, SUFFIX, TAX_YEAR } fr
  * on the shared organisation.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeTaxDb(): Promise<void> {

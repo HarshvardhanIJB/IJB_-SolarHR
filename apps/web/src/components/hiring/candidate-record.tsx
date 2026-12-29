@@ -273,6 +273,7 @@ export function CandidateRecord({ id }: { id: string }) {
         aside={
           <Card data-testid="candidate-timeline">
             <CardHeader title={t('timeline')} />
+            {timeline.isError && !timeline.isLoadingError && <LoadError query={timeline} />}
             {timeline.isLoadingError ? (
               <LoadError query={timeline} />
             ) : timeline.isLoading ? (
