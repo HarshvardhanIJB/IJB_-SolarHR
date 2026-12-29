@@ -76,7 +76,7 @@ describe('statutory packs load through the engine', () => {
     const json = statutoryBundleJson();
     const bundle = parseBundle(json);
     expect(bundle.format).toBe(BUNDLE_FORMAT);
-    expect(bundle.packs).toHaveLength(18);
+    expect(bundle.packs).toHaveLength(19);
     expect(bundle.versions).toHaveLength(STATUTORY_VERSIONS.length);
     const byId = new Map(bundle.versions.map((v) => [v.id, v]));
     for (const v of STATUTORY_VERSIONS) expect(byId.get(v.id)).toEqual(v);

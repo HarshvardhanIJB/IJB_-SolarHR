@@ -4,7 +4,7 @@ Generated from `packages/rules/src/packs` by `signoff.test.ts` (do not edit by h
 
 **Nothing below is verified.** Every version is seeded with `verified: false`. Work pack by pack: confirm or correct each value against the source, then mark the version verified in the rules screen (maker-checker). Payroll for a state cannot be locked while any pack it uses is unverified.
 
-Totals: 18 packs, 123 versions (incl. regime selectors), 598 seeded values — 296 primary confirmed, 101 secondary only, 201 assumed from catalogue / general knowledge.
+Totals: 19 packs, 124 versions (incl. regime selectors), 598 seeded values — 296 primary confirmed, 101 secondary only, 201 assumed from catalogue / general knowledge.
 
 Confidence: **primary confirmed** = read in a gazette, Act or government page; **secondary only** = law-firm, news or payroll-vendor summary; **assumed** = catalogue hint, policy proposal or general knowledge with no source read.
 
@@ -65,6 +65,7 @@ Confidence: **primary confirmed** = read in a gazette, Act or government page; *
 | separation_tax | unverified | unverified | unverified | unverified | unverified | unverified |
 | after_exit_payments | unverified | unverified | unverified | unverified | unverified | unverified |
 | worker_protection | unverified | unverified | unverified | unverified | unverified | unverified |
+| statutory_overtime | unverified | unverified | unverified | unverified | unverified | unverified |
 
 Any other state: every state-scoped pack (professional_tax, lwf, minimum_wage, working_hours, leave_statutory) has no data and blocks payroll until seeded.
 
@@ -135,12 +136,12 @@ Read in a central notification or the Central Rules, which do not usually govern
 - `working_hours.overtime_day_divisor` (IN new_code 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
 - `bonus.eligibility_wage_ceiling` (IN new_code 2025-11-21 →) — a central notification. For a private establishment the appropriate government is usually the State.
 - `bonus.calculation_ceiling` (IN new_code 2025-11-21 →) — a central notification. For a private establishment the appropriate government is usually the State.
-- `worker_protection.weekly_hours` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
-- `worker_protection.wage_day_divisor` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
-- `worker_protection.overtime_quarter_limit_hours` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment. The proviso sits under the sub-rule for dock, mine and construction work.
-- `worker_protection.rounding_half_from_minutes` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
-- `worker_protection.rounding_hour_above_minutes` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
-- `worker_protection.compensatory_holidays_per_week` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `statutory_overtime.weekly_hours` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `statutory_overtime.wage_day_divisor` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `statutory_overtime.overtime_quarter_limit_hours` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment. The proviso sits under the sub-rule for dock, mine and construction work.
+- `statutory_overtime.rounding_half_from_minutes` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `statutory_overtime.rounding_hour_above_minutes` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `statutory_overtime.compensatory_holidays_per_week` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
 
 ## To confirm (a government text is cited) — 28 rows
 
@@ -300,12 +301,12 @@ A department’s own page or press release states the figure; the Act, Rules or 
 - `after_exit_payments.lwf_applies` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `after_exit_payments.missing_pan_tds` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `after_exit_payments.missing_pan_section` — IN 2026-04-01 →
-- `worker_protection.weekly_hours` — IN 2025-11-21 →
-- `worker_protection.wage_day_divisor` — IN 2025-11-21 →
-- `worker_protection.overtime_quarter_limit_hours` — IN 2025-11-21 →
-- `worker_protection.rounding_half_from_minutes` — IN 2025-11-21 →
-- `worker_protection.rounding_hour_above_minutes` — IN 2025-11-21 →
-- `worker_protection.compensatory_holidays_per_week` — IN 2025-11-21 →
+- `statutory_overtime.weekly_hours` — IN 2025-11-21 →
+- `statutory_overtime.wage_day_divisor` — IN 2025-11-21 →
+- `statutory_overtime.overtime_quarter_limit_hours` — IN 2025-11-21 →
+- `statutory_overtime.rounding_half_from_minutes` — IN 2025-11-21 →
+- `statutory_overtime.rounding_hour_above_minutes` — IN 2025-11-21 →
+- `statutory_overtime.compensatory_holidays_per_week` — IN 2025-11-21 →
 - `working_hours:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
 - `leave_statutory:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
 
@@ -1276,6 +1277,11 @@ if(annual_tax <= ₹0, computed_tds, max(computed_tds, round_rupee(taxable_payme
 |---|---|---|---|---|---|---|---|
 | supervisory_wage_threshold | IN |  | 2025-11-21 → | ₹18,000 | [osh_code_dgfasli](https://dgfasli.gov.in/public/Admin/Cms/AllPdf/650059fbb8f1a9.98699174.pdf) s.2(1)(zzl)(iv) | primary confirmed | Read in 37 of 2020, s.2(1)(zzl)(iv) (dgfasli.gov.in, 2026-12-27). Confirm the value against it. _Note: The Act allows the central government to notify another amount; to confirm whether it has._ |
 | rest_day_following_months | IN |  | 2025-11-21 → | 2 | [osh_code_dgfasli](https://dgfasli.gov.in/public/Admin/Cms/AllPdf/650059fbb8f1a9.98699174.pdf) s.26(3) | primary confirmed | Read in 37 of 2020, s.26(3) (dgfasli.gov.in, 2026-12-27). Confirm the value against it. _Note: The Central Rules, 2026 (r.68, read in summary only) add a limit of two a week and a notice; to confirm._ |
+
+### `statutory_overtime` — Statutory overtime figures
+
+| Field | Scope | Regime | Effective | Seeded value | Source | Confidence | Reviewer must confirm |
+|---|---|---|---|---|---|---|---|
 | daily_hours | IN |  | 2025-11-21 → | 8 | [osh_code](https://labour.maharashtra.gov.in/sites/default/files/2026-04/the-occupational-safety-health-and-working-conditions-code-2020.pdf) s.25(1)(a) | primary confirmed | Read in 37 of 2020, s.25(1)(a) (labour.maharashtra.gov.in, 2026-12-26). Confirm the value against it. |
 | weekly_hours | IN |  | 2025-11-21 → | 48 | [osh_central_rules](https://labour.maharashtra.gov.in/sites/default/files/2026-05/occupational-safety-health-and-working-conditions-central-rules-2026.pdf) r.69(1)(b), [codes_commencement](https://www.livelaw.in/top-stories/centre-brings-four-labour-codes-into-operation-with-effect-from-november-21-310772) | assumed from catalogue | Central Rules r.69(1)(b): confirm the State’s rules say the same. _Note: Central sphere only: from the Central Rules; a State makes its own rules for a private establishment._ |
 | weekly_max_days | IN |  | 2025-11-21 → | 6 | [osh_code](https://labour.maharashtra.gov.in/sites/default/files/2026-04/the-occupational-safety-health-and-working-conditions-code-2020.pdf) s.26(1) | primary confirmed | Read in 37 of 2020, s.26(1) (labour.maharashtra.gov.in, 2026-12-26). Confirm the value against it. |
