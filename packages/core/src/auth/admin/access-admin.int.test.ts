@@ -967,7 +967,7 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
         proposeAccountAction(s, {
           userId: who,
           action: 'change_phone',
-          value: '+919000077999',
+          value: '+919000077314',
         }),
       ),
     );
@@ -985,7 +985,7 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
       .returning({ id: roleAssignments.id });
     await turnOn();
     await decided(
-      await as(key('hradmin'), (s) =>
+      await as(key('admin'), (s) =>
         proposeRoleRemoval(s, { userId: who, assignmentId: assignment!.id }),
       ),
     );

@@ -38,7 +38,8 @@ function useErrorText() {
   const t = useTranslations('delivery.errors');
   return (error: unknown) => {
     const code = error instanceof TRPCClientError ? String(error.message) : '';
-    const key = code.replace(/^errors\.notifications\./, '');
+    // A module's own refusal of a resend (consent withdrawn) has its words here too.
+    const key = code.replace(/^errors\.(notifications|pipeline\.message)\./, '');
     return key !== code && t.has(key as never) ? t(key as never) : t('generic');
   };
 }

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { storeDocument } from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
-import { approveRequest, businessDate, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, businessDate, resendDelivery, withScope, type Actor } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -1303,6 +1303,14 @@ describe.skipIf(!gate.available)('interviews, scorecards, screening and checks (
     );
     expect(event!.detail).toEqual({
       notice: 'refused',
+      code: 'errors.pipeline.message.consentWithdrawn',
+    });
+    // Nor is the invitation that did go to them sent again from the delivery screen.
+    const [invitation] = await q<{ id: string }>(
+      `update notification_deliveries set status = 'failed', last_error = 'x'
+        where destination = 'gita@example.test' returning id`,
+    );
+    await expect(as('hradmin', (s) => resendDelivery(s, invitation!.id))).rejects.toMatchObject({
       code: 'errors.pipeline.message.consentWithdrawn',
     });
   });

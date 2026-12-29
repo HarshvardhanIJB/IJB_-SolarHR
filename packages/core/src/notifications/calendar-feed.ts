@@ -126,10 +126,12 @@ const stoppedByChange = (db: Executor) =>
     );
 
 /**
- * A password reset recorded after the address was made. The reset ends the feed itself; this
- * refuses the address even if that step failed.
+ * The sign-in records that mean a person's other sessions were ended by their own act. Each ends
+ * the feed itself; these refuse an older address even if that step failed.
  */
-const resetSince = (db: Executor) =>
+const SIGNED_OUT = ['auth.password_reset', 'auth.sessions_revoked'];
+
+const signedOutSince = (db: Executor) =>
   db
     .select({ at: auditLog.occurredAt })
     .from(auditLog)
@@ -138,7 +140,7 @@ const resetSince = (db: Executor) =>
         eq(auditLog.orgId, calendarFeeds.orgId),
         eq(auditLog.entityType, 'core.user'),
         eq(auditLog.entityId, sql`${calendarFeeds.userId}::text`),
-        eq(auditLog.action, 'auth.password_reset'),
+        inArray(auditLog.action, SIGNED_OUT),
         gt(auditLog.occurredAt, calendarFeeds.issuedAt),
       ),
     );
@@ -211,22 +213,24 @@ export async function calendarFeedStatus(
   if (stopped) {
     return { issuedAt: null, ended: { at: stopped.at!, by: stopped.kind as FeedEndedBy } };
   }
-  const [reset] = await s.tx
-    .select({ at: auditLog.occurredAt })
+  const [signedOut] = await s.tx
+    .select({ at: auditLog.occurredAt, metadata: auditLog.metadata })
     .from(auditLog)
     .where(
       and(
         eq(auditLog.orgId, s.actor.orgId),
         eq(auditLog.entityType, 'core.user'),
         eq(auditLog.entityId, userId),
-        eq(auditLog.action, 'auth.password_reset'),
+        inArray(auditLog.action, SIGNED_OUT),
         gt(auditLog.occurredAt, row.issuedAt),
       ),
     )
+    .orderBy(asc(auditLog.occurredAt))
     .limit(1);
-  return reset
-    ? { issuedAt: null, ended: { at: reset.at, by: 'password_reset' } }
-    : { issuedAt: row.issuedAt, ended: null };
+  if (!signedOut) return { issuedAt: row.issuedAt, ended: null };
+  // A reset's entry names no cause: it is one.
+  const by = (signedOut.metadata as { by?: FeedEndedBy } | null)?.by ?? 'password_reset';
+  return { issuedAt: null, ended: { at: signedOut.at, by } };
 }
 
 /**
@@ -300,7 +304,7 @@ export async function findCalendarFeed(
         eq(users.status, 'active'),
         eq(users.userType, 'staff'),
         notExists(stoppedByChange(db)),
-        notExists(resetSince(db)),
+        notExists(signedOutSince(db)),
       ),
     );
   return row ?? null;

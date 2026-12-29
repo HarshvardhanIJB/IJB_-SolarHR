@@ -19,7 +19,11 @@ import {
   type SeededTestDatabase,
 } from '../testing';
 import { withScope } from '../access/scope';
-import { calendarFeedStatus } from '../notifications/calendar-feed';
+import {
+  calendarFeedStatus,
+  findCalendarFeed,
+  hashCalendarToken,
+} from '../notifications/calendar-feed';
 import { systemActor } from '../access/actor';
 import { createFieldCipher, keyringFromString } from '../crypto/field-cipher';
 import { getFieldCipher } from '../crypto/sensitive';
@@ -660,27 +664,53 @@ describe.skipIf(!gate.available)('auth (database)', () => {
     });
 
     it('never lets the address stand in the way of signing sessions out', async () => {
-      await turnOn();
-      await signIn();
-      await t.client.pool.query(`
-        create function test_feed_fails() returns trigger language plpgsql as
-        $$ begin raise exception 'the feed cannot be written'; end $$;
-        create trigger test_feed_fails before update on calendar_feeds
-        for each row execute function test_feed_fails();`);
-      try {
-        expect((await sessionsOf()).length).toBeGreaterThan(0);
-        expect((await phoneReset('employee-last-password-321')).status).toBe(200);
-        expect(await sessionsOf()).toEqual([]);
-        // The row could not be marked, and the address is refused all the same.
+      const token = 't'.repeat(43);
+      /** The address is on, and from now its row cannot be written. */
+      const breakFeed = async () => {
+        await turnOn();
+        await t.client.db
+          .update(calendarFeeds)
+          .set({ tokenHash: hashCalendarToken(token) })
+          .where(eq(calendarFeeds.userId, userId()));
+        expect(await findCalendarFeed(t.client.db, token)).not.toBeNull();
+        await t.client.pool.query(`
+          create function test_feed_fails() returns trigger language plpgsql as
+          $$ begin raise exception 'the feed cannot be written'; end $$;
+          create trigger test_feed_fails before update on calendar_feeds
+          for each row execute function test_feed_fails();`);
+      };
+      const mend = () =>
+        t.client.pool.query(`
+          drop trigger test_feed_fails on calendar_feeds;
+          drop function test_feed_fails();`);
+      /** The row could not be marked, and the address is refused all the same. */
+      const refused = async (by: string) => {
         expect((await feed()).endedAt).toBeNull();
+        expect(await findCalendarFeed(t.client.db, token)).toBeNull();
         const status = await withScope(t.client.db, await t.actor('employee'), (s) =>
           calendarFeedStatus(s),
         );
-        expect(status).toMatchObject({ issuedAt: null, ended: { by: 'password_reset' } });
+        expect(status).toMatchObject({ issuedAt: null, ended: { by } });
+      };
+
+      const here = await signIn();
+      await signIn();
+      await breakFeed();
+      try {
+        expect((await call('/revoke-other-sessions', {}, { cookie: here })).status).toBe(200);
+        expect(await sessionsOf()).toHaveLength(1);
+        await refused('other_devices');
       } finally {
-        await t.client.pool.query(`
-          drop trigger test_feed_fails on calendar_feeds;
-          drop function test_feed_fails();`);
+        await mend();
+      }
+
+      await breakFeed();
+      try {
+        expect((await phoneReset('employee-last-password-321')).status).toBe(200);
+        expect(await sessionsOf()).toEqual([]);
+        await refused('password_reset');
+      } finally {
+        await mend();
       }
     });
   });

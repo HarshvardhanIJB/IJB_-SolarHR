@@ -1,5 +1,5 @@
 {
-  "id": "4bea5f6b-1252-492e-a22d-cf86d9133eef",
+  "id": "24182cd1-9210-4b5a-8b38-79d46a00f1f2",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -4819,8 +4819,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.notification_channel_pauses": {
-      "name": "notification_channel_pauses",
+    "public.notification_channel_states": {
+      "name": "notification_channel_states",
       "schema": "",
       "columns": {
         "org_id": {
@@ -4836,20 +4836,44 @@
           "primaryKey": false,
           "notNull": true
         },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
         "paused_at": {
           "name": "paused_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "resume_after": {
           "name": "resume_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "suspect_delivery_id": {
+          "name": "suspect_delivery_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_success_at": {
+          "name": "last_success_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "test_confirmed_at": {
+          "name": "test_confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "warned_at": {
+          "name": "warned_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -4857,9 +4881,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "notification_channel_pauses_org_id_orgs_id_fk": {
-          "name": "notification_channel_pauses_org_id_orgs_id_fk",
-          "tableFrom": "notification_channel_pauses",
+        "notification_channel_states_org_id_orgs_id_fk": {
+          "name": "notification_channel_states_org_id_orgs_id_fk",
+          "tableFrom": "notification_channel_states",
           "tableTo": "orgs",
           "columnsFrom": [
             "org_id"
@@ -4872,8 +4896,8 @@
         }
       },
       "compositePrimaryKeys": {
-        "notification_channel_pauses_org_id_channel_pk": {
-          "name": "notification_channel_pauses_org_id_channel_pk",
+        "notification_channel_states_org_id_channel_pk": {
+          "name": "notification_channel_states_org_id_channel_pk",
           "columns": [
             "org_id",
             "channel"
@@ -4889,8 +4913,8 @@
           "to": [
             "solarhr_app"
           ],
-          "using": "\"notification_channel_pauses\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
-          "withCheck": "\"notification_channel_pauses\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+          "using": "\"notification_channel_states\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"notification_channel_states\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {},
@@ -5055,6 +5079,26 @@
         },
         "unconfirmed": {
           "name": "unconfirmed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "maybe_sent": {
+          "name": "maybe_sent",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "held_at": {
+          "name": "held_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requeues": {
+          "name": "requeues",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,

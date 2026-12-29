@@ -13,16 +13,20 @@ CREATE TABLE "calendar_feeds" (
 );
 --> statement-breakpoint
 ALTER TABLE "calendar_feeds" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
-CREATE TABLE "notification_channel_pauses" (
+CREATE TABLE "notification_channel_states" (
 	"org_id" uuid NOT NULL,
 	"channel" "notification_channel" NOT NULL,
-	"reason" text NOT NULL,
-	"paused_at" timestamp with time zone NOT NULL,
+	"paused_at" timestamp with time zone,
+	"reason" text,
 	"resume_after" timestamp with time zone,
-	CONSTRAINT "notification_channel_pauses_org_id_channel_pk" PRIMARY KEY("org_id","channel")
+	"suspect_delivery_id" uuid,
+	"last_success_at" timestamp with time zone,
+	"test_confirmed_at" timestamp with time zone,
+	"warned_at" timestamp with time zone,
+	CONSTRAINT "notification_channel_states_org_id_channel_pk" PRIMARY KEY("org_id","channel")
 );
 --> statement-breakpoint
-ALTER TABLE "notification_channel_pauses" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "notification_channel_states" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "notification_channel_templates" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
@@ -46,18 +50,21 @@ CREATE TABLE "notification_delivery_extras" (
 	"calendar_filename" text,
 	"calendar" text,
 	"sending_since" timestamp with time zone,
-	"unconfirmed" integer DEFAULT 0 NOT NULL
+	"unconfirmed" integer DEFAULT 0 NOT NULL,
+	"maybe_sent" boolean DEFAULT false NOT NULL,
+	"held_at" timestamp with time zone,
+	"requeues" integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
 ALTER TABLE "notification_delivery_extras" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "calendar_feeds" ADD CONSTRAINT "calendar_feeds_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "calendar_feeds" ADD CONSTRAINT "calendar_feeds_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "notification_channel_pauses" ADD CONSTRAINT "notification_channel_pauses_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "notification_channel_states" ADD CONSTRAINT "notification_channel_states_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notification_channel_templates" ADD CONSTRAINT "notification_channel_templates_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notification_delivery_extras" ADD CONSTRAINT "notification_delivery_extras_delivery_id_notification_deliveries_id_fk" FOREIGN KEY ("delivery_id") REFERENCES "public"."notification_deliveries"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "notification_delivery_extras" ADD CONSTRAINT "notification_delivery_extras_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "calendar_feeds" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("calendar_feeds"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("calendar_feeds"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
-CREATE POLICY "org_isolation" ON "notification_channel_pauses" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_channel_pauses"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_channel_pauses"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "notification_channel_states" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_channel_states"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_channel_states"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "notification_channel_templates" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_channel_templates"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_channel_templates"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "notification_delivery_extras" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_delivery_extras"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_delivery_extras"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- A login that is disabled loses its calendar address for good, by whatever path it was disabled.

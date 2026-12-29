@@ -115,7 +115,7 @@ export function createAuth(options: CreateAuthOptions) {
   // Who asked to sign other devices out, per request, until the act has succeeded or failed.
   const signingOut = new WeakMap<
     Request,
-    { userId: string; by: 'password_reset' | 'other_devices' }
+    { userId: string; by: 'password_reset' | 'other_devices'; record: boolean }
   >();
   const policy = { ...defaultAuthPolicy, ...options.policy };
   const signInPolicy = options.signInPolicy ?? allowAllSignInPolicy;
@@ -138,6 +138,19 @@ export function createAuth(options: CreateAuthOptions) {
     } catch (error) {
       const name = (error as Error).name;
       console.error(`[auth] calendar address not ended: user=${userId} error=${name}`);
+    }
+  };
+  const recordSignOut = async (userId: string, by: FeedEndedBy, request?: Request) => {
+    try {
+      await writeAudit(db, self(userId, request), {
+        action: 'auth.sessions_revoked',
+        entityType: 'core.user',
+        entityId: userId,
+        metadata: { by },
+      });
+    } catch (error) {
+      const name = (error as Error).name;
+      console.error(`[auth] sign-out not recorded: user=${userId} error=${name}`);
     }
   };
   /** The person acting on their own login, for the audit. */
@@ -192,8 +205,9 @@ export function createAuth(options: CreateAuthOptions) {
           metadata: { sessionsRevoked: true },
         });
         // The sessions go after this callback: the address is ended after them, not here.
-        if (request) signingOut.set(request, { userId: user.id, by: 'password_reset' });
-        else await endFeed(user.id, 'password_reset');
+        if (request) {
+          signingOut.set(request, { userId: user.id, by: 'password_reset', record: false });
+        } else await endFeed(user.id, 'password_reset');
       },
     },
     user: {
@@ -245,7 +259,9 @@ export function createAuth(options: CreateAuthOptions) {
           }
           if (session) {
             const by = ctx.path === '/change-password' ? 'password_reset' : 'other_devices';
-            if (ctx.request) signingOut.set(ctx.request, { userId: session.user.id, by });
+            if (ctx.request) {
+              signingOut.set(ctx.request, { userId: session.user.id, by, record: true });
+            }
           }
           return;
         }
@@ -300,6 +316,9 @@ export function createAuth(options: CreateAuthOptions) {
         const asked = ctx.request && signingOut.get(ctx.request);
         if (!asked || ctx.context.returned instanceof APIError) return;
         signingOut.delete(ctx.request!);
+        // A record of its own, apart from the feed's row: the feed's lookup refuses an address
+        // made before it, so nothing depends on ending the feed succeeding.
+        if (asked.record) await recordSignOut(asked.userId, asked.by, ctx.request);
         await endFeed(asked.userId, asked.by, ctx.request);
       }),
     },

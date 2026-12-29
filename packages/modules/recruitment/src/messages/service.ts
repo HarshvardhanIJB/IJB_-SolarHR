@@ -381,7 +381,7 @@ registerResendCheck(DELIVERY_EVENT_KEY, async (s, deliveryId) => {
     .from(candidateMessages)
     .innerJoin(candidates, eq(candidates.id, candidateMessages.candidateId))
     .where(eq(candidateMessages.deliveryId, deliveryId));
-  if (row?.withdrawn) throw new ConflictError('errors.notifications.consentWithdrawn');
+  if (row?.withdrawn) throw new ConflictError('errors.pipeline.message.consentWithdrawn');
 });
 
 /** Queues one message and records it on the candidate's timeline. */
