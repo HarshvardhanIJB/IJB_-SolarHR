@@ -81,12 +81,27 @@ export function CommandPalette({
   const fade = usePreset('fade');
   const [query, setQuery] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const results = useRef<HTMLDivElement>(null);
   const search = useContext(CommandSearchContext);
   const found = search?.items;
   const report = search?.onQueryChange;
   useEffect(() => {
     report?.(open ? query : '');
   }, [report, open, query]);
+
+  // The library picks a selection when the typed text changes, not when what could not be selected
+  // becomes selectable (approvals held back until the search answers). Nothing selected while
+  // something could be: take the first, as the Home key does.
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => {
+      const box = results.current;
+      if (!box || box.querySelector('[cmdk-item][aria-selected="true"]')) return;
+      if (!box.querySelector('[cmdk-item]:not([aria-disabled="true"])')) return;
+      input.current?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, found]);
 
   const groups = useMemo(() => {
     const byName = (list: CommandItem[]) => {
@@ -180,7 +195,10 @@ export function CommandPalette({
                     </div>
                     {/* One scrolling box: the results, then what the search has to say for itself. The
                         list re-orders its own contents as answers arrive, so those rows are not in it. */}
-                    <div className="max-h-[min(60vh,440px)] overflow-y-auto overscroll-contain p-2">
+                    <div
+                      ref={results}
+                      className="max-h-[min(60vh,440px)] overflow-y-auto overscroll-contain p-2"
+                    >
                       <Command.List>
                         {/* "Nothing found" only once there is an answer to say it about. */}
                         {(!search || search.status === 'idle') && (

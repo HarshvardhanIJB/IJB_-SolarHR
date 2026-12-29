@@ -276,12 +276,11 @@ test.describe('search', () => {
     await expect(page.getByText('Nothing matches “zzqqxx”')).toBeVisible({ timeout: 30_000 });
   });
 
-  test('an approval that is ready first does not take Enter from the person typed', async ({
-    page,
-  }) => {
-    test.setTimeout(120_000);
-    // An approval naming the same person as the search, put into the inbox the palette reads: the
-    // story has none whose title carries a name.
+  /**
+   * Makes the inbox the palette reads hold one approval with this title: the story has none whose
+   * title carries a name, or a word nothing else holds.
+   */
+  async function putInInbox(page: Page, title: string) {
     await page.route(
       (url) => url.pathname.includes('approvals.inbox.list'),
       async (route) => {
@@ -289,15 +288,44 @@ test.describe('search', () => {
         const answers = (await response.json()) as { result: { data: unknown[] } }[];
         const asked = new URL(route.request().url()).pathname.split('/').pop()!.split(',');
         answers[asked.indexOf('approvals.inbox.list')]!.result.data = [
-          {
-            requestId: '00000000-0000-4000-8000-000000000009',
-            title: `Probation of ${PEOPLE.asha}`,
-            stepName: 'HR review',
-          },
+          { requestId: '00000000-0000-4000-8000-000000000009', title, stepName: 'HR review' },
         ];
         await route.fulfill({ response, json: answers });
       },
     );
+  }
+
+  test('an approval that is the only match is selected by itself once the search answers', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    // Words no person, page or record holds.
+    await putInInbox(page, 'Probation of Zzyzx Quillon');
+    const approval = group(page, 'Waiting for you').getByRole('option');
+    let release = await holdSearch(page);
+    await open(page);
+    await page.keyboard.type('zzyzx', { delay: 0 });
+    release();
+    await expect(approval).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+
+    // Listed but held while the next answer is on its way, then selected again with no arrow.
+    release = await holdSearch(page);
+    await page.keyboard.press('Backspace');
+    await painted(page);
+    await expect(approval).toHaveAttribute('aria-disabled', 'true');
+    await expect(selected(page)).toHaveCount(0);
+    release();
+    await expect(approval).toHaveAttribute('aria-selected', 'true', { timeout: 30_000 });
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/request=00000000-0000-4000-8000-000000000009$/);
+  });
+
+  test('an approval that is ready first does not take Enter from the person typed', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    // An approval naming the same person as the search.
+    await putInInbox(page, `Probation of ${PEOPLE.asha}`);
     const release = await holdSearch(page);
     await open(page);
     const inbox = page.waitForResponse((r) => r.url().includes('approvals.inbox.list'));
