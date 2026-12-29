@@ -18,7 +18,7 @@ import {
 } from '@solarhr/module-offboarding';
 import { addDays, atStoryTime, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
-import { realTimeStore } from './joiners';
+import { realTimeStore, withRealTimeDefaultStore } from './joiners';
 import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 /*
@@ -348,7 +348,10 @@ async function cameBack(ctx: StoryContext, tally: Tally): Promise<void> {
         note: 'Back at work. The absent days stay as loss of pay.',
       }),
     );
-    await ctx.approveAll(ABSENCE_RETURN_ENTITY, caseId, [HR_CHECKER], now);
+    // Approving it files the written decision in his file.
+    await withRealTimeDefaultStore(() =>
+      ctx.approveAll(ABSENCE_RETURN_ENTITY, caseId, [HR_CHECKER], now),
+    );
   });
   tally.add('absence cases closed');
 }
