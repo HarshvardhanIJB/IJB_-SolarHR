@@ -8,6 +8,7 @@ import {
   employments,
   interviews,
   jobOpenings,
+  requisitions,
   learningNominations,
   learningSessions,
   learningTrainings,
@@ -216,10 +217,13 @@ describe.skipIf(!gate.available)('staff calendars in Microsoft 365 (database)', 
     if (!scheduled.done) throw new Error('the interview was not scheduled');
     interviewId = scheduled.id;
     const [opening] = await db
-      .update(jobOpenings)
+      .select({ title: jobOpenings.publicTitle, requisitionId: jobOpenings.requisitionId })
+      .from(jobOpenings)
+      .where(eq(jobOpenings.slug, SLUG));
+    await db
+      .update(requisitions)
       .set({ budgetMinPaise: BigInt(PAY), budgetMaxPaise: BigInt(PAY) })
-      .where(eq(jobOpenings.slug, SLUG))
-      .returning({ title: jobOpenings.publicTitle });
+      .where(eq(requisitions.id, opening!.requisitionId));
     openingTitle = opening!.title;
 
     leaveId = await leave('POS-0005', inDays(10));
@@ -415,10 +419,8 @@ describe.skipIf(!gate.available)('staff calendars in Microsoft 365 (database)', 
         .update(interviews)
         .set({ status: 'scheduled' })
         .where(eq(interviews.id, interviewId));
-      await db
-        .update(leaveRequests)
-        .set({ status: 'approved' })
-        .where(eq(leaveRequests.id, leaveId));
+      // A cancelled leave stays cancelled (the database refuses otherwise): book it afresh.
+      leaveId = await leave('POS-0005', inDays(10));
       await db
         .update(learningSessions)
         .set({ status: 'scheduled' })
@@ -717,12 +719,13 @@ describe.skipIf(!gate.available)('staff calendars in Microsoft 365 (database)', 
 
   it('gives the switch and the check to administrators only, for their own mailbox', async () => {
     for (const who of ['employee', 'manager']) {
-      for (const work of [
+      const refused: ((s: ScopedSession) => Promise<unknown>)[] = [
         (s: ScopedSession) => calendarSyncOverview(s),
         (s: ScopedSession) => saveCalendarSyncSettings(s, { enabled: true, holidays: false }),
         (s: ScopedSession) => requestCalendarCheck(s, 'ready'),
         (s: ScopedSession) => retryCalendarEntries(s),
-      ]) {
+      ];
+      for (const work of refused) {
         await expect(as(who, work)).rejects.toThrow(AccessDeniedError);
       }
     }

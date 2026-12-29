@@ -217,7 +217,8 @@ export function createGraphCalendarWriter(
 
   function eventsPath(mailbox: string): string {
     // The address is data: it is one path segment and never anything else.
-    if (!isSingleMailbox(mailbox) || mailbox.startsWith('.')) {
+    // No slash either way round, even encoded: no work address has one.
+    if (!isSingleMailbox(mailbox) || mailbox.startsWith('.') || /[\\/]/.test(mailbox)) {
       throw new CalendarError('The work e-mail address is not a valid address.', 'mailbox');
     }
     return `/users/${encodeURIComponent(mailbox)}/events`;

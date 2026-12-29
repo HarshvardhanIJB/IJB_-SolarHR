@@ -477,6 +477,13 @@
       "when": 1798554898951,
       "tag": "0072_message_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "7",
+      "when": 1798561890982,
+      "tag": "0073_calendar_sync",
+      "breakpoints": true
     }
   ]
 }
