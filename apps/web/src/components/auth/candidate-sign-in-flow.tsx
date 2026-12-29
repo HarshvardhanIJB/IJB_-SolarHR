@@ -138,13 +138,11 @@ export function CandidateSignInFlow({ next }: { next: string | null }) {
               onChange={(event) => setPhoneInput(event.target.value)}
               leading={
                 phoneInput.trim().startsWith('+') ? undefined : (
-                  <span className="num text-headline font-normal text-text">
-                    {t('countryCode')}
-                  </span>
+                  <span className="num text-title-2 font-normal text-text">{t('countryCode')}</span>
                 )
               }
-              boxClassName="h-14 text-headline"
-              className="text-headline"
+              boxClassName="h-[60px] text-title-2"
+              className="num text-title-2 font-normal"
             />
           </Field>
           <Button type="submit" variant="primary" size="lg" loading={pending}>
@@ -218,7 +216,7 @@ export function CandidateSignInFlow({ next }: { next: string | null }) {
               {t('verify')}
             </Button>
             {remaining > 0 ? (
-              <p className="text-center text-callout text-text-2">
+              <p className="num text-center text-body text-text-2">
                 {t('resendIn', { seconds: remaining })}
               </p>
             ) : (

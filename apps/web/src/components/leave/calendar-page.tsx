@@ -105,8 +105,8 @@ export function CalendarPage({ id }: { id: string }) {
             </>
           ) : undefined
         }
+        tabs={<LeaveSectionNav inHeader />}
       />
-      <LeaveSectionNav />
       {detail.isLoading && <Skeleton className="h-64 w-full" />}
       {detail.isError && <LoadError query={detail} title={errorText(detail.error)} />}
       {failure && (
@@ -135,7 +135,7 @@ export function CalendarPage({ id }: { id: string }) {
                         {formatDay(h.date, locale, 'long')}
                       </span>
                     </span>
-                    <Badge tone={h.kind === 'optional' ? 'warning' : 'accent'} icon={false}>
+                    <Badge tone="neutral" icon={false}>
                       {th(h.kind === 'optional' ? 'optional' : 'fixed')}
                     </Badge>
                   </li>
