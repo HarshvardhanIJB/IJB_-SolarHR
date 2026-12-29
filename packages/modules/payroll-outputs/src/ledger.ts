@@ -4,10 +4,12 @@ import {
   legalEntityBankAccounts,
   orgs,
   payrollBankFiles,
+  payrollHolds,
   payrollLedgerMappings,
   payrollOutputFiles,
   payrollPaymentEvents,
   payrollPayments,
+  payrollRuns,
 } from '@solarhr/db';
 import {
   businessDate,
@@ -223,6 +225,8 @@ export interface JournalView {
     paid: boolean;
     /** No payment of the run is theirs: paid only as the run is recorded. */
     restsOnRun: boolean;
+    /** The later run that paid their held settlement, in words; null otherwise. */
+    paidIn: string | null;
     /** A voucher file has been made: until then their pay is in no journal. */
     made: boolean;
   }[];
@@ -293,33 +297,84 @@ async function build(s: ScopedSession, runId: string) {
   return { run, runRow, people, mapping, costBasis, posting, separate, ...built };
 }
 
-/** Whose settlement is paid, and on what that rests (pure/journal.ts: settlementStanding). */
+interface SettlementPaid {
+  /** Their own payment, or nothing but the paying run being recorded as paid. */
+  rests: 'payment' | 'run';
+  /** The later run that released their held pay; null when this run paid it. */
+  release: { periodFrom: string; kind: string } | null;
+  /** The day the money left and the payment's reference, where the paying record has them. */
+  date: string | null;
+  reference: string | null;
+}
+
+/**
+ * Whose settlement is paid, and on what that rests (pure/journal.ts: settlementStanding). Held pay
+ * is followed to the run that released it: it is paid there, by that run's payment, or not at all.
+ */
 async function settlementPaid(
   s: ScopedSession,
   run: { id: string; status: string },
-  people: readonly { personId: string; state: string; payNet: bigint }[],
-): Promise<Map<string, 'payment' | 'run'>> {
+  people: readonly { personId: string; state: string; payNet: bigint; heldNet: bigint }[],
+): Promise<Map<string, SettlementPaid>> {
   if (people.length === 0) return new Map();
-  const rows = await s.tx
-    .select({
-      personId: payrollPayments.personId,
-      attempt: payrollPayments.attempt,
-      status: payrollPayments.status,
-    })
-    .from(payrollPayments)
-    .where(and(eq(payrollPayments.orgId, s.actor.orgId), eq(payrollPayments.runId, run.id)))
-    .orderBy(asc(payrollPayments.attempt));
-  const latest = new Map(rows.map((r) => [r.personId, r.status]));
-  const paid = new Map<string, 'payment' | 'run'>();
-  for (const { personId, state, payNet } of people) {
-    const standing = settlementStanding({
-      runPaid: run.status === 'paid',
-      latest: latest.get(personId),
+  const held = people.filter((p) => p.state === 'held').map((p) => p.personId);
+  const releases =
+    held.length === 0
+      ? []
+      : await s.tx
+          .select({
+            personId: payrollHolds.personId,
+            id: payrollRuns.id,
+            status: payrollRuns.status,
+            periodFrom: payrollRuns.periodFrom,
+            kind: payrollRuns.kind,
+            paidOn: payrollRuns.paidOn,
+          })
+          .from(payrollHolds)
+          .innerJoin(payrollRuns, eq(payrollRuns.id, payrollHolds.releasedInRunId))
+          .where(
+            and(
+              eq(payrollHolds.orgId, s.actor.orgId),
+              eq(payrollHolds.runId, run.id),
+              eq(payrollHolds.status, 'released'),
+              inArray(payrollHolds.personId, held),
+            ),
+          );
+  const paymentsIn = async (runId: string) =>
+    s.tx
+      .select({
+        personId: payrollPayments.personId,
+        status: payrollPayments.status,
+        date: payrollPayments.statusDate,
+        reference: payrollPayments.reference,
+      })
+      .from(payrollPayments)
+      .where(and(eq(payrollPayments.orgId, s.actor.orgId), eq(payrollPayments.runId, runId)))
+      .orderBy(asc(payrollPayments.attempt));
+  const read = new Map<string, Awaited<ReturnType<typeof paymentsIn>>>();
+  const paid = new Map<string, SettlementPaid>();
+  for (const person of people) {
+    const release = releases.find((r) => r.personId === person.personId);
+    if (person.state === 'held' && !release) continue;
+    const by = release ?? run;
+    let rows = read.get(by.id);
+    if (!rows) read.set(by.id, (rows = await paymentsIn(by.id)));
+    const latest = rows.filter((r) => r.personId === person.personId).at(-1);
+    const rests = settlementStanding({
+      runPaid: by.status === 'paid',
+      latest: latest?.status,
       byFile: rows.length > 0,
-      held: state === 'held',
-      payNet,
+      held: false,
+      // What the releasing run pays them of it is the net that was held.
+      payNet: release ? person.heldNet : person.payNet,
     });
-    if (standing) paid.set(personId, standing);
+    if (!rests) continue;
+    paid.set(person.personId, {
+      rests,
+      release: release ? { periodFrom: release.periodFrom, kind: release.kind } : null,
+      date: (rests === 'payment' ? latest?.date : null) ?? release?.paidOn ?? null,
+      reference: rests === 'payment' ? (latest?.reference ?? null) : null,
+    });
   }
   return paid;
 }
@@ -384,7 +439,8 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
       employeeCode: p.employeeCode ?? '',
       name: p.name,
       paid: paid.has(p.personId),
-      restsOnRun: paid.get(p.personId) === 'run',
+      restsOnRun: paid.get(p.personId)?.rests === 'run',
+      paidIn: paidInWords(paid.get(p.personId)),
       made: made.has(p.personId),
     })),
   };
@@ -827,6 +883,9 @@ const suffixOf = (kind: string) => (kind === 'regular' ? '' : `-${kind}`);
 const runWords = (periodFrom: string, kind: string) =>
   `${monthLabel(periodFrom)}${kind === 'regular' ? '' : ` (${kind.replace('_', '-')})`}`;
 
+const paidInWords = (paid: SettlementPaid | undefined): string | null =>
+  paid?.release ? runWords(paid.release.periodFrom, paid.release.kind) : null;
+
 /** The journal as Excel, CSV or a Tally voucher file. Refused until every code has a ledger and it balances. */
 export async function exportJournal(
   s: ScopedSession,
@@ -966,11 +1025,17 @@ export async function exportSettlementVoucher(
     {
       journal,
       voucherNumber: `FNF/${month}/${run.id.slice(0, 4)}/${code}`,
-      date: run.payDate,
-      // The voucher says so when nothing but the run's own mark shows the money left.
+      // Released held pay is dated by the payment that paid it, later than this run.
+      date: (paidBy.release && paidBy.date) || run.payDate,
+      // The voucher names that payment, and says so when nothing but a run's own mark shows the
+      // money left.
       narration: `Final settlement ${code} ${runWords(run.periodFrom, run.kind)}${
-        paidBy === 'run' ? '; no bank payment, paid as the run is recorded' : ''
-      }`,
+        paidBy.release
+          ? `; held, paid in the ${runWords(paidBy.release.periodFrom, paidBy.release.kind)} run${
+              paidBy.reference ? `, payment ${paidBy.reference}` : ''
+            }`
+          : ''
+      }${paidBy.rests === 'run' ? '; no bank payment, paid as the run is recorded' : ''}`,
       costName: costNames(names),
     },
   ];

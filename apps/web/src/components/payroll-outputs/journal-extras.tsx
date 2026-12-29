@@ -64,6 +64,11 @@ export function SeparateSettlements({
           <li key={x.personId} className="flex flex-wrap items-center gap-3">
             <span className="min-w-0 flex-1 basis-48">
               {x.name} <span className="text-text-2">{x.employeeCode}</span>
+              {x.paidIn && (
+                <span className="block text-caption text-text-2" data-testid="paid-in">
+                  {t('paidIn', { run: x.paidIn })}
+                </span>
+              )}
               {x.restsOnRun && (
                 <span className="block text-caption text-text-2" data-testid="rests-on-run">
                   {t('restsOnRun')}

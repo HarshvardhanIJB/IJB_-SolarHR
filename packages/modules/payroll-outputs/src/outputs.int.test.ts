@@ -11,6 +11,7 @@ import {
   payrollOutputs,
   payrollPayGroups,
   payrollPaymentEvents,
+  payrollHolds,
   payrollPayments,
   payrollPayslips,
   payrollRegisterRows,
@@ -1098,7 +1099,7 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       );
 
     /** Records these people of a made-up run as paid, from a copy of an August bank file. */
-    const payRows = async (id: string, personIds: string[]) => {
+    const payRows = async (id: string, personIds: string[], tag = 'WP63') => {
       const [bankFile] = await db()
         .select()
         .from(payrollBankFiles)
@@ -1126,7 +1127,7 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
               runId: id,
               personId,
               bankFileId: file!.id,
-              reference: `WP63-${i + 1}`,
+              reference: `${tag}-${i + 1}`,
               amountEnc: await sealJson(s, SEAL.amount, 100_000n),
               attempt: 1,
               status: 'paid',
@@ -1464,6 +1465,162 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
             )
           )?.message,
         ).toBe('errors.payrollOutputs.postedWithRun');
+      } finally {
+        await settings({});
+      }
+    });
+
+    it('books a held settlement once, when the run that released it has paid it', async () => {
+      const [august] = await db().select().from(payrollRuns).where(eq(payrollRuns.id, runId()));
+      const [sample] = await db()
+        .select()
+        .from(payrollRegisterRows)
+        .where(
+          and(eq(payrollRegisterRows.runId, runId()), eq(payrollRegisterRows.state, 'included')),
+        )
+        .limit(1);
+      const runOf = async (values: Partial<typeof payrollRuns.$inferInsert>) => {
+        const [run] = await db()
+          .insert(payrollRuns)
+          .values({
+            orgId: t.orgId,
+            payGroupId: august!.payGroupId,
+            legalEntityId: august!.legalEntityId,
+            kind: 'supplementary',
+            periodFrom: august!.periodFrom,
+            periodTo: august!.periodTo,
+            payDate: august!.payDate,
+            status: 'draft',
+            ...values,
+          })
+          .returning();
+        return run!.id;
+      };
+      // Run A holds the person; run B, locked and not yet paid, releases them.
+      const a = await runOf({});
+      const b = await runOf({ status: 'locked' });
+      const personId = sample!.personId;
+      await db().insert(payrollHolds).values({
+        orgId: t.orgId,
+        runId: a,
+        personId,
+        reason: 'Clearance not received',
+        status: 'released',
+        releasedInRunId: b,
+      });
+      for (const status of ['verifying', 'approving', 'approved', 'locked'] as const)
+        await db().update(payrollRuns).set({ status }).where(eq(payrollRuns.id, a));
+      await db()
+        .update(payrollRuns)
+        .set({ status: 'paid', paidBy: st.preparer.userId, paidOn: august!.payDate })
+        .where(eq(payrollRuns.id, a));
+      const held = 250_000n;
+      await as(st, st.preparer, async (s) => {
+        const body = await unsealJson<RegisterPerson>(s, SEAL.row, sample!.rowEnc);
+        const settlement = {
+          ...body,
+          lines: [
+            {
+              code: 'oneoff.src.settlement.gratuity',
+              section: 'earnings',
+              effect: 'earning' as const,
+              label: 'Gratuity',
+              amount: held,
+              forPeriod: null,
+            },
+          ],
+          totals: {
+            gross: held,
+            deductions: 0n,
+            net: held,
+            employerContributions: 0n,
+            employerCost: held,
+          },
+          payNet: 0n,
+          ownNet: held,
+          heldNet: held,
+          releasedNet: 0n,
+        };
+        const release = {
+          ...settlement,
+          lines: [],
+          totals: {
+            gross: 0n,
+            deductions: 0n,
+            net: 0n,
+            employerContributions: 0n,
+            employerCost: 0n,
+          },
+          payNet: held,
+          ownNet: 0n,
+          heldNet: 0n,
+          releasedNet: held,
+          releasedFromPeriod: august!.periodFrom,
+        };
+        await db()
+          .insert(payrollRegisterRows)
+          .values([
+            {
+              ...sample!,
+              id: randomUUID(),
+              runId: a,
+              state: 'held',
+              rowEnc: await sealJson(s, SEAL.row, settlement),
+            },
+            {
+              ...sample!,
+              id: randomUUID(),
+              runId: b,
+              mode: 'release',
+              rowEnc: await sealJson(s, SEAL.row, release),
+            },
+          ]);
+      });
+      const mapAll = async (id: string) => {
+        for (const need of await as(st, st.preparer, (s) => mappingNeeds(s, { runId: id }))) {
+          const view = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
+          if (!view.unmapped.some((u) => u.key === need.key)) continue;
+          await as(st, st.preparer, (s) =>
+            saveMapping(s, {
+              key: need.key,
+              ledger: `Ledger ${need.key}`,
+              splitDepartment: false,
+              splitCostCentre: false,
+              effectiveFrom: '2026-04-01',
+            }),
+          );
+        }
+      };
+      try {
+        await settings({ settlementPosting: 'separate' });
+        await mapAll(a);
+        await mapAll(b);
+        const own = async () =>
+          (await as(st, st.preparer, (s) => getJournal(s, { runId: a }))).settlements[0]!;
+        const make = () =>
+          as(st, st.preparer, (s) =>
+            exportSettlementVoucher(
+              s,
+              { runId: a, personId, format: 'tally' },
+              { store: store.store },
+            ),
+          );
+        // Released, and the releasing run has not paid yet: A's own paid mark counts for nothing.
+        expect(await own()).toMatchObject({ paid: false, restsOnRun: false, made: false });
+        expect((await refusal(make()))?.message).toBe('errors.payrollOutputs.settlementNotPaid');
+        await payRows(b, [personId], 'WP63REL');
+        expect(await own()).toMatchObject({ paid: true, restsOnRun: false, made: false });
+        expect((await own()).paidIn).toContain('supplementary');
+        const first = await make();
+        const [voucher] = readTallyVouchers(await file(first.url));
+        expect(voucher!.date).toBe('2026-08-31');
+        expect(voucher!.narration).toContain('payment WP63REL-1');
+        expect((await make()).sha256).toBe(first.sha256);
+        expect((await own()).made).toBe(true);
+        // The releasing run moves the liability and books no salary of its own for them.
+        const release = await as(st, st.preparer, (s) => getJournal(s, { runId: b }));
+        expect(release.settlements).toEqual([]);
+        expect(T(release.totals!.debit)).toBe(held);
       } finally {
         await settings({});
       }
