@@ -1,9 +1,9 @@
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TRPCError } from '@trpc/server';
-import { eq } from '@solarhr/db/orm';
+import { eq, sql } from '@solarhr/db/orm';
 import { orgs } from '@solarhr/db';
-import { loadActor, withScope, type Actor } from '@solarhr/core';
+import { hasPermission, loadActor, withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -32,7 +32,13 @@ import {
 } from '@solarhr/module-recruitment/testing';
 import { seedTravel } from '@solarhr/module-travel/seed';
 import { matchWaiting } from '../../components/search/search-state';
-import { createCallerFactory, type Context, type SessionUser } from '../trpc';
+import {
+  authedProcedure,
+  createCallerFactory,
+  router,
+  type Context,
+  type SessionUser,
+} from '../trpc';
 import { appRouter } from './_app';
 import { globalSearch, type SearchGroup, type SearchGroupKind } from './search';
 
@@ -435,16 +441,17 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     expect(links.filter((href) => href.startsWith('/staff/expenses/'))).toEqual([]);
   });
 
-  const callerFor = (userId: string, userType: SessionUser['userType'] = 'staff', mfa = true) => {
-    const session: SessionUser = { userId, orgId: t.orgId, userType, twoFactorEnabled: mfa };
-    const context: Context = {
-      pingDb: () => t.client.ping(),
-      getDb: () => t.client.db,
-      getSessionUser: async () => session,
-      request: { requestId: 'test-request', ipAddress: '10.1.1.1' },
-    };
-    return createCaller(context);
-  };
+  const contextFor = (
+    userId: string,
+    userType: SessionUser['userType'] = 'staff',
+    mfa = true,
+  ): Context => ({
+    pingDb: () => t.client.ping(),
+    getDb: () => t.client.db,
+    getSessionUser: async () => ({ userId, orgId: t.orgId, userType, twoFactorEnabled: mfa }),
+    request: { requestId: 'test-request', ipAddress: '10.1.1.1' },
+  });
+  const callerFor = (...who: Parameters<typeof contextFor>) => createCaller(contextFor(...who));
 
   it('gives a manager their own team’s records and not another team’s', async () => {
     const own = await search(farhan, 'sameer patil');
@@ -515,6 +522,25 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     for (const actor of [basic, bare]) expect(await search(actor, WORD)).toEqual([]);
   });
 
+  it('keeps documents to the people whose full record may be read, however wide the rest', async () => {
+    // Documents of the whole company, but only one's own full record (and this login has none).
+    const narrow = await login('search_narrow_records', [
+      'people.profile.read',
+      'documents.document.read',
+    ]);
+    await t.client.pool.query(
+      `update role_permissions set scope_limit = 'self'
+        where permission = 'people.profile.read'
+          and role_id = (select id from roles where org_id = $1 and key = 'search_narrow_records')`,
+      [t.orgId],
+    );
+    const actor = await loadActor(t.client.db, { orgId: t.orgId, userId: narrow.userId! });
+    // Both permissions are held: only the reach of the second one keeps the documents out.
+    expect(hasPermission(actor, 'people.profile.read')).toBe(true);
+    expect(hasPermission(actor, 'documents.document.read')).toBe(true);
+    expect(await search(actor, WORD)).toEqual([]);
+  });
+
   it('never matches a candidate’s phone or e-mail', async () => {
     for (const actor of [hr, wide, farhan]) {
       for (const q of [
@@ -542,12 +568,17 @@ describe.skipIf(!gate.available)('global search (database)', () => {
   });
 
   it('never searches a reason or a message', async () => {
-    const stored = await one<{ n: number }>(
-      `select ((select count(*) from leave_requests where reason like 'Marmalade%')
-             + (select count(*) from attendance_regularisations where reason like 'Persimmon%')
-             + (select count(*) from helpdesk_messages where body like '%gooseberry%'))::int as n`,
+    const stored = await one<{ leave: number; corrections: number; messages: number }>(
+      `select (select count(*)::int from leave_requests where reason like 'Marmalade%') as leave,
+              (select count(*)::int from attendance_regularisations
+                where reason like 'Persimmon%') as corrections,
+              (select count(*)::int from helpdesk_messages
+                where body like '%gooseberry%') as messages`,
     );
-    expect(stored.n).toBeGreaterThanOrEqual(3);
+    // Each kind is there to be missed: two people's leave and corrections, two help cases.
+    expect(stored.leave).toBe(2);
+    expect(stored.corrections).toBe(2);
+    expect(stored.messages).toBe(2);
     for (const actor of [hr, sameer, farhan, desk]) {
       for (const q of ['marmalade', 'persimmon', 'gooseberry']) {
         expect(await search(actor, q), q).toEqual([]);
@@ -670,6 +701,32 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     const sent = await statements(() => search(farhan, 'demo'));
     expect(sent.length).toBe(await count(farhan, 'zzqqxxnothing'));
     expect(sent.filter((text) => text.includes('approval_'))).toEqual([]);
+  });
+
+  it('refuses a write from a procedure that says it writes nothing', async () => {
+    // The same harmless write twice: by a procedure that declares it writes nothing, and by one
+    // that does not.
+    const touch = (s: ScopedSession) =>
+      s.tx.execute(sql`update people set full_name = full_name where id = ${sameerPerson}`);
+    const probe = createCallerFactory(
+      router({
+        declared: authedProcedure
+          .meta({ writesNothing: true })
+          .mutation(async ({ ctx }) => (await ctx.scope(touch)).rowCount),
+        plain: authedProcedure.mutation(async ({ ctx }) => (await ctx.scope(touch)).rowCount),
+      }),
+    )(contextFor(t.userId('hradmin')));
+    expect(await probe.plain()).toBe(1);
+    /** The database's own code, wherever in the chain of causes it is. */
+    const databaseCode = (error: unknown): string | undefined => {
+      for (let at = error; at instanceof Error; at = at.cause) {
+        const { code } = at as Error & { code?: unknown };
+        if (typeof code === 'string' && /^\d{5}$/.test(code)) return code;
+      }
+      return undefined;
+    };
+    // 25006: cannot execute in a read-only transaction.
+    await expect(probe.declared()).rejects.toSatisfy((error) => databaseCode(error) === '25006');
   });
 
   it('answers through the router, and refuses a candidate and a missing second factor', async () => {

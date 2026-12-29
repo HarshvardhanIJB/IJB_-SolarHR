@@ -13,7 +13,7 @@ import {
   type RequestMeta,
   type ScopedSession,
 } from '@solarhr/core';
-import { eq } from '@solarhr/db/orm';
+import { eq, sql } from '@solarhr/db/orm';
 import { orgs, type Database } from '@solarhr/db';
 import { signalWorker } from './worker-signal';
 
@@ -46,8 +46,8 @@ export interface ProcedureMeta {
   permissions?: readonly string[];
   /**
    * A read that is sent as a mutation only so that it goes by POST (global search: typed words stay
-   * out of the request address). It wakes no worker: nobody has queued anything. Never set it on a
-   * procedure that writes.
+   * out of the request address). It wakes no worker: nobody has queued anything. The claim is held:
+   * the transaction of `ctx.scope` is read only, so a write inside it fails.
    */
   writesNothing?: boolean;
 }
@@ -139,6 +139,14 @@ export async function mfaEnrolmentMissing(
   return org?.requireStaffMfa !== false;
 }
 
+/** Holds a `writesNothing` procedure to its word: the database refuses any write after this. */
+const readOnly =
+  <R>(work: (session: ScopedSession) => Promise<R>) =>
+  async (session: ScopedSession): Promise<R> => {
+    await session.tx.execute(sql`set transaction read only`);
+    return work(session);
+  };
+
 /**
  * Signed-in users only. Loads the actor (roles, scopes) and enforces TOTP enrolment for staff when
  * the org requires it. Adds `ctx.actor`, `ctx.db` and `ctx.scope(work)` (a withScope shortcut).
@@ -165,7 +173,8 @@ export const authedProcedure = publicProcedure.use(async ({ ctx, next, type, met
     ctx: {
       actor,
       db,
-      scope: <R>(work: (session: ScopedSession) => Promise<R>) => withScope(db, actor, work),
+      scope: <R>(work: (session: ScopedSession) => Promise<R>) =>
+        withScope(db, actor, meta?.writesNothing ? readOnly(work) : work),
     },
   });
 });

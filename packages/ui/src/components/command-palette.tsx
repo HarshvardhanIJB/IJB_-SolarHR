@@ -4,7 +4,15 @@ import { Command } from 'cmdk';
 import { CornerDownLeft, Search } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { Dialog as D } from 'radix-ui';
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { cn } from '../lib/cn';
 import { MODAL_SCALE } from '../motion/presets';
 import { usePreset } from '../motion/provider';
@@ -70,6 +78,7 @@ export function CommandPalette({
   const spring = usePreset('snappy');
   const fade = usePreset('fade');
   const [query, setQuery] = useState('');
+  const input = useRef<HTMLInputElement>(null);
   const search = useContext(CommandSearchContext);
   const found = search?.items;
   const report = search?.onQueryChange;
@@ -157,6 +166,7 @@ export function CommandPalette({
                     <div className="flex items-center gap-3 border-b border-border px-4">
                       <Search aria-hidden="true" className="size-5 text-text-2" />
                       <Command.Input
+                        ref={input}
                         value={query}
                         onValueChange={setQuery}
                         placeholder={
@@ -240,7 +250,12 @@ export function CommandPalette({
                           <Button
                             variant="secondary"
                             size="sm"
-                            onClick={search.onRetry}
+                            // The button goes away as the search starts again: the focus goes back to
+                            // the box first, or it would be left on the dialog, deaf to arrows and typing.
+                            onClick={() => {
+                              input.current?.focus();
+                              search.onRetry();
+                            }}
                             // Enter here presses this button, not the selected result.
                             onKeyDown={(e) => {
                               if (e.key === 'Enter') e.stopPropagation();

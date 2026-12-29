@@ -110,6 +110,10 @@ export function PaletteSearch({ children }: { children: ReactNode }) {
   const data = wanted ? result.data : undefined;
   const inbox = waiting.data;
   const stale = asked !== text || result.isPlaceholderData;
+  // Approvals join only once the server has answered for this very text. Listed before that, one
+  // would take the selection, and the people arriving above it would not take it back: Enter would
+  // open an approval instead of the person typed.
+  const answered = !stale && result.isSuccess;
   const items = useMemo<CommandItem[]>(() => {
     const day = (value: string) => formatDate(value, locale, 'short');
     const context = (kind: FoundKind, hit: Shown) => {
@@ -145,7 +149,7 @@ export function PaletteSearch({ children }: { children: ReactNode }) {
         .filter((hit) => !stale || holds(hit.matched, words))
         .map((hit) => item(group.kind, hit)),
     );
-    const approvals = matchWaiting(wanted ? (inbox ?? []) : [], words).map((request) =>
+    const approvals = matchWaiting(wanted && answered ? (inbox ?? []) : [], words).map((request) =>
       item('approvals', {
         id: request.requestId,
         href: `/staff/approvals?request=${request.requestId}`,
@@ -154,7 +158,7 @@ export function PaletteSearch({ children }: { children: ReactNode }) {
       }),
     );
     return [...found, ...approvals];
-  }, [data, inbox, wanted, stale, text, locale, router, t, tx]);
+  }, [data, inbox, wanted, stale, answered, text, locale, router, t, tx]);
 
   const { refetch } = result;
   const { refetch: refetchWaiting } = waiting;

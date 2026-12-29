@@ -209,6 +209,8 @@ test.describe('search', () => {
     }
     await expect(retry).toBeFocused();
     await page.keyboard.press('Enter');
+    // The button is gone; the keyboard is back in the box.
+    await expect(page.locator('[cmdk-input]')).toBeFocused();
   }
 
   test('a failed search says so and can be asked again, never "nothing found"', async ({
@@ -225,6 +227,12 @@ test.describe('search', () => {
     await expect(group(page, 'People').getByRole('option').first()).toContainText(PEOPLE.asha, {
       timeout: 30_000,
     });
+    // Arrows and typing still reach the palette.
+    const before = await selected(page).innerText();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(() => selected(page).innerText()).not.toBe(before);
+    await page.keyboard.type('x');
+    await expect(page.locator('[cmdk-input]')).toHaveValue(`${PEOPLE.asha}x`);
   });
 
   test('a failure and the wait stay under the pages that match, and Enter still opens one', async ({
@@ -266,6 +274,46 @@ test.describe('search', () => {
     }
     await tryAgain(page);
     await expect(page.getByText('Nothing matches “zzqqxx”')).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('an approval that is ready first does not take Enter from the person typed', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    // An approval naming the same person as the search, put into the inbox the palette reads: the
+    // story has none whose title carries a name.
+    await page.route(
+      (url) => url.pathname.includes('approvals.inbox.list'),
+      async (route) => {
+        const response = await route.fetch();
+        const answers = (await response.json()) as { result: { data: unknown[] } }[];
+        const asked = new URL(route.request().url()).pathname.split('/').pop()!.split(',');
+        answers[asked.indexOf('approvals.inbox.list')]!.result.data = [
+          {
+            requestId: '00000000-0000-4000-8000-000000000009',
+            title: `Probation of ${PEOPLE.asha}`,
+            stepName: 'HR review',
+          },
+        ];
+        await route.fulfill({ response, json: answers });
+      },
+    );
+    const release = await holdSearch(page);
+    await open(page);
+    const inbox = page.waitForResponse((r) => r.url().includes('approvals.inbox.list'));
+    await page.keyboard.type(PEOPLE.asha, { delay: 0 });
+    await inbox;
+    await painted(page);
+    // The inbox has answered and the search has not: the approval is not offered yet.
+    await expect(group(page, 'Waiting for you')).toHaveCount(0);
+    release();
+    await expect(group(page, 'Waiting for you').getByRole('option')).toHaveCount(1, {
+      timeout: 30_000,
+    });
+    await expect(selected(page)).toContainText(PEOPLE.asha);
+    await expect(selected(page)).not.toContainText('Probation');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/staff\/people\/[0-9a-f-]{36}$/);
   });
 
   test.describe('as an employee', () => {
