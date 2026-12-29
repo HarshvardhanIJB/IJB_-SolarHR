@@ -435,14 +435,16 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
         if (!extras.sources.some((x) => x.key === 'overtime_owed')) waitingFor.add(row.personId);
       }
     }
+    // Held people too: what is held is released later, with nothing to say it then.
+    const paidHere = counted.filter((r) => r.afterExit);
     const findings = await notThroughPayroll(
       s,
-      former.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
+      paidHere.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
     );
     out({
       key: 'after_exit_money_due',
       severity: 'warning',
-      items: former
+      items: paidHere
         .filter((r) => findings.get(r.personId)?.moneyDue)
         .map((r) => item(r.personId, names)),
       count: 0,

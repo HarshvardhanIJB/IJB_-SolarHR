@@ -14,6 +14,7 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import { requestDuty } from '@solarhr/module-attendance';
+import { proposePayAssignment } from '@solarhr/module-compensation';
 import {
   addFormerEmployees,
   approveRun,
@@ -40,6 +41,7 @@ import {
 import { SEAL } from './constants';
 import { sealJson, unsealJson } from './context';
 import {
+  addBank,
   as,
   at,
   closeAttendancePeriod,
@@ -56,6 +58,10 @@ import {
  * HR, and paid after exit through to a recorded payment before the leaving month's own run has
  * carried the settlement; that run then pays the settlement, and the work is not paid again. Invented
  * team; every date fixed and the clocks pinned.
+ *
+ * It does not show that the tax is right in this order, and it is not: with tax due, the payment
+ * after exit is taxed without the leaving month's salary (not yet paid), and that month's run never
+ * counts a later month's payment, so the tax on it is deducted by neither. See the handoff.
  */
 
 const gate = await databaseTestGate();
@@ -126,6 +132,19 @@ describe.skipIf(!gate.available)('work owed for a later month (database)', () =>
     st = await startStory(t, { prefix: 'OTX' });
     await lockAugust(st);
     ashaId = st.team.fx.persons.asha;
+    // Paid enough that tax is due in the leaving month (invented): the point of the order.
+    pinAllClocks(at('2026-09-01'));
+    const revised = await as(st, st.team.hr, (s) =>
+      proposePayAssignment(s, st.team.employments.asha, {
+        annualPay: '2400000000',
+        effectiveFrom: '2026-09-01',
+        reason: 'revision',
+        note: 'Test revision.',
+      }),
+    );
+    await as(st, st.team.reviewer, (s) =>
+      approveRequest(s, revised.approvalRequestId, { comment: null }, { now: at('2026-09-01') }),
+    );
     await t.client.db.insert(personOvertimeClasses).values({
       orgId: t.orgId,
       personId: ashaId,
@@ -217,6 +236,7 @@ describe.skipIf(!gate.available)('work owed for a later month (database)', () =>
       overtime: [{ person: 'asha', date: LATER_DAY, out: '20:00' }],
       now: at('2026-10-28'),
     });
+    await addBank(st, 'dev', 7, 31);
     // The leaving month's regular run goes without them.
     regularSep = await run('regular', '2026-09');
     await compute(regularSep);

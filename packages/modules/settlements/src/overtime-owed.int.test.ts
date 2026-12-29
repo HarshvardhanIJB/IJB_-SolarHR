@@ -695,11 +695,12 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     await as(st, st.preparer, (s) => queueCompute(s, { runId: again }, { now }));
     expect((await runComputeSweep(t.client.db, { now })).failed).toBe(0);
     const [blocked] = await t.client.db
-      .select({ issues: payrollRunPeople.issueCodes })
+      .select({ issues: payrollRunPeople.issueCodes, result: payrollRunPeople.resultEnc })
       .from(payrollRunPeople)
       .where(and(eq(payrollRunPeople.runId, again), eq(payrollRunPeople.personId, chetanId)));
     expect(blocked!.issues).toContain('SETTLEMENT_UNPAID');
-    expect(await linesOf(again)).toEqual([]);
+    // Refused whole: nothing is worked out for them at all.
+    expect(blocked!.result).toBeNull();
     lift();
     expect(await owed('chetan')).toMatchObject([{ paidRunId: after }]);
     expect(await listed(st.periods.oct, now)).toBe(0);
