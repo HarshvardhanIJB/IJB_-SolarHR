@@ -456,14 +456,14 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     const checks = await as(st, st.team.hr, (s) =>
       preCloseChecks(s, { periodId: period!.id }, { now }),
     );
-    expect(checks.checks.find((c) => c.key === 'owed_overtime_uncomputed')).toMatchObject({
+    expect(checks.checks.find((c) => c.key === 'overtime_uncomputed')).toMatchObject({
       blocking: true,
       items: [expect.objectContaining({ personId: chetanId, date: WORK_DAY })],
     });
     const held = async () =>
       (
         await as(st, st.team.hr, (s) => preCloseChecks(s, { periodId: period!.id }, { now }))
-      ).checks.find((c) => c.key === 'owed_overtime_uncomputed')?.items;
+      ).checks.find((c) => c.key === 'overtime_uncomputed')?.items;
     // Worked out with that day in it, nothing waits; another approved day worked afterwards does.
     await as(st, st.team.hr, (s) => computePeriodOvertime(s, { periodId: period!.id }, { now }));
     expect(await held()).toBeUndefined();

@@ -17,6 +17,7 @@ import {
   people,
   positionVersions,
   locations,
+  personOvertimeClasses,
 } from '@solarhr/db';
 import {
   HOLIDAY_WORK_ENTITY,
@@ -614,6 +615,16 @@ async function takeLeave(
   await ctx.as(plan.who, (s) => completeLeaveUpload(s, request.id, ticket.intentId, { store }));
 }
 
+/** Whose overtime the story works out: its cast and joiners, and everyone it has classed. */
+async function overtimePeople(ctx: StoryContext): Promise<Set<string>> {
+  const ids = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
+  const classed = await ctx.db
+    .select({ personId: personOvertimeClasses.personId })
+    .from(personOvertimeClasses)
+    .where(eq(personOvertimeClasses.orgId, ctx.orgId));
+  return new Set([...ids, ...classed.map((c) => c.personId)]);
+}
+
 /** An overtime line whose approval request is still waiting. */
 const overtimeWaits = sql`exists (select 1 from approval_requests r
   where r.org_id = ${periodCloseOvertime.orgId} and r.entity_type = ${OVERTIME_ENTITY}
@@ -633,13 +644,8 @@ async function overtimeOf(ctx: StoryContext, tally: Tally, line: Timeline, day: 
     );
     const period = periods.find((p) => p.status === 'open');
     if (!period) continue;
-    const [worked] = await ctx.db
-      .select({ id: periodCloseOvertime.id })
-      .from(periodCloseOvertime)
-      .where(eq(periodCloseOvertime.periodId, period.id))
-      .limit(1);
-    if (worked) continue;
-    const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
+    // Worked out again each time: a day approved and worked since would otherwise hold the close.
+    const storyIds = await overtimePeople(ctx);
     ctx.clock.pin(at);
     const summary = await ctx.as(HR, (s) =>
       computePeriodOvertime(s, { periodId: period.id, personIds: [...storyIds] }, { now: at }),
@@ -1122,7 +1128,7 @@ async function settleWaiting(
     }
   }
   // The overtime the story left waiting (its own people's, sent by HR): its approvers decide it.
-  const storyIds = await storyPersonIds(ctx, [...CAST.map((m) => m.name), ...JOINER_NAMES]);
+  const storyIds = await overtimePeople(ctx);
   const overtime = await ctx.db
     .select({ id: periodCloseOvertime.id, personId: periodCloseOvertime.personId })
     .from(periodCloseOvertime)

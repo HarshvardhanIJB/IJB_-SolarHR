@@ -16,9 +16,9 @@ const has = (words: object, ...keys: string[]) => {
 
 describe('the words for extra work owed after exit', () => {
   it('are there on the month close, the run and the settlement', () => {
-    has(periodClose.close.check, 'owed_overtime_uncomputed', 'leaver_extra_owed');
+    has(periodClose.close.check, 'overtime_uncomputed', 'leaver_extra_owed');
     has(periodClose.close.check, 'earlier_period_open');
-    has(periodClose.close.itemKind, 'owed_overtime_uncomputed', 'leaver_extra_owed');
+    has(periodClose.close.itemKind, 'overtime_uncomputed', 'leaver_extra_owed');
     has(periodClose.close.itemKind, 'leaver_owed_difference', 'leaver_rehired_owed');
     has(payrollRun.checks.item, 'after_exit_overtime_waiting', 'after_exit_money_due');
     has(settlements.warning, 'OVERTIME_OWED_AFTER_EXIT', 'OVERTIME_OWED_AFTER_DEATH');

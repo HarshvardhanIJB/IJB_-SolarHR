@@ -1,7 +1,7 @@
 import { countingDutyRequests } from '@solarhr/module-attendance';
 import { overtimeClassesOn } from '@solarhr/module-people';
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, ne, gte, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, ne, gte, lte } from '@solarhr/db/orm';
 import {
   approvalRequests,
   attendanceDutyRequests,
@@ -10,7 +10,6 @@ import {
   periodCloseOvertime,
   periodCloseOvertimeRuns,
   periodClosePeriods,
-  settlementOvertimeOwed,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -813,56 +812,50 @@ export async function myOvertimeMinimum(
 }
 
 /**
- * People whose settlement went ahead without this month's extra work, with an approved day of time
- * over that the month's overtime does not hold (no row, a day worked after it was last worked out, or
- * worked longer since): closed like this, what they are owed for that day would be lost.
+ * Approved days of time over that the month's overtime does not hold: no row, a day worked after it
+ * was last worked out, or worked longer since. Closed like this they would not be paid, so the close
+ * waits until overtime is worked out again. Only for people whose overtime is paid, and only where
+ * there is time over; a request that was rejected counts for nothing.
  */
-export async function owedUncomputed(
+export async function uncomputedOvertime(
   t: ScopedSession,
-  state: { period: PeriodRow; records: ReadonlyMap<string, readonly DailyRecord[]> },
+  state: {
+    period: PeriodRow;
+    people: readonly { personId: string }[];
+    records: ReadonlyMap<string, readonly DailyRecord[]>;
+  },
 ): Promise<{ personId: string; date: string }[]> {
   const { period } = state;
   const orgId = t.actor.orgId;
-  const owed = await t.tx
-    .select({ personId: settlementOvertimeOwed.personId })
-    .from(settlementOvertimeOwed)
-    .where(
-      and(
-        eq(settlementOvertimeOwed.orgId, orgId),
-        eq(settlementOvertimeOwed.legalEntityId, period.legalEntityId),
-        eq(settlementOvertimeOwed.periodFrom, period.fromDate),
-        isNull(settlementOvertimeOwed.paidAt),
-      ),
-    );
-  if (owed.length === 0) return [];
-  const waiting = [...new Set(owed.map((o) => o.personId))];
+  const ids = state.people.map((x) => x.personId);
+  if (ids.length === 0) return [];
+  const approvals = await countingDutyRequests(t, ids, period.fromDate, period.toDate);
+  if (approvals.size === 0) return [];
   const kept = new Map(
     (
       await t.tx
         .select({ personId: periodCloseOvertime.personId, days: periodCloseOvertime.days })
         .from(periodCloseOvertime)
         .where(
-          and(
-            eq(periodCloseOvertime.orgId, orgId),
-            eq(periodCloseOvertime.periodId, period.id),
-            inArray(periodCloseOvertime.personId, waiting),
-          ),
+          and(eq(periodCloseOvertime.orgId, orgId), eq(periodCloseOvertime.periodId, period.id)),
         )
     ).map((r) => [r.personId, r.days]),
   );
-  // Only someone eligible for the month gets a row when it is worked out: nobody else is held for.
-  const classes = await overtimeClassesOn(t.tx, orgId, waiting, period.fromDate, {
+  // As working it out does: the class on the period's first day (a joiner's, on joining) decides.
+  const classes = await overtimeClassesOn(t.tx, orgId, ids, period.fromDate, {
     periodTo: period.toDate,
   });
-  const ids = waiting.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
-  const approvals = await countingDutyRequests(t, ids, period.fromDate, period.toDate);
   const book = await policyBook(t);
   const found: { personId: string; date: string }[] = [];
   for (const personId of ids) {
+    const classed = classes.get(personId)?.overtimeClass ?? null;
+    if (classed === 'exempt') continue;
     for (const r of state.records.get(personId) ?? []) {
       const approved = approvals.get(`${personId}|${r.workDate}|overtime`);
+      if (!approved || r.dayType !== 'working') continue;
       const policy = readOvertimePolicy(book, r.gradeCode, r.workDate);
-      if (!approved || !policy || r.dayType !== 'working') continue;
+      // Eligible by their class; someone unclassed only where their grade is paid overtime.
+      if (!policy || (classed === null && !policy.eligible)) continue;
       const { rawMinutes, countedMinutes } = computeOvertime(
         [
           {
@@ -870,10 +863,10 @@ export async function owedUncomputed(
             dayType: 'working',
             expectedMinutes: r.expectedMinutes,
             workedMinutes: r.workedMinutes,
-            approvedMinutes: approved.minutes,
+            approvedMinutes: classed === null ? undefined : approved.minutes,
           },
         ],
-        { ...policy, eligible: true },
+        classed === null ? policy : { ...policy, eligible: true },
       );
       const day = kept.get(personId)?.find((d) => d.date === r.workDate);
       if (rawMinutes > 0 && (!day || day.countedMinutes < countedMinutes))
