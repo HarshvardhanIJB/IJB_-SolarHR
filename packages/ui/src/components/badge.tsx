@@ -4,12 +4,31 @@ import { cn } from '../lib/cn';
 
 export type Tone = 'neutral' | 'accent' | 'positive' | 'warning' | 'negative';
 
-const toneClass: Record<Tone, string> = {
+export type BadgeEmphasis = 'quiet' | 'wash';
+
+const washClass: Record<Tone, string> = {
   neutral: 'bg-neutral-wash text-text-2',
   accent: 'bg-accent-wash text-accent-ink',
   positive: 'bg-positive-wash text-positive-ink',
   warning: 'bg-warning-wash text-warning-ink',
   negative: 'bg-negative-wash text-negative-ink',
+};
+
+const quietClass: Record<Tone, string> = {
+  neutral: 'text-text-2',
+  accent: 'text-accent-ink',
+  positive: 'text-positive-ink',
+  warning: 'text-warning-ink',
+  negative: 'text-negative-ink',
+};
+
+/** Colour marks the exception: a normal state is plain text, one that needs someone gets a fill. */
+const defaultEmphasis: Record<Tone, BadgeEmphasis> = {
+  neutral: 'quiet',
+  positive: 'quiet',
+  accent: 'wash',
+  warning: 'wash',
+  negative: 'wash',
 };
 
 const toneIcon: Record<Tone, ReactNode> = {
@@ -21,21 +40,25 @@ const toneIcon: Record<Tone, ReactNode> = {
 };
 
 export interface BadgeProps {
+  /** `accent` reads as "waiting on someone". */
   tone?: Tone;
+  /** Default by tone: neutral and positive are quiet (no fill); the others have a wash. */
+  emphasis?: BadgeEmphasis;
   children: ReactNode;
   /** Status is never colour alone: an icon is shown by default. Pass false only if the label says it all. */
   icon?: ReactNode | false;
   className?: string | undefined;
 }
 
-/** Status badge: colour + icon + label. */
-export function Badge({ tone = 'neutral', children, icon, className }: BadgeProps) {
+/** Status badge: icon + label, with a fill only when the state needs attention. */
+export function Badge({ tone = 'neutral', emphasis, children, icon, className }: BadgeProps) {
+  const wash = (emphasis ?? defaultEmphasis[tone]) === 'wash';
   const glyph = icon === false ? null : (icon ?? toneIcon[tone]);
   return (
     <span
       className={cn(
-        'inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 text-caption [&_svg]:size-3.5',
-        toneClass[tone],
+        'inline-flex h-(--sh-pill) shrink-0 items-center gap-1 whitespace-nowrap text-caption [&_svg]:size-3.5',
+        wash ? cn('rounded-[4px] px-[6px]', washClass[tone]) : quietClass[tone],
         className,
       )}
     >
@@ -45,7 +68,7 @@ export function Badge({ tone = 'neutral', children, icon, className }: BadgeProp
   );
 }
 
-/** Small count bubble (sidebar, tabs, columns). */
+/** Small count bubble (sidebar, tabs, columns). `accent` is the signal colour: these need you. */
 export function CountBadge({
   count,
   tone = 'neutral',
@@ -61,10 +84,10 @@ export function CountBadge({
     <span
       aria-label={label}
       className={cn(
-        'num inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-caption',
+        'num inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1.5 text-caption',
         tone === 'neutral' && 'bg-surface-2 text-text-2',
-        tone === 'accent' && 'bg-accent-fill text-on-accent',
-        tone === 'negative' && 'bg-negative-fill text-on-accent',
+        tone === 'accent' && 'bg-signal text-on-signal',
+        tone === 'negative' && 'bg-negative-fill text-on-negative',
         className,
       )}
     >
@@ -78,7 +101,7 @@ export function GradePill({ grade, className }: { grade: string; className?: str
   return (
     <span
       className={cn(
-        'num inline-flex h-5 shrink-0 items-center rounded-full border border-border-strong px-1.5 text-caption text-text-2',
+        'num inline-flex h-[20px] shrink-0 items-center rounded-[4px] border border-border-strong px-1.5 text-caption text-text-2',
         className,
       )}
     >

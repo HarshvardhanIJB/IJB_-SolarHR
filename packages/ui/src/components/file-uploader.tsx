@@ -86,17 +86,15 @@ export function FileUploader({
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
         className={cn(
-          'relative flex flex-col items-center justify-center gap-3 rounded-sheet border-[1.5px] border-dashed text-center transition-[background-color,border-color,transform] duration-200',
+          'relative flex flex-col items-center justify-center gap-3 rounded-card border border-dashed text-center transition-[background-color,border-color] duration-200',
           compact ? 'px-4 py-5' : 'px-6 py-10',
-          over
-            ? 'scale-[1.01] border-accent bg-accent-soft'
-            : 'border-border-strong bg-surface-2/40',
+          over ? 'border-focus bg-surface-2' : 'border-border-strong bg-surface',
           disabled && 'cursor-not-allowed opacity-50',
         )}
       >
         <span
           className={cn(
-            'grid place-items-center rounded-full bg-surface text-accent shadow-card',
+            'grid place-items-center rounded-full bg-surface-2 text-text-2',
             compact ? 'size-10' : 'size-12',
           )}
         >
@@ -258,7 +256,7 @@ export function CameraCapture({
           {!error && !shot && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-[8%] rounded-card border-2 border-on-accent/70"
+              className="pointer-events-none absolute inset-[8%] rounded-card border-2 border-on-negative/70"
             />
           )}
         </div>

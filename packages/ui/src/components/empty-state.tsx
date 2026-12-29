@@ -5,7 +5,7 @@ export type IllustrationName =
   'people' | 'inbox' | 'search' | 'calendar' | 'documents' | 'chart' | 'org' | 'done';
 
 /**
- * Line illustrations drawn for SolarHR: a soft tinted disc, hairline objects, one accent detail.
+ * Line illustrations drawn for SolarHR: a soft tinted disc, hairline objects, one amber detail.
  * They use currentColor and tokens so they follow the theme.
  */
 export function Illustration({
@@ -39,22 +39,22 @@ const ILLUSTRATIONS: Record<IllustrationName, ReactNode> = {
       <circle cx="64" cy="64" r="8" />
       <path d="M52 84c2-7 7-10 12-10s10 3 12 10" />
       <path d="M86 60h22M86 68h16M86 76h20" />
-      <circle cx="112" cy="40" r="10" className="fill-surface stroke-accent" />
-      <path d="M112 35v10M107 40h10" className="stroke-accent" />
+      <circle cx="112" cy="40" r="10" className="fill-surface stroke-signal" />
+      <path d="M112 35v10M107 40h10" className="stroke-signal" />
     </>
   ),
   inbox: (
     <>
       <path d="M44 66l10-24h52l10 24v22a6 6 0 0 1-6 6H50a6 6 0 0 1-6-6z" className="fill-surface" />
       <path d="M44 66h22l4 8h20l4-8h22" />
-      <path d="M70 52h20M74 58h12" className="stroke-accent" />
+      <path d="M70 52h20M74 58h12" className="stroke-signal" />
     </>
   ),
   search: (
     <>
       <circle cx="74" cy="58" r="22" className="fill-surface" />
       <path d="M90 74l18 18" strokeWidth="3" />
-      <path d="M64 58h20" className="stroke-accent" />
+      <path d="M64 58h20" className="stroke-signal" />
     </>
   ),
   calendar: (
@@ -62,7 +62,7 @@ const ILLUSTRATIONS: Record<IllustrationName, ReactNode> = {
       <rect x="44" y="36" width="72" height="62" rx="10" className="fill-surface" />
       <path d="M44 52h72M60 30v12M100 30v12" />
       <path d="M58 64h8M76 64h8M94 64h8M58 78h8M76 78h8" />
-      <rect x="92" y="74" width="12" height="10" rx="3" className="stroke-accent" />
+      <rect x="92" y="74" width="12" height="10" rx="3" className="stroke-signal" />
     </>
   ),
   documents: (
@@ -70,14 +70,14 @@ const ILLUSTRATIONS: Record<IllustrationName, ReactNode> = {
       <rect x="56" y="30" width="54" height="68" rx="8" className="fill-surface" />
       <rect x="46" y="40" width="54" height="68" rx="8" className="fill-surface" />
       <path d="M58 58h30M58 66h30M58 74h20" />
-      <path d="M58 88l6 6 12-12" className="stroke-accent" />
+      <path d="M58 88l6 6 12-12" className="stroke-signal" />
     </>
   ),
   chart: (
     <>
       <rect x="40" y="34" width="80" height="64" rx="10" className="fill-surface" />
       <path d="M54 84V70M68 84V60M82 84V66M96 84V52" strokeWidth="4" />
-      <path d="M52 56l16-10 14 6 18-14" className="stroke-accent" />
+      <path d="M52 56l16-10 14 6 18-14" className="stroke-signal" />
     </>
   ),
   org: (
@@ -93,7 +93,7 @@ const ILLUSTRATIONS: Record<IllustrationName, ReactNode> = {
         height="18"
         rx="5"
         strokeDasharray="3 3"
-        className="fill-surface stroke-accent"
+        className="fill-surface stroke-signal"
       />
     </>
   ),
@@ -106,7 +106,8 @@ const ILLUSTRATIONS: Record<IllustrationName, ReactNode> = {
 };
 
 export interface EmptyStateProps {
-  illustration?: IllustrationName;
+  /** Which drawing; `false` for none, in either register. Default "inbox". */
+  illustration?: IllustrationName | false;
   title: ReactNode;
   /** One sentence. */
   description?: ReactNode;
@@ -118,7 +119,7 @@ export interface EmptyStateProps {
   as?: 'h2' | 'h3' | 'h4';
 }
 
-/** Empty / first-run: illustration, one sentence, one action. */
+/** Empty / first-run: one sentence, one action. The illustration shows in the personal register only. */
 export function EmptyState({
   illustration = 'inbox',
   title,
@@ -137,8 +138,13 @@ export function EmptyState({
         className,
       )}
     >
-      <Illustration name={illustration} className={compact ? 'h-20' : 'h-28'} />
-      <Heading className="mt-2 text-headline">{title}</Heading>
+      {illustration && (
+        <Illustration
+          name={illustration}
+          className={cn('sh-empty-art', compact ? 'h-20' : 'h-28')}
+        />
+      )}
+      <Heading className={cn('text-headline', illustration && 'mt-2')}>{title}</Heading>
       {description && <p className="max-w-sm text-pretty text-body text-text-2">{description}</p>}
       {action && <div className="mt-3">{action}</div>}
     </div>
