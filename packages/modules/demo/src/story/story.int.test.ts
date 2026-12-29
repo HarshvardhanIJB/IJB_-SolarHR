@@ -29,10 +29,11 @@ import { pdfPages } from '@solarhr/module-payroll-outputs/testing-pdf';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { leaveTaken, listLeaveTypes, periodBalances } from '@solarhr/module-leave';
 import { getSettlementFigures } from '@solarhr/module-settlements';
-import { addDays, eachDay, weekday } from './clock';
+import { addDays, addMonths, eachDay, monthOf, monthsBetween, weekday } from './clock';
 import { OUT_PLANS, OUT_RESERVE_MILLI } from './chapters/time';
 import { MOST_TO_PEOPLE, ratiosOf, ratioText, secondsOf } from './release-on';
 import { runStory } from './story';
+import { HISTORY_MONTHS, periodPlan } from './timeline';
 
 /*
  * The demo story on a fresh database, the way a deployment runs it: `pnpm release` with DEMO_MODE=true
@@ -271,17 +272,67 @@ describe.skipIf(!gate.available)('demo story (release with DEMO_MODE=true)', () 
       `select count(distinct person_id)::int as n from employments where end_date is null and continued_by_employment_id is null`,
     );
     expect(people!.n).toBeGreaterThanOrEqual(34);
-    const runs = await one<{ status: string; n: number }>(
-      `select status, count(*)::int as n from payroll_runs where kind = 'regular' group by status`,
+    // The counts below follow the story's own calendar (timeline.ts), not a fixed number: a first release
+    // on `TODAY` makes the three months before today's month and today's, a pay run and an attendance
+    // period for each of the two companies.
+    const months = monthsBetween(addMonths(monthOf(TODAY), -HISTORY_MONTHS), monthOf(TODAY));
+    const current = months.at(-1)!;
+    const lastClosed = months.at(-2)!;
+    // Pay runs are calendar months: today's month is a draft, the month before it is locked, every earlier
+    // month is paid, in each pay group (the story's rule in pay.ts).
+    const runs = await one<{ group_id: string; month: string; status: string }>(
+      `select pay_group_id::text as group_id, to_char(period_from, 'YYYY-MM') as month, status
+         from payroll_runs where kind = 'regular'`,
     );
-    const by = Object.fromEntries(runs.map((r) => [r.status, r.n]));
-    expect(by['paid']).toBe(4);
-    expect(by['locked']).toBe(2);
-    expect(by['draft']).toBe(2);
-    const [closed] = await one<{ n: number }>(
-      `select count(*)::int as n from period_close_periods where status = 'closed'`,
+    const groups = [...new Set(runs.map((r) => r.group_id))];
+    expect(groups, 'one pay group for each of the two demo companies').toHaveLength(2);
+    for (const group of groups)
+      for (const month of months) {
+        const want = month === current ? 'draft' : month === lastClosed ? 'locked' : 'paid';
+        expect(
+          runs.filter((r) => r.group_id === group && r.month === month).map((r) => r.status),
+          `pay group ${group}, ${month}`,
+        ).toEqual([want]);
+      }
+    expect(runs).toHaveLength(groups.length * months.length);
+    // Attendance periods end on the day before the cycle's start day. The story closes a period once it
+    // is due by its own rule (timeline.ts, periodPlan): the three days after its end, and a working day of
+    // the next period behind it. So the months before today's are closed, and today's month joins them
+    // from the day it is due (from 29 December, for the period that ended on the 25th): none other.
+    const [setting] = await one<{ start_day: number }>(
+      `select start_day from period_close_settings limit 1`,
     );
-    expect(closed!.n).toBe(6);
+    const holidays = new Set(
+      (
+        await one<{ date: string }>(
+          `select h.date::text as date from leave_holidays h
+             join leave_holiday_calendar_versions v on v.id = h.version_id
+             join leave_holiday_calendars c on c.id = v.calendar_id
+            where h.kind = 'fixed' and v.status = 'published' and c.scope_type = 'all'`,
+        )
+      ).map((h) => h.date),
+    );
+    const working = (date: string) => {
+      const w = weekday(date);
+      const week = Math.ceil(Number(date.slice(8, 10)) / 7);
+      return w !== 0 && !(w === 6 && (week === 2 || week === 4)) && !holidays.has(date);
+    };
+    const entities = await one<{ code: string }>(
+      `select code from legal_entities where code in ('DHE', 'DHP') order by code`,
+    );
+    expect(entities.map((e) => e.code)).toEqual(['DHE', 'DHP']);
+    const due = months
+      .map((month) => periodPlan(month, setting!.start_day, TODAY, working))
+      .filter((plan) => plan.closeOn !== null)
+      .map((plan) => plan.to);
+    const closed = await one<{ code: string; to: string }>(
+      `select e.code, p.to_date::text as to
+         from period_close_periods p join legal_entities e on e.id = p.legal_entity_id
+        where p.status = 'closed' order by e.code, p.to_date`,
+    );
+    expect(closed).toEqual(
+      entities.flatMap((e) => [...due].sort().map((to) => ({ code: e.code, to }))),
+    );
   });
 
   it('every demo sign-in opens a full record, policies to acknowledge and something issued', async () => {
