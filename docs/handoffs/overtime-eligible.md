@@ -91,6 +91,15 @@ The 144-hour proviso sits under the sub-rule for dock, mine and construction wor
 3. Is FORM XV or a state form the register?
 4. Work on a public holiday follows the weekly-off choice (the larger of holiday pay and overtime, or both). Is that right for holidays?
 
+## Screens not yet on the new design
+
+These are new on this branch and use cards and lists, as their neighbours do. None has had a screen-by-screen pass on the "Drawing office" design (`docs/DESIGN.md`), and none has been looked at in a browser:
+
+- the overtime register and the statutory comparison (Attendance → Overtime);
+- the overtime rules card (Company → Overtime);
+- rest days and proposing work (Attendance → Extra work);
+- the extra-work choice on a settlement.
+
 ## Judgement calls
 
 - Where a week straddles two periods and the earlier one paid the company's figure, not the statutory one, its holiday pay is not fully set against the later top-up: the employee is paid more, never less.
