@@ -1,4 +1,4 @@
-import { and, eq, gte, inArray, isNull, notExists, or } from '@solarhr/db/orm';
+import { and, eq, gt, gte, inArray, isNull, notExists, or } from '@solarhr/db/orm';
 import {
   employments,
   orgs,

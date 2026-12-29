@@ -585,7 +585,7 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       .select()
       .from(employments)
       .where(eq(employments.personId, chetanId));
-    const [again] = await t.client.db
+    const [newJob] = await t.client.db
       .insert(employments)
       .values({ ...old!, id: undefined, startDate: '2026-09-25', endDate: '2026-09-30' })
       .returning({ id: employments.id });
@@ -622,7 +622,7 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     // Test data only, to go on: the new job and the closing are taken back.
     await t.client.db.transaction(async (tx) => {
       await tx.execute(sql`set local session_replication_role = replica`);
-      await tx.delete(employments).where(eq(employments.id, again!.id));
+      await tx.delete(employments).where(eq(employments.id, newJob!.id));
       await tx
         .update(settlementOvertimeOwed)
         .set({ paidAt: null })
@@ -655,8 +655,8 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       requestHold(s, { runId: after, personId: chetanId, reason: 'Bank details being checked.' }),
     );
     await decide(st, st.approver, 'payroll.hold', hold.id);
-    const checks = await as(st, st.preparer, (s) => runChecks(s, { runId: after }));
-    expect(checks.checks.find((c) => c.key === 'after_exit_money_due')).toMatchObject({
+    const inRun = await as(st, st.preparer, (s) => runChecks(s, { runId: after }));
+    expect(inRun.checks.find((c) => c.key === 'after_exit_money_due')).toMatchObject({
       severity: 'warning',
       items: [expect.objectContaining({ personId: chetanId })],
     });
