@@ -325,7 +325,7 @@ export function Report({ report: r }: { report: DeviceReport }) {
                 </li>
               ))}
             </ul>
-            {r.dropped.length > 20 && <p>{t('moreReads', { count: r.dropped.length - 20 })}</p>}
+            {r.droppedTotal > 20 && <p>{t('moreReads', { count: r.droppedTotal - 20 })}</p>}
           </Banner>
         </div>
       )}
@@ -358,7 +358,7 @@ export function Report({ report: r }: { report: DeviceReport }) {
             <ul className="list-disc pl-5">
               {r.worse.slice(0, 20).map((x) => (
                 <li key={`${x.date}|${x.employeeCode}|${x.name}`}>
-                  {t('worseDay', {
+                  {t(x.before === x.after ? 'worseSame' : 'worseDay', {
                     name: x.name,
                     date: formatDay(x.date, locale),
                     before: status(x.before as 'present'),

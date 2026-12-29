@@ -77,6 +77,26 @@ export interface KeyNeed {
 }
 
 /**
+ * Whether one person's settlement is paid, and on what that rests: their own latest payment of the
+ * run, or the run being recorded as paid where nothing else could show it. The run's mark is not
+ * taken for a person whose pay is held, nor for one the run's bank files left out: that money has
+ * not been shown to have gone. Someone else's failed payment does not decide it.
+ */
+export function settlementStanding(of: {
+  runPaid: boolean;
+  /** The status of their latest payment of the run; undefined when it made none for them. */
+  latest: string | undefined;
+  /** The run made payments through bank files, for somebody. */
+  byFile: boolean;
+  held: boolean;
+  payNet: bigint;
+}): 'payment' | 'run' | null {
+  if (of.latest === 'paid') return 'payment';
+  if (!of.runPaid || of.latest !== undefined || of.held) return null;
+  return !of.byFile || of.payNet === 0n ? 'run' : null;
+}
+
+/**
  * True when a person's row in a run holds lines of their final settlement. Read from the run's own
  * stored lines, which never change once the run is locked.
  */

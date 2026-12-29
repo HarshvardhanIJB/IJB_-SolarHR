@@ -1247,7 +1247,7 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       try {
         expect(
           await as(st, st.preparer, (s) => getPaymentVouchers(s, { runId: runId() })),
-        ).toMatchObject({ again: false, entries: [], cameBack: ids.length });
+        ).toMatchObject({ again: false, entries: [], cameBack: ids.length, nothingNew: true });
       } finally {
         for (const id of ids)
           await db()

@@ -25,6 +25,7 @@ export type SiteDay = All['attendance']['places']['site'];
 export type DeviceRow = All['devices']['list'][number];
 export type DeviceReport = All['devices']['preview'];
 export type DeviceUsers = All['devices']['users'];
+export type DeviceSettings = All['devices']['settings'];
 export type PlacedEvent = SiteDay['people'][number]['events'][number];
 
 /** Turns an API error into a translated message: server messages are translation keys. */

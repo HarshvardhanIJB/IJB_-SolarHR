@@ -7,6 +7,7 @@ import {
   carriesSettlement,
   keysNeeded,
   NET_PAYABLE_KEY,
+  settlementStanding,
   type Journal,
   type LedgerMapping,
 } from './journal';
@@ -160,5 +161,37 @@ describe('journal files', () => {
       amount: 300_050n,
     });
     expect(imbalanceOf(read)).toBe(0n);
+  });
+});
+
+describe('whether a settlement is paid', () => {
+  // A run recorded as paid by hand, with no bank file: someone with money to get and no payment.
+  const byHand = {
+    runPaid: true,
+    latest: undefined,
+    byFile: false,
+    held: false,
+    payNet: 5_000_000n,
+  };
+
+  it('takes the run’s mark where no bank file could show the payment', () => {
+    expect(settlementStanding(byHand)).toBe('run');
+    expect(settlementStanding({ ...byHand, runPaid: false })).toBeNull();
+    // Nothing to pay them, although others were paid through a file.
+    expect(settlementStanding({ ...byHand, byFile: true, payNet: 0n })).toBe('run');
+  });
+
+  it('does not take it for held pay, or for someone the bank file left out', () => {
+    expect(settlementStanding({ ...byHand, held: true })).toBeNull();
+    expect(settlementStanding({ ...byHand, held: true, payNet: 0n })).toBeNull();
+    expect(settlementStanding({ ...byHand, byFile: true })).toBeNull();
+  });
+
+  it('goes by their own payment when there is one', () => {
+    expect(settlementStanding({ ...byHand, latest: 'paid', byFile: true, runPaid: false })).toBe(
+      'payment',
+    );
+    for (const latest of ['failed', 'returned', 'sent', 'void'])
+      expect(settlementStanding({ ...byHand, latest, byFile: true })).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { and, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
 import {
   attendanceDayMarkers,
   attendanceDeviceLines,
+  attendanceDevices,
   attendanceDeviceUsers,
   attendanceLateDecisions,
   attendanceRegularisations,
@@ -13,7 +14,7 @@ import { leaveFor } from './seams';
 /*
  * The days a person has already decided something about: a correction asked for or given, a day
  * marked on duty or from home, approved leave, a confirmed deduction for arriving late, or device
- * reads of the day that a second person rejected. A device read added to such a day is not an
+ * reads of the day still waiting that were the sender's own or that a second person rejected. A device read added to such a day is not an
  * ordinary import (WP-63a), so sending the same day again a minute off does not get round a no.
  */
 
@@ -67,19 +68,23 @@ export async function decidedDays(
         eq(attendanceLateDecisions.decision, 'confirmed'),
       ),
     );
+  // Held on a second person's account. Whose id it was is read on the date the device's clock
+  // showed, as when it was matched: a night shift's small hours count for the day before.
+  const onDevice = sql`(${attendanceDeviceLines.occurredAt} at time zone ${attendanceDevices.timeZone})::date`;
   const refused = await s.tx
     .select({
       personId: attendanceDeviceUsers.personId,
       date: attendanceDeviceLines.workDate,
     })
     .from(attendanceDeviceLines)
+    .innerJoin(attendanceDevices, eq(attendanceDevices.id, attendanceDeviceLines.deviceId))
     .innerJoin(
       attendanceDeviceUsers,
       and(
         eq(attendanceDeviceUsers.orgId, attendanceDeviceLines.orgId),
         eq(attendanceDeviceUsers.deviceId, attendanceDeviceLines.deviceId),
         eq(attendanceDeviceUsers.deviceUserId, attendanceDeviceLines.deviceUserId),
-        sql`${attendanceDeviceLines.workDate} between ${attendanceDeviceUsers.effectiveFrom}
+        sql`${onDevice} between ${attendanceDeviceUsers.effectiveFrom}
             and coalesce(${attendanceDeviceUsers.effectiveTo}, 'infinity'::date)`,
       ),
     )
@@ -87,7 +92,7 @@ export async function decidedDays(
       and(
         eq(attendanceDeviceLines.orgId, s.actor.orgId),
         eq(attendanceDeviceLines.status, 'waiting'),
-        eq(attendanceDeviceLines.waitingReason, 'rejected'),
+        inArray(attendanceDeviceLines.waitingReason, ['own', 'rejected']),
         inArray(attendanceDeviceUsers.personId, people),
         gte(attendanceDeviceLines.workDate, from),
         lte(attendanceDeviceLines.workDate, to),

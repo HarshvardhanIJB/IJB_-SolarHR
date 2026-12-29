@@ -23,7 +23,7 @@ import { LoadError } from '../load-error';
 import { DecisionButtons, useDecidable } from './decision';
 import { DeviceDialog } from './device-dialog';
 import { Report } from './device-page';
-import { formatDay, useAccess, useClock, useErrorText } from './hooks';
+import { formatDay, useAccess, useClock, useErrorText, type DeviceSettings } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 import { WorseDays } from './worse-days';
 
@@ -295,13 +295,7 @@ function Outcome({ deviceId, confirmationId }: { deviceId: string; confirmationI
 }
 
 /** Whether reads added to a punched day need a second person. Changing it takes two people. */
-function PunchedDaysRule({
-  on,
-  proposed,
-}: {
-  on: boolean;
-  proposed: { confirmPunchedDays: boolean; by: string | null } | null;
-}) {
+function PunchedDaysRule({ on, proposed }: { on: boolean; proposed: DeviceSettings['proposed'] }) {
   const t = useTranslations('attendance.devices.rule');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -312,15 +306,46 @@ function PunchedDaysRule({
     },
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  const withdraw = trpc.approvals.request.withdraw.useMutation({
+    onSuccess: () => {
+      toast({ title: t('withdrawn'), tone: 'positive' });
+      void utils.devices.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
   return (
     <Card padding="md" className="mt-6" data-testid="punched-days-rule">
       <h2 className="text-headline">{t('title')}</h2>
       <p className="mt-1 text-callout text-text-2">{t('text')}</p>
       <p className="mt-3">{t(on ? 'on' : 'off')}</p>
       {proposed ? (
-        <p className="mt-2 text-callout text-text-2" data-testid="rule-proposed">
-          {t(proposed.confirmPunchedDays ? 'waitingOn' : 'waitingOff', { by: proposed.by ?? '' })}
-        </p>
+        <div className="mt-2 flex flex-col items-start gap-2" data-testid="rule-proposed">
+          <p className="text-callout text-text-2">
+            {t(
+              proposed.sentBack
+                ? 'sentBack'
+                : proposed.confirmPunchedDays
+                  ? 'waitingOn'
+                  : 'waitingOff',
+              { by: proposed.by ?? '' },
+            )}
+          </p>
+          {proposed.unassigned && (
+            <Banner tone="negative" title={t(proposed.noHrAdministrator ? 'noRole' : 'nobody')}>
+              <p>{t('wayOut')}</p>
+            </Banner>
+          )}
+          {proposed.mine && (
+            <Button
+              size="sm"
+              loading={withdraw.isPending}
+              onClick={() => withdraw.mutate({ id: proposed.requestId })}
+              data-testid="withdraw-rule-change"
+            >
+              {t('withdraw')}
+            </Button>
+          )}
+        </div>
       ) : (
         <Button
           size="sm"

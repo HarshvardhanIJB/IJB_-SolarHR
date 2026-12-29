@@ -6,6 +6,7 @@ import {
   attendanceDailyRecords,
   attendanceDeviceImports,
   attendanceDeviceLines,
+  attendanceHolidayClaims,
   attendancePunches,
   auditLog,
   employments,
@@ -34,6 +35,8 @@ import { loadDirectory, recomputeDays } from './compute';
 import { previewConfirmation, previewDeviceImport, runDeviceImport } from './device-import';
 import { owningDayIn } from './device-days';
 import { confirmationOutcome, rejectedReads, releaseRejectedReads } from './device-held';
+import { decidedDays } from './device-decisions';
+import { dayKey } from './device-seams';
 import { deviceSettings, requestPunchedDaysRule, saveDeviceSettings } from './device-settings';
 import { requestRegularisation } from './regularisation';
 import {
@@ -652,6 +655,24 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
     await seen(actor, confirmationId);
     await decide(actor, request.requestId);
   };
+  /** Runs `work` while the only HR administrator no longer holds the role. */
+  const withoutHrAdministrator = async (work: () => Promise<void>) => {
+    const theirs = eq(roleAssignments.userId, kavita.userId!);
+    const held = await t.client.db.select().from(roleAssignments).where(theirs);
+    await t.client.db
+      .update(roleAssignments)
+      .set({ effectiveFrom: '2000-01-01', effectiveTo: '2000-01-02' })
+      .where(theirs);
+    try {
+      await work();
+    } finally {
+      for (const r of held)
+        await t.client.db
+          .update(roleAssignments)
+          .set({ effectiveFrom: r.effectiveFrom, effectiveTo: r.effectiveTo })
+          .where(eq(roleAssignments.id, r.id));
+    }
+  };
   const webPunch = (actor: Actor, date: string, time: string) =>
     as(actor, (s) =>
       punch(
@@ -979,25 +1000,13 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
     expect((await pending()).filter((x) => x.unassigned)).toMatchObject([
       { noHrAdministrator: false },
     ]);
-    const theirs = eq(roleAssignments.userId, kavita.userId!);
-    const held = await t.client.db.select().from(roleAssignments).where(theirs);
-    await t.client.db
-      .update(roleAssignments)
-      .set({ effectiveFrom: '2000-01-01', effectiveTo: '2000-01-02' })
-      .where(theirs);
-    try {
+    await withoutHrAdministrator(async () => {
       await webPunch(sameer, '2026-11-04', '09:00');
       expect((await bring(meera, [read('2', '2026-11-04 18:00:00', '1')])).confirmation).toEqual({
         requests: 1,
         stuck: { reads: 1, noHrAdministrator: true },
       });
-    } finally {
-      for (const r of held)
-        await t.client.db
-          .update(roleAssignments)
-          .set({ effectiveFrom: r.effectiveFrom, effectiveTo: r.effectiveTo })
-          .where(eq(roleAssignments.id, r.id));
-    }
+    });
   });
 
   it('tells both people what a confirmation took and left, and keeps it in history', async () => {
@@ -1121,6 +1130,54 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
     // Released, the read may be run again, and somebody still has to confirm it.
     await release(kavita, done.importId);
     expect(await look(kavita, first)).toMatchObject({ toImport: 0, toConfirm: 1, rejected: [] });
+    // Clearing reads stranded by a changed column leaves this one, and its day, where they are.
+    await configure({ userColumn: 4 });
+    await as(kavita, (s) => clearStaleReads(s, deviceId));
+    expect((await linesOf(done.importId)).map((l) => l.status)).toEqual(['waiting']);
+    await configure({ userColumn: 0 });
+  });
+
+  it('marks the day of a rejected night read although the id changes hands the next morning', async () => {
+    for (const [seat, effectiveFrom] of [
+      ['POS-0004', undefined],
+      ['POS-0005', '2026-10-08'],
+    ] as const)
+      await as(kavita, (s) =>
+        mapDeviceUser(s, { deviceId, deviceUserId: '960', personId: person(seat), effectiveFrom }),
+      );
+    const done = await bring(rohan, [read('961', '2026-10-07 09:00:00', '0')]);
+    // A rejected read of the small hours of the 8th, on the shift of the 7th.
+    await t.client.db.insert(attendanceDeviceLines).values({
+      orgId: t.orgId,
+      deviceId,
+      importId: done.importId,
+      lineNo: 2,
+      deviceUserId: '960',
+      occurredAt: ist('2026-10-08', '02:00'),
+      writtenAs: '2026-10-08 02:00:00',
+      columns: 'night',
+      status: 'waiting',
+      waitingReason: 'rejected',
+      workDate: '2026-10-07',
+    });
+    const decided = await as(kavita, (s) =>
+      decidedDays(s, [{ personId: person('POS-0005'), date: '2026-10-07' }]),
+    );
+    expect([...decided]).toEqual([dayKey(person('POS-0005'), '2026-10-07')]);
+  });
+
+  it('leaves no request, claim or notice behind from the trial it runs', async () => {
+    const left = async () => ({
+      requests: (await t.client.db.select().from(approvalRequests)).length,
+      claims: (await t.client.db.select().from(attendanceHolidayClaims)).length,
+      notices: (await t.client.db.select().from(notifications)).length,
+    });
+    const before = await left();
+    // A Sunday: working the day out raises a claim for working on a day off.
+    await look(rohan, dayOf(['2'], '2026-10-18'));
+    expect(await left()).toEqual(before);
+    await bring(rohan, dayOf(['2'], '2026-10-18'));
+    expect((await left()).claims).toBeGreaterThan(before.claims);
   });
 
   it('lets a company stop asking for punched days only when two people say so', async () => {
@@ -1150,5 +1207,52 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
       proposed: null,
     });
     expect(await look(rohan, out)).toMatchObject({ toImport: 1, toConfirm: 0 });
+    // Still present, with half an hour less: the day comes out worse, so it waits all the same.
+    await webPunch(sameer, '2026-10-14', '09:00');
+    await webPunch(sameer, '2026-10-14', '18:00');
+    const shorter = await look(rohan, [
+      read('2', '2026-10-14 11:00:00', '1'),
+      read('2', '2026-10-14 11:30:00', '0'),
+    ]);
+    expect(shorter).toMatchObject({ toImport: 0, toConfirm: 2 });
+    expect(shorter.worse).toMatchObject([
+      { date: '2026-10-14', before: 'present', after: 'present' },
+    ]);
+  });
+
+  it('shows a rule change that waits for nobody or was sent back, and lets it be withdrawn', async () => {
+    const settings = (actor: Actor) => as(actor, (s) => deviceSettings(s));
+    const ask = (actor: Actor) =>
+      as(actor, (s) => requestPunchedDaysRule(s, { confirmPunchedDays: true }));
+    const withdraw = (actor: Actor, requestId: string) =>
+      as(actor, (s) => withdrawRequest(s, requestId, {}, { now: NOW }));
+    await ask(kavita);
+    const first = (await settings(kavita)).proposed!;
+    expect(first).toMatchObject({ sentBack: false, unassigned: false, mine: true });
+    await as(meera, (s) =>
+      sendBackRequest(s, first.requestId, { comment: 'Not yet' }, { now: NOW }),
+    );
+    expect((await settings(kavita)).proposed).toMatchObject({ sentBack: true, unassigned: false });
+    // It is still open, so it is shown and can be taken back.
+    expect(await refused(ask(kavita))).toBe(true);
+    await withdraw(kavita, first.requestId);
+    expect((await settings(kavita)).proposed).toBeNull();
+    await withoutHrAdministrator(async () => {
+      await ask(meera);
+      const stuck = (await settings(meera)).proposed!;
+      expect(stuck).toMatchObject({ unassigned: true, noHrAdministrator: true, mine: true });
+      await withdraw(meera, stuck.requestId);
+    });
+  });
+
+  it('counts every dropped read although it names only a hundred', async () => {
+    // A finger held on the reader: a read a second, morning and evening.
+    const burst = (hour: string) =>
+      Array.from({ length: 60 }, (_, i) =>
+        read('2', `2026-10-15 ${hour}:00:${String(i).padStart(2, '0')}`, '0'),
+      );
+    const report = await look(rohan, [...burst('09'), ...burst('18')]);
+    expect(report.droppedTotal).toBe(118);
+    expect(report.dropped).toHaveLength(100);
   });
 });

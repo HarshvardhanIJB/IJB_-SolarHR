@@ -1,5 +1,10 @@
-import { and, eq } from '@solarhr/db/orm';
-import { approvalRequests, attendanceDeviceSettings, users } from '@solarhr/db';
+import { and, eq, inArray, sql } from '@solarhr/db/orm';
+import {
+  approvalAssignments,
+  approvalRequests,
+  attendanceDeviceSettings,
+  users,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   ConflictError,
@@ -8,6 +13,7 @@ import {
   ValidationError,
   type ScopedSession,
 } from '@solarhr/core';
+import { hasHrAdministrator } from './device-people';
 import { attendancePermissions as p } from './permissions';
 import { can } from './person';
 
@@ -45,32 +51,58 @@ export async function devicePolicy(s: ScopedSession): Promise<DevicePolicy> {
 }
 
 export interface DeviceSettingsView extends DevicePolicy {
-  /** A change of the punched-days rule that is waiting for its second person. */
-  proposed: { confirmPunchedDays: boolean; by: string | null } | null;
+  /** A change of the punched-days rule that is still open: waiting, or sent back. */
+  proposed: {
+    requestId: string;
+    confirmPunchedDays: boolean;
+    by: string | null;
+    sentBack: boolean;
+    /** Waiting with nobody assigned to decide it, and whether anybody holds the role. */
+    unassigned: boolean;
+    noHrAdministrator: boolean;
+    /** The caller asked, so may withdraw it. */
+    mine: boolean;
+  } | null;
 }
 
 export async function deviceSettings(s: ScopedSession): Promise<DeviceSettingsView> {
   if (!can(s, p['attendance.device.read'])) throw new AccessDeniedError();
+  // A sent-back request still blocks another one, so it is shown until it is withdrawn.
   const [open] = await s.tx
-    .select({ facts: approvalRequests.facts, by: users.name })
+    .select({
+      requestId: approvalRequests.id,
+      status: approvalRequests.status,
+      facts: approvalRequests.facts,
+      makerId: approvalRequests.makerId,
+      submittedBy: approvalRequests.submittedBy,
+      by: users.name,
+      assigned: sql<boolean>`exists (
+        select 1 from ${approvalAssignments} a
+         where a.request_id = ${approvalRequests.id} and a.status = 'pending')`,
+    })
     .from(approvalRequests)
     .leftJoin(users, eq(users.id, approvalRequests.makerId))
     .where(
       and(
         eq(approvalRequests.orgId, s.actor.orgId),
         eq(approvalRequests.entityType, DEVICE_RULE_APPROVAL),
-        eq(approvalRequests.status, 'pending'),
+        inArray(approvalRequests.status, ['pending', 'sent_back']),
       ),
     );
-  return {
-    ...(await devicePolicy(s)),
-    proposed: open
-      ? {
-          confirmPunchedDays: (open.facts as Record<string, unknown>).confirmPunchedDays === true,
-          by: open.by,
-        }
-      : null,
-  };
+  let proposed: DeviceSettingsView['proposed'] = null;
+  if (open) {
+    const unassigned = open.status === 'pending' && !open.assigned;
+    proposed = {
+      requestId: open.requestId,
+      confirmPunchedDays: (open.facts as Record<string, unknown>).confirmPunchedDays === true,
+      by: open.by,
+      sentBack: open.status === 'sent_back',
+      unassigned,
+      noHrAdministrator: unassigned && !(await hasHrAdministrator(s)),
+      mine: open.makerId === s.actor.userId || open.submittedBy === s.actor.userId,
+    };
+  }
+  return { ...(await devicePolicy(s)), proposed };
 }
 
 const write = async (s: ScopedSession, patch: Partial<DevicePolicy>, by: string | null) => {

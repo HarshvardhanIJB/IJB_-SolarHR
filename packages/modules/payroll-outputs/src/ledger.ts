@@ -34,6 +34,7 @@ import {
   buildJournal,
   buildPayments,
   carriesSettlement,
+  settlementStanding,
   imbalanceOf,
   journalCsv,
   keysNeeded,
@@ -292,15 +293,11 @@ async function build(s: ScopedSession, runId: string) {
   return { run, runRow, people, mapping, costBasis, posting, separate, ...built };
 }
 
-/**
- * Whose settlement is paid, and on what that rests: their own latest payment of the run, or, where
- * the run made no payment for them at all (nothing to pay, or paid by cheque outside a bank file),
- * the run being recorded as paid. Someone else's failed payment does not decide it.
- */
+/** Whose settlement is paid, and on what that rests (pure/journal.ts: settlementStanding). */
 async function settlementPaid(
   s: ScopedSession,
   run: { id: string; status: string },
-  people: readonly { personId: string }[],
+  people: readonly { personId: string; state: string; payNet: bigint }[],
 ): Promise<Map<string, 'payment' | 'run'>> {
   if (people.length === 0) return new Map();
   const rows = await s.tx
@@ -310,22 +307,19 @@ async function settlementPaid(
       status: payrollPayments.status,
     })
     .from(payrollPayments)
-    .where(
-      and(
-        eq(payrollPayments.orgId, s.actor.orgId),
-        eq(payrollPayments.runId, run.id),
-        inArray(
-          payrollPayments.personId,
-          people.map((p) => p.personId),
-        ),
-      ),
-    )
+    .where(and(eq(payrollPayments.orgId, s.actor.orgId), eq(payrollPayments.runId, run.id)))
     .orderBy(asc(payrollPayments.attempt));
   const latest = new Map(rows.map((r) => [r.personId, r.status]));
   const paid = new Map<string, 'payment' | 'run'>();
-  for (const { personId } of people) {
-    if (latest.get(personId) === 'paid') paid.set(personId, 'payment');
-    else if (!latest.has(personId) && run.status === 'paid') paid.set(personId, 'run');
+  for (const { personId, state, payNet } of people) {
+    const standing = settlementStanding({
+      runPaid: run.status === 'paid',
+      latest: latest.get(personId),
+      byFile: rows.length > 0,
+      held: state === 'held',
+      payNet,
+    });
+    if (standing) paid.set(personId, standing);
   }
   return paid;
 }
@@ -591,6 +585,8 @@ export interface PaymentVouchersView {
   cameBack: number;
   /** Payments in this file that an earlier one also holds, since recorded again: reverse that one. */
   rebooked: number;
+  /** Every payment is in a file or has come back: none is waiting for a ledger or for a file. */
+  nothingNew: boolean;
 }
 
 export async function getPaymentVouchers(
@@ -614,6 +610,8 @@ export async function getPaymentVouchers(
     inFiles,
     cameBack,
     rebooked,
+    // Payments waiting only for a ledger are still to be booked, though no entry shows them.
+    nothingNew: inFiles > 0 && entries.length === 0 && unmapped.length === 0,
   };
 }
 

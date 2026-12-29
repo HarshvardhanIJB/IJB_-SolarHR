@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, isNull, notInArray, or, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
@@ -113,11 +113,18 @@ export interface DeviceView {
   canImport: boolean;
 }
 
-/** A waiting read nobody holds: not with a second person and not rejected. */
+/**
+ * A waiting read that may be cleared: not with a second person, not rejected, and not one that says
+ * it was the sender's own or was rejected once, which goes on holding its day.
+ */
 const freeToDiscard = and(
   eq(attendanceDeviceLines.status, 'waiting'),
   isNull(attendanceDeviceLines.confirmationId),
   isNull(attendanceDeviceLines.rejectedAt),
+  or(
+    isNull(attendanceDeviceLines.waitingReason),
+    notInArray(attendanceDeviceLines.waitingReason, ['own', 'rejected']),
+  ),
 );
 
 async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<DeviceView[]> {
@@ -536,7 +543,6 @@ export async function clearStaleReads(
   const userColumn = String(logFormatSchema.parse(device.definition).userColumn);
   const cleared = await s.tx
     .update(attendanceDeviceLines)
-    // Why it waited stays with it: a file that brings it again is held to the same.
     .set({ status: 'discarded' })
     .where(
       and(

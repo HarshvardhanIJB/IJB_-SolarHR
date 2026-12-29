@@ -145,6 +145,8 @@ export interface DeviceImportReport {
   timeZone: string;
   /** A second read close to the person's own web or phone punch: the same event. */
   nearPunch: number;
+  /** How many such reads there are, beyond the ones listed. */
+  droppedTotal: number;
   /** Reads taken as a second read of the same event: they are never offered again. */
   dropped: {
     name: string;
@@ -732,7 +734,14 @@ async function plan(
     ready.map((c) => ({ personId: c.personId!, date: c.workDate! })),
   );
   const rank = (status: string | null) => (status === null ? 0 : statusRank(status));
-  const worse = effects.filter((e) => e.before !== null && rank(e.after) < rank(e.before));
+  // Worse: a lower status, or, on a day somebody had punched, a late mark or fewer hours at the
+  // same status. An empty day that gets a late arrival is not worse than being absent.
+  const worse = effects.filter(
+    (e) =>
+      e.before !== null &&
+      (rank(e.after) < rank(e.before) ||
+        (punched.has(dayKey(e.personId, e.date)) && (e.later || e.shorter))),
+  );
   const worseKeys = new Set(worse.map((e) => dayKey(e.personId, e.date)));
   const policy = await devicePolicy(s);
   // A company may let reads join a punched day; a day that would come out worse still waits.
@@ -862,6 +871,7 @@ async function plan(
       to: seenDates.at(-1) ?? null,
       timeZone: device.timeZone,
       nearPunch: of('near').length,
+      droppedTotal: dropped.length,
       dropped: listed
         .map((c) => ({
           ...label(c.personId ?? ''),
