@@ -6,7 +6,6 @@ import {
   payrollRunPeople,
   settlements,
   type SettlementRow,
-  settlementOvertimeOwed,
 } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
@@ -25,12 +24,13 @@ import {
   AUDIT,
   BONUS_SOURCE,
   BONUS_SOURCE_LABEL,
+  OVERTIME_OWED_SOURCE,
   SEAL,
   SETTLEMENT_SOURCE,
   SETTLEMENT_SOURCE_LABEL,
 } from './constants';
 import { can, delegated, trustedSession, unsealJson } from './context';
-import { registerOvertimeOwedPayroll } from './overtime-owed';
+import { owedExtraPayable, registerOvertimeOwedPayroll } from './overtime-owed';
 import { settlementPermissions as p } from './permissions';
 import { settlementsResource } from './resources';
 import { bonusRunSettled, itemWords, runMayTake } from './pure';
@@ -119,22 +119,17 @@ async function employedIn(
 const lockedPeople = (s: ScopedSession, runId: string) =>
   runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId });
 
-/** An approved settlement no run has anything of to pay, with extra work still owed beside it. */
-async function onlyOwedExtraWaits(t: ScopedSession, row: SettlementRow): Promise<boolean> {
-  const [owed] = await t.tx
-    .select({ id: settlementOvertimeOwed.id })
-    .from(settlementOvertimeOwed)
-    .where(
-      and(
-        eq(settlementOvertimeOwed.orgId, t.actor.orgId),
-        eq(settlementOvertimeOwed.settlementId, row.id),
-        isNull(settlementOvertimeOwed.paidRunId),
-      ),
-    )
-    .limit(1);
-  if (!owed) return false;
+/**
+ * An approved settlement no run has anything of to pay, with owed extra work beside it that would
+ * price above nothing: null otherwise. `moneyDue`: the person owes the company under it.
+ */
+async function onlyOwedExtraWaits(
+  t: ScopedSession,
+  row: SettlementRow,
+): Promise<{ moneyDue: boolean } | null> {
   const result = await resultOf(t, row);
-  return result !== null && result.totals.payable === 0n;
+  if (result === null || result.totals.payable !== 0n) return null;
+  return (await owedExtraPayable(t, row)) ? { moneyDue: result.totals.recoverable > 0n } : null;
 }
 
 /** The key settlements registers its former-payment check under (processes require it by name). */
@@ -173,14 +168,18 @@ export async function settlementFindings(
     can(s, p['settlements.settlement.read']) &&
     (await s.allows(settlementsResource, p['settlements.settlement.read'], row));
   for (const row of rows) {
-    if (row.reason !== 'death' && (await onlyOwedExtraWaits(t, row))) continue;
     const reason = row.reason === 'death' ? 'not_through_payroll' : 'settlement_unpaid';
     const had = out.get(row.personId);
     if (had?.reason === 'not_through_payroll' && reason !== 'not_through_payroll') continue;
     const seen = await told(row);
+    const owedOnly = reason === 'settlement_unpaid' ? await onlyOwedExtraWaits(t, row) : null;
+    // Lifted for owed work only if every unpaid settlement of theirs allows it.
+    const only = owedOnly && (!had || had.only) ? [OVERTIME_OWED_SOURCE] : undefined;
+    const moneyDue = Boolean(had?.moneyDue || owedOnly?.moneyDue);
     out.set(row.personId, {
       reason,
       told: had?.reason === reason ? had.told || seen : seen,
+      ...(only ? { only, moneyDue } : {}),
     });
   }
   return out;

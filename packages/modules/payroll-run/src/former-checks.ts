@@ -25,6 +25,13 @@ export interface FormerPaymentFinding {
   reason: FormerPaymentReason;
   /** The asking session may read the record the reason comes from. */
   told: boolean;
+  /**
+   * The person may be paid after exit after all, but these input sources' lines only: anything else
+   * for them is refused with the reason.
+   */
+  only?: readonly string[];
+  /** With `only`: money is due from them under the record the reason comes from. */
+  moneyDue?: boolean;
 }
 
 /** The people of `people` who are not paid after exit, by person id, with the reason. */
@@ -67,7 +74,13 @@ export async function notThroughPayroll(
       const had = out.get(id);
       if (!had || (had.reason !== 'not_through_payroll' && found.reason === 'not_through_payroll'))
         out.set(id, { ...found });
-      else if (had.reason === found.reason) had.told ||= found.told;
+      else if (had.reason === found.reason) {
+        had.told ||= found.told;
+        // The stricter finding stands: allowed lines only where every check allows them.
+        if (had.only && found.only) had.only = had.only.filter((k) => found.only!.includes(k));
+        else delete had.only;
+        if (found.moneyDue) had.moneyDue = true;
+      }
     }
   return out;
 }

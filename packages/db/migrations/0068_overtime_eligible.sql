@@ -210,6 +210,13 @@ BEGIN
     END IF;
     RETURN NEW;
   END IF;
+  -- A row with no hours goes once its month has closed with nothing to pay.
+  IF TG_OP = 'DELETE' AND OLD.minutes = 0 AND OLD.paid_run_id IS NULL AND EXISTS (
+       SELECT 1 FROM period_close_periods p
+        WHERE p.org_id = OLD.org_id AND p.legal_entity_id = OLD.legal_entity_id
+          AND p.from_date = OLD.period_from AND p.status = 'closed') THEN
+    RETURN OLD;
+  END IF;
   SELECT status INTO state FROM settlements WHERE id = COALESCE(NEW.settlement_id, OLD.settlement_id);
   IF state IS DISTINCT FROM 'draft'
      OR (TG_OP = 'DELETE' AND OLD.paid_run_id IS NOT NULL)

@@ -12,7 +12,7 @@ import {
   settlementOvertimeOwed,
   settlements,
 } from '@solarhr/db';
-import { closedPersonMonth } from '@solarhr/module-period-close';
+import { closedPersonMonth, paysExtra } from '@solarhr/module-period-close';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
 import { absenceFindings, owedDays, type AbsenceCheckKey } from './absence-checks';
 import { joiningDeclarationYears } from '@solarhr/module-onboarding';
@@ -20,14 +20,16 @@ import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
 import { COUNTRY, SEAL } from './constants';
 import { afterExitBasis, currentFingerprint, paidElsewhere } from './compute';
-import { delegated, namesOf, require_, today } from './context';
+import { delegated, namesOf, require_, today, unseal } from './context';
 import {
   attendancePeriodOf,
   compensationOf,
   declaredForYear,
   loadMembers,
   loadRun,
+  type RowExtras,
 } from './gather';
+import { notThroughPayroll } from './former-checks';
 import { taxDeclarationSource } from './declarations';
 import { openingStandings } from './opening-facts';
 import { policyBook } from './policy';
@@ -68,6 +70,7 @@ export type CheckKey =
   | 'after_exit_no_pan'
   | 'after_exit_no_sign_in'
   | 'after_exit_overtime_waiting'
+  | 'after_exit_money_due'
   // Held pay released here to someone its payslip would not reach.
   | 'release_reaches_no_one'
   // Tax first year: months the person's pay group locked without them, counted as months of no pay.
@@ -410,7 +413,28 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     for (const row of owed) {
       const month = await closedPersonMonth(s, { ...row, legalEntityId: run.legalEntityId });
       if (!month) waitingFor.add(row.personId);
+      else if (paysExtra(month)) {
+        // Closed, with something to pay, and a computed row without the line: it priced at nothing.
+        const computed = former.find((r) => r.personId === row.personId)?.extrasEnc;
+        if (!computed) continue;
+        const extras = fromJson<RowExtras>(await unseal(s, SEAL.extras, computed));
+        // The key settlements registers its owed-work source under.
+        if (!extras.sources.some((x) => x.key === 'overtime_owed')) waitingFor.add(row.personId);
+      }
     }
+    const findings = await notThroughPayroll(
+      s,
+      former.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
+    );
+    out({
+      key: 'after_exit_money_due',
+      severity: 'warning',
+      items: former
+        .filter((r) => findings.get(r.personId)?.moneyDue)
+        .map((r) => item(r.personId, names)),
+      count: 0,
+      link: { kind: 'person', section: 'record' },
+    });
     out({
       key: 'after_exit_overtime_waiting',
       severity: 'warning',

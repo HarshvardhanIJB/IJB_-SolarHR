@@ -130,6 +130,14 @@ async function priced(
   return out;
 }
 
+/** Whether a settlement has owed extra work in a closed month that would be paid something. */
+export async function owedExtraPayable(t: ScopedSession, row: SettlementRow): Promise<boolean> {
+  const rows = await priced(t, [row.personId], row.legalEntityId, row.lastWorkingDay);
+  return rows.some(
+    (r) => r.owed.settlementId === row.id && r.money.overtime + r.money.holiday > 0n,
+  );
+}
+
 /** The payroll source and the lock hook that pay what is owed to people paid after exit. */
 export function registerOvertimeOwedPayroll(): void {
   registerPayrollInputSource({

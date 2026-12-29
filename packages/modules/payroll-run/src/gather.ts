@@ -303,8 +303,9 @@ export async function lastPayGroups(
 
 export interface AttendanceEnv {
   /**
-   * Leavers this month's extra work is owed to after exit, as `person|last working day` of the job
-   * the settlement ended: the run leaves it out for that job only, never for a later one.
+   * Leavers this month's extra work is owed to after exit, as `person|employment` of the job the
+   * settlement ended: the run leaves it out for that job only, never for a later one, and still does
+   * if its end date is corrected afterwards.
    */
   owedAfterExit?: ReadonlySet<string>;
   period: PeriodRow | null;
@@ -479,7 +480,7 @@ export async function loadEnv(
           await s.tx
             .select({
               personId: settlementOvertimeOwed.personId,
-              lastDay: settlements.lastWorkingDay,
+              employmentId: settlements.employmentId,
             })
             .from(settlementOvertimeOwed)
             .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
@@ -491,7 +492,7 @@ export async function loadEnv(
                 inArray(settlements.status, ['approved', 'paid']),
               ),
             )
-        ).map((r) => `${r.personId}|${r.lastDay}`)
+        ).map((r) => `${r.personId}|${r.employmentId}`)
       : [],
   );
   const cache = new Map<string, string | null>();
@@ -551,7 +552,7 @@ export async function timeFactsOf(
   s: ScopedSession,
   env: RunEnv,
   /** The job being paid: the record ends on its last day, not on that of another of theirs. */
-  member: Pick<Member, 'personId' | 'exitDate'>,
+  member: Pick<Member, 'personId' | 'exitDate'> & { employmentId?: string },
 ): Promise<{
   time: TimeFacts | null;
   overtimeMinutes: number;
@@ -591,7 +592,8 @@ export async function timeFactsOf(
     const at = await env.attendance.payPeriodFromOf(r.periodFrom);
     if (at) rev.set(at, (rev.get(at) ?? 0) + r.milliDays);
   }
-  const owed = env.attendance.owedAfterExit?.has(`${member.personId}|${member.exitDate}`) ?? false;
+  const owed =
+    env.attendance.owedAfterExit?.has(`${member.personId}|${member.employmentId}`) ?? false;
   return {
     time: {
       lopMilli: row.milli.lop,

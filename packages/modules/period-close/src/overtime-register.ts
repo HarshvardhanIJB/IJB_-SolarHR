@@ -13,9 +13,8 @@ import {
   periodCloseRegisterVerifications,
   periodCloseSnapshots,
   type OvertimeRegisterEntry,
-  settlementOvertimeOwed,
-  settlements,
 } from '@solarhr/db';
+import { paidAfterExitPeople } from './paid-after-exit';
 import {
   AccessDeniedError,
   ConflictError,
@@ -416,30 +415,13 @@ async function whyNotVerify(
   return null;
 }
 
-/** Whose extra work of this month a settlement left to be paid after exit. */
-async function owedAfterExit(t: ScopedSession, period: PeriodRow): Promise<Set<string>> {
-  const rows = await t.tx
-    .select({ personId: settlementOvertimeOwed.personId })
-    .from(settlementOvertimeOwed)
-    .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
-    .where(
-      and(
-        eq(settlementOvertimeOwed.orgId, t.actor.orgId),
-        eq(settlementOvertimeOwed.legalEntityId, period.legalEntityId),
-        eq(settlementOvertimeOwed.periodFrom, period.fromDate),
-        inArray(settlements.status, ['approved', 'paid']),
-      ),
-    );
-  return new Set(rows.map((r) => r.personId));
-}
-
 /** Entries with the names a reader sees. */
 async function named(
   t: ScopedSession,
   entries: readonly OvertimeRegisterEntry[],
   period: PeriodRow,
 ): Promise<RegisterLine[]> {
-  const after = await owedAfterExit(t, period);
+  const after = await paidAfterExitPeople(t, period);
   const names = await namesOf(
     t,
     entries.map((e) => e.personId),

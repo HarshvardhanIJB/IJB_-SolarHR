@@ -376,7 +376,11 @@
       },
       "after_exit_overtime_waiting": {
         "title": "Extra work owed on leaving is not in this run",
-        "text": "Its attendance month is not closed. Close that month, then calculate again to pay it."
+        "text": "Its month is not closed, or its pay cannot be worked out from the closed month. Put that right, then calculate again."
+      },
+      "after_exit_money_due": {
+        "title": "Money is due from someone paid after leaving",
+        "text": "Their final settlement shows an amount they owe. Only the extra work owed to them can be paid here, and nothing is set off against it."
       }
     },
     "detail": {

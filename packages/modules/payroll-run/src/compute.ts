@@ -1091,7 +1091,7 @@ export async function afterExitBasis(
     const problems: string[] = [];
     let comp: AfterExitBasis['comp'] = null;
     const notHere = elsewhere.get(row.personId);
-    if (notHere)
+    if (notHere && !notHere.only)
       problems.push(
         notHere.reason === 'settlement_unpaid' ? 'SETTLEMENT_UNPAID' : 'NOT_THROUGH_PAYROLL',
       );
@@ -1115,6 +1115,20 @@ export async function afterExitBasis(
       }
       if (!comp.statutory && any && !problems.includes('NO_CONTRIBUTION_SETTINGS'))
         problems.push('NO_CONTRIBUTION_SETTINGS');
+      // Allowed only some lines: anything another source or an adjustment would add refuses the
+      // row. Asked without computing, so nothing of theirs is claimed.
+      if (notHere?.only) {
+        const other = (
+          await loadOneOffs(
+            s,
+            run,
+            [{ personId: row.personId, employmentId: row.employmentId, afterExit: true }],
+            { purpose: 'read', skipSources: new Set(notHere.only) },
+          )
+        ).get(row.personId);
+        if (other && other.earnings.length + other.deductions.length > 0)
+          problems.push('SETTLEMENT_UNPAID');
+      }
     }
     const statutory = comp?.statutory ?? (comp && problems.length === 0 ? NO_LEVIES : null);
     const panOnRecord = !(complete.get(row.personId)?.missing ?? []).includes('pan');

@@ -1,12 +1,6 @@
 import { and, asc, eq, inArray, ne } from '@solarhr/db/orm';
-import {
-  payrollRunPeople,
-  payrollRuns,
-  people,
-  periodClosePeriods,
-  settlementOvertimeOwed,
-  settlements,
-} from '@solarhr/db';
+import { payrollRunPeople, payrollRuns, people, periodClosePeriods } from '@solarhr/db';
+import { paidAfterExitPeople } from '@solarhr/module-period-close';
 import type { ScopedSession } from '@solarhr/core';
 import { fromJson } from '@solarhr/payroll';
 import { AUDIT, SEAL } from './constants';
@@ -164,31 +158,17 @@ export async function overtimeComparisons(
     limit: 50,
   });
   const found = await rowsOf(s, runs);
-  const after = await s.tx
-    .selectDistinct({ personId: settlementOvertimeOwed.personId })
-    .from(settlementOvertimeOwed)
-    .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
-    .innerJoin(
-      periodClosePeriods,
-      and(
-        eq(periodClosePeriods.legalEntityId, settlementOvertimeOwed.legalEntityId),
-        eq(periodClosePeriods.fromDate, settlementOvertimeOwed.periodFrom),
-      ),
-    )
+  const [period] = await s.tx
+    .select()
+    .from(periodClosePeriods)
     .where(
-      and(
-        eq(settlementOvertimeOwed.orgId, s.actor.orgId),
-        eq(periodClosePeriods.id, input.periodId),
-        inArray(settlements.status, ['approved', 'paid']),
-        inArray(
-          settlementOvertimeOwed.legalEntityId,
-          runs.map((r) => r.legalEntityId),
-        ),
-      ),
+      and(eq(periodClosePeriods.orgId, s.actor.orgId), eq(periodClosePeriods.id, input.periodId)),
     );
+  // Only for a company whose runs of this month the reader may see.
+  const readable = period && runs.some((r) => r.legalEntityId === period.legalEntityId);
   const paidAfterExit = await namesById(
     s,
-    after.map((r) => r.personId),
+    readable ? [...(await paidAfterExitPeople(s, period))] : [],
   );
   if (found.rows.length === 0 && found.notCompared.length === 0 && paidAfterExit.length === 0)
     return { rows: [], notCompared: [], paidAfterExit: [] };

@@ -269,7 +269,11 @@ export async function formerEmployeeOptions(
   const haveIds = new Set(have.map((h) => h.personId));
   const listed = [...formers.values()].filter((f) => !haveIds.has(f.personId));
   const elsewhere = await notThroughPayroll(s, listed);
-  const candidates = listed.filter((f) => !elsewhere.has(f.personId));
+  // Someone allowed only some lines can still be added: for those lines.
+  const candidates = listed.filter((f) => {
+    const found = elsewhere.get(f.personId);
+    return !found || Boolean(found.only);
+  });
   const groups = await lastPayGroups(s, {
     legalEntityId: run.legalEntityId,
     personIds: candidates.map((c) => c.personId),
@@ -327,7 +331,8 @@ export async function addFormerEmployees(
   const elsewhere = await notThroughPayroll(s, chosen);
   if ([...elsewhere.values()].some((f) => f.reason === 'not_through_payroll'))
     throw new ConflictError('errors.payrollRun.formerNotPayable');
-  if (elsewhere.size > 0) throw new ConflictError('errors.payrollRun.formerSettlementUnpaid');
+  if ([...elsewhere.values()].some((f) => !f.only))
+    throw new ConflictError('errors.payrollRun.formerSettlementUnpaid');
   const inserted = await guardRelease(() =>
     s.tx
       .insert(payrollRunPeople)

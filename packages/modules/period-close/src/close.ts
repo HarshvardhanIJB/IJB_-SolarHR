@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray } from '@solarhr/db/orm';
+import { removeEmptyOwed } from './empty-owed';
 import { approvalRequests, periodClosePeriods, periodCloseRequests } from '@solarhr/db';
 import {
   ConflictError,
@@ -236,6 +237,7 @@ export function registerCloseApprovals(): void {
           updatedAt: new Date(),
         })
         .where(eq(periodClosePeriods.id, period.id));
+      await removeEmptyOwed(trusted, period);
       await setRequest(trusted, row.id, 'approved', { resultVersion: snapshot.version });
       await lapseProposals(trusted, {
         personIds: state.people.map((x) => x.personId),

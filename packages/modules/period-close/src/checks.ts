@@ -7,19 +7,14 @@ import {
   settlementOvertimeOwed,
   settlements,
 } from '@solarhr/db';
+import { closedPersonMonth, holdsMore, paysExtra, personMonthAsOf } from './closed-months';
 import { ConflictError, overtimeRulesOn, type ScopedSession } from '@solarhr/core';
 import { recomputeDays, restDaysOwedTo } from '@solarhr/module-attendance';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
 import { approvedUncounted, owedUncomputed } from './overtime';
 import { registerWaits } from './overtime-register';
-import {
-  closedPersonMonth,
-  earlierHolidayWorkOpen,
-  holdsMore,
-  paysExtra,
-  personMonthAsOf,
-} from './snapshot';
+import { earlierHolidayWorkOpen } from './snapshot';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';

@@ -98,7 +98,11 @@ export function overtimeRegisterRows(person: OvertimePaidPerson): Record<string,
     overtime_hours: hours(line.overtimeMinutes),
     statutory_hours: line.statutoryMinutes === null ? '' : hours(line.statutoryMinutes),
     basis: line.basis ?? '',
-    paid_as: line.rejected ? REJECTED : line.paidAfterExit ? PAID_AFTER_EXIT : paidAs,
+    paid_as: line.rejected
+      ? REJECTED
+      : line.paidAfterExit && paid === 0n
+        ? PAID_AFTER_EXIT
+        : paidAs,
     rate: total === 0 ? 0n : (paid * 60n) / BigInt(total),
     amount: amounts[i]!,
     // Compared only for someone eligible whom a run worked out.
