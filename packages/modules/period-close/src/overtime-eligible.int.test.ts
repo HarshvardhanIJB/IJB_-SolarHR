@@ -464,6 +464,14 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     };
     const outside = async () => as(hr, (s) => extraWorkOutside(trustedSession(s), input));
     await choose({ registerRequired: true, statutoryFloor: true });
+    // A leaver's days after the month read are owed before anything has been asked for them.
+    const month = eq(periodClosePeriods.id, periodId);
+    const [was] = await t.client.db.select().from(periodClosePeriods).where(month);
+    await t.client.db.update(periodClosePeriods).set({ status: 'closed' }).where(month);
+    expect((await outside()).months).toEqual([
+      expect.objectContaining({ from: '2026-10-26', later: true, minutes: 0, days: 0 }),
+    ]);
+    await t.client.db.update(periodClosePeriods).set({ status: was!.status }).where(month);
     // Approved for Sunday the 25th, the last day of the month: its week ends in the next one.
     await t.client.db.insert(attendanceDutyRequests).values({
       orgId: t.orgId,

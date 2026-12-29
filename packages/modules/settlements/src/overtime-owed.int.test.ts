@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
   periodCloseSnapshotPeople,
   personOvertimeClasses,
   settlementOvertimeOwed,
+  settlements,
 } from '@solarhr/db';
 import { approveRequest, rejectRequest } from '@solarhr/core';
 import {
@@ -13,7 +14,7 @@ import {
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { requestDuty } from '@solarhr/module-attendance';
+import { recomputeForPeople, requestDuty } from '@solarhr/module-attendance';
 import {
   addFormerEmployees,
   approveRun,
@@ -22,6 +23,7 @@ import {
   getVariance,
   lockRun,
   markReviewed,
+  overtimeComparisons,
   queueCompute,
   recordPayment,
   releasableHolds,
@@ -31,7 +33,9 @@ import {
   sendForVerification as sendRun,
   verifyRun,
 } from '@solarhr/module-payroll-run';
-import { preCloseChecks } from '@solarhr/module-period-close';
+import { closedOvertimeRegister, periodsFor, preCloseChecks } from '@solarhr/module-period-close';
+import { addWorkedDay } from '@solarhr/module-period-close/testing';
+import type { SettlementResult } from '@solarhr/payroll';
 import {
   approveSettlement,
   chooseOvertime,
@@ -40,6 +44,9 @@ import {
   startSettlement,
   verifySettlement,
 } from './index';
+import { SEAL } from './constants';
+import { sealJson, unsealJson } from './context';
+import { settlementFindings } from './payroll';
 import {
   addBank,
   as,
@@ -237,6 +244,62 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     await decideDuty(late.asha, '2026-09-21', false);
   });
 
+  it('lets owed work past a settlement that no run has anything of to pay', async () => {
+    const findings = async () =>
+      (await as(st, st.preparer, (s) => settlementFindings(s, [ashaId]))).get(ashaId)?.reason;
+    const [kept] = await t.client.db
+      .select({ resultEnc: settlements.resultEnc })
+      .from(settlements)
+      .where(eq(settlements.id, ids.asha));
+    // With something to pay, its month's run pays it first.
+    expect(await findings()).toBe('settlement_unpaid');
+    const result = await as(st, st.preparer, (s) =>
+      unsealJson<SettlementResult>(s, SEAL.result, kept!.resultEnc!),
+    );
+    const put = async (resultEnc: string) =>
+      t.client.db.transaction(async (tx) => {
+        // Test data only: an approved settlement's figures do not change in the product.
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.update(settlements).set({ resultEnc }).where(eq(settlements.id, ids.asha));
+      });
+    // Nothing payable, and the same with money due from the person.
+    for (const recoverable of [0n, 500_000n]) {
+      await put(
+        await as(st, st.preparer, (s) =>
+          sealJson(s, SEAL.result, {
+            ...result,
+            totals: { ...result.totals, payable: 0n, recoverable },
+          }),
+        ),
+      );
+      expect(await findings()).toBeUndefined();
+    }
+    await put(kept!.resultEnc!);
+  });
+
+  it('holds the close until the owed overtime is worked out', async () => {
+    const now = at('2026-09-28');
+    pinAllClocks(now);
+    await addWorkedDay(t.client.db, t.orgId, chetanId, WORK_DAY, '09:00', '20:00');
+    await as(st, st.team.hr, (s) =>
+      recomputeForPeople(s, { personIds: [chetanId], from: WORK_DAY, to: WORK_DAY }, { now }),
+    );
+    const [period] = await as(st, st.team.hr, (s) =>
+      periodsFor(s, {
+        legalEntityId: st.team.fx.entityId,
+        from: '2026-08-26',
+        to: '2026-08-26',
+      }),
+    );
+    const checks = await as(st, st.team.hr, (s) =>
+      preCloseChecks(s, { periodId: period!.id }, { now }),
+    );
+    expect(checks.checks.find((c) => c.key === 'owed_overtime_uncomputed')).toMatchObject({
+      blocking: true,
+      items: [expect.objectContaining({ personId: chetanId, date: WORK_DAY })],
+    });
+  });
+
   it('keeps it out of the leaving month’s run, which pays the settlement as approved', async () => {
     pinAllClocks(at('2026-09-28'));
     st.periods.sep = await closeAttendancePeriod(st.t, st.team, {
@@ -267,6 +330,17 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     );
     await toLocked(run.id, at('2026-09-28'));
     expect(await linesOf(run.id)).toEqual([]);
+    // The month's register and comparison say where the money goes.
+    const register = await as(st, st.team.hr, (s) =>
+      closedOvertimeRegister(s, { periodId: st.periods.sep! }, { now: at('2026-09-28') }),
+    );
+    expect(
+      register.lines.filter((l) => l.personId === chetanId).every((l) => l.paidAfterExit),
+    ).toBe(true);
+    const compared = await as(st, st.preparer, (s) =>
+      overtimeComparisons(s, { periodId: st.periods.sep! }),
+    );
+    expect(compared.paidAfterExit).toContain(st.team.fx.names.chetan);
     await as(st, st.verifier, (s) =>
       recordPayment(
         s,
