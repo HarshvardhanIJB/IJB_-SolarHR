@@ -203,12 +203,14 @@ export function SchedulePanel({
                   </span>
                   <span className="block text-callout text-text-2">
                     {d.errorCode
-                      ? t(`deliveryError.${d.errorCode}`)
+                      ? t(`deliveryError.${d.errorCode}`, { count: d.rows ?? 0 })
                       : d.status === 'expired'
                         ? t('expiredFile')
-                        : t(d.truncated ? 'deliveredShort' : 'deliveredRows', {
-                            count: d.rows ?? 0,
-                          })}
+                        : d.outOfReach
+                          ? t('fileOutOfReach')
+                          : t(d.truncated ? 'deliveredShort' : 'deliveredRows', {
+                              count: d.rows ?? 0,
+                            })}
                   </span>
                 </span>
                 {d.hasFile && (

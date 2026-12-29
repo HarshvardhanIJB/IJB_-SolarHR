@@ -28,7 +28,8 @@ import { trpc } from '../../../trpc/client';
 import { LoadError } from '../../load-error';
 import { useErrorText } from '../hooks';
 import { ShareDialog, type SharesValue } from './share-dialog';
-import { shareTileReports } from './share-tiles';
+import { wholeRing } from './decide';
+import { shareTileReports, type TileSharing } from './share-tiles';
 import type { BoardView, KeptTile, TileData } from './types';
 
 /** One dashboard. Each tile is its own report, run as the person looking. */
@@ -99,20 +100,36 @@ function Board({ board, notice }: { board: BoardView; notice?: ReactNode }) {
     } catch {
       return; // Said by the mutation that failed.
     }
-    const missed = alsoReports
-      ? await shareTileReports(tiles, value, {
+    let done: TileSharing = { failed: [], left: [] };
+    if (alsoReports) {
+      try {
+        const choices = await utils.reports.saved.choices.fetch();
+        done = await shareTileReports(tiles, value, {
           fetch: (id) => utils.reports.saved.get.fetch({ id }),
           share: (input) => shareReport.mutateAsync(input),
-        })
-      : [];
+          offered: {
+            roleIds: choices.roles.map((x) => x.id),
+            userIds: choices.people.map((x) => x.id),
+          },
+        });
+      } catch (error) {
+        failed(error);
+        return;
+      }
+    }
     void utils.reports.boards.get.invalidate({ id: board.id });
     void utils.reports.saved.get.invalidate();
-    if (missed.length === 0) {
+    if (done.failed.length === 0 && done.left.length === 0) {
       setSharing(false);
       toast({ title: t('sharedDone'), tone: 'positive' });
-    } else {
-      // Left open, to try again.
-      toast({ title: t('sharedPartly', { reports: missed.join(', ') }), tone: 'warning' });
+      return;
+    }
+    // Left open, to try again or to drop the person named.
+    if (done.failed.length > 0)
+      toast({ title: t('sharedPartly', { reports: done.failed.join(', ') }), tone: 'warning' });
+    if (done.left.length > 0) {
+      const names = done.left.map((id) => board.sharedWith.find((x) => x.id === id)?.name ?? id);
+      toast({ title: t('sharedExcept', { people: names.join(', ') }), tone: 'warning' });
     }
   };
 
@@ -201,6 +218,7 @@ function Board({ board, notice }: { board: BoardView; notice?: ReactNode }) {
           title={t('shareBoardTitle')}
           hint={t('shareBoardHint')}
           value={board.shares}
+          sharedWith={board.sharedWith}
           saving={share.isPending || shareReport.isPending}
           extra={
             <Checkbox
@@ -302,7 +320,7 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
           format={format}
         />
       )}
-      {data.kind === 'donut' && (
+      {data.kind === 'donut' && wholeRing(data) && (
         <DonutChart
           title={data.title}
           data={data.points.map((p, i) => ({
@@ -312,6 +330,24 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
           }))}
           format={format}
         />
+      )}
+      {/* A ring would read as the whole: what is there is drawn as bars instead. */}
+      {data.kind === 'donut' && !wholeRing(data) && (
+        <>
+          <SeriesChart
+            kind="bar"
+            title={data.title}
+            measure={data.measure}
+            points={data.points.map((p) => ({
+              label: p.label,
+              value: plotted(data.type, p.value),
+            }))}
+            format={format}
+          />
+          <p className="text-callout text-text-2" data-testid="ring-as-bars">
+            {t('ringAsBars')}
+          </p>
+        </>
       )}
       {(data.kind === 'bar' || data.kind === 'line' || data.kind === 'donut') &&
         (data.more > 0 || data.withheld > 0 || data.empty > 0) && (

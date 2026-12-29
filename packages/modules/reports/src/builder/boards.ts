@@ -18,6 +18,7 @@ import {
   nameSchema,
   need,
   runSaved,
+  sharedNames,
   shareRows,
   sharesOf,
   todayOf,
@@ -124,6 +125,7 @@ export interface BoardView {
   /** The owner gets each tile whole, to arrange; others only its place and shape. */
   tiles: (Pick<Tile, 'key' | 'kind'> & Partial<Tile>)[];
   shares: Shares | null;
+  sharedWith: { id: string; name: string }[];
 }
 
 export async function getBoard(s: ScopedSession, id: string): Promise<BoardView> {
@@ -147,6 +149,7 @@ export async function getBoard(s: ScopedSession, id: string): Promise<BoardView>
     canShare: mine && hasPermission(s.actor, 'reports.saved.share'),
     tiles: tilesOf(row).map((t) => (mine ? t : { key: t.key, kind: t.kind })),
     shares: shares && sharesOf(shares),
+    sharedWith: shares ? await sharedNames(s, sharesOf(shares)) : [],
   };
 }
 

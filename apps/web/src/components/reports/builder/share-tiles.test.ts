@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { shareTileReports } from './share-tiles';
 
-const add = { roleIds: ['r2'], userIds: [] };
+const add = { roleIds: ['r2'], userIds: ['seen', 'unseen'] };
+const offered = { roleIds: ['r1', 'r2'], userIds: ['seen'] };
 const tiles = [
   { reportId: 'a', title: 'First tile' },
   { reportId: 'a', title: 'Same report again' },
@@ -11,9 +12,10 @@ const tiles = [
 ];
 
 describe('sharing the reports on a dashboard', () => {
-  it('names every one that could not be read or shared', async () => {
-    const shared: { id: string; roleIds: string[] }[] = [];
-    const failed = await shareTileReports(tiles, add, {
+  it('names every report it could not share and every person it could not add', async () => {
+    const shared: { id: string; roleIds: string[]; userIds: string[] }[] = [];
+    const done = await shareTileReports(tiles, add, {
+      offered,
       fetch: async (id) => {
         if (id === 'b') throw new Error('gone');
         return {
@@ -26,7 +28,17 @@ describe('sharing the reports on a dashboard', () => {
         shared.push(input);
       },
     });
-    expect(failed).toEqual(['Gone tile', 'Report d']);
-    expect(shared).toEqual([{ id: 'a', roleIds: ['r1', 'r2'], userIds: [] }]);
+    expect(done).toEqual({ failed: ['Gone tile', 'Report d'], left: ['unseen'] });
+    // The person who cannot be offered does not stop the others.
+    expect(shared).toEqual([{ id: 'a', roleIds: ['r1', 'r2'], userIds: ['seen'] }]);
+  });
+
+  it('keeps one already on the report', async () => {
+    const done = await shareTileReports(tiles.slice(0, 1), add, {
+      offered,
+      fetch: async () => ({ name: 'A', shares: { roleIds: [], userIds: ['unseen'] } }),
+      share: async (input) => expect(input.userIds).toEqual(['unseen', 'seen']),
+    });
+    expect(done).toEqual({ failed: [], left: [] });
   });
 });

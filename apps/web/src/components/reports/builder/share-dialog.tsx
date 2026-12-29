@@ -19,6 +19,7 @@ export function ShareDialog({
   title,
   hint,
   value,
+  sharedWith,
   saving,
   extra,
   onSave,
@@ -28,6 +29,8 @@ export function ShareDialog({
   title: string;
   hint: string;
   value: SharesValue;
+  /** The names of those in `value`. */
+  sharedWith: { id: string; name: string }[];
   saving: boolean;
   extra?: ReactNode;
   onSave: (value: SharesValue) => void;
@@ -39,6 +42,7 @@ export function ShareDialog({
           title={title}
           hint={hint}
           value={value}
+          sharedWith={sharedWith}
           saving={saving}
           extra={extra}
           onSave={onSave}
@@ -52,6 +56,7 @@ function ShareBody({
   title,
   hint,
   value,
+  sharedWith,
   saving,
   extra,
   onSave,
@@ -59,6 +64,7 @@ function ShareBody({
   title: string;
   hint: string;
   value: SharesValue;
+  sharedWith: { id: string; name: string }[];
   saving: boolean;
   extra?: ReactNode;
   onSave: (value: SharesValue) => void;
@@ -67,8 +73,8 @@ function ShareBody({
   const errorText = useErrorText();
   const choices = trpc.reports.saved.choices.useQuery(undefined, { retry: false });
   const [chosen, setChosen] = useState<SharesValue>(value);
-  // Shared with earlier and not in this person's list today: kept unless they say otherwise.
-  const [keepOthers, setKeepOthers] = useState(true);
+  // Shared with earlier and not in this person's list today: kept unless they untick the name.
+  const [dropped, setDropped] = useState<string[]>([]);
   const toggle = (part: keyof SharesValue, id: string, on: boolean) =>
     setChosen((now) => ({
       ...now,
@@ -78,12 +84,16 @@ function ShareBody({
     (part === 'roleIds' ? choices.data?.roles : choices.data?.people)?.some((x) => x.id === id) ??
     false;
   const others = choices.data
-    ? value.userIds.filter((id) => !listed('userIds', id)).length +
-      value.roleIds.filter((id) => !listed('roleIds', id)).length
-    : 0;
+    ? [
+        ...value.roleIds.filter((id) => !listed('roleIds', id)),
+        ...value.userIds.filter((id) => !listed('userIds', id)),
+      ]
+    : [];
   const offered = (): SharesValue => {
     const kept = (part: keyof SharesValue) =>
-      chosen[part].filter((id) => listed(part, id) || (keepOthers && value[part].includes(id)));
+      chosen[part].filter(
+        (id) => listed(part, id) || (value[part].includes(id) && !dropped.includes(id)),
+      );
     return { roleIds: kept('roleIds'), userIds: kept('userIds') };
   };
   const group = (part: keyof SharesValue, label: string, list: { id: string; name: string }[]) => (
@@ -125,13 +135,18 @@ function ShareBody({
           <>
             {group('roleIds', t('roles'), choices.data.roles)}
             {group('userIds', t('people'), choices.data.people)}
-            {others > 0 && (
+            {others.map((id) => (
               <Checkbox
-                label={t('keepOthers', { count: others })}
-                checked={keepOthers}
-                onCheckedChange={(on) => setKeepOthers(on === true)}
+                key={id}
+                label={t('keepOther', {
+                  name: sharedWith.find((x) => x.id === id)?.name ?? id,
+                })}
+                checked={!dropped.includes(id)}
+                onCheckedChange={(on) =>
+                  setDropped((now) => (on === true ? now.filter((x) => x !== id) : [...now, id]))
+                }
               />
-            )}
+            ))}
             {extra}
             <Banner tone="info" title={t('shareNote')} />
           </>

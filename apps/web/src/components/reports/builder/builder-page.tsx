@@ -20,6 +20,7 @@ import { useEffect, useRef, useState } from 'react';
 import { trpc } from '../../../trpc/client';
 import { LoadError } from '../../load-error';
 import { useErrorText } from '../hooks';
+import { builderMode } from './decide';
 import { ExportButtons } from './export-buttons';
 import { QueryEditor, readyQuery, startQuery } from './query-editor';
 import { ResultTable } from './result-table';
@@ -41,7 +42,8 @@ export function BuilderPage() {
     { retry: false, enabled: id !== null, refetchOnWindowFocus: false },
   );
   const loading = datasets.isLoading || (id !== null && saved.isLoading);
-  const copying = id !== null && (asCopy || saved.data?.blocked === true);
+  const mode = builderMode(id === null ? undefined : saved.data, asCopy);
+  const copying = mode === 'copy';
   return (
     <Page>
       <PageHeader
@@ -53,14 +55,18 @@ export function BuilderPage() {
       {datasets.isError && <LoadError query={datasets} title={errorText(datasets.error)} />}
       {saved.isError && <LoadError query={saved} title={errorText(saved.error)} />}
       {datasets.data && datasets.data.length === 0 && <p className="text-body">{t('noData')}</p>}
-      {datasets.data && datasets.data.length > 0 && (id === null || saved.data) && (
-        <Builder
-          key={`${id ?? 'new'}-${copying}`}
-          datasets={datasets.data}
-          saved={id ? saved.data : undefined}
-          copying={copying}
-        />
-      )}
+      {mode === 'blocked' && <Banner tone="warning" title={t('blockedShared')} />}
+      {datasets.data &&
+        datasets.data.length > 0 &&
+        mode !== 'blocked' &&
+        (id === null || saved.data) && (
+          <Builder
+            key={`${id ?? 'new'}-${copying}`}
+            datasets={datasets.data}
+            saved={id ? saved.data : undefined}
+            copying={copying}
+          />
+        )}
     </Page>
   );
 }

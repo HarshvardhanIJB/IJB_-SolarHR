@@ -148,6 +148,7 @@ export function SavedReportPage({ id }: { id: string }) {
           title={t('shareTitle')}
           hint={t('shareHint')}
           value={view.shares}
+          sharedWith={view.sharedWith}
           saving={share.isPending}
           onSave={(value) => share.mutate({ id, ...value })}
         />

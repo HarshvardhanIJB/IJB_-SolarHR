@@ -281,7 +281,8 @@
       "period": "Not delivered: its range of dates cannot be read for these records.",
       "tooMany": "Not delivered: there are more records than can be listed for one day.",
       "definition": "Not delivered: the report can no longer be read as it was saved.",
-      "missed": "Missed: nothing was running at that time."
+      "missed": "Missed: nothing was running at that time.",
+      "missedMore": "{count, plural, one {# earlier time was missed as well.} other {# earlier times were missed as well.}}"
     },
     "boardName": "Name of the new dashboard",
     "newBoard": "Make dashboard",
@@ -345,6 +346,10 @@
     "chartEmpty": "{count, plural, one {# group has} other {# groups have}} no figure.",
     "tileShort": "Not the whole report: open it to see what is missing.",
     "sharedPartly": "The dashboard is shared, but these reports could not be: {reports}. Try again.",
-    "keepOthers": "{count, plural, one {Keep # share made earlier that is not listed here} other {Keep # shares made earlier that are not listed here}}"
+    "blockedShared": "This report cannot run for you: it uses a column you may not see, or one that is gone. Ask its owner to change it, or build your own.",
+    "ringAsBars": "Shown as bars: not everything is here, so shares of a whole would mislead.",
+    "keepOther": "Keep {name}, who is not in your list",
+    "sharedExcept": "Shared, but {people} could not be added to some of your reports because they are not in your list. Untick them here to take them off the dashboard.",
+    "fileOutOfReach": "The report was removed or is no longer shared with you, so this file cannot be opened."
   }
 }

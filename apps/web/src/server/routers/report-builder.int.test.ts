@@ -572,6 +572,79 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
       expect(lines.some((l) => l.includes('removing a file'))).toBe(true);
     });
 
+    it('records nothing, and tries again, when a message cannot be sent', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'Salary register 2027' });
+      const { id: scheduleId } = await weekly(lead, id);
+      const mine = eq(users.id, lead.userId!);
+      await t.client.db.update(users).set({ status: 'disabled' }).where(mine);
+      await t.client.pool.query(`
+        create function test_no_notices() returns trigger language plpgsql as
+          $$ begin raise exception 'notices are down'; end $$;
+        create trigger test_no_notices before insert on notifications
+          for each row execute function test_no_notices();`);
+      const lines: string[] = [];
+      try {
+        const result = await runScheduleSweep(t.client.db, {
+          now: LATER,
+          scheduleIds: [scheduleId],
+          log: (line) => lines.push(line),
+          deps: { store: objects.store },
+        });
+        expect(result).toMatchObject({ failed: 1 });
+        // Not paused and not recorded: an administrator has not been told.
+        expect((await scheduleRow(scheduleId)).status).toBe('active');
+        expect(await deliveriesOf(scheduleId)).toEqual([]);
+        expect(lines.join('\n')).toContain(scheduleId);
+        expect(lines.join('\n')).toMatch(/ at=(packages|apps)\/\S+:\d+/);
+      } finally {
+        await t.client.pool.query(`
+          drop trigger test_no_notices on notifications;
+          drop function test_no_notices();`);
+      }
+      try {
+        // The claim goes stale after a quarter of an hour, and the run is taken again.
+        await runScheduleSweep(t.client.db, {
+          now: ist('2026-12-22', '10:30'),
+          scheduleIds: [scheduleId],
+          deps: { store: objects.store },
+        });
+        expect(await scheduleRow(scheduleId)).toMatchObject({
+          status: 'paused',
+          pausedReason: 'ownerGone',
+        });
+        // No file was ever made and the name is refused by the guard: it is still said whose.
+        const told = (await noticesOf(await t.actor('admin'))).map((n) => n.body);
+        expect(told.some((body) => body.includes(`a scheduled report of ${fx.names.lead}`))).toBe(
+          true,
+        );
+      } finally {
+        await t.client.db.update(users).set({ status: 'active' }).where(mine);
+      }
+    });
+
+    it('never pushes a file off the delivery list with times that were missed', async () => {
+      const id = await shared({ ...EMPLOYEES, name: 'Long stop' });
+      const { id: scheduleId } = await weekly(lead, id);
+      await sweep(scheduleId);
+      const [delivered] = await deliveriesOf(scheduleId);
+      await t.client.db.insert(reportDeliveries).values(
+        Array.from({ length: 40 }, (_x, i) => ({
+          orgId: t.orgId,
+          ownerId: lead.userId!,
+          scheduleId,
+          reportId: id,
+          reportName: 'Long stop',
+          status: 'failed',
+          format: 'csv',
+          errorCode: 'missed',
+          ranAt: new Date(LATER.getTime() + (i + 1) * 60_000),
+        })),
+      );
+      const listed = await as(lead, (s) => listDeliveries(s, { reportId: id }, { now: LATER }));
+      expect(listed.map((d) => d.id)).toContain(delivered!.id);
+      expect(listed.filter((d) => d.errorCode === 'missed')).toHaveLength(30);
+    });
+
     it('will not save over, or quietly narrow, a report whose column is now hidden', async () => {
       const [made] = await t.client.db
         .insert(roles)
@@ -1088,6 +1161,18 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
             code: 'errors.core.accessDenied',
           });
         }
+      });
+
+      it('says when a pay run adds nothing to a total because it is not calculated', async () => {
+        const all = await everything();
+        const byMonth = await askFor(all, 'pay_runs', {
+          groups: [{ field: 'month', by: 'month' }],
+          sums: ['net'],
+        });
+        expect(byMonth.notes.join(' ')).toContain('no calculated totals');
+        // A report that totals no pay is missing nothing.
+        const counted = await askFor(all, 'pay_runs', { groups: [{ field: 'entity' }] });
+        expect(counted.notes).toEqual([]);
       });
 
       const oneCompany = () =>

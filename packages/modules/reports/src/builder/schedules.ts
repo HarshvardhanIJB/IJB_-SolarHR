@@ -5,7 +5,6 @@ import {
   people,
   reportDeliveries,
   reportSchedules,
-  savedReports,
   users,
   type Database,
 } from '@solarhr/db';
@@ -14,16 +13,18 @@ import {
   AccessDeniedError,
   businessDate,
   ConflictError,
+  DomainError,
+  getFieldCipher,
   loadActor,
   NotFoundError,
   notify,
+  ScopedSession,
   SensitiveContentError,
   systemActor,
   ValidationError,
   withScope,
   type Actor,
   type NotificationEvent,
-  type ScopedSession,
 } from '@solarhr/core';
 import {
   removeGeneratedDocument,
@@ -88,7 +89,7 @@ export const PAUSE_REASONS = [
   'definition',
 ] as const;
 export type PauseReason = (typeof PAUSE_REASONS)[number];
-export type DeliveryError = PauseReason | 'timeout' | 'failed' | 'missed';
+export type DeliveryError = PauseReason | 'timeout' | 'failed' | 'missed' | 'missedMore';
 
 type ScheduleRow = typeof reportSchedules.$inferSelect;
 
@@ -315,7 +316,12 @@ export interface DeliveryView {
   ranAt: string;
   /** There is a file to take. */
   hasFile: boolean;
+  /** It made a file, and its report was removed or is no longer shared with the person. */
+  outOfReach: boolean;
 }
+
+/** The most deliveries with a file, and the most without one, a list holds. */
+export const DELIVERIES_LISTED = 30;
 
 export async function listDeliveries(
   s: ScopedSession,
@@ -324,21 +330,29 @@ export async function listDeliveries(
 ): Promise<DeliveryView[]> {
   mayHave(s);
   const now = options.now ?? new Date();
-  const rows = await s.tx
-    .select({ row: reportDeliveries, live: savedReports.id })
-    .from(reportDeliveries)
-    .leftJoin(savedReports, eq(savedReports.id, reportDeliveries.reportId))
-    .where(
-      and(
-        eq(reportDeliveries.orgId, s.actor.orgId),
-        eq(reportDeliveries.ownerId, userOf(s)),
-        input.reportId ? eq(reportDeliveries.reportId, input.reportId) : undefined,
-      ),
-    )
-    .orderBy(desc(reportDeliveries.ranAt))
-    .limit(30);
-  return rows.map(({ row: r, live }) => {
+  // A file is offered only for a report the person can still open.
+  const open = new Set((await listSaved(s)).map((r) => r.id));
+  const page = (withFile: boolean) =>
+    s.tx
+      .select()
+      .from(reportDeliveries)
+      .where(
+        and(
+          eq(reportDeliveries.orgId, s.actor.orgId),
+          eq(reportDeliveries.ownerId, userOf(s)),
+          input.reportId ? eq(reportDeliveries.reportId, input.reportId) : undefined,
+          withFile ? isNotNull(reportDeliveries.documentId) : isNull(reportDeliveries.documentId),
+        ),
+      )
+      .orderBy(desc(reportDeliveries.ranAt))
+      .limit(DELIVERIES_LISTED);
+  // Listed apart, so that a run of failures or missed times never pushes a file off the list.
+  const rows = [...(await page(true)), ...(await page(false))].sort(
+    (a, b) => b.ranAt.getTime() - a.ranAt.getTime(),
+  );
+  return rows.map((r) => {
     const expired = r.expiresAt !== null && r.expiresAt <= now;
+    const out = r.documentId !== null && !open.has(r.reportId);
     return {
       id: r.id,
       reportId: r.reportId,
@@ -349,7 +363,8 @@ export async function listDeliveries(
       truncated: r.truncated,
       errorCode: r.errorCode as DeliveryError | null,
       ranAt: r.ranAt.toISOString(),
-      hasFile: !expired && live !== null && r.documentId !== null && r.status !== 'expired',
+      hasFile: !expired && !out && r.documentId !== null && r.status !== 'expired',
+      outOfReach: out,
     };
   });
 }
@@ -421,6 +436,20 @@ function errorLabel(error: unknown): string {
   return String(e?.cause?.code ?? e?.code ?? e?.name ?? 'unknown');
 }
 
+/** The first place in the product's own code an error passed: a file and line, no words. */
+function errorPlace(error: unknown): string {
+  for (let e = error as Error | undefined; e; e = e.cause as Error | undefined) {
+    const found = /\/(packages|apps)\/([^\s()]+?):(\d+):\d+/.exec(
+      String(e.stack ?? '')
+        .split('\n')
+        .filter((line) => line.startsWith('    at ') && !line.includes('node_modules'))
+        .join('\n'),
+    );
+    if (found) return `${found[1]}/${found[2]}:${found[3]}`;
+  }
+  return 'unknown';
+}
+
 function logFailure(
   options: ScheduleSweepOptions,
   what: string,
@@ -430,7 +459,9 @@ function logFailure(
   const where = Object.entries(ids)
     .map(([key, value]) => `${key}=${value}`)
     .join(' ');
-  (options.log ?? console.warn)(`[reports] ${what} failed ${where} error=${errorLabel(error)}`);
+  (options.log ?? console.warn)(
+    `[reports] ${what} failed ${where} error=${errorLabel(error)} at=${errorPlace(error)}`,
+  );
 }
 
 const STALE_CLAIM_MS = 15 * 60_000;
@@ -507,7 +538,10 @@ interface Due {
   timezone: string;
 }
 
-const REASON_WORDS: Record<Exclude<DeliveryError, 'ownerGone' | 'missed'>, string> = {
+const REASON_WORDS: Record<
+  Exclude<DeliveryError, 'ownerGone' | 'missed' | 'missedMore'>,
+  string
+> = {
   noAccess: 'You may no longer read what it lists. The schedule is paused.',
   reportGone: 'The report was removed or is no longer shared with you. The schedule is paused.',
   hiddenColumn: 'It filters or groups on a column you may no longer see. The schedule is paused.',
@@ -522,46 +556,62 @@ const REASON_WORDS: Record<Exclude<DeliveryError, 'ownerGone' | 'missed'>, strin
 /** What a message says instead of a name the notification guard will not carry. */
 const NEUTRAL_REPORT = 'Your scheduled report';
 
+/** The message could not be sent for now, so nothing is recorded: the run is tried again. */
+class MessageNotSent extends Error {
+  constructor(cause: unknown) {
+    super('A message about a run could not be sent', { cause });
+    this.name = 'MessageNotSent';
+  }
+}
+
+interface Message {
+  event: NotificationEvent;
+  recipients: string[];
+  vars: Record<string, string>;
+  /** What to say instead, in turn, when the notification guard refuses the words. */
+  instead: Record<string, string>[];
+  path: string;
+}
+
 /**
- * Sends one message in a transaction of its own, so that one that cannot be sent never undoes the
- * record of the run. A report's name is free text, and the guard refuses some ("Salary register
- * 2026" reads as a figure): the message then goes without the name, which the screen still shows.
+ * Sends one message inside the transaction that records the run, under a savepoint, so that the two
+ * stand or fall together. A report's name is free text and the guard refuses some ("Salary register
+ * 2026" reads as a figure): the message then goes with other words, and the screen keeps the name.
+ * A passing fault (the database, say) undoes the record too, and the run is tried again. A message
+ * that could never be sent does not hold the record back.
  */
 async function tell(
-  db: Database,
+  s: ScopedSession,
   due: Due,
-  message: {
-    event: NotificationEvent;
-    recipients: string[];
-    vars: { reportName: string; [name: string]: string };
-    path: string;
-  },
+  message: Message,
   options: ScheduleSweepOptions,
 ): Promise<void> {
-  const { row } = due;
+  const ids = { schedule: due.row.id, org: due.row.orgId };
+  const send = (vars: Record<string, string>) =>
+    s.tx.transaction((inner) =>
+      notify(new ScopedSession(inner, s.actor, getFieldCipher()), {
+        event: message.event,
+        recipients: message.recipients,
+        vars: { ...message.vars, ...vars },
+        link: { path: message.path },
+      }),
+    );
   try {
-    await withScope(db, systemActor(row.orgId), async (s) => {
-      const send = (vars: Record<string, string>) =>
-        notify(s, {
-          event: message.event,
-          recipients: message.recipients,
-          vars,
-          link: { path: message.path },
-        });
+    for (const words of [{}, ...message.instead]) {
       try {
-        await send(message.vars);
+        await send(words);
+        return;
       } catch (error) {
-        // Refused before anything is written, so the transaction is still good.
         if (!(error instanceof SensitiveContentError)) throw error;
-        await send({
-          ...message.vars,
-          reportName: NEUTRAL_REPORT,
-          ...('ownerName' in message.vars ? { ownerName: 'The owner' } : {}),
-        });
       }
-    });
+    }
+    logFailure(options, 'telling about a run', ids, new SensitiveContentError('message'));
   } catch (error) {
-    logFailure(options, 'telling about a run', { schedule: row.id, org: row.orgId }, error);
+    if (error instanceof DomainError) {
+      logFailure(options, 'telling about a run', ids, error);
+      return;
+    }
+    throw new MessageNotSent(error);
   }
 }
 
@@ -614,23 +664,37 @@ async function release(
   return true;
 }
 
-/** The owner's list shows the slots that passed while nothing ran. */
-async function recordMissed(s: ScopedSession, due: Due, name: string, missed: Date[]) {
+/** The slots that passed while nothing ran: the latest ones, and how many came before them. */
+interface Missed {
+  slots: Date[];
+  earlier: number;
+}
+
+const NONE_MISSED: Missed = { slots: [], earlier: 0 };
+
+async function recordMissed(s: ScopedSession, due: Due, name: string, missed: Missed) {
   const { row } = due;
-  if (missed.length === 0) return;
-  await s.tx.insert(reportDeliveries).values(
-    missed.map((slot) => ({
-      orgId: row.orgId,
-      ownerId: row.ownerId,
-      scheduleId: row.id,
-      reportId: row.reportId ?? row.id,
-      reportName: name,
-      status: 'failed',
-      format: row.format,
-      errorCode: 'missed',
-      ranAt: slot,
-    })),
-  );
+  const [oldest] = missed.slots;
+  if (!oldest) return;
+  const entry = (slot: Date, errorCode: DeliveryError, rowCount: number | null = null) => ({
+    orgId: row.orgId,
+    ownerId: row.ownerId,
+    scheduleId: row.id,
+    reportId: row.reportId ?? row.id,
+    reportName: name,
+    status: 'failed',
+    format: row.format,
+    errorCode,
+    rowCount,
+    ranAt: slot,
+  });
+  await s.tx.insert(reportDeliveries).values([
+    // Just before the oldest listed one, so it reads after it in a newest-first list.
+    ...(missed.earlier > 0
+      ? [entry(new Date(oldest.getTime() - 1000), 'missedMore', missed.earlier)]
+      : []),
+    ...missed.slots.map((slot) => entry(slot, 'missed')),
+  ]);
 }
 
 /** A run with no file: recorded for the owner to see, and paused when it cannot work again. */
@@ -671,28 +735,33 @@ async function orphaned(
   options: ScheduleSweepOptions,
 ) {
   const { row } = due;
-  const found = await withScope(db, systemActor(row.orgId), async (s) => {
-    if (!(await release(s, due, now, 'ownerGone'))) return null;
+  await withScope(db, systemActor(row.orgId), async (s) => {
+    if (!(await release(s, due, now, 'ownerGone'))) return;
     await recordFailure(s, due, name, 'ownerGone', now);
     const [owner] = await s.tx
       .select({ name: users.name })
       .from(users)
       .where(eq(users.id, row.ownerId));
     const admins = await staffHolding(s.tx, row.orgId, 'core.user.manage', today);
-    return { owner: owner?.name ?? 'The owner', admins: [...new Set(admins.map((a) => a.id))] };
+    const ownerName = owner?.name ?? 'The owner';
+    // Whose it was is what an administrator needs; a report with no words of its own is that.
+    const theirs = `a scheduled report of ${ownerName}`;
+    await tell(
+      s,
+      due,
+      {
+        event: reportOwnerGone,
+        recipients: [...new Set(admins.map((a) => a.id))],
+        vars: { reportName: name === NEUTRAL_REPORT ? theirs : name, ownerName },
+        instead: [
+          { reportName: theirs },
+          { reportName: 'a scheduled report', ownerName: 'The owner' },
+        ],
+        path: '/staff/reports',
+      },
+      options,
+    );
   });
-  if (!found) return;
-  await tell(
-    db,
-    due,
-    {
-      event: reportOwnerGone,
-      recipients: found.admins,
-      vars: { reportName: name, ownerName: found.owner },
-      path: '/staff/reports',
-    },
-    options,
-  );
 }
 
 interface Made {
@@ -760,7 +829,7 @@ async function deliver(
   name: string,
   made: Made,
   errorCode: 'timeout' | null,
-  missed: Date[],
+  missed: Missed,
   now: Date,
   options: ScheduleSweepOptions,
 ): Promise<boolean> {
@@ -784,7 +853,7 @@ async function deliver(
     return stored.document.id;
   });
   // A file nothing comes to point at is removed by a later pass.
-  const recorded = await withScope(db, actor, async (s) => {
+  return withScope(db, actor, async (s) => {
     if (!(await release(s, due, now, null))) return false;
     await recordMissed(s, due, name, missed);
     const [delivery] = await s.tx
@@ -822,32 +891,29 @@ async function deliver(
         timedOut: errorCode === 'timeout',
       },
     });
+    const count = made.rows.toLocaleString('en-IN');
+    const detail = [
+      made.truncated
+        ? `Not the whole report: the file says what is missing and holds ${count} rows.`
+        : `${count} ${made.rows === 1 ? 'row' : 'rows'}.`,
+      `It can be downloaded for ${DELIVERY_KEEP_DAYS} days.`,
+    ].join(' ');
+    await tell(
+      s,
+      due,
+      {
+        event: errorCode ? reportNotDelivered : reportReady,
+        recipients: [row.ownerId],
+        vars: errorCode
+          ? { reportName: name, reason: REASON_WORDS.timeout }
+          : { reportName: name, detail },
+        instead: [{ reportName: NEUTRAL_REPORT }],
+        path: `/staff/reports/saved/${row.reportId}`,
+      },
+      options,
+    );
     return true;
   });
-  if (!recorded) return false;
-  const count = made.rows.toLocaleString('en-IN');
-  await tell(
-    db,
-    due,
-    {
-      event: errorCode ? reportNotDelivered : reportReady,
-      recipients: [row.ownerId],
-      vars: errorCode
-        ? { reportName: name, reason: REASON_WORDS.timeout }
-        : {
-            reportName: name,
-            detail: [
-              made.truncated
-                ? `Not the whole report: the file says what is missing and holds ${count} rows.`
-                : `${count} ${made.rows === 1 ? 'row' : 'rows'}.`,
-              `It can be downloaded for ${DELIVERY_KEEP_DAYS} days.`,
-            ].join(' '),
-          },
-      path: `/staff/reports/saved/${row.reportId}`,
-    },
-    options,
-  );
-  return true;
 }
 
 /** Records a run that produced no file, then tells the owner why. */
@@ -857,30 +923,29 @@ async function refuse(
   name: string,
   code: keyof typeof REASON_WORDS,
   pause: PauseReason | null,
-  missed: Date[],
+  missed: Missed,
   now: Date,
   options: ScheduleSweepOptions,
 ): Promise<void> {
   const { row } = due;
   // The system writes this one: the owner may have lost the very rights a session would ask for.
-  const recorded = await withScope(db, systemActor(row.orgId), async (s) => {
-    if (!(await release(s, due, now, pause))) return false;
+  await withScope(db, systemActor(row.orgId), async (s) => {
+    if (!(await release(s, due, now, pause))) return;
     await recordMissed(s, due, name, missed);
     await recordFailure(s, due, name, code, now);
-    return true;
+    await tell(
+      s,
+      due,
+      {
+        event: reportNotDelivered,
+        recipients: [row.ownerId],
+        vars: { reportName: name, reason: REASON_WORDS[code] },
+        instead: [{ reportName: NEUTRAL_REPORT }],
+        path: '/staff/reports',
+      },
+      options,
+    );
   });
-  if (!recorded) return;
-  await tell(
-    db,
-    due,
-    {
-      event: reportNotDelivered,
-      recipients: [row.ownerId],
-      vars: { reportName: name, reason: REASON_WORDS[code] },
-      path: '/staff/reports',
-    },
-    options,
-  );
 }
 
 /**
@@ -915,7 +980,7 @@ async function runOne(
   const { row, timezone } = due;
   const ids = { schedule: row.id, org: row.orgId };
   let name = NEUTRAL_REPORT;
-  let missed: Date[] = [];
+  let missed = NONE_MISSED;
   try {
     const today = businessDate(timezone, now);
     const actor = await loadActor(db, { orgId: row.orgId, userId: row.ownerId, on: today });
@@ -926,9 +991,9 @@ async function runOne(
       return false;
     }
     // After a stop, the latest slot is run and the earlier ones are recorded as missed.
-    const slots = dueSlots(ruleOf(row), timezone, row.nextRunAt, now);
-    const slot = slots.at(-1)!;
-    missed = slots.slice(0, -1);
+    const passed = dueSlots(ruleOf(row), timezone, row.nextRunAt, now);
+    const slot = passed.slots.at(-1)!;
+    missed = { slots: passed.slots.slice(0, -1), earlier: passed.earlier };
     let made: Made;
     let errorCode: 'timeout' | null = null;
     try {
@@ -963,6 +1028,8 @@ async function runOne(
     const delivered = await deliver(db, actor, due, name, made, errorCode, missed, now, options);
     return delivered && errorCode === null;
   } catch (error) {
+    // Nothing was recorded: left claimed, and taken again once the claim is stale.
+    if (error instanceof MessageNotSent) throw error;
     logFailure(options, 'a scheduled run', ids, error);
     await refuse(db, due, name, 'failed', null, missed, now, options);
     return false;

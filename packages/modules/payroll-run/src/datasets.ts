@@ -50,12 +50,14 @@ registerDataset({
     { key: 'gross', label: 'Gross pay', type: 'money', anyOf: money, sealed: 'salary' },
     { key: 'net', label: 'Net pay', type: 'money', anyOf: money, sealed: 'salary' },
   ],
-  load: async ({ s, check }) => {
+  load: async ({ s, uses, check }) => {
     const { runs, capped } = await allRuns(s);
     check();
     const rows: DataRow[] = [];
+    let uncalculated = 0;
     for (const r of runs) {
       const amounts = await seesAmounts(s, r.legalEntityId);
+      if (amounts && !r.totals) uncalculated += 1;
       rows.push({
         month: r.periodFrom,
         entity: r.entityName,
@@ -68,7 +70,14 @@ registerDataset({
         net: amounts ? (r.totals?.net ?? null) : HIDDEN,
       });
     }
-    return { rows, truncated: capped };
+    // A total passes over an empty figure, so it would read as the whole.
+    const notes =
+      uncalculated > 0 && (uses.has('gross') || uses.has('net'))
+        ? [
+            `${uncalculated} pay ${uncalculated === 1 ? 'run has' : 'runs have'} no calculated totals and ${uncalculated === 1 ? 'adds' : 'add'} nothing to gross or net pay.`,
+          ]
+        : [];
+    return { rows, truncated: capped, notes };
   },
 });
 

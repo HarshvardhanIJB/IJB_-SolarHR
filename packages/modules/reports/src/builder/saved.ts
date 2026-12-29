@@ -215,6 +215,7 @@ export interface SavedView {
   removed: string[];
   /** Told to the owner only. */
   shares: Shares | null;
+  sharedWith: { id: string; name: string }[];
 }
 
 export async function getSaved(
@@ -245,6 +246,7 @@ export async function getSaved(
     canShare: mine && hasPermission(s.actor, 'reports.saved.share'),
     ...heldBy(s, dataset, row, mine),
     shares: shares && sharesOf(shares),
+    sharedWith: shares ? await sharedNames(s, sharesOf(shares)) : [],
   };
 }
 
@@ -420,6 +422,28 @@ export const sharesOf = (
   roleIds: rows.flatMap((x) => (x.roleId ? [x.roleId] : [])),
   userIds: rows.flatMap((x) => (x.userId ? [x.userId] : [])),
 });
+
+/** The names behind a list of shares: the owner chose them, so the owner is told who they are. */
+export async function sharedNames(
+  s: ScopedSession,
+  shares: Shares,
+): Promise<{ id: string; name: string }[]> {
+  const people =
+    shares.userIds.length === 0
+      ? []
+      : await s.tx
+          .select({ id: users.id, name: users.name })
+          .from(users)
+          .where(and(eq(users.orgId, s.actor.orgId), inArray(users.id, shares.userIds)));
+  const held =
+    shares.roleIds.length === 0
+      ? []
+      : await s.tx
+          .select({ id: roles.id, name: roles.name })
+          .from(roles)
+          .where(and(eq(roles.orgId, s.actor.orgId), inArray(roles.id, shares.roleIds)));
+  return [...held, ...people];
+}
 
 export const shareRows = (orgId: string, shares: Shares) => [
   ...shares.roleIds.map((roleId) => ({ orgId, roleId })),

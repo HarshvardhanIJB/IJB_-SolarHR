@@ -37,23 +37,26 @@ describe('after a stop', () => {
 
   it('gives every slot that has come due, the latest last', () => {
     const first = new Date('2026-12-07T03:30:00Z');
-    const slots = dueSlots(weekly, ZONE, first, new Date('2026-12-22T00:00:00Z'));
+    const { slots, earlier } = dueSlots(weekly, ZONE, first, new Date('2026-12-22T00:00:00Z'));
+    expect(earlier).toBe(0);
     expect(slots.map((d) => d.toISOString().slice(0, 10))).toEqual([
       '2026-12-07',
       '2026-12-14',
       '2026-12-21',
     ]);
-    expect(dueSlots(weekly, ZONE, first, first)).toEqual([first]);
+    expect(dueSlots(weekly, ZONE, first, first)).toEqual({ slots: [first], earlier: 0 });
   });
 
-  it('keeps only the latest few of a long one', () => {
-    const slots = dueSlots(
+  it('keeps only the latest few of a long one, and counts the rest', () => {
+    const { slots, earlier } = dueSlots(
       { frequency: 'daily', at: '09:00' },
       ZONE,
       new Date('2026-01-01T03:30:00Z'),
       new Date('2026-12-01T04:00:00Z'),
     );
     expect(slots).toHaveLength(13);
+    // 1 January to 1 December is 335 mornings.
+    expect(earlier).toBe(335 - 13);
     expect(slots.at(-1)!.toISOString()).toBe('2026-12-01T03:30:00.000Z');
   });
 });

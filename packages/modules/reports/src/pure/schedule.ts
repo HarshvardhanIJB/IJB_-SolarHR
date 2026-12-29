@@ -77,7 +77,7 @@ export function nextRun(rule: Recurrence, timeZone: string, after: Date): Date {
 /**
  * The slots that have come due: `first`, and every later one up to `now`, oldest first. After a long
  * stop only the latest is run and the others are recorded as missed; at most `keep` of the latest
- * are returned.
+ * are returned, and `earlier` counts those before them.
  */
 export function dueSlots(
   rule: Recurrence,
@@ -85,14 +85,18 @@ export function dueSlots(
   first: Date,
   now: Date,
   keep = 13,
-): Date[] {
+): { slots: Date[]; earlier: number } {
   const slots = [first];
+  let earlier = 0;
   let last = first;
   for (let i = 0; i < 2000; i++) {
     last = nextRun(rule, timeZone, last);
     if (last > now) break;
     slots.push(last);
-    if (slots.length > keep) slots.shift();
+    if (slots.length > keep) {
+      slots.shift();
+      earlier += 1;
+    }
   }
-  return slots;
+  return { slots, earlier };
 }
