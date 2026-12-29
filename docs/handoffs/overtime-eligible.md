@@ -67,13 +67,18 @@ A choice applies from the first pay period that starts on or after the day it is
 
 The 144-hour proviso sits under the sub-rule for dock, mine and construction work. Where the state's quarterly figure is lower (Maharashtra 125), the lower is used.
 
+## For the owner, first
+
+- **Settling now does not pay sooner.** A settlement is paid by the leaving month's pay run, and that run computes only once the month is closed, as on `main`.
+- **The deadline is two working days.** Code on Wages, 2019, s.17(2): wages are paid within two working days of removal, dismissal, retrenchment or resignation (read in the [PDUNASS copy](https://pdunass.epfo.gov.in/wp-content/uploads/pdunass-documents/research/e-resources/labour-codes/code-on-wages-2019.pdf)); s.17(3) lets the appropriate government set another limit. So a mid-month leaver is normally paid late. How should this be handled? This branch does not try to.
+- **A gap on `main`:** a leaver's extra work after the 25th (after the attendance month their last pay reads) is paid by no run. This branch records it as owed and pays it after exit.
+
 ## For HR, and their adviser if they want one
 
 1. Which law governs each site and office: the OSH Code with state rules, or the state's Shops Act? So 8 or 9 hours a day, and 125 or 144 hours a quarter? The comparison uses 8.
 2. Company policy says unapproved hours earn nothing. Weeks past 48 with such hours are marked on the unapproved list.
 3. Is FORM XV or a state form the register?
 4. Work on a public holiday follows the weekly-off choice (the larger of holiday pay and overtime, or both). Is that right for holidays?
-5. **Final wages are due within two working days** of removal, dismissal, retrenchment or resignation: Code on Wages, 2019, s.17(2) (read in the [PDUNASS copy](https://pdunass.epfo.gov.in/wp-content/uploads/pdunass-documents/research/e-resources/labour-codes/code-on-wages-2019.pdf); s.17(3) lets the appropriate government set another limit). The leaving month's run cannot compute before that month closes, so a mid-month leaver's settlement is normally paid later than that. How should final wages be paid on time?
 
 ## Judgement calls
 
