@@ -503,22 +503,23 @@ export async function gatherFacts(
   // Overtime reaches a settlement only through a closed month, and only the month it reads. What it
   // does not hold is owed after exit. Where closing a month or deciding a request could still bring
   // work in, HR chooses: wait, or settle now. Nothing goes ahead unchosen.
-  const extra = await extraWorkOutside(d, {
+  const outsideWork = await extraWorkOutside(d, {
     personId: row.personId,
     legalEntityId: row.legalEntityId,
     upTo: lwd,
     includedPeriodId: preview.attendance.periodId,
   });
   const settleNow = row.overtimeChoice === 'settle_now';
-  const open = extra.months.filter((m) => !m.closed && !m.later && m.days > 0);
+  const open = outsideWork.months.filter((m) => !m.closed && !m.later && m.days > 0);
   if (!settleNow) {
     for (const month of open) problems.push(`OVERTIME_MONTH_OPEN:${month.from}:${month.to}`);
-    for (const date of extra.pending) problems.push(`OVERTIME_REQUEST_PENDING:${date}`);
+    for (const date of outsideWork.pending) problems.push(`OVERTIME_REQUEST_PENDING:${date}`);
   }
-  for (const m of extra.months)
+  for (const m of outsideWork.months)
     if (m.days > 0 && (settleNow || m.later))
       warnings.push(`OVERTIME_OWED_AFTER_EXIT:${m.from}:${m.to}:${m.minutes}:${m.days}`);
-  if (settleNow) for (const date of extra.pending) warnings.push(`OVERTIME_UNDECIDED:${date}`);
+  if (settleNow)
+    for (const date of outsideWork.pending) warnings.push(`OVERTIME_UNDECIDED:${date}`);
   // Rest days owed for weekly offs worked are shown here and never paid.
   const rest = await restDaysOwedTo(d, [row.personId]);
   if (rest.length > 0) warnings.push(`REST_DAYS_OWED:${rest.map((r) => r.workedOn).join(',')}`);
@@ -776,7 +777,7 @@ export async function gatherFacts(
       gratuityPaid,
       ...(paidRows.length > 0 ? { paid: paidRows.map((m) => [m.rowId, m.net]) } : {}),
       ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.state, o.days, o.unknown]) } : {}),
-      ...(extra.months.length > 0 || extra.pending.length > 0 ? { extra } : {}),
+      ...(outsideWork.months.length > 0 || outsideWork.pending.length > 0 ? { outsideWork } : {}),
     }),
     // The same without the declared tax set-up, for a checker who may not read it.
     payOpen: keyedHash(orgId, {
@@ -788,7 +789,7 @@ export async function gatherFacts(
       gratuityPaid,
       ...(paidRows.length > 0 ? { paid: paidRows.map((m) => [m.rowId, m.net]) } : {}),
       ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.state, o.days, o.unknown]) } : {}),
-      ...(extra.months.length > 0 || extra.pending.length > 0 ? { extra } : {}),
+      ...(outsideWork.months.length > 0 || outsideWork.pending.length > 0 ? { outsideWork } : {}),
     }),
     ...(preview.declarationWithheld ? { declarationUnread: true } : {}),
     leave: keyedHash(orgId, leave),
@@ -855,7 +856,7 @@ export async function gatherFacts(
     warnings,
     noticeExtraDays,
     assetRecoveries,
-    owedWork: extra.months,
+    owedWork: outsideWork.months,
   };
 }
 

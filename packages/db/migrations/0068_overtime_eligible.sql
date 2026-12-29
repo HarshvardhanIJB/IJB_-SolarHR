@@ -27,6 +27,27 @@ CREATE TABLE "period_close_register_verifications" (
 );
 --> statement-breakpoint
 ALTER TABLE "period_close_register_verifications" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "settlement_overtime_owed" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"settlement_id" uuid NOT NULL,
+	"person_id" uuid NOT NULL,
+	"legal_entity_id" uuid NOT NULL,
+	"period_from" date NOT NULL,
+	"period_to" date NOT NULL,
+	"minutes" integer NOT NULL,
+	"days" integer NOT NULL,
+	"wages_enc" text NOT NULL,
+	"paid_run_id" uuid,
+	"paid_at" timestamp with time zone,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "settlement_overtime_owed_uq" UNIQUE("settlement_id","period_from")
+);
+--> statement-breakpoint
+ALTER TABLE "settlement_overtime_owed" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "attendance_duty_requests" DROP CONSTRAINT "attendance_duty_requests_status_ck";--> statement-breakpoint
 ALTER TABLE "statutory_register_files" DROP CONSTRAINT "statutory_register_files_kind_ck";--> statement-breakpoint
 ALTER TABLE "statutory_register_templates" DROP CONSTRAINT "statutory_register_templates_kind_ck";--> statement-breakpoint
@@ -37,13 +58,20 @@ ALTER TABLE "attendance_duty_requests" ADD COLUMN "declined_at" timestamp with t
 ALTER TABLE "period_close_overtime" ADD COLUMN "statutory_work" jsonb DEFAULT null;--> statement-breakpoint
 ALTER TABLE "period_close_snapshot_people" ADD COLUMN "overtime_statutory" jsonb DEFAULT null;--> statement-breakpoint
 ALTER TABLE "period_close_snapshots" ADD COLUMN "overtime_register" jsonb;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "overtime_choice" text;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "overtime_choice_by" uuid;--> statement-breakpoint
+ALTER TABLE "settlements" ADD COLUMN "overtime_choice_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "attendance_rest_days" ADD CONSTRAINT "attendance_rest_days_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attendance_rest_days" ADD CONSTRAINT "attendance_rest_days_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "period_close_register_verifications" ADD CONSTRAINT "period_close_register_verifications_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "period_close_register_verifications" ADD CONSTRAINT "period_close_register_verifications_period_id_period_close_periods_id_fk" FOREIGN KEY ("period_id") REFERENCES "public"."period_close_periods"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "settlement_overtime_owed" ADD CONSTRAINT "settlement_overtime_owed_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "settlement_overtime_owed" ADD CONSTRAINT "settlement_overtime_owed_settlement_id_settlements_id_fk" FOREIGN KEY ("settlement_id") REFERENCES "public"."settlements"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "settlement_overtime_owed" ADD CONSTRAINT "settlement_overtime_owed_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "attendance_rest_days_worked_uq" ON "attendance_rest_days" USING btree ("org_id","person_id","worked_on") WHERE "attendance_rest_days"."cancelled_at" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "attendance_rest_days_taken_uq" ON "attendance_rest_days" USING btree ("org_id","person_id","taken_on") WHERE "attendance_rest_days"."cancelled_at" is null;--> statement-breakpoint
 CREATE INDEX "period_close_register_verifications_period_idx" ON "period_close_register_verifications" USING btree ("org_id","period_id","created_at");--> statement-breakpoint
+CREATE INDEX "settlement_overtime_owed_person_idx" ON "settlement_overtime_owed" USING btree ("org_id","person_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "attendance_duty_requests_open_uq" ON "attendance_duty_requests" USING btree ("org_id","person_id","work_date","kind") WHERE "attendance_duty_requests"."status" in ('proposed', 'pending', 'approved', 'sent_back');--> statement-breakpoint
 ALTER TABLE "attendance_duty_requests" ADD CONSTRAINT "attendance_duty_requests_asked_by_ck" CHECK ("attendance_duty_requests"."asked_by" in ('worker', 'manager'));--> statement-breakpoint
 ALTER TABLE "attendance_duty_requests" ADD CONSTRAINT "attendance_duty_requests_status_ck" CHECK ("attendance_duty_requests"."status" in ('proposed', 'pending', 'approved', 'rejected', 'withdrawn', 'sent_back', 'declined'));--> statement-breakpoint
@@ -51,6 +79,7 @@ ALTER TABLE "statutory_register_files" ADD CONSTRAINT "statutory_register_files_
 ALTER TABLE "statutory_register_templates" ADD CONSTRAINT "statutory_register_templates_kind_ck" CHECK ("statutory_register_templates"."kind" in ('wage', 'attendance', 'deductions', 'leave', 'overtime'));--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "attendance_rest_days" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_rest_days"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_rest_days"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "period_close_register_verifications" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("period_close_register_verifications"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("period_close_register_verifications"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "settlement_overtime_owed" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("settlement_overtime_owed"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("settlement_overtime_owed"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- A request a worker raised was their consent to the work.
 UPDATE attendance_duty_requests SET consent_at = created_at WHERE consent_at IS NULL;
 --> statement-breakpoint
@@ -156,3 +185,41 @@ CREATE TRIGGER attendance_rest_days_guard BEFORE INSERT OR UPDATE ON attendance_
 --> statement-breakpoint
 -- What HR verified stays as verified.
 REVOKE UPDATE, DELETE, TRUNCATE ON period_close_register_verifications FROM solarhr_app;
+--> statement-breakpoint
+-- Extra work a settlement left out is owed until a run pays it: recorded and replaced only while the
+-- settlement is a draft, then only marked paid, once. It cannot be quietly removed.
+REVOKE TRUNCATE ON settlement_overtime_owed FROM solarhr_app;
+--> statement-breakpoint
+CREATE FUNCTION settlement_overtime_owed_guard() RETURNS trigger
+LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
+DECLARE
+  state text;
+BEGIN
+  IF current_user <> 'solarhr_app' THEN
+    RETURN COALESCE(NEW, OLD);
+  END IF;
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.paid_run_id IS NOT NULL OR NEW.paid_run_id IS NULL OR NEW.paid_at IS NULL
+       OR (NEW.org_id, NEW.settlement_id, NEW.person_id, NEW.legal_entity_id, NEW.period_from,
+           NEW.period_to, NEW.minutes, NEW.days, NEW.wages_enc)
+          IS DISTINCT FROM
+          (OLD.org_id, OLD.settlement_id, OLD.person_id, OLD.legal_entity_id, OLD.period_from,
+           OLD.period_to, OLD.minutes, OLD.days, OLD.wages_enc) THEN
+      RAISE EXCEPTION 'settlement_overtime_owed: what is owed is only marked paid, once'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    RETURN NEW;
+  END IF;
+  SELECT status INTO state FROM settlements WHERE id = COALESCE(NEW.settlement_id, OLD.settlement_id);
+  IF state IS DISTINCT FROM 'draft'
+     OR (TG_OP = 'DELETE' AND OLD.paid_run_id IS NOT NULL)
+     OR (TG_OP = 'INSERT' AND NEW.paid_run_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'settlement_overtime_owed: changes only with a draft settlement'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN COALESCE(NEW, OLD);
+END
+$$;
+--> statement-breakpoint
+CREATE TRIGGER settlement_overtime_owed_guard BEFORE INSERT OR UPDATE OR DELETE ON settlement_overtime_owed
+  FOR EACH ROW EXECUTE FUNCTION settlement_overtime_owed_guard();

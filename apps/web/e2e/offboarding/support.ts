@@ -197,6 +197,9 @@ export async function restoreOffData(): Promise<void> {
     await run(`delete from exit_events where case_id = any($1)`, [cases]);
     await run(`delete from exit_case_changes where id = any($1)`, [changes]);
     await run(`delete from exit_cases where id = any($1)`, [cases]);
+    await run(`delete from settlement_overtime_owed where settlement_id = any($1)`, [
+      settlementIds,
+    ]);
     await run(`delete from settlement_events where settlement_id = any($1)`, [settlementIds]);
     await run(`delete from settlement_recoveries where settlement_id = any($1)`, [settlementIds]);
     await run(`delete from settlements where id = any($1)`, [settlementIds]);

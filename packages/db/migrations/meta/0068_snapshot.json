@@ -1,5 +1,5 @@
 {
-  "id": "7a9a9004-0707-4112-bfbd-ea1386910e65",
+  "id": "3cd0c027-930b-4e26-b30a-5a46f6459554",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -53082,6 +53082,200 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.settlement_overtime_owed": {
+      "name": "settlement_overtime_owed",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "settlement_id": {
+          "name": "settlement_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legal_entity_id": {
+          "name": "legal_entity_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_from": {
+          "name": "period_from",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_to": {
+          "name": "period_to",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "minutes": {
+          "name": "minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "days": {
+          "name": "days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "wages_enc": {
+          "name": "wages_enc",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paid_run_id": {
+          "name": "paid_run_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paid_at": {
+          "name": "paid_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "settlement_overtime_owed_person_idx": {
+          "name": "settlement_overtime_owed_person_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "settlement_overtime_owed_org_id_orgs_id_fk": {
+          "name": "settlement_overtime_owed_org_id_orgs_id_fk",
+          "tableFrom": "settlement_overtime_owed",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "settlement_overtime_owed_settlement_id_settlements_id_fk": {
+          "name": "settlement_overtime_owed_settlement_id_settlements_id_fk",
+          "tableFrom": "settlement_overtime_owed",
+          "tableTo": "settlements",
+          "columnsFrom": [
+            "settlement_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "settlement_overtime_owed_person_id_people_id_fk": {
+          "name": "settlement_overtime_owed_person_id_people_id_fk",
+          "tableFrom": "settlement_overtime_owed",
+          "tableTo": "people",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "settlement_overtime_owed_uq": {
+          "name": "settlement_overtime_owed_uq",
+          "nullsNotDistinct": false,
+          "columns": [
+            "settlement_id",
+            "period_from"
+          ]
+        }
+      },
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"settlement_overtime_owed\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"settlement_overtime_owed\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.settlement_recoveries": {
       "name": "settlement_recoveries",
       "schema": "",
@@ -53344,6 +53538,24 @@
         },
         "notice_extra_at": {
           "name": "notice_extra_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "overtime_choice": {
+          "name": "overtime_choice",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "overtime_choice_by": {
+          "name": "overtime_choice_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "overtime_choice_at": {
+          "name": "overtime_choice_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

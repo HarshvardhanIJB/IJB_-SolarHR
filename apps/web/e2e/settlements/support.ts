@@ -272,6 +272,7 @@ async function removeEntityData(prefix: string): Promise<void> {
       await tx.execute(sql`delete from ${sql.raw(table)} where request_id in ${requests}`);
     await tx.execute(sql`delete from approval_requests where id in ${requests}`);
     const docs = sql`(select id from documents where org_id = ${org} and legal_entity_id in ${entity} and (owner_entity_type like 'settlements.%' or owner_entity_type like 'payroll.%'))`;
+    await tx.execute(sql`delete from settlement_overtime_owed where settlement_id in ${settled}`);
     await tx.execute(sql`delete from settlement_events where settlement_id in ${settled}`);
     await tx.execute(sql`delete from settlement_recoveries where settlement_id in ${settled}`);
     await tx.execute(sql`delete from settlements where legal_entity_id in ${entity}`);
