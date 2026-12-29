@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  columnsOf,
   DEVICE_LOG_FORMATS,
   logFormatSchema,
   normaliseUserId,
   parseDeviceLog,
   readLogDate,
   readLogTime,
+  readWrittenAs,
   splitLogLine,
   type LogFormat,
 } from './device-log';
@@ -110,5 +112,23 @@ describe('device log formats', () => {
     expect(readLogTime('9')).toBeNull();
     expect(normaliseUserId(' 000 ')).toBe('0');
     expect(splitLogLine('  5   2026-11-16  ', 'spaces')).toEqual(['5', '2026-11-16']);
+  });
+
+  it('reads a kept read’s text again under new settings, while the columns are the same', () => {
+    const csv = format('csv');
+    const written = parseDeviceLog({ ...csv, skipLines: 0 }, '7,05/04/2026,9:05 PM,in');
+    expect(written.reads).toEqual([]);
+    const dayFirst: LogFormat = { ...csv, dateFormat: 'dd/MM/yyyy' };
+    expect(readWrittenAs(dayFirst, '05/04/2026 9:05 PM')).toEqual({
+      date: '2026-04-05',
+      time: '21:05:00',
+    });
+    expect(readWrittenAs({ ...csv, dateFormat: 'MM/dd/yyyy' }, '05/04/2026 9:05 PM')).toEqual({
+      date: '2026-05-04',
+      time: '21:05:00',
+    });
+    expect(readWrittenAs(csv, '05/04/2026 9:05 PM')).toBeNull();
+    expect(columnsOf(dayFirst)).toBe(columnsOf(csv));
+    expect(columnsOf({ ...csv, userColumn: 2 })).not.toBe(columnsOf(csv));
   });
 });

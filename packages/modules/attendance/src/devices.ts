@@ -83,6 +83,8 @@ export interface DeviceView {
   waiting: number;
   /** The organisation's date of the last import. */
   lastImportOn: string | null;
+  /** The latest day any imported log reached. */
+  lastReadOn: string | null;
   canManage: boolean;
   canImport: boolean;
 }
@@ -110,6 +112,7 @@ async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<Devi
     .select({
       deviceId: attendanceDeviceImports.deviceId,
       at: sql<Date>`max(${attendanceDeviceImports.importedAt})`,
+      read: sql<string | null>`max(${attendanceDeviceImports.lastDate})::text`,
     })
     .from(attendanceDeviceImports)
     .where(
@@ -136,6 +139,7 @@ async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<Devi
       active: r.active,
       waiting: waiting.find((x) => x.deviceId === r.id)?.n ?? 0,
       lastImportOn: seen ? businessDate(timeZone, new Date(seen)) : null,
+      lastReadOn: last.find((x) => x.deviceId === r.id)?.read ?? null,
       canManage: await s.allows(devicesResource, p['attendance.device.manage'], r),
       canImport: await s.allows(importableDevicesResource, p['attendance.device.import'], r),
     });
@@ -301,12 +305,14 @@ export interface DeviceUsersView {
     effectiveFrom: string;
     effectiveTo: string | null;
   }[];
-  /** Ids seen in kept reads that stand for nobody. */
+  /** Ids with waiting reads on days no mapping covers, whether or not the id is matched elsewhere. */
   unknown: { deviceUserId: string; reads: number; first: string; last: string }[];
+  /** Every waiting read, by why it waits (`ready`: matched since it was last looked at). */
+  waiting: { reason: string; reads: number }[];
 }
 
 export async function deviceUsers(s: ScopedSession, deviceId: string): Promise<DeviceUsersView> {
-  await s.get(devicesResource, deviceId);
+  const device = await s.get(devicesResource, deviceId);
   const rows = await s.tx
     .select()
     .from(attendanceDeviceUsers)
@@ -323,12 +329,11 @@ export async function deviceUsers(s: ScopedSession, deviceId: string): Promise<D
     p['attendance.device.read'],
   );
   const labels = await personLabels(s, [...visible]);
-  const waiting = await s.tx
+  const lines = await s.tx
     .select({
       deviceUserId: attendanceDeviceLines.deviceUserId,
-      reads: sql<number>`count(*)::int`,
-      first: sql<Date>`min(${attendanceDeviceLines.occurredAt})`,
-      last: sql<Date>`max(${attendanceDeviceLines.occurredAt})`,
+      at: attendanceDeviceLines.occurredAt,
+      reason: attendanceDeviceLines.waitingReason,
     })
     .from(attendanceDeviceLines)
     .where(
@@ -338,9 +343,31 @@ export async function deviceUsers(s: ScopedSession, deviceId: string): Promise<D
         eq(attendanceDeviceLines.status, 'waiting'),
       ),
     )
-    .groupBy(attendanceDeviceLines.deviceUserId)
-    .orderBy(attendanceDeviceLines.deviceUserId);
-  const mapped = new Set(rows.map((r) => r.deviceUserId));
+    .orderBy(asc(attendanceDeviceLines.occurredAt));
+  const unmatched = new Map<string, { reads: number; first: Date; last: Date }>();
+  const reasons = new Map<string, number>();
+  for (const line of lines) {
+    // The day on the device's clock, which is what a mapping's dates are read against.
+    const date = businessDate(device.timeZone, line.at);
+    const covered = rows.some(
+      (m) =>
+        m.deviceUserId === line.deviceUserId &&
+        m.effectiveFrom <= date &&
+        (m.effectiveTo === null || m.effectiveTo >= date),
+    );
+    const reason = !covered
+      ? 'unmatched'
+      : line.reason === null || line.reason === 'unmatched'
+        ? 'ready'
+        : line.reason;
+    reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+    if (covered) continue;
+    const row = unmatched.get(line.deviceUserId);
+    if (row) {
+      row.reads += 1;
+      row.last = line.at;
+    } else unmatched.set(line.deviceUserId, { reads: 1, first: line.at, last: line.at });
+  }
   return {
     mapped: rows.map((r) => ({
       id: r.id,
@@ -349,14 +376,17 @@ export async function deviceUsers(s: ScopedSession, deviceId: string): Promise<D
       effectiveFrom: r.effectiveFrom,
       effectiveTo: r.effectiveTo,
     })),
-    unknown: waiting
-      .filter((w) => !mapped.has(w.deviceUserId))
-      .map((w) => ({
-        deviceUserId: w.deviceUserId,
-        reads: w.reads,
-        first: new Date(w.first).toISOString(),
-        last: new Date(w.last).toISOString(),
-      })),
+    unknown: [...unmatched]
+      .map(([deviceUserId, x]) => ({
+        deviceUserId,
+        reads: x.reads,
+        first: x.first.toISOString(),
+        last: x.last.toISOString(),
+      }))
+      .sort((a, b) => a.deviceUserId.localeCompare(b.deviceUserId, 'en', { numeric: true })),
+    waiting: [...reasons]
+      .map(([reason, reads]) => ({ reason, reads }))
+      .sort((a, b) => a.reason.localeCompare(b.reason)),
   };
 }
 

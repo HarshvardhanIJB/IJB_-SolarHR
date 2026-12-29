@@ -188,7 +188,7 @@ test('a device is added, a user id matched, its log dry run, imported, and impor
   await resetAttendanceData();
   setServerClockIst('2026-11-20', '10:00');
   const context = await browser.newContext({
-    baseURL,
+    ...(baseURL ? { baseURL } : {}),
     storageState: HR_STATE,
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
@@ -215,8 +215,13 @@ test('a device is added, a user id matched, its log dry run, imported, and impor
   await page.getByTestId('dry-run').click();
   await expect(page.getByTestId('count-toImport')).toContainText('2');
   await expect(page.getByTestId('unknown-ids')).toContainText('99 (1)');
+  // What the file wrote is shown beside what will be stored.
+  await expect(page.getByTestId('read-sample').first()).toContainText('2026-11-18 09:01:12');
   await expectNoAxeViolations(page, 'device dry run');
   await page.getByTestId('import-commit').click();
+  // What was done, and what was left, stays on screen after the import.
+  await expect(page.getByTestId('import-outcome')).toBeVisible();
+  await expect(page.getByTestId('count-unknownReads')).toContainText('1');
   await expect(page.getByTestId('import-row')).toHaveCount(1);
   await expect(page.getByTestId('waiting-ids')).toContainText('99');
 
@@ -226,10 +231,16 @@ test('a device is added, a user id matched, its log dry run, imported, and impor
   await expect(page.getByTestId('count-toImport')).toContainText('0');
 
   // The day stands on the device's reads, traced to the file and line.
+  // A punch whose origin cannot be read says so, and can be asked again.
+  await page.route(/devices\.origin/, (route) => route.abort());
   await open(page, '/staff/attendance/team');
   await page
     .getByRole('button', { name: /Sameer Demo-Patil, Wednesday, 18 November 2026, Present/ })
     .click();
+  const failed = page.getByRole('dialog').getByTestId('punch-origin').first();
+  await expect(failed.getByRole('alert')).toBeVisible();
+  await page.unroute(/devices\.origin/);
+  await failed.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('dialog').getByTestId('punch-origin').first()).toContainText(
     'E2E gate, file e2e_attlog.dat, line 1',
   );

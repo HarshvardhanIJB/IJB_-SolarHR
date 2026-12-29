@@ -798,17 +798,23 @@ export const attendanceDeviceLines = pgTable(
     lineNo: integer('line_no').notNull(),
     deviceUserId: text('device_user_id').notNull(),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
-    /** The time exactly as the file wrote it. */
+    /** The time exactly as the file wrote it: with the user id, what makes a read the same read. */
     writtenAs: text('written_as').notNull(),
+    /** The in-or-out cell as written, and which columns everything was read from. */
+    state: text('state'),
+    columns: text('columns').notNull(),
     direction: text('direction'),
     status: text('status').notNull(),
     punchId: uuid('punch_id').references(() => attendancePunches.id),
     /** The attendance day the punch counts for (a night shift's early hours stay with its day). */
     workDate: date('work_date'),
+    /** Why a waiting read was not taken when last looked at. */
+    waitingReason: text('waiting_reason'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    unique('attendance_device_lines_read_uq').on(t.orgId, t.deviceId, t.deviceUserId, t.occurredAt),
+    unique('attendance_device_lines_read_uq').on(t.orgId, t.deviceId, t.deviceUserId, t.writtenAs),
+    index('attendance_device_lines_time_idx').on(t.orgId, t.deviceId, t.occurredAt),
     unique('attendance_device_lines_punch_uq').on(t.punchId),
     index('attendance_device_lines_waiting_idx').on(t.orgId, t.deviceId, t.status),
     check(

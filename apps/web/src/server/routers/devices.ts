@@ -21,7 +21,7 @@ import { permissionProcedure, router } from '../trpc';
 /*
  * Biometric devices and their log imports (WP-63a). Every procedure goes through the module's
  * services, which apply permission, the device's legal entity and the person scope. A log file
- * travels as text, is read in memory and is never stored.
+ * travels as its bytes, is read in memory and is never stored.
  */
 
 const id = z.uuid();
@@ -34,10 +34,27 @@ const records = permissionProcedure('attendance.record.read');
 
 const importInput = z.object({
   deviceId: id,
-  /** Absent: the reads already kept and waiting are run again. */
+  /** Absent: the reads already kept and waiting are run again. The bytes travel, not text. */
   file: z
-    .object({ name: z.string().min(1).max(200), text: z.string().min(1).max(LOG_LIMITS.bytes) })
+    .object({
+      name: z.string().min(1).max(200),
+      base64: z
+        .string()
+        .min(1)
+        .max(Math.ceil(LOG_LIMITS.bytes / 3) * 4),
+    })
     .optional(),
+  holdOpenDays: z.boolean().optional(),
+  /** The dry run's fingerprint: the import is refused when its plan would now differ. */
+  expect: z.string().length(64).optional(),
+});
+
+const withBytes = (input: z.infer<typeof importInput>) => ({
+  ...input,
+  file: input.file && {
+    name: input.file.name,
+    bytes: Buffer.from(input.file.base64, 'base64'),
+  },
 });
 
 export const devices = router({
@@ -81,10 +98,10 @@ export const devices = router({
     .query(({ ctx, input }) => ctx.scope((s) => deviceImports(s, input.deviceId))),
   preview: bring
     .input(importInput)
-    .mutation(({ ctx, input }) => ctx.scope((s) => previewDeviceImport(s, input))),
+    .mutation(({ ctx, input }) => ctx.scope((s) => previewDeviceImport(s, withBytes(input)))),
   run: bring
     .input(importInput)
-    .mutation(({ ctx, input }) => ctx.scope((s) => runDeviceImport(s, input))),
+    .mutation(({ ctx, input }) => ctx.scope((s) => runDeviceImport(s, withBytes(input)))),
   onlyDays: read
     .input(z.object({ from: date, to: date }))
     .query(({ ctx, input }) => ctx.scope((s) => deviceOnlyDays(s, input))),

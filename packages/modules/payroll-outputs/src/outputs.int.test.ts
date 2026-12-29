@@ -10,6 +10,8 @@ import {
   payrollBankFiles,
   payrollOutputs,
   payrollPayGroups,
+  payrollPaymentEvents,
+  payrollPayments,
   payrollPayslips,
   payrollRegisterRows,
   payrollRunPeople,
@@ -1095,6 +1097,53 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         }),
       );
 
+    /** Records these people of a made-up run as paid, from a copy of an August bank file. */
+    const payRows = async (id: string, personIds: string[]) => {
+      const [bankFile] = await db()
+        .select()
+        .from(payrollBankFiles)
+        .where(and(eq(payrollBankFiles.runId, runId()), eq(payrollBankFiles.status, 'released')))
+        .limit(1);
+      const [sample] = await db()
+        .select()
+        .from(payrollPayments)
+        .where(eq(payrollPayments.runId, runId()))
+        .limit(1);
+      const [file] = await db()
+        .insert(payrollBankFiles)
+        .values({ ...bankFile!, id: randomUUID(), runId: id })
+        .returning();
+      const made: string[] = [];
+      for (const [i, personId] of personIds.entries()) {
+        const paymentId = randomUUID();
+        made.push(paymentId);
+        await as(st, st.preparer, async (s) =>
+          db()
+            .insert(payrollPayments)
+            .values({
+              ...sample!,
+              id: paymentId,
+              runId: id,
+              personId,
+              bankFileId: file!.id,
+              reference: `WP63-${i + 1}`,
+              amountEnc: await sealJson(s, SEAL.amount, 100_000n),
+              attempt: 1,
+              status: 'paid',
+              statusDate: '2026-08-31',
+            }),
+        );
+        await db().insert(payrollPaymentEvents).values({
+          orgId: t.orgId,
+          paymentId,
+          status: 'paid',
+          eventDate: '2026-08-31',
+          source: 'manual',
+        });
+      }
+      return made;
+    };
+
     it('gives the same CSV again, keeps who made each file with its hash, and gives the old file back', async () => {
       const make = () =>
         as(st, st.preparer, (s) =>
@@ -1129,6 +1178,27 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       );
       expect(made.changedSince).not.toBeNull();
       await settings({});
+    });
+
+    it('warns when a file of another format books something else', async () => {
+      const make = (format: 'tally' | 'csv') =>
+        as(st, st.preparer, (s) =>
+          exportJournal(s, { runId: runId(), format }, { store: store.store }),
+        );
+      await make('tally');
+      expect((await make('csv')).changedSince).toBeNull();
+      await make('tally');
+      const needs = await as(st, st.preparer, (s) => mappingNeeds(s, { runId: runId() }));
+      await as(st, st.preparer, (s) =>
+        saveMapping(s, {
+          key: needs.find((n) => n.kind === 'deduction')!.key,
+          ledger: 'A renamed deduction',
+          splitDepartment: false,
+          splitCostCentre: false,
+          effectiveFrom: '2026-08-01',
+        }),
+      );
+      expect((await make('csv')).changedSince).not.toBeNull();
     });
 
     it('makes payment vouchers from what is recorded paid, once the bank account has a ledger', async () => {
@@ -1253,12 +1323,46 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(whole.settlements).toEqual([]);
       try {
         await settings({ settlementPosting: 'separate' });
+        const unpaid = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
+        // The run says paid, but nothing records this person's own payment.
+        expect(unpaid.settlements.map((x) => [x.personId, x.paid])).toEqual([
+          [leaver.personId, false],
+        ]);
+        expect(
+          (
+            await refusal(
+              as(st, st.preparer, (s) =>
+                exportSettlementVoucher(
+                  s,
+                  { runId: id, personId: leaver.personId, format: 'tally' },
+                  { store: store.store },
+                ),
+              ),
+            )
+          )?.message,
+        ).toBe('errors.payrollOutputs.settlementNotPaid');
+        const paymentIds = await payRows(id, [leaver.personId, rows[1]!.personId]);
         const rest = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
         expect(rest.posting).toBe('separate');
         expect(rest.settlements.map((x) => [x.personId, x.paid])).toEqual([
           [leaver.personId, true],
         ]);
         expect(rest.totals!.balanced).toBe(true);
+        // A payment that comes back after it went into a file is not booked by the remade one.
+        const vouchers = () => as(st, st.preparer, (s) => getPaymentVouchers(s, { runId: id }));
+        await as(st, st.preparer, (s) =>
+          exportPaymentVouchers(s, { runId: id, format: 'csv' }, { store: store.store }),
+        );
+        const both = await vouchers();
+        await db()
+          .update(payrollPayments)
+          .set({ status: 'returned' })
+          .where(eq(payrollPayments.id, paymentIds[1]!));
+        const left = await vouchers();
+        expect(left).toMatchObject({ again: true, cameBack: 1 });
+        const total = (v: typeof both) => v.entries.reduce((a, e) => a + T(e.total), 0n);
+        expect(total(left)).toBeLessThan(total(both));
+        expect(total(left)).toBeGreaterThan(0n);
         const own = await as(st, st.preparer, (s) =>
           exportSettlementVoucher(
             s,

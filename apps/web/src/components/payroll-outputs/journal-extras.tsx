@@ -137,9 +137,6 @@ export function PaymentVouchers({ runId }: { runId: string }) {
       {p && !p.again && p.inFiles > 0 && (
         <p className="mt-3 text-callout text-text-2">{t('inFiles', { count: p.inFiles })}</p>
       )}
-      {p && p.unmapped.length === 0 && p.entries.length === 0 && (
-        <p className="mt-3 text-callout text-text-2">{t('empty')}</p>
-      )}
       {p && p.entries.length > 0 && (
         <>
           <ul className="mt-3 flex flex-col gap-2">
@@ -187,14 +184,13 @@ export function JournalHistory({ runId }: { runId: string }) {
     onSuccess: (link) => saveLink(link.url, link.fileName),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  // A run no file has been made for has no history to show: the card waits for the first one.
+  if (list.data && list.data.length === 0) return null;
   return (
     <Card padding="md" data-testid="journal-history">
       <h2 className="text-headline">{t('title')}</h2>
       {list.isLoading && <Skeleton className="mt-3 h-24" rounded="card" />}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
-      {list.data && list.data.length === 0 && (
-        <p className="mt-3 text-callout text-text-2">{t('empty')}</p>
-      )}
       {list.data && list.data.length > 0 && (
         <div className="mt-3 overflow-x-auto">
           <table

@@ -42,12 +42,21 @@ function PunchOrigin({ punchId }: { punchId: string }) {
   const t = useTranslations('attendance.day');
   const origin = trpc.devices.origin.useQuery({ punchId }, { retry: false, staleTime: 60_000 });
   const o = origin.data;
-  if (!o) return null;
   return (
     <span className="text-caption text-text-2" data-testid="punch-origin">
-      {o.fileName
-        ? t('origin', { device: o.device, file: o.fileName, line: o.line })
-        : t('originKept', { device: o.device, line: o.line })}
+      {/* A read that failed is said: the punch still came from a device. */}
+      {origin.isError && (
+        <span role="alert" className="flex flex-wrap items-center gap-2">
+          {t('originFailed')}
+          <Button size="sm" variant="ghost" onClick={() => void origin.refetch()}>
+            {t('originRetry')}
+          </Button>
+        </span>
+      )}
+      {o &&
+        (o.fileName
+          ? t('origin', { device: o.device, file: o.fileName, line: o.line })
+          : t('originKept', { device: o.device, line: o.line }))}
     </span>
   );
 }

@@ -131,7 +131,10 @@ export const devicesChapter: Chapter = {
         });
       const done = await runDeviceImport(
         s,
-        { deviceId: device.id, file: { name: 'gujarat-gate_attlog.dat', text: logOf(dates, ids) } },
+        {
+          deviceId: device.id,
+          file: { name: 'gujarat-gate_attlog.dat', bytes: Buffer.from(logOf(dates, ids)) },
+        },
         { now: ctx.clock.now },
       );
       tally.add('punches from the gate', done.toImport);

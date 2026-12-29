@@ -24,12 +24,15 @@ CREATE TABLE "attendance_device_lines" (
 	"device_user_id" text NOT NULL,
 	"occurred_at" timestamp with time zone NOT NULL,
 	"written_as" text NOT NULL,
+	"state" text,
+	"columns" text NOT NULL,
 	"direction" text,
 	"status" text NOT NULL,
 	"punch_id" uuid,
 	"work_date" date,
+	"waiting_reason" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
-	CONSTRAINT "attendance_device_lines_read_uq" UNIQUE("org_id","device_id","device_user_id","occurred_at"),
+	CONSTRAINT "attendance_device_lines_read_uq" UNIQUE("org_id","device_id","device_user_id","written_as"),
 	CONSTRAINT "attendance_device_lines_punch_uq" UNIQUE("punch_id"),
 	CONSTRAINT "attendance_device_lines_status_ck" CHECK ("attendance_device_lines"."status" in ('waiting', 'imported', 'repeat')),
 	CONSTRAINT "attendance_device_lines_punch_ck" CHECK (("attendance_device_lines"."status" = 'imported') = ("attendance_device_lines"."punch_id" is not null)),
@@ -94,6 +97,7 @@ ALTER TABLE "attendance_devices" ADD CONSTRAINT "attendance_devices_org_id_orgs_
 ALTER TABLE "attendance_devices" ADD CONSTRAINT "attendance_devices_legal_entity_id_legal_entities_id_fk" FOREIGN KEY ("legal_entity_id") REFERENCES "public"."legal_entities"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attendance_devices" ADD CONSTRAINT "attendance_devices_location_id_locations_id_fk" FOREIGN KEY ("location_id") REFERENCES "public"."locations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "attendance_device_imports_device_idx" ON "attendance_device_imports" USING btree ("org_id","device_id","imported_at");--> statement-breakpoint
+CREATE INDEX "attendance_device_lines_time_idx" ON "attendance_device_lines" USING btree ("org_id","device_id","occurred_at");--> statement-breakpoint
 CREATE INDEX "attendance_device_lines_waiting_idx" ON "attendance_device_lines" USING btree ("org_id","device_id","status");--> statement-breakpoint
 ALTER TABLE "attendance_punches" ADD CONSTRAINT "attendance_punches_source_ck" CHECK ("attendance_punches"."source" in ('web', 'phone', 'regularisation', 'system', 'device'));--> statement-breakpoint
 ALTER TABLE "payroll_output_files" ADD CONSTRAINT "payroll_output_files_kind_ck" CHECK ("payroll_output_files"."kind" in ('register_xlsx', 'register_pdf', 'journal_xlsx', 'journal_tally', 'journal_csv', 'payment_tally', 'payment_csv', 'settlement_tally', 'settlement_csv'));--> statement-breakpoint
@@ -113,7 +117,8 @@ CREATE TRIGGER attendance_device_imports_no_truncate
   BEFORE TRUNCATE ON attendance_device_imports
   FOR EACH STATEMENT EXECUTE FUNCTION attendance_append_only();
 --> statement-breakpoint
--- A read from a log is kept as first carried. A waiting one may become a punch or a repeat, once.
+-- What a read from a log said is kept as first carried. While it waits, the instant and direction
+-- made of it may be worked out again (a corrected setting); once used, nothing about it changes.
 CREATE FUNCTION attendance_device_lines_guard() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -123,11 +128,9 @@ BEGIN
   IF OLD.status <> 'waiting' THEN
     RAISE EXCEPTION 'a device log line that was used cannot change' USING ERRCODE = 'check_violation';
   END IF;
-  IF (NEW.org_id, NEW.device_id, NEW.import_id, NEW.line_no, NEW.device_user_id, NEW.occurred_at,
-      NEW.written_as, NEW.direction)
+  IF (NEW.org_id, NEW.device_id, NEW.import_id, NEW.line_no, NEW.device_user_id, NEW.written_as)
      IS DISTINCT FROM
-     (OLD.org_id, OLD.device_id, OLD.import_id, OLD.line_no, OLD.device_user_id, OLD.occurred_at,
-      OLD.written_as, OLD.direction) THEN
+     (OLD.org_id, OLD.device_id, OLD.import_id, OLD.line_no, OLD.device_user_id, OLD.written_as) THEN
     RAISE EXCEPTION 'what a device log line said cannot change' USING ERRCODE = 'check_violation';
   END IF;
   RETURN NEW;

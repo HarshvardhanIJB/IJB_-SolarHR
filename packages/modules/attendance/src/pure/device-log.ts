@@ -181,8 +181,35 @@ export interface LogRead {
   date: string;
   time: string;
   direction: 'in' | 'out' | null;
+  /** The in-or-out cell as written; null when the file has none. */
+  state: string | null;
   /** Date and time exactly as written. */
   writtenAs: string;
+}
+
+/** Which way a state cell says a read went, by the format's lists of values. */
+export function directionOf(format: LogFormat, state: string | null): 'in' | 'out' | null {
+  const value = (state ?? '').toLowerCase();
+  const has = (values: string[]) => values.some((v) => v.toLowerCase() === value);
+  return has(format.inValues) ? 'in' : has(format.outValues) ? 'out' : null;
+}
+
+/**
+ * Which columns a format reads. A kept read can be read again under new date or state settings only
+ * while these are what they were: otherwise its parts came from other places in the line.
+ */
+export const columnsOf = (f: LogFormat): string =>
+  [f.delimiter, f.userColumn, f.dateColumn, f.timeColumn ?? '', f.directionColumn ?? ''].join(':');
+
+/** The date and time of a kept read's written text under the format as it is now; null if unreadable. */
+export function readWrittenAs(
+  format: LogFormat,
+  writtenAs: string,
+): { date: string; time: string } | null {
+  const cut = /^(\S+?)(?:[ T]+)(.+)$/.exec(writtenAs);
+  const date = cut && readLogDate(cut[1]!, format.dateFormat);
+  const time = cut && readLogTime(cut[2]!);
+  return date && time ? { date, time } : null;
 }
 
 export type LogProblemCode = 'FEW_COLUMNS' | 'NO_USER' | 'BAD_DATE' | 'BAD_TIME';
@@ -244,14 +271,14 @@ export function parseDeviceLog(
       continue;
     }
     const state =
-      format.directionColumn === null ? '' : (cells[format.directionColumn] ?? '').toLowerCase();
-    const has = (values: string[]) => values.some((v) => v.toLowerCase() === state);
+      format.directionColumn === null ? null : (cells[format.directionColumn] ?? '').slice(0, 20);
     reads.push({
       line,
       userId,
       date,
       time,
-      direction: has(format.inValues) ? 'in' : has(format.outValues) ? 'out' : null,
+      direction: directionOf(format, state),
+      state,
       writtenAs: (format.timeColumn === null ? dateCell : `${dateCell} ${timeText}`).slice(0, 60),
     });
   }

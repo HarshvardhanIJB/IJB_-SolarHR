@@ -434,7 +434,6 @@
     "voucherFor": "{format} for {name}",
     "history": {
       "title": "Files made",
-      "empty": "No file has been made for this run yet.",
       "when": "When",
       "by": "By",
       "file": "File",
@@ -446,7 +445,6 @@
     "payments": {
       "title": "Payment vouchers",
       "text": "Salary recorded as paid: net salary payable is debited and the bank account credited, one voucher for each day and account. A payment goes into one file only.",
-      "empty": "No payment is recorded as paid yet.",
       "unmapped": "Map these before making payment vouchers",
       "entry": "{date} from {account}",
       "tally": "Tally file",

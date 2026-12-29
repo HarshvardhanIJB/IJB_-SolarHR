@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, asc, eq, sql } from '@solarhr/db/orm';
 import {
@@ -59,7 +60,9 @@ const LOG = [
   read('5', '2026-11-16 09:02:11', '0'),
   'not a read',
 ].join('\r\n');
-const file = { name: '1_attlog.dat', text: LOG };
+/** A file as it arrives: its bytes. */
+const log = (name: string, text: string) => ({ name, bytes: Buffer.from(text) });
+const file = log('1_attlog.dat', LOG);
 
 describe.skipIf(!gate.available)('device log import (database)', () => {
   let t: SeededTestDatabase;
@@ -152,7 +155,15 @@ describe.skipIf(!gate.available)('device log import (database)', () => {
       daysNew: 2,
       from: '2026-11-16',
       to: '2026-11-16',
+      timeZone: TZ,
+      guessed: 0,
+      problems: [],
     });
+    // What the file wrote beside what will be stored, so a wrong clock or date order shows.
+    expect(report.people.find((p) => p.deviceUserId === '5')!.samples).toEqual([
+      { written: '2026-11-16 09:02:11', date: '2026-11-16', time: '09:02', direction: 'in' },
+      { written: '2026-11-16 18:10:00', date: '2026-11-16', time: '18:10', direction: 'out' },
+    ]);
     expect(report.people.map((p) => [p.deviceUserId, p.reads]).sort()).toEqual([
       ['4', 2],
       ['5', 2],
@@ -245,16 +256,16 @@ describe.skipIf(!gate.available)('device log import (database)', () => {
 
   it('refuses the reads of a closed day, names it, and takes the rest; later they run', async () => {
     registerPeriodLock((_s, query) => Promise.resolve(query.date === '2026-11-17'));
-    const two = {
-      name: '2_attlog.dat',
-      text: [
+    const two = log(
+      '2_attlog.dat',
+      [
         read('5', '2026-11-17 09:00:00', '0'),
         read('5', '2026-11-18 09:00:00', '0'),
         read('5', '2026-11-18 18:00:00', '1'),
         read('5', '2026-11-25 09:00:00', '0'),
         read('888', '2026-11-25 09:00:00', '0'),
       ].join('\n'),
-    };
+    );
     const done = await as(kavita, (s) => runDeviceImport(s, { deviceId, file: two }, { now: NOW }));
     expect(done).toMatchObject({
       toImport: 2,
@@ -307,7 +318,7 @@ describe.skipIf(!gate.available)('device log import (database)', () => {
     await as(kavita, (s) =>
       mapDeviceUser(s, { deviceId, deviceUserId: '700', personId: elsewhere!.personId }),
     );
-    const one = { name: '3_attlog.dat', text: read('700', '2026-11-19 09:00:00', '0') };
+    const one = log('3_attlog.dat', read('700', '2026-11-19 09:00:00', '0'));
     const scoped: Actor = {
       ...kavita,
       grants: kavita.grants.map((g) =>
@@ -367,5 +378,179 @@ describe.skipIf(!gate.available)('device log import (database)', () => {
         );
       });
     }
+  });
+
+  const settingsOf = async (name: string) =>
+    (await as(kavita, (s) => listDevices(s))).find((d) => d.name === name)!;
+  const change = async (name: string, patch: Partial<Parameters<typeof saveDevice>[1]>) => {
+    const d = await settingsOf(name);
+    await as(kavita, (s) =>
+      saveDevice(s, {
+        id: d.id,
+        name: d.name,
+        locationId: d.locationId,
+        timeZone: d.timeZone,
+        format: d.format,
+        definition: d.definition,
+        directionRule: d.directionRule,
+        repeatSeconds: d.repeatSeconds,
+        active: true,
+        ...patch,
+      }),
+    );
+  };
+  const load = (text: string, extra: { holdOpenDays?: boolean; expect?: string } = {}) =>
+    as(kavita, (s) =>
+      runDeviceImport(s, { deviceId, file: log('x.dat', text), ...extra }, { now: NOW }),
+    );
+  const look = (text: string, holdOpenDays = false) =>
+    as(kavita, (s) =>
+      previewDeviceImport(s, { deviceId, file: log('x.dat', text), holdOpenDays }, { now: NOW }),
+    );
+  const punchesOn = async (personId: string, date: string) =>
+    (await punches())
+      .filter(
+        (x) =>
+          x.personId === personId &&
+          x.punchedAt >= ist(date, '00:00') &&
+          x.punchedAt <= ist(date, '23:59'),
+      )
+      .map((x) => x.punchedAt);
+
+  it('reads a waiting read again under a corrected time zone before it becomes a punch', async () => {
+    await load(read('61', '2026-11-10 09:00:00', '0'));
+    await change('Demo gate', { timeZone: 'Asia/Dubai' });
+    await as(kavita, (s) => mapDeviceUser(s, { deviceId, deviceUserId: '61', personId: four() }));
+    await as(kavita, (s) => runDeviceImport(s, { deviceId }, { now: NOW }));
+    expect(await punchesOn(four(), '2026-11-10')).toEqual([
+      new Date(zonedMs('2026-11-10', '09:00', 'Asia/Dubai')),
+    ]);
+    await change('Demo gate', { timeZone: TZ });
+  });
+
+  it('reads a waiting read again under a corrected day and month order', async () => {
+    const definition = {
+      ...DEVICE_LOG_FORMATS[1]!.definition,
+      skipLines: 0,
+      dateFormat: 'dd/MM/yyyy' as const,
+    };
+    const gate = await settingsOf('Demo gate');
+    const back = await as(kavita, (s) =>
+      saveDevice(s, {
+        name: 'Demo back gate',
+        locationId: gate.locationId,
+        timeZone: TZ,
+        format: 'custom',
+        definition,
+        directionRule: 'alternate',
+        repeatSeconds: 60,
+        active: true,
+      }),
+    );
+    // Written 05/04: the 4th of May is meant, and day-first reads it as the 5th of April.
+    await as(kavita, (s) =>
+      runDeviceImport(
+        s,
+        { deviceId: back.id, file: log('b.csv', '7,05/04/2026,09:00,in') },
+        { now: NOW },
+      ),
+    );
+    await change('Demo back gate', {
+      definition: { ...definition, dateFormat: 'MM/dd/yyyy' },
+    });
+    await as(kavita, (s) =>
+      mapDeviceUser(s, { deviceId: back.id, deviceUserId: '7', personId: four() }),
+    );
+    await as(kavita, (s) => runDeviceImport(s, { deviceId: back.id }, { now: NOW }));
+    expect(await punchesOn(four(), '2026-05-04')).toEqual([ist('2026-05-04', '09:00')]);
+    expect(await punchesOn(four(), '2026-04-05')).toEqual([]);
+  });
+
+  it('leaves a waiting read that was read from other columns for its file', async () => {
+    await load(read('62', '2026-11-09 09:00:00', '0'));
+    const gate = await settingsOf('Demo gate');
+    await change('Demo gate', { definition: { ...gate.definition, userColumn: 2 } });
+    const report = await as(kavita, (s) => previewDeviceImport(s, { deviceId }, { now: NOW }));
+    expect(report.otherColumns).toBeGreaterThan(0);
+    expect(report.toImport).toBe(0);
+    await change('Demo gate', { definition: gate.definition });
+  });
+
+  it('lists the days that would not hold together, and keeps them waiting when asked', async () => {
+    const evening = read('5', '2026-11-12 18:00:00', '1');
+    const morning = read('5', '2026-11-12 09:00:00', '0');
+    const alone = await look(evening);
+    expect(alone.problems.map((x) => [x.date, x.kind])).toEqual([['2026-11-12', 'noCheckOut']]);
+    const held = await load(evening, { holdOpenDays: true });
+    expect(held).toMatchObject({ toImport: 0, held: 1 });
+    expect(await punchesOn(five(), '2026-11-12')).toEqual([]);
+    // The morning's file brings the waiting evening with it, and the two go in in time order.
+    const whole = await look(morning);
+    expect(whole).toMatchObject({ toImport: 2, problems: [] });
+    await load(morning);
+    expect((await record(five(), '2026-11-12'))!.lastOutAt).toEqual(ist('2026-11-12', '18:00'));
+  });
+
+  it('says so when a later file would leave two arrivals in a row', async () => {
+    await load(read('5', '2026-11-13 18:00:00', '1'));
+    const report = await look(read('5', '2026-11-13 09:00:00', '0'));
+    expect(report.problems.map((x) => x.kind)).toEqual(['twoArrivals']);
+  });
+
+  it('counts the reads whose direction the file did not say', async () => {
+    await change('Demo gate', { directionRule: 'file' });
+    const report = await look(
+      ['09:00:00', '18:00:00'].map((time) => `    5\t2026-11-06 ${time}\t1\t9\t1\t0`).join('\n'),
+    );
+    expect(report).toMatchObject({ toImport: 2, guessed: 2 });
+    await change('Demo gate', { directionRule: 'alternate' });
+  });
+
+  it('refuses to import a plan that moved after the dry run', async () => {
+    const text = read('63', '2026-11-05 09:00:00', '0');
+    const seen = await look(text);
+    await as(kavita, (s) => mapDeviceUser(s, { deviceId, deviceUserId: '63', personId: four() }));
+    expect((await refusal(load(text, { expect: seen.fingerprint })))?.message).toBe(
+      'errors.attendance.devicePlanChanged',
+    );
+    expect(await punchesOn(four(), '2026-11-05')).toEqual([]);
+    const now = await look(text);
+    await load(text, { expect: now.fingerprint });
+    expect(await punchesOn(four(), '2026-11-05')).toHaveLength(1);
+  });
+
+  it('lists a matched id’s waiting reads from before its match, with why they wait', async () => {
+    await as(kavita, (s) =>
+      mapDeviceUser(s, {
+        deviceId,
+        deviceUserId: '64',
+        personId: four(),
+        effectiveFrom: '2026-11-15',
+      }),
+    );
+    await load(read('64', '2026-11-04 09:00:00', '0'));
+    const users = await as(kavita, (s) => deviceUsers(s, deviceId));
+    expect(users.unknown.map((u) => u.deviceUserId)).toContain('64');
+    expect(users.waiting.find((w) => w.reason === 'unmatched')!.reads).toBeGreaterThan(0);
+  });
+
+  it('says which days could not be worked out', async () => {
+    // Before the attendance policy starts: the punch is kept and no day can be computed.
+    const done = await load(read('5', '2026-03-10 09:00:00', '0'));
+    expect(done.recompute).toEqual({ skipped: 1, unraised: 0 });
+  });
+
+  it('records the hash of the bytes received', async () => {
+    const bytes = Buffer.concat([
+      Buffer.from([0xef, 0xbb, 0xbf]),
+      Buffer.from(read('65', '2026-11-03 09:00:00', '0')),
+    ]);
+    await as(kavita, (s) =>
+      runDeviceImport(s, { deviceId, file: { name: 'bom.dat', bytes } }, { now: NOW }),
+    );
+    const imports = await as(kavita, (s) => deviceImports(s, deviceId));
+    expect(imports.find((i) => i.fileName === 'bom.dat')!.sha256).toBe(
+      createHash('sha256').update(bytes).digest('hex'),
+    );
   });
 });

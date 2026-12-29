@@ -23,11 +23,14 @@ import { addDays, dayStartMs, zonedMs } from './engine';
 import { attendancePermissions as p } from './permissions';
 import { writePunch } from './punch';
 import {
+  columnsOf,
+  directionOf,
   LOG_LIMITS,
   logFormatSchema,
   parseDeviceLog,
+  readWrittenAs,
+  type LogFormat,
   type LogProblem,
-  type LogRead,
 } from './pure/device-log';
 
 /*
@@ -36,8 +39,9 @@ import {
  * through the same write as any punch (writePunch), with source `device`: it is refused for a
  * closed period, it carries no position and no photo (its location is "not checked"), and the days
  * it touches are worked out again in the ordinary way. A read is kept once per device, user id and
- * time, so importing the same file again changes nothing; a read that could not become a punch yet
- * (nobody mapped, period closed) waits and can be run again.
+ * the time as written, so importing the same file again changes nothing; a read that could not
+ * become a punch yet (nobody mapped, period closed, held back by the importer) waits, and is read
+ * again under the settings the device has by then when it is run.
  */
 
 /** The most punches one import makes; the rest of a longer log waits and is run next. */
@@ -46,7 +50,25 @@ export const IMPORT_PUNCH_LIMIT = 10_000;
 export interface DeviceImportInput {
   deviceId: string;
   /** Absent: run the reads already kept and still waiting. */
-  file?: { name: string; text: string } | undefined;
+  file?: { name: string; bytes: Uint8Array } | undefined;
+  /** Keep waiting the reads of days that would be left without a check-out or with two arrivals. */
+  holdOpenDays?: boolean | undefined;
+  /** The fingerprint of the dry run being confirmed: the import is refused if the plan has moved. */
+  expect?: string | undefined;
+}
+
+export type WaitingReason =
+  'unmatched' | 'closed' | 'noEmployment' | 'outsideAccess' | 'later' | 'held' | 'columns';
+
+export type DayProblemKind = 'noCheckOut' | 'twoArrivals';
+
+/** One read as it will be stored: what the file wrote beside what it was taken to mean. */
+export interface ReadSample {
+  written: string;
+  /** In the organisation's time zone, as every attendance screen will show it. */
+  date: string;
+  time: string;
+  direction: 'in' | 'out';
 }
 
 export interface DeviceImportReport {
@@ -65,32 +87,44 @@ export interface DeviceImportReport {
   noEmployment: number;
   outsideAccess: number;
   future: number;
-  people: { deviceUserId: string; name: string; employeeCode: string; reads: number }[];
+  /** Reads left waiting because one import makes at most 10,000 punches: run them next. */
+  later: number;
+  /** Reads left waiting because the importer keeps their days back. */
+  held: number;
+  /** Waiting reads that were read with other columns: their file has to be imported again. */
+  otherColumns: number;
+  /** "As the file says", but the file did not say: the direction was taken in turn. */
+  guessed: number;
+  /** Days that would be left without a check-out, or with two arrivals in a row. */
+  problems: { date: string; name: string; employeeCode: string; kind: DayProblemKind }[];
+  people: {
+    deviceUserId: string;
+    name: string;
+    employeeCode: string;
+    reads: number;
+    samples: ReadSample[];
+  }[];
   /** Days already worked out that get new punches and are worked out again. */
   daysChanging: number;
   /** Days with no record yet. */
   daysNew: number;
   from: string | null;
   to: string | null;
-  /** Reads left waiting because one import makes at most 10,000 punches: run them next. */
-  later: number;
+  /** The zone the device's clock is taken to keep. */
+  timeZone: string;
+  /** What this plan would do, in one value. */
+  fingerprint: string;
 }
 
-type Outcome =
-  | 'import'
-  | 'repeat'
-  | 'unknown'
-  | 'closed'
-  | 'noEmployment'
-  | 'outsideAccess'
-  | 'future'
-  | 'later';
+type Outcome = 'import' | 'repeat' | 'future' | WaitingReason;
 
 interface Candidate {
   line: number;
   userId: string;
   at: Date;
   direction: 'in' | 'out' | null;
+  state: string | null;
+  columns: string;
   writtenAs: string;
   /** The kept read this is, when an earlier import carried it. */
   keptId: string | null;
@@ -102,13 +136,22 @@ interface Candidate {
   as?: 'in' | 'out';
 }
 
+export interface RecomputeOutcome {
+  /** Days of the imported punches that were not worked out (no policy, no seat, or closed). */
+  skipped: number;
+  /** Worked off days whose holiday-work claim could not be raised. */
+  unraised: number;
+}
+
 interface Plan {
   device: DeviceRow;
   candidates: Candidate[];
   report: DeviceImportReport;
 }
 
-const instantOf = (read: LogRead, timeZone: string): Date =>
+type KeptLine = typeof attendanceDeviceLines.$inferSelect;
+
+const instantOf = (read: { date: string; time: string }, timeZone: string): Date =>
   new Date(
     zonedMs(read.date, read.time.slice(0, 5), timeZone) + Number(read.time.slice(6, 8)) * 1000,
   );
@@ -121,17 +164,65 @@ const localDate = (at: Date, timeZone: string) =>
     day: '2-digit',
   }).format(at);
 
+const localTime = (at: Date, timeZone: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(at);
+
 const chunks = <T>(list: readonly T[], size: number): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
   return out;
 };
 
-/** The reads of the file that no earlier import has dealt with, and what was already there. */
+/**
+ * A waiting read under the settings the device has now: its date and time are read again from the
+ * text as written, in the zone the device now keeps, and its direction from the state cell. One
+ * that was read from other columns cannot be worked out again and waits for its file.
+ */
+function fromKept(format: LogFormat, timeZone: string, line: KeptLine): Candidate {
+  const again = line.columns === columnsOf(format) && readWrittenAs(format, line.writtenAs);
+  const at = again ? instantOf(again, timeZone) : line.occurredAt;
+  return {
+    line: line.lineNo,
+    userId: line.deviceUserId,
+    at,
+    direction: again ? directionOf(format, line.state) : (line.direction as 'in' | 'out' | null),
+    state: line.state,
+    columns: line.columns,
+    writtenAs: line.writtenAs,
+    keptId: line.id,
+    deviceDate: again ? again.date : localDate(line.occurredAt, timeZone),
+    ...(again ? {} : { outcome: 'columns' as const }),
+  };
+}
+
+const waitingLines = (s: ScopedSession, device: DeviceRow) =>
+  s.tx
+    .select()
+    .from(attendanceDeviceLines)
+    .where(
+      and(
+        eq(attendanceDeviceLines.orgId, s.actor.orgId),
+        eq(attendanceDeviceLines.deviceId, device.id),
+        eq(attendanceDeviceLines.status, 'waiting'),
+      ),
+    )
+    .orderBy(asc(attendanceDeviceLines.occurredAt), asc(attendanceDeviceLines.id))
+    .limit(LOG_LIMITS.lines);
+
+/**
+ * The reads of the file that no earlier import has dealt with, with the waiting reads of the same
+ * people and days (a morning file completes a day whose evening is waiting).
+ */
 async function fromFile(
   s: ScopedSession,
   device: DeviceRow,
-  text: string,
+  format: LogFormat,
+  bytes: Uint8Array,
 ): Promise<{
   candidates: Candidate[];
   rows: number;
@@ -139,10 +230,9 @@ async function fromFile(
   repeats: number;
   unreadable: LogProblem[];
 }> {
-  if (Buffer.byteLength(text, 'utf8') > LOG_LIMITS.bytes)
+  if (bytes.length > LOG_LIMITS.bytes)
     throw new ValidationError('errors.attendance.deviceFileTooLarge');
-  const format = logFormatSchema.parse(device.definition);
-  const parsed = parseDeviceLog(format, text);
+  const parsed = parseDeviceLog(format, new TextDecoder().decode(bytes));
   if (parsed.lines > LOG_LIMITS.lines)
     throw new ValidationError('errors.attendance.deviceFileTooLarge');
   if (parsed.reads.length === 0) throw new ValidationError('errors.attendance.deviceNoReads');
@@ -160,68 +250,63 @@ async function fromFile(
       userId: read.userId,
       at,
       direction: read.direction,
+      state: read.state,
+      columns: columnsOf(format),
       writtenAs: read.writtenAs,
       keptId: null,
       deviceDate: read.date,
     });
   }
-  const times = [...seen.values()].map((c) => c.at.getTime());
-  // Two days either side: a corrected device time zone moves every instant of the same file.
-  const margin = 2 * 86_400_000;
-  const first = times.reduce((a, b) => Math.min(a, b));
-  const lastTime = times.reduce((a, b) => Math.max(a, b));
-  const kept = await s.tx
-    .select({
-      id: attendanceDeviceLines.id,
-      userId: attendanceDeviceLines.deviceUserId,
-      at: attendanceDeviceLines.occurredAt,
-      writtenAs: attendanceDeviceLines.writtenAs,
-      status: attendanceDeviceLines.status,
-    })
-    .from(attendanceDeviceLines)
-    .where(
-      and(
-        eq(attendanceDeviceLines.orgId, s.actor.orgId),
-        eq(attendanceDeviceLines.deviceId, device.id),
-        gte(attendanceDeviceLines.occurredAt, new Date(first - margin)),
-        lte(attendanceDeviceLines.occurredAt, new Date(lastTime + margin)),
-      ),
+  const read = [...seen.values()];
+  const times = read.map((c) => c.at.getTime());
+  const kept: KeptLine[] = [];
+  const users = [...new Set(read.map((c) => c.userId))];
+  for (const part of chunks(users, 500))
+    kept.push(
+      ...(await s.tx
+        .select()
+        .from(attendanceDeviceLines)
+        .where(
+          and(
+            eq(attendanceDeviceLines.orgId, s.actor.orgId),
+            eq(attendanceDeviceLines.deviceId, device.id),
+            inArray(attendanceDeviceLines.deviceUserId, part),
+          ),
+        )),
     );
-  const byKey = new Map(kept.map((k) => [`${k.userId}|${k.at.getTime()}`, k]));
-  // The same read as written is the same read, whatever instant the settings now make of it.
-  const byText = new Map(kept.map((k) => [`${k.userId}|${k.writtenAs}`, k]));
+  // The same text is the same read, whatever instant the settings now make of it; the same
+  // instant is too, however another file wrote it.
+  const byText = new Map(kept.map((k) => [`${k.deviceUserId}|${k.writtenAs}`, k]));
+  const byTime = new Map(kept.map((k) => [`${k.deviceUserId}|${k.occurredAt.getTime()}`, k]));
   let already = 0;
   const candidates: Candidate[] = [];
+  const used = new Set<string>();
   for (const [key, candidate] of seen) {
-    const was = byKey.get(key) ?? byText.get(`${candidate.userId}|${candidate.writtenAs}`);
-    if (was && was.status !== 'waiting') already += 1;
-    else candidates.push({ ...candidate, keptId: was?.id ?? null });
+    const was = byText.get(`${candidate.userId}|${candidate.writtenAs}`) ?? byTime.get(key);
+    if (!was) candidates.push(candidate);
+    else if (was.status !== 'waiting') already += 1;
+    else if (!used.has(was.id)) {
+      used.add(was.id);
+      // The kept text stays the read's own; the file's reading of it is the current one.
+      candidates.push({ ...candidate, writtenAs: was.writtenAs, keptId: was.id });
+    } else repeats += 1;
+  }
+  const first = addDays(
+    localDate(new Date(times.reduce((a, b) => Math.min(a, b))), device.timeZone),
+    -1,
+  );
+  const last = addDays(
+    localDate(new Date(times.reduce((a, b) => Math.max(a, b))), device.timeZone),
+    1,
+  );
+  const days = new Set(read.map((c) => `${c.userId}|${c.deviceDate}`));
+  for (const line of kept) {
+    if (line.status !== 'waiting' || used.has(line.id)) continue;
+    const candidate = fromKept(format, device.timeZone, line);
+    if (candidate.outcome || candidate.deviceDate < first || candidate.deviceDate > last) continue;
+    if (days.has(`${candidate.userId}|${candidate.deviceDate}`)) candidates.push(candidate);
   }
   return { candidates, rows: parsed.lines, already, repeats, unreadable: parsed.problems };
-}
-
-async function fromWaiting(s: ScopedSession, device: DeviceRow): Promise<Candidate[]> {
-  const rows = await s.tx
-    .select()
-    .from(attendanceDeviceLines)
-    .where(
-      and(
-        eq(attendanceDeviceLines.orgId, s.actor.orgId),
-        eq(attendanceDeviceLines.deviceId, device.id),
-        eq(attendanceDeviceLines.status, 'waiting'),
-      ),
-    )
-    .orderBy(asc(attendanceDeviceLines.occurredAt))
-    .limit(LOG_LIMITS.lines);
-  return rows.map((r) => ({
-    line: r.lineNo,
-    userId: r.deviceUserId,
-    at: r.occurredAt,
-    direction: r.direction as 'in' | 'out' | null,
-    writtenAs: r.writtenAs,
-    keptId: r.id,
-    deviceDate: localDate(r.occurredAt, device.timeZone),
-  }));
 }
 
 interface Entry {
@@ -241,13 +326,27 @@ function directionFor(rule: string, candidate: Candidate, day: readonly Entry[])
   return before.at(-1)?.direction === 'in' ? 'out' : 'in';
 }
 
+/** A day that would not hold together: it ends on an arrival, or two arrivals follow each other. */
+function problemOf(day: readonly Entry[], running: boolean): DayProblemKind | null {
+  if (day.some((e, i) => e.direction === 'in' && day[i + 1]?.direction === 'in'))
+    return 'twoArrivals';
+  return !running && day.at(-1)?.direction === 'in' ? 'noCheckOut' : null;
+}
+
+interface DayProblem {
+  personId: string;
+  date: string;
+  kind: DayProblemKind;
+}
+
 /** Decides what each read becomes. Writes nothing. */
 async function resolve(
   s: ScopedSession,
   device: DeviceRow,
   candidates: Candidate[],
   at: Date,
-): Promise<void> {
+  holdOpenDays: boolean,
+): Promise<DayProblem[]> {
   const mappings = await s.tx
     .select()
     .from(attendanceDeviceUsers)
@@ -258,6 +357,7 @@ async function resolve(
       ),
     );
   for (const c of candidates) {
+    if (c.outcome) continue;
     // A time still to come is a wrong device clock, whoever it names: it is never kept.
     if (c.at.getTime() > at.getTime()) {
       c.outcome = 'future';
@@ -270,14 +370,14 @@ async function resolve(
         (m.effectiveTo === null || m.effectiveTo >= c.deviceDate),
     );
     if (mapping) c.personId = mapping.personId;
-    else c.outcome = 'unknown';
+    else c.outcome = 'unmatched';
   }
   const ids = [...new Set(candidates.flatMap((c) => (c.personId ? [c.personId] : [])))];
   const inScope = await peopleInScope(s, ids, p['attendance.device.import']);
   for (const c of candidates)
     if (!c.outcome && !inScope.has(c.personId!)) c.outcome = 'outsideAccess';
   const open = candidates.filter((c) => !c.outcome);
-  if (open.length === 0) return;
+  if (open.length === 0) return [];
   const people = [...new Set(open.map((c) => c.personId!))];
   const dates = open.map((c) => c.deviceDate).sort();
   const from = addDays(dates[0]!, -2);
@@ -357,41 +457,71 @@ async function resolve(
     list.push({ ms, direction: c.as, date: c.workDate! });
     list.sort((a, b) => a.ms - b.ms);
   }
+  // The days the new punches leave: listed, and kept waiting when the importer asks.
+  const today = localDate(at, timeZone);
+  const problems: DayProblem[] = [];
+  const looked = new Set<string>();
+  for (const c of inOrder) {
+    if (c.outcome !== 'import') continue;
+    const key = dayKey(c.personId!, c.workDate!);
+    if (looked.has(key)) continue;
+    looked.add(key);
+    const day = listOf(c.personId!).filter((e) => e.date === c.workDate);
+    const kind = problemOf(day, c.workDate! >= today);
+    if (!kind) continue;
+    problems.push({ personId: c.personId!, date: c.workDate!, kind });
+    if (!holdOpenDays) continue;
+    for (const other of inOrder)
+      if (other.outcome === 'import' && dayKey(other.personId!, other.workDate!) === key)
+        other.outcome = 'held';
+  }
+  return problems;
 }
 
 async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promise<Plan> {
   const device = await s.get(importableDevicesResource, input.deviceId);
   if (!device.active) throw new ConflictError('errors.attendance.deviceInactive');
+  const format = logFormatSchema.parse(device.definition);
   let candidates: Candidate[];
   let rows: number;
   let already = 0;
   let inFile = 0;
   let unreadable: LogProblem[] = [];
   if (input.file) {
-    const read = await fromFile(s, device, input.file.text);
+    const read = await fromFile(s, device, format, input.file.bytes);
     ({ candidates, rows, already, unreadable } = read);
     inFile = read.repeats;
   } else {
-    candidates = await fromWaiting(s, device);
+    candidates = (await waitingLines(s, device)).map((line) =>
+      fromKept(format, device.timeZone, line),
+    );
     rows = candidates.length;
   }
-  await resolve(s, device, candidates, at);
+  const problems = await resolve(s, device, candidates, at, input.holdOpenDays ?? false);
 
   const of = (outcome: Outcome) => candidates.filter((c) => c.outcome === outcome);
   const imports = of('import');
   const unknown = new Map<string, number>();
-  for (const c of of('unknown')) unknown.set(c.userId, (unknown.get(c.userId) ?? 0) + 1);
+  for (const c of of('unmatched')) unknown.set(c.userId, (unknown.get(c.userId) ?? 0) + 1);
   const closed = of('closed');
-  const byUser = new Map<string, { personId: string; reads: number }>();
+  const byUser = new Map<string, { personId: string; reads: Candidate[] }>();
   for (const c of imports) {
-    const row = byUser.get(c.userId) ?? { personId: c.personId!, reads: 0 };
-    row.reads += 1;
+    const row = byUser.get(c.userId) ?? { personId: c.personId!, reads: [] };
+    row.reads.push(c);
     byUser.set(c.userId, row);
   }
-  const labels = await personLabels(
-    s,
-    [...byUser.values()].map((x) => x.personId),
-  );
+  const labels = await personLabels(s, [
+    ...[...byUser.values()].map((x) => x.personId),
+    ...problems.map((x) => x.personId),
+  ]);
+  const label = (personId: string) => labels.get(personId) ?? { name: '', employeeCode: '' };
+  const orgZone = await orgTimeZone(s);
+  const sample = (c: Candidate): ReadSample => ({
+    written: c.writtenAs,
+    date: localDate(c.at, orgZone),
+    time: localTime(c.at, orgZone),
+    direction: c.as!,
+  });
   const days = new Set(imports.map((c) => dayKey(c.personId!, c.workDate!)));
   const workDates = imports.map((c) => c.workDate!).sort();
   let changing = 0;
@@ -413,6 +543,14 @@ async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promi
     changing = records.filter((r) => days.has(dayKey(r.personId, r.date))).length;
   }
   const seenDates = candidates.map((c) => c.workDate ?? c.deviceDate).sort();
+  const fingerprint = createHash('sha256')
+    .update(
+      candidates
+        .map((c) => `${c.userId}|${c.at.getTime()}|${c.outcome}|${c.as ?? ''}|${c.personId ?? ''}`)
+        .sort()
+        .join('\n'),
+    )
+    .digest('hex');
   return {
     device,
     candidates,
@@ -433,18 +571,33 @@ async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promi
       noEmployment: of('noEmployment').length,
       outsideAccess: of('outsideAccess').length,
       future: of('future').length,
+      later: of('later').length,
+      held: of('held').length,
+      otherColumns: of('columns').length,
+      guessed:
+        device.directionRule === 'file' ? imports.filter((c) => c.direction === null).length : 0,
+      problems: problems
+        .map((x) => ({ date: x.date, kind: x.kind, ...label(x.personId) }))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
       people: [...byUser]
-        .map(([deviceUserId, x]) => ({
-          deviceUserId,
-          reads: x.reads,
-          ...(labels.get(x.personId) ?? { name: '', employeeCode: '' }),
-        }))
+        .map(([deviceUserId, x]) => {
+          const inOrder = [...x.reads].sort((a, b) => a.at.getTime() - b.at.getTime());
+          // The first two and the last: enough to see a wrong zone, day order or direction.
+          const shown = inOrder.length > 3 ? [...inOrder.slice(0, 2), inOrder.at(-1)!] : inOrder;
+          return {
+            deviceUserId,
+            reads: x.reads.length,
+            ...label(x.personId),
+            samples: shown.map(sample),
+          };
+        })
         .sort((a, b) => a.name.localeCompare(b.name)),
       daysChanging: changing,
       daysNew: days.size - changing,
       from: seenDates[0] ?? null,
       to: seenDates.at(-1) ?? null,
-      later: of('later').length,
+      timeZone: device.timeZone,
+      fingerprint,
     },
   };
 }
@@ -462,16 +615,17 @@ export async function runDeviceImport(
   s: ScopedSession,
   input: DeviceImportInput,
   options: { now?: Date } = {},
-): Promise<DeviceImportReport & { importId: string }> {
+): Promise<DeviceImportReport & { importId: string; recompute: RecomputeOutcome }> {
   const at = options.now ?? clockNow();
   // Imports take turns, so two never decide from the same punches.
   await s.tx.execute(
     sql`select pg_advisory_xact_lock(hashtext(${`attendance:device-import:${s.actor.orgId}`}))`,
   );
   const { device, candidates, report } = await plan(s, input, at);
-  const sha256 = input.file
-    ? createHash('sha256').update(input.file.text, 'utf8').digest('hex')
-    : null;
+  if (input.expect && input.expect !== report.fingerprint)
+    throw new ConflictError('errors.attendance.devicePlanChanged');
+  // The bytes as they came, so the recorded hash is the file's own.
+  const sha256 = input.file ? createHash('sha256').update(input.file.bytes).digest('hex') : null;
   const importId = randomUUID();
   const counts = {
     rows: report.rows,
@@ -484,6 +638,9 @@ export async function runDeviceImport(
     outsideAccess: report.outsideAccess,
     future: report.future,
     later: report.later,
+    held: report.held,
+    otherColumns: report.otherColumns,
+    guessed: report.guessed,
     unreadable: report.unreadableCount,
     daysChanged: report.daysChanging,
   };
@@ -508,16 +665,22 @@ export async function runDeviceImport(
   });
 
   const trusted = trustedSession(s);
-  const lineValues = (c: Candidate, id: string) => ({
+  /** What the current settings make of a read; a read from other columns is left as it was. */
+  const reading = (c: Candidate) => ({
+    occurredAt: c.at,
+    direction: c.direction,
+    state: c.state,
+    columns: c.columns,
+  });
+  const newLine = (c: Candidate, id: string) => ({
     id,
     orgId: s.actor.orgId,
     deviceId: device.id,
     importId,
     lineNo: c.line,
     deviceUserId: c.userId,
-    occurredAt: c.at,
     writtenAs: c.writtenAs,
-    direction: c.direction,
+    ...reading(c),
   });
   const touched = new Map<string, Set<string>>();
   for (const c of candidates) {
@@ -541,46 +704,68 @@ export async function runDeviceImport(
       },
       { auditAs: s, from: { importId, line: c.line } },
     );
-    const used = { status: 'imported', punchId: punch.id, workDate: c.workDate! };
+    const used = {
+      status: 'imported',
+      punchId: punch.id,
+      workDate: c.workDate!,
+      waitingReason: null,
+    };
     if (c.keptId)
       await s.tx
         .update(attendanceDeviceLines)
-        .set(used)
+        .set({ ...reading(c), ...used })
         .where(eq(attendanceDeviceLines.id, c.keptId));
-    else await s.tx.insert(attendanceDeviceLines).values({ ...lineValues(c, lineId), ...used });
+    else await s.tx.insert(attendanceDeviceLines).values({ ...newLine(c, lineId), ...used });
     let dayPeople = touched.get(c.workDate!);
     if (!dayPeople) touched.set(c.workDate!, (dayPeople = new Set()));
     dayPeople.add(c.personId!);
   }
-  const repeats = candidates.filter((c) => c.outcome === 'repeat');
-  const keptRepeats = repeats.flatMap((c) => (c.keptId ? [c.keptId] : []));
-  for (const ids of chunks(keptRepeats, 500))
+  // Reads kept before that are still no punch: a repeat is finished, the rest say why they wait.
+  for (const c of candidates) {
+    if (!c.keptId || c.outcome === 'import') continue;
     await s.tx
       .update(attendanceDeviceLines)
-      .set({ status: 'repeat' })
-      .where(inArray(attendanceDeviceLines.id, ids));
-  // New reads that are no punch: a repeat is finished, the rest wait. A time still to come is not
-  // kept at all (the device's clock is wrong).
+      .set(
+        c.outcome === 'columns' || c.outcome === 'future'
+          ? { waitingReason: c.outcome }
+          : c.outcome === 'repeat'
+            ? { ...reading(c), status: 'repeat', waitingReason: null }
+            : { ...reading(c), waitingReason: c.outcome ?? null },
+      )
+      .where(eq(attendanceDeviceLines.id, c.keptId));
+  }
+  // New reads that are no punch. A time still to come is not kept at all.
   const others = candidates.filter(
     (c) => !c.keptId && c.outcome !== 'import' && c.outcome !== 'future',
   );
   for (const part of chunks(others, 500))
     await s.tx.insert(attendanceDeviceLines).values(
       part.map((c) => ({
-        ...lineValues(c, randomUUID()),
+        ...newLine(c, randomUUID()),
         status: c.outcome === 'repeat' ? 'repeat' : 'waiting',
         workDate: c.workDate ?? null,
+        waitingReason: c.outcome === 'repeat' ? null : (c.outcome ?? null),
       })),
     );
 
-  for (const [date, ids] of [...touched].sort(([a], [b]) => a.localeCompare(b)))
-    await recomputeDays(trusted, { personIds: [...ids], from: date, to: date, now: at });
+  // What the day computation itself could not do is said, not dropped.
+  const recompute: RecomputeOutcome = { skipped: 0, unraised: 0 };
+  for (const [date, ids] of [...touched].sort(([a], [b]) => a.localeCompare(b))) {
+    const done = await recomputeDays(trusted, {
+      personIds: [...ids],
+      from: date,
+      to: date,
+      now: at,
+    });
+    recompute.skipped += done.skipped;
+    recompute.unraised += done.unraised;
+  }
 
   await s.audit({
     action: input.file ? 'attendance.device.imported' : 'attendance.device.rerun',
     entityType: DEVICE_AUDIT.import,
     entityId: importId,
-    metadata: { deviceId: device.id, ...counts, ...(sha256 ? { sha256 } : {}) },
+    metadata: { deviceId: device.id, ...counts, ...recompute, ...(sha256 ? { sha256 } : {}) },
   });
-  return { ...report, importId };
+  return { ...report, importId, recompute };
 }

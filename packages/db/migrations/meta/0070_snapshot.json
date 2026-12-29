@@ -1,5 +1,5 @@
 {
-  "id": "a741fe98-3544-4548-9648-88aeb7dd832b",
+  "id": "269333ff-cef5-43b9-adb2-8d532b3d40d3",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -23304,6 +23304,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "columns": {
+          "name": "columns",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "direction": {
           "name": "direction",
           "type": "text",
@@ -23328,6 +23340,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "waiting_reason": {
+          "name": "waiting_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -23337,6 +23355,33 @@
         }
       },
       "indexes": {
+        "attendance_device_lines_time_idx": {
+          "name": "attendance_device_lines_time_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "device_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "attendance_device_lines_waiting_idx": {
           "name": "attendance_device_lines_waiting_idx",
           "columns": [
@@ -23428,7 +23473,7 @@
             "org_id",
             "device_id",
             "device_user_id",
-            "occurred_at"
+            "written_as"
           ]
         },
         "attendance_device_lines_punch_uq": {

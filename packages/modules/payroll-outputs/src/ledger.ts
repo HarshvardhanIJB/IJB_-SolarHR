@@ -283,6 +283,44 @@ async function build(s: ScopedSession, runId: string) {
   return { run, runRow, people, mapping, costBasis, posting, separate, ...built };
 }
 
+/**
+ * Whether a person's settlement is paid: by their own latest payment of the run, or, where there was
+ * nothing to pay them, by the run being paid. Someone else's failed payment does not decide it.
+ */
+async function settlementPaid(
+  s: ScopedSession,
+  run: { id: string; status: string },
+  people: readonly { personId: string; payNet: bigint }[],
+): Promise<Set<string>> {
+  if (people.length === 0) return new Set();
+  const rows = await s.tx
+    .select({
+      personId: payrollPayments.personId,
+      attempt: payrollPayments.attempt,
+      status: payrollPayments.status,
+    })
+    .from(payrollPayments)
+    .where(
+      and(
+        eq(payrollPayments.orgId, s.actor.orgId),
+        eq(payrollPayments.runId, run.id),
+        inArray(
+          payrollPayments.personId,
+          people.map((p) => p.personId),
+        ),
+      ),
+    )
+    .orderBy(asc(payrollPayments.attempt));
+  const latest = new Map(rows.map((r) => [r.personId, r.status]));
+  return new Set(
+    people
+      .filter(
+        (p) => latest.get(p.personId) === 'paid' || (p.payNet === 0n && run.status === 'paid'),
+      )
+      .map((p) => p.personId),
+  );
+}
+
 /** The words of a line's allocation: what a cost centre is called in the files. */
 const costNames =
   (names: UnitNames): CostName =>
@@ -319,6 +357,7 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
   require_(s, 'payroll.result.read');
   const { run, journal, unmapped, unmappedExtras, posting, separate } = await build(s, input.runId);
   const names = await unitNames(s);
+  const paid = await settlementPaid(s, run, separate);
   return {
     skipped: unmappedExtras.map((u) => ({ key: u.key, label: u.label, side: u.side })),
     run: {
@@ -336,7 +375,7 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
       personId: p.personId,
       employeeCode: p.employeeCode ?? '',
       name: p.name,
-      paid: run.status === 'paid',
+      paid: paid.has(p.personId),
     })),
   };
 }
@@ -463,7 +502,8 @@ async function buildPaymentEntries(s: ScopedSession, runId: string) {
   const lastIds = new Set(
     again ? idsOf(earlier.find((f) => Number(f.summary.batch) === last)!) : [],
   );
-  const chosen = again ? payments.filter((p) => lastIds.has(p.id)) : fresh;
+  // A remade file never books a payment that has since come back.
+  const chosen = again ? payments.filter((p) => lastIds.has(p.id) && p.stillPaid) : fresh;
   const mapping = await mappingOn(s, run.payDate);
   const { costBasis } = await journalSettings(s);
   const { entries, unmapped } = buildPayments(chosen, mapping, costBasis);
@@ -612,6 +652,29 @@ function voucherFile(
       { text, extension: 'csv', mediaType: 'text/plain' };
 }
 
+/**
+ * What the vouchers of a file book, whatever format writes them: so a file is compared with the last
+ * one of any format for the same thing.
+ */
+const contentOf = (vouchers: readonly Omit<TallyInput, 'company'>[]): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify(
+        vouchers.map((v) => [
+          v.voucherType ?? 'Journal',
+          v.date,
+          v.voucherNumber,
+          v.journal.lines.map((l) => [
+            l.ledger,
+            l.side,
+            l.amount.toString(),
+            v.costName(l.departmentId, l.costCentreId, l.locationId),
+          ]),
+        ]),
+      ),
+    )
+    .digest('hex');
+
 /** Stores a journal file, records who made it with its hash, and answers with a short-lived link. */
 async function keepFile(
   s: ScopedSession,
@@ -629,15 +692,19 @@ async function keepFile(
     personId?: string;
     /** A payment file: its number for the run and the payments it holds. */
     batch?: number;
+    /** The hash of what its vouchers book. */
+    content: string;
     payments?: readonly string[];
   },
   deps: DocumentDeps,
 ): Promise<JournalExport> {
   const sha256 = createHash('sha256').update(input.bytes).digest('hex');
+  // The journal, a settlement and payments are different things; their formats are not.
+  const family = input.kind.split('_')[0]!;
   const last = (await journalFiles(s, input.runId))
     .filter(
       (f) =>
-        f.kind === input.kind &&
+        f.kind.startsWith(`${family}_`) &&
         (f.summary.personId ?? null) === (input.personId ?? null) &&
         (f.summary.batch ?? null) === (input.batch ?? null),
     )
@@ -658,6 +725,7 @@ async function keepFile(
         lines: input.lines,
         sha256,
         fileName: input.fileName,
+        content: input.content,
         posting: input.posting,
         ...(input.personId ? { personId: input.personId } : {}),
         ...(input.batch ? { batch: input.batch, payments: (input.payments ?? []).join(' ') } : {}),
@@ -683,9 +751,7 @@ async function keepFile(
       ...(input.batch ? { batch: input.batch, payments: (input.payments ?? []).length } : {}),
     },
   });
-  // Excel files carry the time they were made, so their bytes are never compared.
-  const changed =
-    input.kind !== 'journal_xlsx' && last?.summary.sha256 && last.summary.sha256 !== sha256;
+  const changed = last?.summary.content && last.summary.content !== input.content;
   return {
     url: link.url,
     fileName: link.fileName,
@@ -735,29 +801,30 @@ export async function exportJournal(
   let bytes: Uint8Array;
   let fileName = `journal-${month}${suffixOf(run.kind)}`;
   let mediaType: string;
+  const left = [
+    view.skipped.length
+      ? `; not included (no ledger mapped): ${view.skipped.map((u) => u.label).join(', ')}`
+      : '',
+    view.settlements.length
+      ? `; not included (posted on their own): final settlements ${view.settlements.map((x) => x.employeeCode).join(', ')}`
+      : '',
+  ].join('');
+  const vouchers = [
+    {
+      journal,
+      voucherNumber: `PAY/${month}/${run.id.slice(0, 4)}`,
+      date: run.payDate,
+      narration: `Salary ${runWords(run.periodFrom, run.kind)}${left}`,
+      costName: costNames(names),
+    },
+  ];
   if (input.format === 'xlsx') {
     bytes = await journalBytes(s, view);
     fileName += '.xlsx';
     mediaType = XLSX;
   } else {
-    const left = [
-      view.skipped.length
-        ? `; not included (no ledger mapped): ${view.skipped.map((u) => u.label).join(', ')}`
-        : '',
-      view.settlements.length
-        ? `; not included (posted on their own): final settlements ${view.settlements.map((x) => x.employeeCode).join(', ')}`
-        : '',
-    ].join('');
     const company = input.company ?? (await companyOf(s, runRow.legalEntityId)) ?? run.entityName;
-    const file = voucherFile(input.format, company, [
-      {
-        journal,
-        voucherNumber: `PAY/${month}/${run.id.slice(0, 4)}`,
-        date: run.payDate,
-        narration: `Salary ${runWords(run.periodFrom, run.kind)}${left}`,
-        costName: costNames(names),
-      },
-    ]);
+    const file = voucherFile(input.format, company, vouchers);
     bytes = Buffer.from(file.text, 'utf8');
     fileName += `.${file.extension}`;
     mediaType = file.mediaType;
@@ -774,6 +841,7 @@ export async function exportJournal(
       bytes,
       lines: view.lines.length,
       posting,
+      content: contentOf(vouchers),
     },
     deps,
   );
@@ -797,18 +865,15 @@ export async function exportPaymentVouchers(
   const names = await unitNames(s);
   const month = run.periodFrom.slice(0, 7);
   const company = (await companyOf(s, runRow.legalEntityId)) ?? run.entityName;
-  const file = voucherFile(
-    input.format,
-    company,
-    entries.map((e, i) => ({
-      journal: e.journal,
-      voucherType: 'Payment' as const,
-      voucherNumber: `PMT/${month}/${run.id.slice(0, 4)}/${batch}-${i + 1}`,
-      date: e.date,
-      narration: `Salary paid ${runWords(run.periodFrom, run.kind)}`,
-      costName: costNames(names),
-    })),
-  );
+  const vouchers = entries.map((e, i) => ({
+    journal: e.journal,
+    voucherType: 'Payment' as const,
+    voucherNumber: `PMT/${month}/${run.id.slice(0, 4)}/${batch}-${i + 1}`,
+    date: e.date,
+    narration: `Salary paid ${runWords(run.periodFrom, run.kind)}`,
+    costName: costNames(names),
+  }));
+  const file = voucherFile(input.format, company, vouchers);
   return keepFile(
     s,
     {
@@ -823,6 +888,7 @@ export async function exportPaymentVouchers(
       posting: await postingOf(s, input.runId),
       batch,
       payments: paymentIds,
+      content: contentOf(vouchers),
     },
     deps,
   );
@@ -841,7 +907,8 @@ export async function exportSettlementVoucher(
   if (posting !== 'separate') throw new ConflictError('errors.payrollOutputs.postedWithRun');
   const person = separate.find((p) => p.personId === input.personId);
   if (!person) throw new NotFoundError();
-  if (run.status !== 'paid') throw new ConflictError('errors.payrollOutputs.settlementNotPaid');
+  if (!(await settlementPaid(s, run, [person])).has(person.personId))
+    throw new ConflictError('errors.payrollOutputs.settlementNotPaid');
   const { journal, unmapped } = buildJournal([person], mapping, [], costBasis);
   if (unmapped.length > 0 || !journal) throw new ConflictError('errors.payrollOutputs.unmapped');
   if (!journal.balanced) throw new ConflictError('errors.payrollOutputs.journalUnbalanced');
@@ -850,7 +917,7 @@ export async function exportSettlementVoucher(
   const month = run.periodFrom.slice(0, 7);
   const code = person.employeeCode ?? input.personId.slice(0, 6);
   const company = (await companyOf(s, runRow.legalEntityId)) ?? run.entityName;
-  const file = voucherFile(input.format, company, [
+  const vouchers = [
     {
       journal,
       voucherNumber: `FNF/${month}/${run.id.slice(0, 4)}/${code}`,
@@ -858,7 +925,8 @@ export async function exportSettlementVoucher(
       narration: `Final settlement ${code} ${runWords(run.periodFrom, run.kind)}`,
       costName: costNames(names),
     },
-  ]);
+  ];
+  const file = voucherFile(input.format, company, vouchers);
   return keepFile(
     s,
     {
@@ -872,6 +940,7 @@ export async function exportSettlementVoucher(
       lines: journal.lines.length,
       posting,
       personId: input.personId,
+      content: contentOf(vouchers),
     },
     deps,
   );

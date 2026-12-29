@@ -5,6 +5,7 @@ import {
   Banner,
   Button,
   Card,
+  Checkbox,
   Combobox,
   DatePicker,
   Dialog,
@@ -85,49 +86,72 @@ const TILES = [
   'unreadable',
 ] as const;
 
+type LogFile = { name: string; base64: string };
+
+/** The file's own bytes, as base64 (in parts, so a long log does not overflow the call stack). */
+async function readLog(file: File): Promise<LogFile> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 32_768)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 32_768));
+  return { name: file.name, base64: btoa(binary) };
+}
+
+interface Shown {
+  of: 'file' | 'waiting';
+  data: DeviceReport;
+  /** Set once the import has run: what it did stays on screen. */
+  done?: { skipped: number; unraised: number };
+  /** The plan moved after the dry run, so this is the new one and nothing was imported. */
+  moved?: boolean;
+}
+
 function ImportCard({ device }: { device: DeviceRow }) {
   const t = useTranslations('attendance.devices.import');
-  const locale = useLocale();
   const errorText = useErrorText();
   const utils = trpc.useUtils();
-  const [file, setFile] = useState<{ name: string; text: string } | null>(null);
-  const [report, setReport] = useState<{ of: 'file' | 'waiting'; data: DeviceReport } | null>(null);
-  const preview = trpc.devices.preview.useMutation({
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  const [file, setFile] = useState<LogFile | null>(null);
+  const [hold, setHold] = useState(false);
+  const [report, setReport] = useState<Shown | null>(null);
+  const failed = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
+  const preview = trpc.devices.preview.useMutation({ onError: failed });
+  const run = trpc.devices.run.useMutation();
+  const request = (of: 'file' | 'waiting', held: boolean) => ({
+    deviceId: device.id,
+    ...(of === 'file' && file ? { file } : {}),
+    holdOpenDays: held,
   });
-  const run = trpc.devices.run.useMutation({
-    onSuccess: (done) => {
-      toast({ title: t('done', { count: done.toImport }), tone: 'positive' });
-      setReport(null);
-      void utils.devices.invalidate();
-    },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
-  });
-  const dryRun = (of: 'file' | 'waiting') => {
+  const dryRun = (of: 'file' | 'waiting', held = hold, moved = false) => {
     setReport(null);
-    preview.mutate(
-      { deviceId: device.id, ...(of === 'file' && file ? { file } : {}) },
-      { onSuccess: (data) => setReport({ of, data }) },
+    preview.mutate(request(of, held), {
+      onSuccess: (data) => setReport({ of, data, ...(moved ? { moved } : {}) }),
+    });
+  };
+  const commit = (shown: Shown) => {
+    run.mutate(
+      { ...request(shown.of, hold), expect: shown.data.fingerprint },
+      {
+        onSuccess: (done) => {
+          toast({ title: t('done', { count: done.toImport }), tone: 'positive' });
+          setReport({ of: shown.of, data: done, done: done.recompute });
+          void utils.devices.invalidate();
+        },
+        onError: (error) => {
+          failed(error);
+          // What would happen now is shown before anything is confirmed again.
+          if (error.message === 'errors.attendance.devicePlanChanged') dryRun(shown.of, hold, true);
+        },
+      },
     );
   };
   const r = report?.data;
   const waits = r
-    ? r.unknown.reduce((n, x) => n + x.reads, 0) + r.closed.reads + r.noEmployment + r.outsideAccess
+    ? r.unknown.reduce((n, x) => n + x.reads, 0) +
+      r.closed.reads +
+      r.noEmployment +
+      r.outsideAccess +
+      r.held
     : 0;
-  const count: Record<(typeof TILES)[number], number> | null = r
-    ? {
-        rows: r.rows,
-        toImport: r.toImport,
-        already: r.already,
-        repeats: r.repeats,
-        unknownReads: r.unknown.reduce((n, x) => n + x.reads, 0),
-        closedReads: r.closed.reads,
-        noEmployment: r.noEmployment,
-        outsideAccess: r.outsideAccess,
-        future: r.future,
-        unreadable: r.unreadableCount,
-      }
-    : null;
   return (
     <Card padding="md" data-testid="device-import">
       <h2 className="text-headline">{t('title')}</h2>
@@ -143,7 +167,7 @@ function ImportCard({ device }: { device: DeviceRow }) {
             onChange={async (e) => {
               const chosen = e.target.files?.[0];
               setReport(null);
-              setFile(chosen ? { name: chosen.name, text: await chosen.text() } : null);
+              setFile(chosen ? await readLog(chosen) : null);
             }}
           />
         </Field>
@@ -166,105 +190,196 @@ function ImportCard({ device }: { device: DeviceRow }) {
           </Button>
         )}
       </div>
-      {r && count && (
+      {report && r && (
         <div className="mt-4 flex flex-col gap-4" data-testid="dry-run-result">
-          <h3 className="text-headline">{t('result')}</h3>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {TILES.map((key) => (
-              <div key={key} data-testid={`count-${key}`}>
-                <StatTile label={t(key)} value={count[key]} />
+          <h3 className="text-headline">{t(report.done ? 'imported' : 'result')}</h3>
+          {report.moved && (
+            <div data-testid="plan-moved">
+              <Banner tone="warning" title={t('moved')} />
+            </div>
+          )}
+          {report.done && (
+            <div data-testid="import-outcome">
+              <Banner tone="positive" title={t('done', { count: r.toImport })}>
+                {report.done.skipped > 0 && <p>{t('skipped', { count: report.done.skipped })}</p>}
+                {report.done.unraised > 0 && (
+                  <p>{t('unraised', { count: report.done.unraised })}</p>
+                )}
+              </Banner>
+            </div>
+          )}
+          <Report report={r} />
+          {!report.done && (
+            <>
+              {(r.problems.length > 0 || r.held > 0) && (
+                <Checkbox
+                  checked={hold}
+                  onCheckedChange={(v) => {
+                    setHold(v === true);
+                    dryRun(report.of, v === true);
+                  }}
+                  label={t('hold')}
+                />
+              )}
+              {r.toImport === 0 && waits === 0 && (
+                <p className="text-callout text-text-2">{t('nothing')}</p>
+              )}
+              <div>
+                <Button
+                  variant="primary"
+                  // A file's reads that must wait are kept by an import, so they can be run later.
+                  disabled={r.toImport === 0 && (report.of === 'waiting' || waits === 0)}
+                  loading={run.isPending}
+                  onClick={() => commit(report)}
+                  data-testid="import-commit"
+                >
+                  {t('commit', { count: r.toImport })}
+                </Button>
               </div>
-            ))}
-          </div>
-          <p className="text-callout" data-testid="days-changing">
-            {t('daysChanging', { count: r.daysChanging })} {t('daysNew', { count: r.daysNew })}
-          </p>
-          {r.closed.dates.length > 0 && (
-            <div data-testid="closed-dates">
-              <Banner tone="warning" title={t('closedTitle')}>
-                <p>{r.closed.dates.map((d) => formatDay(d, locale)).join(', ')}</p>
-              </Banner>
-            </div>
+            </>
           )}
-          {r.unreadable.length > 0 && (
-            <Banner tone="warning" title={t('unreadableTitle')}>
-              <ul className="list-disc pl-5">
-                {r.unreadable.slice(0, 10).map((u) => (
-                  <li key={u.line}>
-                    {t('unreadableLine', { line: u.line, why: t(`problems.${u.code}`) })}
-                  </li>
-                ))}
-              </ul>
-            </Banner>
-          )}
-          {r.unknown.length > 0 && (
-            <div data-testid="unknown-ids">
-              <Banner tone="warning" title={t('unknownTitle')}>
-                <p>{t('unknownText')}</p>
-                <p className="mt-1">
-                  {r.unknown.map((u) => `${u.deviceUserId} (${u.reads})`).join(', ')}
-                </p>
-              </Banner>
-            </div>
-          )}
-          {r.people.length > 0 && (
-            <div className="overflow-x-auto">
-              <table
-                className="w-full min-w-[28rem] border-collapse text-callout"
-                aria-label={t('peopleTitle')}
-                data-testid="dry-run-people"
-              >
-                <thead>
-                  <tr className="text-left text-caption text-text-2">
-                    <th scope="col" className="py-2 pr-3">
-                      {t('userId')}
-                    </th>
-                    <th scope="col" className="px-3 py-2">
-                      {t('person')}
-                    </th>
-                    <th scope="col" className="px-3 py-2 text-right">
-                      {t('reads')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {r.people.map((p) => (
-                    <tr key={p.deviceUserId} className="border-t border-border">
-                      <td className="num py-2 pr-3">{p.deviceUserId}</td>
-                      <td className="px-3 py-2">
-                        {p.name} <span className="text-text-2">{p.employeeCode}</span>
-                      </td>
-                      <td className="num px-3 py-2 text-right">{p.reads}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {r.later > 0 && <Banner tone="info" title={t('later', { count: r.later })} />}
-          {r.toImport === 0 && waits === 0 && (
-            <p className="text-callout text-text-2">{t('nothing')}</p>
-          )}
-          <div>
-            <Button
-              variant="primary"
-              // A file's reads that must wait are kept by an import, so they can be run later.
-              disabled={r.toImport === 0 && (report.of === 'waiting' || waits === 0)}
-              loading={run.isPending}
-              onClick={() =>
-                run.mutate({
-                  deviceId: device.id,
-                  ...(report.of === 'file' && file ? { file } : {}),
-                })
-              }
-              data-testid="import-commit"
-            >
-              {t('commit', { count: r.toImport })}
-            </Button>
-          </div>
         </div>
       )}
     </Card>
+  );
+}
+
+/** What a dry run would do, or an import did. */
+function Report({ report: r }: { report: DeviceReport }) {
+  const t = useTranslations('attendance.devices.import');
+  const locale = useLocale();
+  const count: Record<(typeof TILES)[number], number> = {
+    rows: r.rows,
+    toImport: r.toImport,
+    already: r.already,
+    repeats: r.repeats,
+    unknownReads: r.unknown.reduce((n, x) => n + x.reads, 0),
+    closedReads: r.closed.reads,
+    noEmployment: r.noEmployment,
+    outsideAccess: r.outsideAccess,
+    future: r.future,
+    unreadable: r.unreadableCount,
+  };
+  return (
+    <>
+      {r.from && r.to && (
+        <p className="text-callout" data-testid="report-dates">
+          {t('dates', {
+            from: formatDay(r.from, locale),
+            to: formatDay(r.to, locale),
+            zone: r.timeZone,
+          })}
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {TILES.map((key) => (
+          <div key={key} data-testid={`count-${key}`}>
+            <StatTile label={t(key)} value={count[key]} />
+          </div>
+        ))}
+      </div>
+      <p className="text-callout" data-testid="days-changing">
+        {t('daysChanging', { count: r.daysChanging })} {t('daysNew', { count: r.daysNew })}
+      </p>
+      {r.guessed > 0 && <Banner tone="warning" title={t('guessed', { count: r.guessed })} />}
+      {r.held > 0 && <Banner tone="info" title={t('held', { count: r.held })} />}
+      {r.later > 0 && <Banner tone="info" title={t('later', { count: r.later })} />}
+      {r.otherColumns > 0 && (
+        <Banner tone="warning" title={t('otherColumns', { count: r.otherColumns })} />
+      )}
+      {r.problems.length > 0 && (
+        <div data-testid="day-problems">
+          <Banner tone="warning" title={t('problemsTitle', { count: r.problems.length })}>
+            <ul className="list-disc pl-5">
+              {r.problems.slice(0, 20).map((x) => (
+                <li key={`${x.date}|${x.employeeCode}|${x.name}`}>
+                  {t(`dayProblem.${x.kind}`, { name: x.name, date: formatDay(x.date, locale) })}
+                </li>
+              ))}
+            </ul>
+            {r.problems.length > 20 && <p>{t('more', { count: r.problems.length - 20 })}</p>}
+          </Banner>
+        </div>
+      )}
+      {r.closed.dates.length > 0 && (
+        <div data-testid="closed-dates">
+          <Banner tone="warning" title={t('closedTitle')}>
+            <p>{r.closed.dates.map((d) => formatDay(d, locale)).join(', ')}</p>
+          </Banner>
+        </div>
+      )}
+      {r.unreadable.length > 0 && (
+        <Banner tone="warning" title={t('unreadableTitle')}>
+          <ul className="list-disc pl-5">
+            {r.unreadable.slice(0, 10).map((u) => (
+              <li key={u.line}>
+                {t('unreadableLine', { line: u.line, why: t(`problems.${u.code}`) })}
+              </li>
+            ))}
+          </ul>
+        </Banner>
+      )}
+      {r.unknown.length > 0 && (
+        <div data-testid="unknown-ids">
+          <Banner tone="warning" title={t('unknownTitle')}>
+            <p>{t('unknownText')}</p>
+            <p className="mt-1">
+              {r.unknown.map((u) => `${u.deviceUserId} (${u.reads})`).join(', ')}
+            </p>
+          </Banner>
+        </div>
+      )}
+      {r.people.length > 0 && (
+        <div className="overflow-x-auto">
+          <table
+            className="w-full min-w-[36rem] border-collapse text-callout"
+            aria-label={t('peopleTitle')}
+            data-testid="dry-run-people"
+          >
+            <thead>
+              <tr className="text-left text-caption text-text-2">
+                <th scope="col" className="py-2 pr-3">
+                  {t('userId')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('person')}
+                </th>
+                <th scope="col" className="px-3 py-2 text-right">
+                  {t('reads')}
+                </th>
+                <th scope="col" className="px-3 py-2">
+                  {t('samples')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.people.map((p) => (
+                <tr key={p.deviceUserId} className="border-t border-border align-top">
+                  <td className="num py-2 pr-3">{p.deviceUserId}</td>
+                  <td className="px-3 py-2">
+                    {p.name} <span className="text-text-2">{p.employeeCode}</span>
+                  </td>
+                  <td className="num px-3 py-2 text-right">{p.reads}</td>
+                  <td className="px-3 py-2">
+                    <ul>
+                      {p.samples.map((x) => (
+                        <li key={x.written} className="num" data-testid="read-sample">
+                          <span className="text-text-2">{x.written}</span>{' '}
+                          {t(`stored.${x.direction}`, {
+                            date: formatDay(x.date, locale),
+                            time: x.time,
+                          })}
+                        </li>
+                      ))}
+                    </ul>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }
 
@@ -287,6 +402,18 @@ function People({ device }: { device: DeviceRow }) {
       </div>
       {users.isLoading && <Skeleton className="mt-3 h-24" rounded="card" />}
       {users.isError && <LoadError query={users} title={errorText(users.error)} />}
+      {u && u.waiting.length > 0 && (
+        <p className="mt-2 text-callout text-text-2" data-testid="waiting-reasons">
+          {u.waiting
+            .map((w) =>
+              t('waitingReason', {
+                reason: t(`reasons.${w.reason as 'unmatched'}`),
+                count: w.reads,
+              }),
+            )
+            .join(' · ')}
+        </p>
+      )}
       {u && u.mapped.length === 0 && u.unknown.length === 0 && (
         <p className="mt-3 text-callout text-text-2">{t('empty')}</p>
       )}
@@ -464,7 +591,9 @@ function History({ deviceId }: { deviceId: string }) {
     (c.closed ?? 0) +
     (c.noEmployment ?? 0) +
     (c.outsideAccess ?? 0) +
-    (c.later ?? 0);
+    (c.later ?? 0) +
+    (c.held ?? 0) +
+    (c.otherColumns ?? 0);
   return (
     <Card padding="md" data-testid="device-history">
       <h2 className="text-headline">{t('title')}</h2>
@@ -499,6 +628,9 @@ function History({ deviceId }: { deviceId: string }) {
                 <th scope="col" className="px-3 py-2 text-right">
                   {t('other')}
                 </th>
+                <th scope="col" className="px-3 py-2 text-right">
+                  {t('notTaken')}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -518,6 +650,9 @@ function History({ deviceId }: { deviceId: string }) {
                   <td className="num px-3 py-2 text-right">{waiting(i.counts)}</td>
                   <td className="num px-3 py-2 text-right">
                     {(i.counts.already ?? 0) + (i.counts.repeats ?? 0)}
+                  </td>
+                  <td className="num px-3 py-2 text-right">
+                    {(i.counts.future ?? 0) + (i.counts.unreadable ?? 0)}
                   </td>
                 </tr>
               ))}

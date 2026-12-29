@@ -98,7 +98,8 @@
     "deviceUserLater": "This id already stands for someone from a later date.",
     "deviceInactive": "This device is not in use, so nothing can be imported from it.",
     "deviceFileTooLarge": "The file is too large. Split it into parts of up to 100,000 lines.",
-    "deviceNoReads": "No line of this file could be read. Check the column settings of the device."
+    "deviceNoReads": "No line of this file could be read. Check the column settings of the device.",
+    "devicePlanChanged": "Something changed since the dry run, so nothing was imported."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -286,7 +287,9 @@
     "correctionClosed": "The last day to ask for a correction was {date}.",
     "checkIn": "Check-in",
     "origin": "{device}, file {file}, line {line}",
-    "originKept": "{device}, line {line}"
+    "originKept": "{device}, line {line}",
+    "originFailed": "Which device this came from could not be read.",
+    "originRetry": "Try again"
   },
   "explain": {
     "day_type": "This was a {type}.{label}",
@@ -907,7 +910,27 @@
       "reads": "Reads",
       "unknownTitle": "User ids that stand for nobody yet",
       "unknownText": "Say who they are, then run the dry run again. Reads already kept can be checked again without the file.",
-      "later": "{count, plural, one {# read is left waiting: one import makes at most 10,000 punches. Check the waiting reads again after this.} other {# reads are left waiting: one import makes at most 10,000 punches. Check the waiting reads again after this.}}"
+      "later": "{count, plural, one {# read is left waiting: one import makes at most 10,000 punches. Check the waiting reads again after this.} other {# reads are left waiting: one import makes at most 10,000 punches. Check the waiting reads again after this.}}",
+      "imported": "What the import did",
+      "moved": "Something changed since your dry run, so nothing was imported. This is what would happen now.",
+      "skipped": "{count, plural, one {# day could not be worked out: check its policy, seat and period.} other {# days could not be worked out: check their policy, seat and period.}}",
+      "unraised": "{count, plural, one {# holiday work claim could not be raised.} other {# holiday work claims could not be raised.}}",
+      "dates": "Reads from {from} to {to}. The device clock is taken as {zone}.",
+      "guessed": "{count, plural, one {# read does not say in or out, so it takes its turn.} other {# reads do not say in or out, so they take their turn.}}",
+      "held": "{count, plural, one {# read is kept waiting with its day.} other {# reads are kept waiting with their days.}}",
+      "otherColumns": "{count, plural, one {# waiting read was read with other column settings. Import its file again.} other {# waiting reads were read with other column settings. Import their files again.}}",
+      "problemsTitle": "{count, plural, one {# day would not hold together} other {# days would not hold together}}",
+      "dayProblem": {
+        "noCheckOut": "{name}, {date}: no check-out",
+        "twoArrivals": "{name}, {date}: two arrivals in a row"
+      },
+      "more": "{count, plural, one {and # more day} other {and # more days}}",
+      "hold": "Keep the reads of these days waiting until the rest of the day is imported",
+      "samples": "As written, and as it will be stored",
+      "stored": {
+        "in": "in {date} {time}",
+        "out": "out {date} {time}"
+      }
     },
     "users": {
       "title": "Who each user id is",
@@ -931,7 +954,19 @@
       "effectiveFrom": "From (leave empty for everything the device holds)",
       "cancel": "Cancel",
       "save": "Save",
-      "saved": "User id matched."
+      "saved": "User id matched.",
+      "waitingReason": "{reason}: {count}",
+      "reasons": {
+        "unmatched": "Id not matched for that day",
+        "closed": "Closed period",
+        "noEmployment": "Not employed that day",
+        "outsideAccess": "Outside the importer’s access",
+        "later": "Left for the next import",
+        "held": "Kept back with its day",
+        "columns": "Read with other columns",
+        "future": "Time in the future",
+        "ready": "Ready to run"
+      }
     },
     "history": {
       "title": "Import history",
@@ -943,7 +978,8 @@
       "waiting": "Left waiting",
       "other": "Already or repeated",
       "rerun": "Waiting reads checked again",
-      "hash": "SHA-256 {value}"
+      "hash": "SHA-256 {value}",
+      "notTaken": "Not taken"
     }
   }
 }

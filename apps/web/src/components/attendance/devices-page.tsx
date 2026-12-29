@@ -79,19 +79,29 @@ export function DevicesPage() {
           </Card>
         ))}
       </ul>
-      {list.data && list.data.length > 0 && <DeviceOnlyDays />}
+      {list.data && list.data.length > 0 && (
+        <DeviceOnlyDays
+          // Opens on the month the latest log reached, so it does not open on a month with none.
+          latest={
+            list.data
+              .flatMap((d) => (d.lastReadOn ? [d.lastReadOn] : []))
+              .sort()
+              .at(-1) ?? null
+          }
+        />
+      )}
       {adding && <DeviceDialog device={null} onClose={() => setAdding(false)} />}
     </Page>
   );
 }
 
-function DeviceOnlyDays() {
+function DeviceOnlyDays({ latest }: { latest: string | null }) {
   const t = useTranslations('attendance.devices.onlyDays');
   const locale = useLocale();
   const errorText = useErrorText();
   const clock = useClock();
   const [picked, setPicked] = useState<string | null>(null);
-  const month = picked ?? clock.today?.slice(0, 7) ?? null;
+  const month = picked ?? latest?.slice(0, 7) ?? clock.today?.slice(0, 7) ?? null;
   const range = month
     ? {
         from: `${month}-01`,
