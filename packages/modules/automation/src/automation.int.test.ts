@@ -717,7 +717,14 @@ describe.skipIf(!gate.available)('automation (database)', () => {
       dryRun(s, {
         trigger: { key: 'person.contract_ending', days: 200 },
         conditions: [],
-        actions: [{ ...notifyManager, message: 'Salary review in {{days}} days' }],
+        // To HR: a line manager may not be chosen for a contract's end at all.
+        actions: [
+          {
+            ...notifyManager,
+            to: { type: 'person', userId: hr.userId },
+            message: 'Salary review in {{days}} days',
+          },
+        ],
         hourlyCap: 5,
       }),
     ).catch((error: unknown) => error as { code?: string; phrase?: string });
