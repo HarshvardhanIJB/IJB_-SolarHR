@@ -4,7 +4,7 @@ Generated from `packages/rules/src/packs` by `signoff.test.ts` (do not edit by h
 
 **Nothing below is verified.** Every version is seeded with `verified: false`. Work pack by pack: confirm or correct each value against the source, then mark the version verified in the rules screen (maker-checker). Payroll for a state cannot be locked while any pack it uses is unverified.
 
-Totals: 18 packs, 123 versions (incl. regime selectors), 588 seeded values — 292 primary confirmed, 101 secondary only, 195 assumed from catalogue / general knowledge.
+Totals: 18 packs, 123 versions (incl. regime selectors), 598 seeded values — 296 primary confirmed, 101 secondary only, 201 assumed from catalogue / general knowledge.
 
 Confidence: **primary confirmed** = read in a gazette, Act or government page; **secondary only** = law-firm, news or payroll-vendor summary; **assumed** = catalogue hint, policy proposal or general knowledge with no source read.
 
@@ -125,7 +125,7 @@ No value was changed. A change is a new effective-dated version, which changes p
 - `separation_tax.leave_encashment_section` (IN 2026-04-01 →) — seeded blank; the exemption is s.19(1) Table Sl. No. 14.
 - `after_exit_payments.missing_pan_section` (IN 2026-04-01 →) — seeded blank; it is s.397(2).
 
-## Central sphere only — 6 rows
+## Central sphere only — 12 rows
 
 Read in a central notification or the Central Rules, which do not usually govern a private establishment. Find the State’s text.
 
@@ -135,6 +135,12 @@ Read in a central notification or the Central Rules, which do not usually govern
 - `working_hours.overtime_day_divisor` (IN new_code 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
 - `bonus.eligibility_wage_ceiling` (IN new_code 2025-11-21 →) — a central notification. For a private establishment the appropriate government is usually the State.
 - `bonus.calculation_ceiling` (IN new_code 2025-11-21 →) — a central notification. For a private establishment the appropriate government is usually the State.
+- `worker_protection.weekly_hours` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `worker_protection.wage_day_divisor` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `worker_protection.overtime_quarter_limit_hours` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment. The proviso sits under the sub-rule for dock, mine and construction work.
+- `worker_protection.rounding_half_from_minutes` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `worker_protection.rounding_hour_above_minutes` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
+- `worker_protection.compensatory_holidays_per_week` (IN 2025-11-21 →) — from the Central Rules; a State makes its own rules for a private establishment.
 
 ## To confirm (a government text is cited) — 28 rows
 
@@ -211,7 +217,7 @@ A department’s own page or press release states the figure; the Act, Rules or 
 - `income_tax.old_surcharge_floor` (IN 2026-04-01 → 2027-03-31) — Tax rates, tax year 2026-27, slabs, surcharge, marginal relief and cess
 - `income_tax.cess_rate` (IN 2026-04-01 → 2027-03-31) — Tax rates, tax year 2026-27, slabs, surcharge, marginal relief and cess
 
-## Low-confidence values (assumed) — 195
+## Low-confidence values (assumed) — 201
 
 - `wages_definition.exclusion_cap_share` — IN old_act 2025-04-01 →
 - `wages_definition.pf_includes_other_allowances` — IN old_act 2025-04-01 →
@@ -294,6 +300,12 @@ A department’s own page or press release states the figure; the Act, Rules or 
 - `after_exit_payments.lwf_applies` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `after_exit_payments.missing_pan_tds` — IN 2025-04-01 → 2026-03-31; IN 2026-04-01 →
 - `after_exit_payments.missing_pan_section` — IN 2026-04-01 →
+- `worker_protection.weekly_hours` — IN 2025-11-21 →
+- `worker_protection.wage_day_divisor` — IN 2025-11-21 →
+- `worker_protection.overtime_quarter_limit_hours` — IN 2025-11-21 →
+- `worker_protection.rounding_half_from_minutes` — IN 2025-11-21 →
+- `worker_protection.rounding_hour_above_minutes` — IN 2025-11-21 →
+- `worker_protection.compensatory_holidays_per_week` — IN 2025-11-21 →
 - `working_hours:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
 - `leave_statutory:regime.regime` — IN 2025-04-01 →; IN/MH 2025-04-01 →; IN/GJ 2025-04-01 →; IN/RJ 2025-04-01 →; IN/KA 2025-04-01 →; IN/TN 2025-04-01 →; IN/DL 2025-04-01 →
 
@@ -1264,6 +1276,16 @@ if(annual_tax <= ₹0, computed_tds, max(computed_tds, round_rupee(taxable_payme
 |---|---|---|---|---|---|---|---|
 | supervisory_wage_threshold | IN |  | 2025-11-21 → | ₹18,000 | [osh_code_dgfasli](https://dgfasli.gov.in/public/Admin/Cms/AllPdf/650059fbb8f1a9.98699174.pdf) s.2(1)(zzl)(iv) | primary confirmed | Read in 37 of 2020, s.2(1)(zzl)(iv) (dgfasli.gov.in, 2026-12-27). Confirm the value against it. _Note: The Act allows the central government to notify another amount; to confirm whether it has._ |
 | rest_day_following_months | IN |  | 2025-11-21 → | 2 | [osh_code_dgfasli](https://dgfasli.gov.in/public/Admin/Cms/AllPdf/650059fbb8f1a9.98699174.pdf) s.26(3) | primary confirmed | Read in 37 of 2020, s.26(3) (dgfasli.gov.in, 2026-12-27). Confirm the value against it. _Note: The Central Rules, 2026 (r.68, read in summary only) add a limit of two a week and a notice; to confirm._ |
+| daily_hours | IN |  | 2025-11-21 → | 8 | [osh_code](https://labour.maharashtra.gov.in/sites/default/files/2026-04/the-occupational-safety-health-and-working-conditions-code-2020.pdf) s.25(1)(a) | primary confirmed | Read in 37 of 2020, s.25(1)(a) (labour.maharashtra.gov.in, 2026-12-26). Confirm the value against it. |
+| weekly_hours | IN |  | 2025-11-21 → | 48 | [osh_central_rules](https://labour.maharashtra.gov.in/sites/default/files/2026-05/occupational-safety-health-and-working-conditions-central-rules-2026.pdf) r.69(1)(b), [codes_commencement](https://www.livelaw.in/top-stories/centre-brings-four-labour-codes-into-operation-with-effect-from-november-21-310772) | assumed from catalogue | Central Rules r.69(1)(b): confirm the State’s rules say the same. _Note: Central sphere only: from the Central Rules; a State makes its own rules for a private establishment._ |
+| weekly_max_days | IN |  | 2025-11-21 → | 6 | [osh_code](https://labour.maharashtra.gov.in/sites/default/files/2026-04/the-occupational-safety-health-and-working-conditions-code-2020.pdf) s.26(1) | primary confirmed | Read in 37 of 2020, s.26(1) (labour.maharashtra.gov.in, 2026-12-26). Confirm the value against it. |
+| week_first_weekday | IN |  | 2025-11-21 → | 0 | [osh_code](https://labour.maharashtra.gov.in/sites/default/files/2026-04/the-occupational-safety-health-and-working-conditions-code-2020.pdf) s.2(1)(zzk) | primary confirmed | Read in 37 of 2020, s.2(1)(zzk) (labour.maharashtra.gov.in, 2026-12-26). Confirm the value against it. |
+| overtime_multiple | IN |  | 2025-11-21 → | 2 | [osh_code](https://labour.maharashtra.gov.in/sites/default/files/2026-04/the-occupational-safety-health-and-working-conditions-code-2020.pdf) s.27 | primary confirmed | Read in 37 of 2020, s.27 (labour.maharashtra.gov.in, 2026-12-26). Confirm the value against it. |
+| wage_day_divisor | IN |  | 2025-11-21 → | 26 | [osh_central_rules](https://labour.maharashtra.gov.in/sites/default/files/2026-05/occupational-safety-health-and-working-conditions-central-rules-2026.pdf) r.69(3), [codes_commencement](https://www.livelaw.in/top-stories/centre-brings-four-labour-codes-into-operation-with-effect-from-november-21-310772) | assumed from catalogue | Central Rules r.69(3): the daily wage of a monthly worker is 1/26 of the month’s. _Note: Central sphere only: from the Central Rules; a State makes its own rules for a private establishment._ |
+| overtime_quarter_limit_hours | IN |  | 2025-11-21 → | 144 | [osh_central_rules](https://labour.maharashtra.gov.in/sites/default/files/2026-05/occupational-safety-health-and-working-conditions-central-rules-2026.pdf) r.69(4), proviso, [codes_commencement](https://www.livelaw.in/top-stories/centre-brings-four-labour-codes-into-operation-with-effect-from-november-21-310772) | assumed from catalogue | Central Rules r.69(4), proviso: confirm it covers this work and the State’s figure. _Note: Central sphere only: from the Central Rules; a State makes its own rules for a private establishment. The proviso sits under the sub-rule for dock, mine and construction work._ |
+| rounding_half_from_minutes | IN |  | 2025-11-21 → | 15 | [osh_central_rules](https://labour.maharashtra.gov.in/sites/default/files/2026-05/occupational-safety-health-and-working-conditions-central-rules-2026.pdf) r.69(2), [codes_commencement](https://www.livelaw.in/top-stories/centre-brings-four-labour-codes-into-operation-with-effect-from-november-21-310772) | assumed from catalogue | Central Rules r.69(2). _Note: Central sphere only: from the Central Rules; a State makes its own rules for a private establishment._ |
+| rounding_hour_above_minutes | IN |  | 2025-11-21 → | 30 | [osh_central_rules](https://labour.maharashtra.gov.in/sites/default/files/2026-05/occupational-safety-health-and-working-conditions-central-rules-2026.pdf) r.69(2), [codes_commencement](https://www.livelaw.in/top-stories/centre-brings-four-labour-codes-into-operation-with-effect-from-november-21-310772) | assumed from catalogue | Central Rules r.69(2). _Note: Central sphere only: from the Central Rules; a State makes its own rules for a private establishment._ |
+| compensatory_holidays_per_week | IN |  | 2025-11-21 → | 2 | [osh_central_rules](https://labour.maharashtra.gov.in/sites/default/files/2026-05/occupational-safety-health-and-working-conditions-central-rules-2026.pdf) r.68(1), [codes_commencement](https://www.livelaw.in/top-stories/centre-brings-four-labour-codes-into-operation-with-effect-from-november-21-310772) | assumed from catalogue | Central Rules r.68(1). _Note: Central sphere only: from the Central Rules; a State makes its own rules for a private establishment._ |
 
 ## Sources
 
