@@ -16,13 +16,13 @@ import { HR, personByName, type Chapter, type PersonRef } from './shared';
  * user ids and imports an invented log through the ordinary import, with one id that matches nobody
  * so the screen has something to sort out. Recent days with no punch go straight in. Told once: a
  * later release adds nothing.
+ *
+ * The gate's people must be in service through the current month: a leaver has no days to leave
+ * unpunched, so there would be no day for all of them and no device at all. (The site's fourth
+ * person carries the story's field check-ins and is left out.)
  */
 
-export const DEVICE_PEOPLE = [
-  'Kavya Demo-Patel',
-  'Bharat Demo-Vaghela',
-  'Deepak Demo-Rathod',
-] as const;
+export const DEVICE_PEOPLE = ['Kavya Demo-Patel', 'Deepak Demo-Rathod'] as const;
 
 /** How many of the latest working days the gate's log covers. */
 export const DEVICE_DAYS = 5;
@@ -86,8 +86,9 @@ function logOf(dates: readonly string[], ids: readonly string[]): string {
 export const devicesChapter: Chapter = {
   key: 'devices',
   dependsOn: ['time'],
-  // A guess (one device, some thirty reads over five days), to be set from GitHub's printed count.
-  statementBudget: 1500,
+  // A guess (one device, some twenty reads over five days): the chapter had not run to the end when
+  // it was first set. To be set from GitHub's printed count.
+  statementBudget: 2500,
   order: ['punches from the gate'],
   async run(ctx: StoryContext, tally: Tally) {
     if (await devicesTold(ctx)) return;

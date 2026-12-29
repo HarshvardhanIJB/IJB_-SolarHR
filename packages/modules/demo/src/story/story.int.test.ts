@@ -105,6 +105,11 @@ const STORY_TABLES = [
   'leave_adjustments',
   // The story's one access change (the payroll login signed out everywhere), made once.
   'access_changes',
+  // The gate device with its log, and the journal's ledgers: chapters that only note what they could
+  // not do, so an empty table here is how that shows.
+  'attendance_devices',
+  'attendance_device_imports',
+  'payroll_ledger_mappings',
 ] as const;
 
 /** What only the passing of time may add to (days worked, periods closed, months paid). */
