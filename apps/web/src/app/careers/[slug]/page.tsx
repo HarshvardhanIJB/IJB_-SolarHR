@@ -4,6 +4,7 @@ import { Button } from '@solarhr/ui';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { getCareerBrand, getPublicOpening, type PublicOpening } from '@solarhr/module-recruitment';
+import { BackLink } from '../../../components/careers/back-link';
 import { OpeningDetail } from '../../../components/careers/opening-detail';
 import { careersOrgId } from '../../../server/careers';
 import { getDb } from '../../../server/db';
@@ -101,7 +102,7 @@ export default async function Page({ params, searchParams }: Props) {
         data-testid="opening-closed"
       >
         <h1 className="text-title-1">{found.title}</h1>
-        <p className="text-headline font-normal text-text-2">{t('closedBody')}</p>
+        <p className="text-body text-text-2">{t('closedBody')}</p>
         <Button asChild variant="primary">
           <Link href="/careers">{t('seeAll')}</Link>
         </Button>
@@ -114,13 +115,12 @@ export default async function Page({ params, searchParams }: Props) {
     jobPosting(found.opening, brand.name, `/careers/${slug}`),
   ).replace(/</g, '\\u003c');
   return (
-    <div className="mx-auto flex max-w-3xl flex-col gap-8">
+    <div className="mx-auto flex max-w-(--container-reading) flex-col gap-6">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: structured }} />
-      <Button asChild variant="link" size="sm" className="self-start">
-        <Link href="/careers">{t('back')}</Link>
-      </Button>
+      <BackLink href="/careers">{t('back')}</BackLink>
       <OpeningDetail opening={found.opening} />
-      <div className="sticky bottom-4 z-10 flex">
+      {/* In view all the way down, on its own strip: it follows the text and never covers the end of it. */}
+      <div className="sticky bottom-0 z-10 -mx-4 flex border-t border-border bg-bg px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-[12px] sm:mx-0 sm:px-0">
         <Button asChild variant="primary" size="lg" className="w-full sm:w-auto">
           <Link href={applyHref}>{t('apply')}</Link>
         </Button>

@@ -462,6 +462,10 @@
   "candidate": {
     "title": "You have an offer",
     "titleAccepted": "You accepted the offer",
+    "roleAt": "{position} at {company}",
+    "terms": "Terms",
+    "answerTitle": "Your answer",
+    "answerBody": "Reply by {date}. If something is not right, ask for a change before you accept.",
     "backToApplications": "My applications",
     "notFound": "We could not find that offer. Check the link, or sign in with the phone number you applied with.",
     "joiningDate": "Joining date",

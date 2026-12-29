@@ -5,7 +5,6 @@ import {
   Banner,
   Button,
   Card,
-  CardHeader,
   ConfirmDialog,
   DescriptionList,
   EmptyState,
@@ -18,7 +17,6 @@ import {
   PageSkeleton,
   RecordPage,
   TabPanel,
-  Tag,
   formatDate,
   formatMoney,
   toast,
@@ -31,6 +29,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { failedToLoad } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
+import { RECORD_COLUMNS, RecordSection } from '../org/record-section';
 import { ApprovalCard, ApprovalDecisionBar } from './approval-card';
 import {
   openingTone,
@@ -147,17 +146,22 @@ export function RequisitionRecord({ id }: { id: string }) {
         notice={query.isError ? <LoadError query={query} /> : undefined}
         header={{
           title: r.title,
-          subtitle: `${r.number} · ${lookups.department(r.departmentId)}`,
-          back: { href: SECTION_PATHS.requisitions, label: t('back') },
+          subtitle: (
+            <>
+              <span className="code">{r.number}</span>
+              {lookups.department(r.departmentId) && ` · ${lookups.department(r.departmentId)}`}
+            </>
+          ),
           meta: (
             <>
               <GradePill grade={r.gradeCode} />
               <span data-testid="requisition-state">
                 <Badge tone={requisitionTone[r.state]}>{tl(`states.${r.state}`)}</Badge>
               </span>
-              <Tag>{t(`reason.${r.reason}`)}</Tag>
+              <span className="text-callout text-text-2">{t(`reason.${r.reason}`)}</span>
             </>
           ),
+          back: { href: SECTION_PATHS.requisitions, label: t('back') },
           actions: (
             <>
               {r.can.submit && (
@@ -223,18 +227,16 @@ export function RequisitionRecord({ id }: { id: string }) {
             {r.approvalRequestId ? (
               <ApprovalCard requestId={r.approvalRequestId} />
             ) : (
-              <Card>
-                <CardHeader title={t('approval')} />
+              <RecordSection title={t('approval')}>
                 <p className="text-callout text-text-2">{t('notSubmitted')}</p>
-              </Card>
+              </RecordSection>
             )}
             {r.openingId && (
-              <Card>
-                <CardHeader title={t('opening')} />
+              <RecordSection title={t('opening')}>
                 <Badge tone={openingTone[(r.openingStatus ?? 'draft') as keyof typeof openingTone]}>
                   {t(`openingStatus.${(r.openingStatus ?? 'draft') as 'draft'}`)}
                 </Badge>
-              </Card>
+              </RecordSection>
             )}
           </>
         }
@@ -245,30 +247,30 @@ export function RequisitionRecord({ id }: { id: string }) {
         }
       >
         <TabPanel value="overview">
-          <div className="flex flex-col gap-4">
+          <div>
             {r.returnedComment && r.state === 'draft' && (
-              <div data-testid="returned-comment">
+              <div data-testid="returned-comment" className="mb-4">
                 <Banner tone="warning" title={t('returnedTitle')}>
                   {r.returnedComment}
                 </Banner>
               </div>
             )}
             {r.seatFlag && (
-              <div data-testid="seat-flag">
+              <div data-testid="seat-flag" className="mb-4">
                 <Banner tone="warning" title={t('flagTitle')}>
                   {t(`flag.${r.seatFlag}`)}
                 </Banner>
               </div>
             )}
             {r.newSeatStatus && r.newSeatStatus !== 'approved' && !r.positionId && (
-              <Banner tone="info" title={t('newSeatTitle')}>
+              <Banner tone="info" title={t('newSeatTitle')} className="mb-4">
                 {t('newSeatBody')}
               </Banner>
             )}
-            <Card>
-              <CardHeader title={t('request')} />
+            <RecordSection title={t('request')}>
               <DescriptionList
                 columns={2}
+                className={RECORD_COLUMNS}
                 items={[
                   { label: t('fields.budget'), value: <span className="num">{range}</span> },
                   {
@@ -280,26 +282,24 @@ export function RequisitionRecord({ id }: { id: string }) {
                   { label: t('fields.createdBy'), value: r.createdByName ?? none },
                 ]}
               />
-            </Card>
-            <Card>
-              <CardHeader title={t('fields.justification')} />
-              <p className="whitespace-pre-wrap text-body">
+            </RecordSection>
+            <RecordSection title={t('fields.justification')}>
+              <p className="max-w-[75ch] whitespace-pre-wrap text-body">
                 {r.justification || t('noJustification')}
               </p>
-            </Card>
+            </RecordSection>
             {r.closeReason && (
-              <Card>
-                <CardHeader title={t('fields.closeReason')} />
+              <RecordSection title={t('fields.closeReason')}>
                 <p className="text-body">{r.closeReason}</p>
-              </Card>
+              </RecordSection>
             )}
           </div>
         </TabPanel>
         <TabPanel value="seat">
-          <Card>
-            <CardHeader title={t('seatFromPosition')} subtitle={t('seatNote')} />
+          <RecordSection title={t('seatFromPosition')} subtitle={t('seatNote')}>
             <DescriptionList
               columns={2}
+              className={RECORD_COLUMNS}
               items={[
                 { label: t('fields.seat'), value: r.positionCode ?? t('proposedSeat') },
                 { label: t('fields.department'), value: lookups.department(r.departmentId) },
@@ -332,7 +332,7 @@ export function RequisitionRecord({ id }: { id: string }) {
                 <Link href={`/staff/organisation/positions/${r.positionId}`}>{t('openSeat')}</Link>
               </Button>
             )}
-          </Card>
+          </RecordSection>
         </TabPanel>
       </RecordPage>
 

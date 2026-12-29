@@ -90,8 +90,8 @@ export function PersonFilePage({ personId }: { personId: string }) {
             </div>
           ) : undefined
         }
+        tabs={<VaultLinks can={can} inHeader />}
       />
-      <VaultLinks can={can} />
       {file.isError && <LoadError query={file} />}
       {file.isLoading && <Skeleton className="h-64 w-full" rounded="card" />}
       {data && (

@@ -1,9 +1,10 @@
 'use client';
 
-import { Card, CardHeader, Page, PageHeader, Skeleton } from '@solarhr/ui';
+import { Page, PageHeader, Skeleton } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 import { useCan, useErrorText } from './hooks';
 import { PeopleSectionNav } from './section-nav';
 
@@ -30,10 +31,12 @@ export function OvertimeCheckPage() {
   });
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <PeopleSectionNav />
-      <Card>
-        <CardHeader title={t('listTitle')} subtitle={t('listNote')} />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<PeopleSectionNav inHeader />}
+      />
+      <RecordSection title={t('listTitle')} subtitle={t('listNote')}>
         {ready && !allowed && (
           <p className="text-callout text-text-2" data-testid="overtime-check-hidden">
             {t('noAccess')}
@@ -46,7 +49,7 @@ export function OvertimeCheckPage() {
         )}
         {check.isLoading && <Skeleton className="h-16" />}
         {check.data && <ExemptionList data={check.data} />}
-      </Card>
+      </RecordSection>
     </Page>
   );
 }

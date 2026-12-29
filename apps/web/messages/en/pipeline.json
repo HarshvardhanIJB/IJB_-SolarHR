@@ -367,6 +367,7 @@
     },
     "cols": {
       "name": "Candidate",
+      "phone": "Phone",
       "stage": "Stage",
       "opening": "Opening",
       "experience": "Experience",
@@ -438,6 +439,7 @@
     },
     "cols": {
       "name": "Candidate",
+      "phone": "Phone",
       "experience": "Experience",
       "solar": "Solar",
       "location": "Location",

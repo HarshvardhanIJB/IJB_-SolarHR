@@ -21,14 +21,15 @@ export const PIPELINE_PATHS = {
 /** Badge tone per stage kind: status is never colour alone, the label always says it. */
 export const kindTone = {
   new: 'neutral',
-  screening: 'accent',
-  interview: 'accent',
-  offer: 'warning',
+  // The stages are the normal course of an application: only one on hold is waiting for someone.
+  screening: 'neutral',
+  interview: 'neutral',
+  offer: 'neutral',
   hired: 'positive',
-  rejected: 'negative',
+  rejected: 'neutral',
   withdrawn: 'neutral',
   on_hold: 'warning',
-} as const satisfies Record<StageKind, 'neutral' | 'accent' | 'warning' | 'positive' | 'negative'>;
+} as const satisfies Record<StageKind, 'neutral' | 'warning' | 'positive'>;
 
 /**
  * Turns an API error into a translated message. Server messages are translation keys: this

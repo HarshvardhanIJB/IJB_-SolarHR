@@ -4,16 +4,17 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   DatePicker,
   EmptyState,
   Field,
+  GradePill,
   Page,
   PageHeader,
   PageSkeleton,
+  SectionHeader,
   Select,
   Skeleton,
+  Tag,
   formatDate,
   toast,
 } from '@solarhr/ui';
@@ -25,7 +26,6 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { failedToLoad } from '../../lib/load-error-kind';
 import { ApprovalPanel } from '../org/approval-panel';
-import { CompensationSectionNav } from './section-nav';
 import { NoAccess } from './no-access';
 import { ReportView } from './report-view';
 import {
@@ -119,7 +119,7 @@ export function StructurePage({ structureId }: { structureId: string }) {
         title={structure.name}
         subtitle={structure.description ?? t('subtitle')}
         back={{ href: SECTION_PATHS.structures, label: t('back') }}
-        meta={<Badge>{structure.code}</Badge>}
+        leading={<Tag>{structure.code}</Tag>}
         actions={
           manage && !hasOpen ? (
             <Button
@@ -133,16 +133,15 @@ export function StructurePage({ structureId }: { structureId: string }) {
           ) : undefined
         }
       />
-      <CompensationSectionNav />
       {/* A refresh that failed leaves the structure on screen with the error above it. */}
       {detail.isError && (
         <div className="mb-6">
           <LoadError query={detail} title={errorText(detail.error)} />
         </div>
       )}
-      <div className="flex flex-col gap-6">
-        <Card>
-          <CardHeader title={t('versions')} subtitle={t('versionsBody')} />
+      <div className="flex flex-col gap-8">
+        <section>
+          <SectionHeader title={t('versions')} description={t('versionsBody')} />
           {versions.length === 0 ? (
             <EmptyState
               illustration="inbox"
@@ -150,7 +149,7 @@ export function StructurePage({ structureId }: { structureId: string }) {
               description={t('noVersionsBody')}
             />
           ) : (
-            <ul className="flex flex-col divide-y divide-border" data-testid="versions">
+            <ul className="divide-y divide-border border-y border-border" data-testid="versions">
               {versions.map((v) => (
                 <li
                   key={v.id}
@@ -191,20 +190,23 @@ export function StructurePage({ structureId }: { structureId: string }) {
               ))}
             </ul>
           )}
-        </Card>
+        </section>
 
-        <Card>
-          <CardHeader title={t('gradesTitle')} subtitle={t('gradesBody')} />
+        <section>
+          <SectionHeader title={t('gradesTitle')} description={t('gradesBody')} />
           {maps.isError && <LoadError query={maps} />}
           {maps.isLoadingError ? null : !maps.data ? (
             <Skeleton className="mb-4 h-12 w-full" />
           ) : mine.length === 0 ? (
             <p className="mb-4 text-callout text-text-2">{t('noMaps')}</p>
           ) : (
-            <ul className="mb-4 flex flex-col divide-y divide-border" data-testid="grade-maps">
+            <ul
+              className="mb-4 divide-y divide-border border-y border-border"
+              data-testid="grade-maps"
+            >
               {mine.map((m) => (
                 <li key={m.id} className="flex flex-wrap items-center gap-3 py-2">
-                  <Badge>{m.gradeCode}</Badge>
+                  <GradePill grade={m.gradeCode} />
                   <span className="num text-callout text-text-2">
                     {m.effectiveTo
                       ? t('range', {
@@ -260,7 +262,7 @@ export function StructurePage({ structureId }: { structureId: string }) {
               <ReportView report={mapRefusal} />
             </div>
           )}
-        </Card>
+        </section>
       </div>
     </Page>
   );

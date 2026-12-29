@@ -42,7 +42,7 @@ export function ExceptionsPage() {
       helper.accessor('personName', {
         header: t('cols.person'),
         cell: (c) => (
-          <span className="flex flex-col">
+          <span className="flex items-baseline gap-2">
             <span className="font-medium">{c.getValue()}</span>
             <span className="text-caption text-text-2">{c.row.original.gradeCode}</span>
           </span>
@@ -69,7 +69,7 @@ export function ExceptionsPage() {
         header: t('cols.amount'),
         enableSorting: false,
         cell: (c) => (
-          <span className="flex items-center gap-2">
+          <span className="flex items-center justify-end gap-2">
             <span className="num" aria-label={t('masked')}>
               {c.getValue()}
             </span>
@@ -77,7 +77,7 @@ export function ExceptionsPage() {
             {c.row.original.aboveEntitlement === false && <Badge>{t('within')}</Badge>}
           </span>
         ),
-        meta: { label: t('cols.amount'), exportValue: () => '••••••' },
+        meta: { label: t('cols.amount'), align: 'right', exportValue: () => '••••••' },
       }),
       helper.accessor((r) => `${r.fromDate} ${r.toDate}`, {
         id: 'period',
@@ -116,6 +116,7 @@ export function ExceptionsPage() {
       <CollectionPage
         header={{
           title: t('title'),
+          tabs: <CompensationSectionNav inHeader />,
           subtitle: t('subtitle'),
           actions: can('compensation.exception.manage') ? (
             <Button variant="primary" leading={<Plus />} onClick={() => setRequesting(true)}>
@@ -124,16 +125,8 @@ export function ExceptionsPage() {
           ) : undefined,
         }}
         above={
-          // No wrapper around the nav: a box here changes its spacing while there is no error.
-          <>
-            <CompensationSectionNav />
-            {/* A refresh that failed leaves the list on screen with the error above it. */}
-            {list.isError && !list.isLoadingError && (
-              <div className="mb-4">
-                <LoadError query={list} />
-              </div>
-            )}
-          </>
+          // A refresh that failed leaves the list on screen with the error above it.
+          list.isError && !list.isLoadingError ? <LoadError query={list} /> : undefined
         }
         table={
           list.isLoadingError ? (

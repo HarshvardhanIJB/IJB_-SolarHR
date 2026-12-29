@@ -154,8 +154,8 @@ function Record({ view, failed }: { view: JoiningRecord; failed: ReactNode }) {
             </Button>
           ) : undefined
         }
+        tabs={<JoiningSectionNav inHeader />}
       />
-      <JoiningSectionNav />
       {view.status === 'did_not_join' && (
         <Banner tone="info" title={t('didNotJoinBanner')} className="mb-6">
           {view.didNotJoinReason}

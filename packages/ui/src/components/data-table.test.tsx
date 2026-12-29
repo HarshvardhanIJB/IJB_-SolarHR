@@ -1,5 +1,6 @@
 import { NextIntlClientProvider } from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import en from '../i18n/en.json';
 import { DataTable, createDataTableColumns } from './data-table';
@@ -54,5 +55,33 @@ describe('DataTable phone card', () => {
     const text = cards({ id: '2', name: 'Finance', parentId: null, active: false });
     expect(text).toContain('Inactive');
     expect(text).not.toContain('—');
+  });
+});
+
+describe('DataTable toolbar', () => {
+  const html = (toolbar?: ReactNode) =>
+    renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={{ ui: en }} timeZone="Asia/Kolkata">
+        <TooltipProvider>
+          <DataTable
+            label="Departments"
+            data={[{ id: '1', name: 'Safety', parentId: null, active: true }]}
+            columns={columns}
+            getRowId={(r) => r.id}
+            selectable={false}
+            toolbar={toolbar}
+          />
+        </TooltipProvider>
+      </NextIntlClientProvider>,
+    );
+
+  it('is there by default, with any extra controls', () => {
+    expect(html()).toContain('<input');
+    expect(html(<b>Extra</b>)).toContain('<b>Extra</b>');
+  });
+
+  it('is left out with false, and the table stays', () => {
+    expect(html(false)).not.toContain('<input');
+    expect(html(false)).toContain('<table');
   });
 });

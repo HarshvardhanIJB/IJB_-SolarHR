@@ -40,9 +40,9 @@ export function StructuresPage() {
       helper.accessor('name', {
         header: t('cols.structure'),
         cell: (c) => (
-          <span className="flex flex-col">
+          <span className="flex items-baseline gap-2">
             <span className="font-medium">{c.getValue()}</span>
-            <span className="font-mono text-caption text-text-2">{c.row.original.code}</span>
+            <span className="code text-caption text-text-2">{c.row.original.code}</span>
           </span>
         ),
         meta: { label: t('cols.structure') },
@@ -93,11 +93,14 @@ export function StructuresPage() {
 
   if (list.isError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   const rows = list.data ?? [];
+  const failedRefresh = list.isError && !list.isLoadingError;
+  const noGrades = !!list.data && rows.length > 0 && rows.every((r) => r.gradeCodes.length === 0);
   return (
     <>
       <CollectionPage
         header={{
           title: t('title'),
+          tabs: <CompensationSectionNav inHeader />,
           subtitle: t('subtitle'),
           actions: can('compensation.structure.manage') ? (
             <Button variant="primary" leading={<Plus />} onClick={() => setCreating(true)}>
@@ -106,16 +109,17 @@ export function StructuresPage() {
           ) : undefined,
         }}
         above={
-          <div className="flex flex-col gap-4">
-            <CompensationSectionNav />
-            {/* A refresh that failed leaves the list on screen with the error above it. */}
-            {list.isError && !list.isLoadingError && <LoadError query={list} />}
-            {list.data && rows.length > 0 && rows.every((r) => r.gradeCodes.length === 0) && (
-              <Banner tone="warning" title={t('noGradesTitle')}>
-                {t('noGradesBody')}
-              </Banner>
-            )}
-          </div>
+          failedRefresh || noGrades ? (
+            <div className="flex flex-col gap-4">
+              {/* A refresh that failed leaves the list on screen with the error above it. */}
+              {failedRefresh && <LoadError query={list} />}
+              {noGrades && (
+                <Banner tone="warning" title={t('noGradesTitle')}>
+                  {t('noGradesBody')}
+                </Banner>
+              )}
+            </div>
+          ) : undefined
         }
         table={
           list.isLoadingError ? (
@@ -218,7 +222,7 @@ function NewStructureDialog({
             <Input
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
-              className="font-mono"
+              className="code"
             />
           </Field>
           <Field label={t('fields.name')} required>

@@ -201,14 +201,14 @@ export function VerificationScreen() {
                     onClick={() => setCurrent(i)}
                     className={cn(
                       'relative flex cursor-pointer flex-col gap-2 rounded-card p-3 transition-colors',
-                      i === current ? 'bg-accent-soft' : 'hover:bg-hover',
+                      i === current ? 'bg-selected' : 'hover:bg-hover',
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
                         type="button"
                         onClick={() => setCurrent(i)}
-                        className="min-w-0 rounded-control text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                        className="min-w-0 rounded-control text-left focus-ring"
                       >
                         <span
                           className={cn(

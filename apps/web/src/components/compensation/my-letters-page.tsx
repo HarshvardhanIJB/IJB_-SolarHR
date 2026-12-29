@@ -30,7 +30,7 @@ export function MyLettersPage() {
   const sign = trpc.compensation.revisions.signLetter.useMutation();
   if (query.isLoadingError)
     return (
-      <Page width="reading">
+      <Page width="reading" register="personal">
         <PageHeader title={t('title')} subtitle={t('subtitle')} />
         <LoadError query={query} />
       </Page>
@@ -38,17 +38,11 @@ export function MyLettersPage() {
   if (!query.data) return <PageSkeleton kind="record" label={t('title')} />;
 
   return (
-    <Page width="reading">
+    <Page width="reading" register="personal">
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       {query.isError && <LoadError query={query} />}
       {query.data.length === 0 ? (
-        <Card>
-          <EmptyState
-            illustration="documents"
-            title={t('emptyTitle')}
-            description={t('emptyBody')}
-          />
-        </Card>
+        <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyBody')} />
       ) : (
         <div className="flex flex-col gap-6">
           {query.data.map((letter) => (

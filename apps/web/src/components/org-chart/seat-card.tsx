@@ -69,8 +69,8 @@ export interface SeatCardProps {
 }
 
 /**
- * One seat on the chart. Filled: initials, name, title, grade. Vacant: dashed outline with a quiet
- * pulse and a Hire action. Frozen and planned seats look different (icon, outline); a line nobody
+ * One seat on the chart. Filled: initials, name, title, grade. Vacant: dashed outline and a Hire
+ * action. Frozen and planned seats look different (icon, outline); a line nobody
  * has confirmed and a change waiting for approval are named on the card. The card is one tree item:
  * its label announces seat, holder, grade and vacancy; the keys are handled by the chart.
  */
@@ -144,18 +144,18 @@ export const SeatCard = memo(function SeatCard(props: SeatCardProps) {
         onClick={() => actions.open(node.id)}
         onPointerDown={onCardPointerDown ? (e) => onCardPointerDown(e, node.id) : undefined}
         className={cn(
-          'group relative flex h-[84px] w-[212px] select-none items-center gap-2.5 rounded-card p-3 text-left outline-none transition-[box-shadow,border-color,opacity] ease-smooth',
-          'focus-visible:ring-3 focus-visible:ring-accent',
-          vacant && 'sh-pulse border-[1.5px] border-dashed border-border-strong bg-surface/60',
-          !vacant && !frozen && !planned && 'border border-border bg-surface shadow-card',
-          frozen && 'border border-border-strong bg-surface-2 shadow-card',
-          planned && 'border-[1.5px] border-dotted border-accent bg-surface shadow-card',
+          'group relative flex h-[84px] w-[212px] select-none items-center gap-2.5 rounded-card p-3 text-left transition-[border-color,opacity] ease-smooth',
+          'focus-ring',
+          vacant && 'border-[1.5px] border-dashed border-border-strong bg-surface',
+          !vacant && !frozen && !planned && 'border border-border bg-surface',
+          frozen && 'border border-border-strong bg-surface-2',
+          planned && 'border-[1.5px] border-dotted border-border-strong bg-surface',
           node.context && 'opacity-60',
-          !node.context && 'cursor-pointer hover:shadow-popover',
-          selected && 'border-accent ring-3 ring-accent-soft',
-          highlighted && 'ring-4 ring-accent',
+          !node.context && 'cursor-pointer hover:border-border-strong',
+          selected && 'border-focus ring-1 ring-focus',
+          highlighted && 'ring-4 ring-signal',
           dragging && 'opacity-40',
-          drop === 'ok' && 'border-accent bg-accent-soft ring-3 ring-accent',
+          drop === 'ok' && 'border-focus bg-selected ring-3 ring-focus',
           drop === 'refused' && 'border-negative bg-negative-soft ring-3 ring-negative',
         )}
       >
@@ -164,12 +164,7 @@ export const SeatCard = memo(function SeatCard(props: SeatCardProps) {
             <UserPlus aria-hidden="true" className="size-4" />
           </span>
         ) : frozen || planned || empty ? (
-          <span
-            className={cn(
-              'grid size-10 shrink-0 place-items-center rounded-full',
-              planned ? 'bg-accent-soft text-accent-ink' : 'bg-surface-3 text-text-2',
-            )}
-          >
+          <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-3 text-text-2">
             {planned ? (
               <CalendarClock aria-hidden="true" className="size-4" />
             ) : (
@@ -203,7 +198,7 @@ export const SeatCard = memo(function SeatCard(props: SeatCardProps) {
               </span>
             )}
             {planned && (
-              <span className="inline-flex items-center gap-0.5 text-caption text-accent-ink">
+              <span className="inline-flex items-center gap-0.5 text-caption text-text-2">
                 <CalendarClock aria-hidden="true" className="size-3" />
                 {t('status.plannedShort')}
               </span>
@@ -211,7 +206,7 @@ export const SeatCard = memo(function SeatCard(props: SeatCardProps) {
             {node.pending && (
               <span
                 data-testid="pending-chip"
-                className="inline-flex items-center gap-0.5 rounded-full bg-warning-soft px-1.5 text-caption text-warning-ink"
+                className="inline-flex items-center gap-0.5 rounded-xs bg-warning-soft px-1.5 text-caption text-warning-ink"
               >
                 <Hourglass aria-hidden="true" className="size-3" />
                 {t('pendingShort')}
@@ -282,7 +277,7 @@ export const SeatCard = memo(function SeatCard(props: SeatCardProps) {
               e.stopPropagation();
               actions.hire(node.id);
             }}
-            className="absolute bottom-2 right-2 inline-flex h-6 items-center rounded-full bg-accent-soft px-2.5 text-caption text-accent-ink outline-none transition-transform focus-visible:ring-3 focus-visible:ring-accent-soft active:scale-95"
+            className="absolute bottom-2 right-2 inline-flex h-6 items-center rounded-control border border-border-strong bg-surface px-2 text-caption font-medium text-accent-ink transition-transform hover:bg-surface-2 active:scale-95"
           >
             {t('hire')}
             <span className="sr-only"> {node.title}</span>
@@ -304,7 +299,7 @@ export const SeatCard = memo(function SeatCard(props: SeatCardProps) {
               actions.toggle(node.id);
             }}
             className={cn(
-              'absolute left-1/2 top-full z-10 mt-1.5 inline-flex h-6 min-w-6 -translate-x-1/2 items-center justify-center gap-0.5 rounded-full border border-border bg-surface px-1.5 text-caption text-text-2 shadow-card outline-none hover:text-text focus-visible:ring-3 focus-visible:ring-accent',
+              'absolute left-1/2 top-full z-10 mt-1.5 inline-flex h-6 min-w-6 -translate-x-1/2 items-center justify-center gap-0.5 rounded-full border border-border bg-surface px-1.5 text-caption text-text-2 hover:text-text',
             )}
           >
             {expanded === false ? (

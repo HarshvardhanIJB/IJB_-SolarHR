@@ -3,7 +3,6 @@
 import {
   Badge,
   Button,
-  Card,
   ConfirmDialog,
   DatePicker,
   Dialog,
@@ -53,14 +52,22 @@ export function GroupsPage() {
             </Button>
           ) : undefined
         }
+        tabs={<PayrollSectionNav inHeader />}
       />
-      <PayrollSectionNav />
       {groups.isLoading && <Skeleton className="h-48" rounded="card" />}
       {groups.isError && <LoadError query={groups} title={errorText(groups.error)} />}
       {groups.data && groups.data.length === 0 && (
         <EmptyState illustration="people" title={t('empty')} />
       )}
-      <ul className="flex flex-col gap-3" data-testid="groups">
+      {(groups.data?.length ?? 0) > 0 && (
+        <p className="mb-3 max-w-(--container-reading) text-callout text-text-2">
+          {t('attendanceHelp')}
+        </p>
+      )}
+      <ul
+        className="divide-y divide-border rounded-card border border-border bg-surface empty:hidden"
+        data-testid="groups"
+      >
         {(groups.data ?? []).map((g) => (
           <GroupCard
             key={g.id}
@@ -111,78 +118,73 @@ function GroupCard({
   const v = group.current;
   const switching = useAsk<true>();
   return (
-    <li>
-      <Card padding="md" data-testid="group" data-code={group.code}>
-        <div className="flex flex-wrap items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 className="text-headline">{group.name}</h2>
-            <p className="text-callout text-text-2">
-              {group.entityName} · {group.code}
-            </p>
-          </div>
-          {!group.active && <Badge tone="neutral">{t('inactive')}</Badge>}
-          {canManage && (
-            <>
-              <Button size="sm" onClick={onEdit} data-testid="change-settings">
-                {t('change')}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  group.active
-                    ? switching.ask(true)
-                    : update.mutate({ payGroupId: group.id, active: true })
-                }
-              >
-                {group.active ? t('switchOff') : t('switchOn')}
-              </Button>
-            </>
-          )}
-          <ConfirmDialog
-            open={switching.asked !== null}
-            onOpenChange={switching.onOpenChange}
-            title={t('switchOffTitle', { name: group.name })}
-            description={t('switchOffText')}
-            confirmLabel={t('switchOff')}
-            cancelLabel={t('keepOn')}
-            destructive
-            onConfirm={() => update.mutate({ payGroupId: group.id, active: false })}
-          />
+    <li className="px-4 py-3" data-testid="group" data-code={group.code}>
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-headline">{group.name}</h2>
+          <p className="text-callout text-text-2">
+            {group.entityName} · <span className="code">{group.code}</span>
+          </p>
         </div>
-        {v && (
-          <dl className="mt-4 grid gap-3 sm:grid-cols-3">
-            <div>
-              <dt className="text-caption text-text-2">{t('payDate')}</dt>
-              <dd className="text-body">{words.payDate(v)}</dd>
-            </div>
-            <div>
-              <dt className="text-caption text-text-2">{t('attendance')}</dt>
-              <dd className="text-body">{words.attendance(v)}</dd>
-            </div>
-            <div>
-              <dt className="text-caption text-text-2">{t('narrowing')}</dt>
-              <dd className="text-body">{words.who(v)}</dd>
-            </div>
-          </dl>
+        {!group.active && <Badge tone="neutral">{t('inactive')}</Badge>}
+        {canManage && (
+          <>
+            <Button size="sm" onClick={onEdit} data-testid="change-settings">
+              {t('change')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                group.active
+                  ? switching.ask(true)
+                  : update.mutate({ payGroupId: group.id, active: true })
+              }
+            >
+              {group.active ? t('switchOff') : t('switchOn')}
+            </Button>
+          </>
         )}
-        {v && <p className="mt-3 text-callout text-text-2">{t('attendanceHelp')}</p>}
-        {group.versions.length > 1 && (
-          <details className="mt-3">
-            <summary className="cursor-pointer text-callout text-accent-ink">
-              {t('history')}
-            </summary>
-            <ul className="mt-2 flex flex-col gap-1 text-callout text-text-2">
-              {group.versions.map((ver) => (
-                <li key={ver.id}>
-                  {t('from', { date: day(ver.effectiveFrom) })}: {words.payDate(ver)} ·{' '}
-                  {words.attendance(ver)}
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </Card>
+        <ConfirmDialog
+          open={switching.asked !== null}
+          onOpenChange={switching.onOpenChange}
+          title={t('switchOffTitle', { name: group.name })}
+          description={t('switchOffText')}
+          confirmLabel={t('switchOff')}
+          cancelLabel={t('keepOn')}
+          destructive
+          onConfirm={() => update.mutate({ payGroupId: group.id, active: false })}
+        />
+      </div>
+      {v && (
+        <dl className="mt-2 grid gap-x-6 gap-y-2 text-callout sm:grid-cols-3">
+          <div>
+            <dt className="text-text-2">{t('payDate')}</dt>
+            <dd>{words.payDate(v)}</dd>
+          </div>
+          <div>
+            <dt className="text-text-2">{t('attendance')}</dt>
+            <dd>{words.attendance(v)}</dd>
+          </div>
+          <div>
+            <dt className="text-text-2">{t('narrowing')}</dt>
+            <dd>{words.who(v)}</dd>
+          </div>
+        </dl>
+      )}
+      {group.versions.length > 1 && (
+        <details className="mt-2">
+          <summary className="cursor-pointer text-callout text-accent-ink">{t('history')}</summary>
+          <ul className="mt-2 flex flex-col gap-1 text-callout text-text-2">
+            {group.versions.map((ver) => (
+              <li key={ver.id}>
+                {t('from', { date: day(ver.effectiveFrom) })}: {words.payDate(ver)} ·{' '}
+                {words.attendance(ver)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </li>
   );
 }

@@ -13,6 +13,12 @@ import {
   Tile,
   TileGrid,
   formatMoney,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { dayFirst } from '@solarhr/module-expenses/client';
 import { BarChart } from '@solarhr/ui/charts';
@@ -200,139 +206,127 @@ export function DashboardPage() {
           <div className="grid gap-6 lg:grid-cols-2">
             <Card padding="md">
               <h2 className="mb-3 text-headline">{t('categoryTable')}</h2>
-              <table className="w-full text-callout" data-testid="category-table">
-                <thead>
-                  <tr className="text-left text-text-2">
-                    <th scope="col" className="pb-2 font-normal">
-                      {t('category')}
-                    </th>
-                    <th scope="col" className="pb-2 text-right font-normal">
-                      {t('claims')}
-                    </th>
-                    <th scope="col" className="pb-2 text-right font-normal">
-                      {t('amount')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table
+                label={t('categoryTable')}
+                bordered={false}
+                className="-mx-4 max-w-none"
+                data-testid="category-table"
+              >
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>{t('category')}</TableHeaderCell>
+                    <TableHeaderCell align="right">{t('claims')}</TableHeaderCell>
+                    <TableHeaderCell align="right">{t('amount')}</TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
                   {data.byCategory.map((c) => (
-                    <tr key={c.code} className="border-t border-border">
-                      <td className="py-1.5">{c.name}</td>
-                      <td className="num py-1.5 text-right">{c.count}</td>
-                      <td className="num py-1.5 text-right">{money(c.amountPaise)}</td>
-                    </tr>
+                    <TableRow key={c.code}>
+                      <TableCell className="whitespace-normal">{c.name}</TableCell>
+                      <TableCell align="right">{c.count}</TableCell>
+                      <TableCell align="right">{money(c.amountPaise)}</TableCell>
+                    </TableRow>
                   ))}
                   {data.byCategory.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="py-3 text-text-2">
+                    <TableRow>
+                      <TableCell colSpan={3} className="text-text-2">
                         {t('nothingPaid')}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   )}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </Card>
             <Card padding="md">
               <h2 className="mb-3 text-headline">{t('departmentTable')}</h2>
-              <table className="w-full text-callout" data-testid="department-table">
-                <thead>
-                  <tr className="text-left text-text-2">
-                    <th scope="col" className="pb-2 font-normal">
-                      {t('department')}
-                    </th>
-                    <th scope="col" className="pb-2 text-right font-normal">
-                      {t('claims')}
-                    </th>
-                    <th scope="col" className="pb-2 text-right font-normal">
-                      {t('amount')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
+              <Table
+                label={t('departmentTable')}
+                bordered={false}
+                className="-mx-4 max-w-none"
+                data-testid="department-table"
+              >
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>{t('department')}</TableHeaderCell>
+                    <TableHeaderCell align="right">{t('claims')}</TableHeaderCell>
+                    <TableHeaderCell align="right">{t('amount')}</TableHeaderCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
                   {data.byDepartment.map((d) => (
-                    <tr key={d.id ?? 'none'} className="border-t border-border">
-                      <td className="py-1.5">{d.name || t('noDepartment')}</td>
-                      <td className="num py-1.5 text-right">{d.count}</td>
-                      <td className="num py-1.5 text-right">{money(d.amountPaise)}</td>
-                    </tr>
+                    <TableRow key={d.id ?? 'none'}>
+                      <TableCell className="whitespace-normal">
+                        {d.name || t('noDepartment')}
+                      </TableCell>
+                      <TableCell align="right">{d.count}</TableCell>
+                      <TableCell align="right">{money(d.amountPaise)}</TableCell>
+                    </TableRow>
                   ))}
                   {data.byDepartment.length === 0 && (
-                    <tr>
-                      <td colSpan={3} className="py-3 text-text-2">
+                    <TableRow>
+                      <TableCell colSpan={3} className="text-text-2">
                         {t('nothingPaid')}
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   )}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </Card>
           </div>
           <Card padding="md">
             <h2 className="text-headline">{t('ageing')}</h2>
             <p className="mb-3 text-callout text-text-2">{t('ageingText')}</p>
-            <div
-              className="relative overflow-x-auto"
-              role="region"
-              aria-label={t('ageing')}
-              tabIndex={0}
+            <Table
+              label={t('ageing')}
+              pinFirstColumn
+              bordered={false}
+              className="-mx-4 max-w-none"
+              data-testid="ageing-table"
             >
-              <table className="w-full min-w-[520px] text-callout" data-testid="ageing-table">
-                <thead>
-                  <tr className="text-left text-text-2">
-                    <th scope="col" className="pb-2 font-normal">
-                      {t('stage')}
-                    </th>
-                    {data.pending[0]!.buckets.map((b) => (
-                      <th key={b.bucket} scope="col" className="pb-2 text-right font-normal">
-                        {t('days', { range: b.bucket })}
-                      </th>
-                    ))}
-                    <th scope="col" className="pb-2 text-right font-normal">
-                      {t('total')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.pending.map((row) => (
-                    <tr
-                      key={row.stage}
-                      className="border-t border-border"
-                      data-testid="ageing-row"
-                      data-stage={row.stage}
-                    >
-                      <th scope="row" className="py-1.5 text-left font-normal">
-                        {t(`stage_${row.stage}` as never)}
-                      </th>
-                      {row.buckets.map((b) => (
-                        <td key={b.bucket} className="num py-1.5 text-right" data-bucket={b.bucket}>
-                          {b.count > 0 ? (
-                            <>
-                              {b.count}
-                              <span className="block text-caption text-text-2">
-                                {money(b.amountPaise)}
-                              </span>
-                            </>
-                          ) : (
-                            <span className="text-text-3">0</span>
-                          )}
-                        </td>
-                      ))}
-                      <td className="num py-1.5 text-right">
-                        {row.count}
-                        <span className="block text-caption text-text-2">
-                          {money(row.amountPaise)}
-                        </span>
-                        {row.oldestDays > 14 && (
-                          <Badge tone="warning" icon={false}>
-                            {t('oldest', { days: row.oldestDays })}
-                          </Badge>
-                        )}
-                      </td>
-                    </tr>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>{t('stage')}</TableHeaderCell>
+                  {data.pending[0]!.buckets.map((b) => (
+                    <TableHeaderCell key={b.bucket} align="right">
+                      {t('days', { range: b.bucket })}
+                    </TableHeaderCell>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                  <TableHeaderCell align="right">{t('total')}</TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {data.pending.map((row) => (
+                  <TableRow key={row.stage} data-testid="ageing-row" data-stage={row.stage}>
+                    <TableCell header>{t(`stage_${row.stage}` as never)}</TableCell>
+                    {row.buckets.map((b) => (
+                      <TableCell key={b.bucket} align="right" data-bucket={b.bucket}>
+                        {b.count > 0 ? (
+                          <>
+                            {b.count}
+                            <span className="block text-caption text-text-2">
+                              {money(b.amountPaise)}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-text-3">0</span>
+                        )}
+                      </TableCell>
+                    ))}
+                    <TableCell align="right">
+                      {row.count}
+                      <span className="block text-caption text-text-2">
+                        {money(row.amountPaise)}
+                      </span>
+                      {row.oldestDays > 14 && (
+                        <Badge tone="warning" icon={false}>
+                          {t('oldest', { days: row.oldestDays })}
+                        </Badge>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </Card>
         </div>
       )}

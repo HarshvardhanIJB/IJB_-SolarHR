@@ -48,8 +48,8 @@ export function Stepper({
               <span
                 className={cn(
                   'relative grid size-6 shrink-0 place-items-center rounded-full text-caption transition-colors duration-200',
-                  done && 'bg-accent-fill text-on-accent',
-                  active && 'bg-text text-bg',
+                  done && 'bg-primary-fill text-on-primary',
+                  active && 'bg-signal text-on-signal',
                   !done && !active && 'border border-border-strong text-text-2',
                 )}
               >
@@ -111,7 +111,7 @@ export function Stepper({
                   className="relative h-0.5 min-w-4 flex-1 overflow-hidden rounded-full bg-border"
                 >
                   <m.span
-                    className="absolute inset-0 origin-left bg-accent-fill"
+                    className="absolute inset-0 origin-left bg-primary-fill"
                     initial={false}
                     animate={{ scaleX: done ? 1 : 0 }}
                     transition={spring}

@@ -226,10 +226,18 @@ for (const theme of THEMES) {
       // The menu offers an employee their own things and the celebrations, none of the HR pages.
       if (!phone(page)) {
         const menu = page.getByRole('navigation').first();
+        // Only the section of the current page starts open; the celebrations are in another one.
+        const organisation = menu.getByRole('button', { name: 'Organisation' });
+        if ((await organisation.getAttribute('aria-expanded')) === 'false')
+          await organisation.click();
+        await expect(organisation).toHaveAttribute('aria-expanded', 'true');
         for (const entry of ['My assets', 'Celebrations'])
           await expect(menu.getByRole('link', { name: entry, exact: true })).toBeVisible();
         for (const entry of ['Assets', 'Moves', 'Record changes'])
-          await expect(menu.getByRole('link', { name: entry, exact: true })).toHaveCount(0);
+          // Hidden ones too: a link in a closed section would still be offered.
+          await expect(
+            menu.getByRole('link', { name: entry, exact: true, includeHidden: true }),
+          ).toHaveCount(0);
       }
       await check(page, 'my-assets-empty', theme);
       await page.goto('/staff/me/changes');

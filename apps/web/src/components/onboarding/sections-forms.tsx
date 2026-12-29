@@ -188,7 +188,7 @@ function NomineeEditor({
               />
               {minor && (
                 <div
-                  className="flex flex-col gap-4 rounded-card border border-border p-4"
+                  className="flex flex-col gap-4 border-t border-border pt-4"
                   data-testid="guardian"
                 >
                   <p className="text-callout font-medium">{t('guardianTitle')}</p>

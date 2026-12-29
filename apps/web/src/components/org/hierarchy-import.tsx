@@ -14,7 +14,6 @@ import {
   Input,
   PageSkeleton,
   Select,
-  StatTile,
   toast,
 } from '@solarhr/ui';
 import type { DepartmentTarget, GradeTarget, ImportMapping } from '@solarhr/module-org';
@@ -535,11 +534,20 @@ function ReviewStep({ state, onChanged }: { state: State; onChanged: () => void 
         <h2 className="text-title-2">{t('title')}</h2>
         <p className="mt-1 text-body text-text-2">{t('body')}</p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <StatTile label={t('stats.positions')} value={s.positions} />
-        <StatTile label={t('stats.vacant')} value={s.vacant} />
-        <StatTile label={t('stats.open')} value={s.blocking} />
-      </div>
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-callout">
+        {(
+          [
+            ['positions', s.positions],
+            ['vacant', s.vacant],
+            ['open', s.blocking],
+          ] as const
+        ).map(([key, value]) => (
+          <div key={key} className="flex items-center gap-1.5">
+            <dt className="text-text-2">{t(`stats.${key}`)}</dt>
+            <dd className="num font-medium">{value}</dd>
+          </div>
+        ))}
+      </dl>
       {s.blocking > 0 ? (
         <Banner tone="warning" title={t('blocked', { count: s.blocking })} />
       ) : (

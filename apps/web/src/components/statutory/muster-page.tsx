@@ -68,8 +68,7 @@ export function MusterPage() {
     });
   return (
     <Page width="full">
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <ComplianceNav />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<ComplianceNav inHeader />} />
       {failed && <LoadError query={failed} title={errorText(failed.error)} />}
       {layouts.data && current.length === 0 && (
         <EmptyState
@@ -268,7 +267,7 @@ function Files({ entityId }: { entityId: string }) {
   });
   return (
     <section aria-labelledby="muster-files" className="flex flex-col gap-3">
-      <h2 id="muster-files" className="text-title-3">
+      <h2 id="muster-files" className="text-title-2">
         {t('files')}
       </h2>
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}

@@ -13,6 +13,12 @@ import {
   PageSkeleton,
   toast,
   useIsPhone,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -264,44 +270,42 @@ function Quarters({ data }: { data: OpeningReview }) {
     <Card data-testid="opening-quarters">
       <CardHeader title={t('quarters')} subtitle={t('quartersText')} />
       {wide && (
-        <table className="w-full text-callout" aria-label={t('quarters')}>
-          <thead>
-            <tr className="text-left text-text-2">
-              <th scope="col">{t('entity')}</th>
-              <th scope="col">{t('quarter')}</th>
+        <Table label={t('quarters')} pinFirstColumn bordered={false} className="-mx-4 max-w-none">
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell className="whitespace-normal">{t('entity')}</TableHeaderCell>
+              <TableHeaderCell className="whitespace-normal">{t('quarter')}</TableHeaderCell>
               {amounts.map((a) => (
-                <th key={a} scope="col" className="text-right">
+                <TableHeaderCell key={a} align="right" className="whitespace-normal">
                   {t(a)}
-                </th>
+                </TableHeaderCell>
               ))}
               {returns.map((column) => (
-                <th key={column.key} scope="col" className="text-right">
+                <TableHeaderCell key={column.key} align="right" className="whitespace-normal">
                   {t(column.key)}
-                </th>
+                </TableHeaderCell>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHead>
+          <TableBody>
             {data.quarters.map((q) => (
-              <tr key={`${q.entityName}-${q.quarter}`} data-testid="opening-quarter">
-                <th scope="row" className="py-1 text-left font-normal">
-                  {q.entityName}
-                </th>
-                <td>{t('quarterName', { number: q.quarter })}</td>
+              <TableRow key={`${q.entityName}-${q.quarter}`} data-testid="opening-quarter">
+                <TableCell header>{q.entityName}</TableCell>
+                <TableCell>{t('quarterName', { number: q.quarter })}</TableCell>
                 {amounts.map((a) => (
-                  <td key={a} className="num text-right">
+                  <TableCell key={a} align="right">
                     {money(q[a])}
-                  </td>
+                  </TableCell>
                 ))}
                 {returns.map((column) => (
-                  <td key={column.key} className="py-1 text-right">
+                  <TableCell key={column.key} align="right">
                     {figure(q, column)}
-                  </td>
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
       {!wide && (
         <ul className="divide-y divide-border">

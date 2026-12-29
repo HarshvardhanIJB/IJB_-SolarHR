@@ -8,8 +8,10 @@ import {
   DescriptionList,
   FirstRun,
   GradePill,
-  Tag,
+  Page,
+  PageHeader,
   createDataTableColumns,
+  formatDate,
   toast,
   useInspector,
   type DataTableView,
@@ -48,9 +50,10 @@ const occupancyOf = (p: PositionRow): Occupancy =>
 
 const tone = {
   filled: 'positive',
-  vacant: 'warning',
+  // An open seat is an ordinary state of a chart; only a line to confirm needs someone here.
+  vacant: 'neutral',
   frozen: 'neutral',
-  planned: 'accent',
+  planned: 'neutral',
   closed: 'neutral',
 } as const;
 
@@ -122,20 +125,19 @@ export function PositionsPage() {
         meta: { label: t('cols.position'), primary: true },
         enableHiding: false,
         cell: (c) => (
-          <span className="block min-w-0">
-            <span className="block truncate font-medium">
-              <RowLink
-                href={`/staff/organisation/positions/${c.row.original.positionId}`}
-                onPlainClick={() => openSeat(c.row.original)}
-              >
-                {c.getValue()}
-              </RowLink>
-            </span>
-            <span className="num block truncate text-callout text-text-2">
-              {c.row.original.code}
-            </span>
-          </span>
+          <RowLink
+            href={`/staff/organisation/positions/${c.row.original.positionId}`}
+            onPlainClick={() => openSeat(c.row.original)}
+            className="font-medium"
+          >
+            {c.getValue()}
+          </RowLink>
         ),
+      }),
+      helper.accessor('code', {
+        header: t('cols.code'),
+        meta: { label: t('cols.code'), export: false },
+        cell: (c) => <span className="code text-text-2">{c.getValue()}</span>,
       }),
       helper.accessor('departmentName', {
         header: t('cols.department'),
@@ -227,10 +229,10 @@ export function PositionsPage() {
 
   if (positions.isError && positions.error.data?.code === 'FORBIDDEN') {
     return (
-      <>
-        <OrgSectionNav />
+      <Page>
+        <PageHeader title={t('title')} tabs={<OrgSectionNav inHeader />} />
         <NoAccess />
-      </>
+      </Page>
     );
   }
   const empty = !positions.isLoading && rows.length === 0;
@@ -246,6 +248,7 @@ export function PositionsPage() {
                 vacant: rows.filter((r) => r.occupancy === 'vacant').length,
               })
             : t('subtitleLoading'),
+          tabs: <OrgSectionNav inHeader />,
           actions: (
             <>
               {can('org.import.manage') && (
@@ -262,14 +265,11 @@ export function PositionsPage() {
           ),
         }}
         above={
-          <>
-            <OrgSectionNav />
-            {positions.isError && positions.error.data?.code !== 'FORBIDDEN' && (
-              <LoadError query={positions} title={t('loadFailed')}>
-                {errorText(positions.error)}
-              </LoadError>
-            )}
-          </>
+          positions.isError ? (
+            <LoadError query={positions} title={t('loadFailed')}>
+              {errorText(positions.error)}
+            </LoadError>
+          ) : undefined
         }
         table={
           positions.isLoadingError ? null : empty ? (
@@ -300,6 +300,7 @@ export function PositionsPage() {
               searchPlaceholder={t('search')}
               exportFileName="positions"
               selectable={false}
+              maxHeight="fill"
               onRowOpen={openSeat}
               renderMobileRow={(p) => (
                 <span className="flex items-center gap-3">
@@ -331,12 +332,12 @@ function PositionInspector({ row }: { row: Row }) {
       <div className="flex flex-wrap items-center gap-2">
         <GradePill grade={row.gradeCode} />
         <Badge tone={tone[row.occupancy]}>{t(`status.${row.occupancy}`)}</Badge>
-        <Tag>{row.departmentName}</Tag>
         {row.line === 'inferred' && <Badge tone="warning">{t('line.inferred')}</Badge>}
       </div>
       <DescriptionList
         columns={2}
         items={[
+          { label: t('cols.department'), value: row.departmentName || '—' },
           {
             label: t('cols.holder'),
             value: row.holderName || (row.filled ? t('hidden') : t('noHolder')),
@@ -345,7 +346,10 @@ function PositionInspector({ row }: { row: Row }) {
           { label: t('cols.entity'), value: lookups.entityName(row.legalEntityId) || '—' },
           { label: t('location'), value: lookups.location(row.locationId) || '—' },
           { label: t('costCentre'), value: lookups.costCentre(row.costCentreId) || '—' },
-          { label: t('since'), value: <span className="num">{row.effectiveFrom}</span> },
+          {
+            label: t('since'),
+            value: <span className="num">{formatDate(row.effectiveFrom)}</span>,
+          },
         ]}
       />
       <Button asChild variant="primary">
