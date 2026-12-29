@@ -1,14 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq, sql } from '@solarhr/db/orm';
+import { and, asc, eq, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
+  attendanceDutyRequests,
+  auditLog,
+  companyChangeRequests,
+  periodClosePeriods,
   periodCloseSnapshotPeople,
+  periodCloseSnapshots,
   personOvertimeClasses,
   settlementOvertimeOwed,
   settlements,
 } from '@solarhr/db';
-import { approveRequest, rejectRequest } from '@solarhr/core';
+import { approveRequest, DEFAULT_OVERTIME_RULES, rejectRequest } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -38,8 +43,11 @@ import { addWorkedDay } from '@solarhr/module-period-close/testing';
 import type { SettlementResult } from '@solarhr/payroll';
 import {
   approveSettlement,
+  cancelSettlement,
   chooseOvertime,
   getSettlement,
+  getSettlementFigures,
+  recomputeSettlement,
   sendForVerification,
   startSettlement,
   verifySettlement,
@@ -47,6 +55,7 @@ import {
 import { SEAL } from './constants';
 import { sealJson, unsealJson } from './context';
 import { settlementFindings } from './payroll';
+import { statementData } from './statement';
 import {
   addBank,
   as,
@@ -127,6 +136,37 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
   const settleNow = async (who: Leaver) => {
     const s1 = ids[who];
     await as(st, st.preparer, (s) => chooseOvertime(s, { id: s1, choice: 'settle_now' }));
+  };
+  /** What has been audited of a settlement's owed records, in the order done. */
+  const audited = async (entityId: string) =>
+    (
+      await t.client.db
+        .select({ action: auditLog.action })
+        .from(auditLog)
+        .where(eq(auditLog.entityId, entityId))
+        .orderBy(asc(auditLog.seq))
+    )
+      .map((r) => r.action)
+      .filter((action) => action.startsWith('settlements.overtime_owed.'))
+      .map((action) => action.slice('settlements.overtime_owed.'.length));
+  /** The pay floor switched on or off from the leaving month (two people, as the product has it). */
+  const floor = async (on: boolean) => {
+    const [chosen] = await t.client.db
+      .insert(companyChangeRequests)
+      .values({
+        orgId: t.orgId,
+        subject: 'setting',
+        kind: 'update',
+        label: 'Overtime rules',
+        payload: { overtimeRules: { ...DEFAULT_OVERTIME_RULES, statutoryFloor: on } },
+        effectiveOn: '2026-08-26',
+        createdBy: t.userId('admin'),
+      })
+      .returning({ id: companyChangeRequests.id });
+    await t.client.db
+      .update(companyChangeRequests)
+      .set({ status: 'approved', decidedAt: new Date(), decidedBy: t.userId('hradmin') })
+      .where(eq(companyChangeRequests.id, chosen!.id));
   };
   const agree = async (who: Leaver) => {
     const id = ids[who];
@@ -242,6 +282,80 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     // Decided only now: one approved by both, one rejected.
     await decideDuty(late.chetan, '2026-09-21');
     await decideDuty(late.asha, '2026-09-21', false);
+  });
+
+  it('asks HR about a week’s extra that is all a month holds, and states it', async () => {
+    pinAllClocks(at('2026-09-20'));
+    await floor(true);
+    const balaId = st.team.fx.persons.bala;
+    await t.client.db.insert(personOvertimeClasses).values({
+      orgId: t.orgId,
+      personId: balaId,
+      overtimeClass: 'eligible',
+      effectiveFrom: '2026-08-01',
+      reason: 'Duties checked.',
+      status: 'approved',
+      decidedAt: new Date('2026-07-30T00:00:00Z'),
+      decidedBy: t.userId('admin'),
+    });
+    const approvedFor = (workDate: string) =>
+      t.client.db.insert(attendanceDutyRequests).values({
+        orgId: t.orgId,
+        personId: balaId,
+        workDate,
+        kind: 'overtime',
+        plannedMinutes: 120,
+        reason: 'Commissioning check',
+        status: 'approved',
+        consentAt: new Date('2026-08-20T00:00:00Z'),
+        decidedAt: new Date('2026-08-20T00:00:00Z'),
+      });
+    // Tuesday 25 August, the last day of the August month, already closed and paid: its week ends
+    // on Saturday the 29th, in the month the settlement reads.
+    await approvedFor('2026-08-25');
+    const { id } = await as(st, st.preparer, (s) =>
+      startSettlement(
+        s,
+        {
+          personId: balaId,
+          lastWorkingDay: '2026-09-18',
+          reason: 'resignation',
+          noticeServedDays: 30,
+          noticeRequiredDays: 30,
+        },
+        { now: at('2026-09-20') },
+      ),
+    );
+    const now = () => as(st, st.preparer, (s) => getSettlement(s, { id }));
+    const rows = () =>
+      t.client.db
+        .select()
+        .from(settlementOvertimeOwed)
+        .where(eq(settlementOvertimeOwed.settlementId, id));
+    expect((await now()).problems).toContain(`OVERTIME_MONTH_OPEN:${AUGUST_MONTH}`);
+    await expect(as(st, st.preparer, (s) => sendForVerification(s, { id }))).rejects.toThrow();
+    await as(st, st.preparer, (s) => chooseOvertime(s, { id, choice: 'settle_now' }));
+    expect((await now()).warnings).toContain(`OVERTIME_OWED_AFTER_EXIT:${AUGUST_MONTH}:0:0`);
+    const { result } = await as(st, st.preparer, (s) =>
+      getSettlementFigures(s, { id, reason: 'Overtime test check' }),
+    );
+    const [row] = await t.client.db.select().from(settlements).where(eq(settlements.id, id));
+    const statement = await as(st, st.preparer, (s) => statementData(s, row!, result!));
+    expect(statement.notes.join(' ')).toMatch(/Extra hours that may fall in the attendance month/);
+    expect(await audited(id)).toEqual(['recorded']);
+
+    // Something approved in the month itself: what is owed is replaced, and said so.
+    await approvedFor('2026-09-15');
+    await as(st, st.preparer, (s) => recomputeSettlement(s, { id }));
+    expect(await rows()).toMatchObject([{ minutes: 120, days: 1 }]);
+    expect(await audited(id)).toEqual(['recorded', 'replaced']);
+
+    await as(st, st.preparer, (s) =>
+      cancelSettlement(s, { id, reason: 'Opened in error (test).' }),
+    );
+    expect(await rows()).toEqual([]);
+    expect(await audited(id)).toEqual(['recorded', 'replaced', 'removed']);
+    await floor(false);
   });
 
   it('lets owed work past a settlement that no run has anything of to pay', async () => {
@@ -410,5 +524,51 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     expect(await linesOf(again)).toEqual([]);
     expect(await owed('chetan')).toMatchObject([{ paidRunId: after }]);
     expect(await listed(st.periods.oct, now)).toBe(0);
+    expect(await audited(ids.chetan)).toEqual(['recorded', 'paid']);
+
+    // The month closed again with an hour more than was paid. A run that has read a month keeps it
+    // from being reopened in the product, so the second close is written here.
+    const septemberRow = eq(periodClosePeriods.id, st.periods.sep!);
+    const [period] = await t.client.db.select().from(periodClosePeriods).where(septemberRow);
+    const [snapshot] = await t.client.db
+      .select()
+      .from(periodCloseSnapshots)
+      .where(
+        and(
+          eq(periodCloseSnapshots.periodId, period!.id),
+          eq(periodCloseSnapshots.version, period!.currentVersion),
+        ),
+      );
+    const people = await t.client.db
+      .select()
+      .from(periodCloseSnapshotPeople)
+      .where(eq(periodCloseSnapshotPeople.snapshotId, snapshot!.id));
+    const [next] = await t.client.db
+      .insert(periodCloseSnapshots)
+      .values({
+        ...snapshot!,
+        id: undefined,
+        createdAt: undefined,
+        version: period!.currentVersion + 1,
+      })
+      .returning({ id: periodCloseSnapshots.id });
+    await t.client.db.insert(periodCloseSnapshotPeople).values(
+      people.map((p) => ({
+        ...p,
+        id: undefined,
+        snapshotId: next!.id,
+        overtimeMinutes: p.personId === chetanId ? p.overtimeMinutes + 60 : p.overtimeMinutes,
+      })),
+    );
+    await t.client.db
+      .update(periodClosePeriods)
+      .set({ currentVersion: period!.currentVersion + 1 })
+      .where(septemberRow);
+    const checks = await as(st, st.team.hr, (s) =>
+      preCloseChecks(s, { periodId: st.periods.oct! }, { now }),
+    );
+    expect(checks.checks.find((c) => c.key === 'leaver_extra_owed')?.items).toMatchObject([
+      { personId: chetanId, kind: 'leaver_owed_difference' },
+    ]);
   });
 });
