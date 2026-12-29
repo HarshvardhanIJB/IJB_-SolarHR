@@ -11,7 +11,7 @@ import {
 } from '@solarhr/core';
 import { storeDocument, type DocumentDeps } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
-import { getObjectStore, type ObjectStore } from '@solarhr/core/storage';
+import { getObjectStore, setObjectStore, type ObjectStore } from '@solarhr/core/storage';
 import { and, desc, eq, inArray, isNull } from '@solarhr/db/orm';
 import { proposeIdentifier } from '@solarhr/module-people';
 import {
@@ -752,8 +752,8 @@ const isWorkingDay = (date: string) => weekday(date) !== 0 && weekday(date) !== 
 
 /** Object storage with the real clock: it signs requests and addresses with the time of day. */
 /** An object store whose requests are signed at the real time, whatever the story clock says. */
-export function realTimeStore(): ObjectStore {
-  let made: ObjectStore | undefined;
+export function realTimeStore(of?: ObjectStore): ObjectStore {
+  let made = of;
   const store = () => (made ??= getObjectStore());
   return {
     put: (key, bytes, options) => atRealTime(() => store().put(key, bytes, options)),
@@ -763,6 +763,22 @@ export function realTimeStore(): ObjectStore {
     presignGet: (key, options) => atRealTime(() => store().presignGet(key, options)),
     presignPut: (key, options) => atRealTime(() => store().presignPut(key, options)),
   };
+}
+
+/**
+ * For a step with the story's clock moved that reaches a service storing a file with the default
+ * store (an approval that files its own record): the request is signed at the real time all the
+ * same. One signed months back is refused, and the storage client then corrects later requests for a
+ * skew that is not there, so a later chapter's file is refused too.
+ */
+export async function withRealTimeDefaultStore<R>(work: () => Promise<R>): Promise<R> {
+  const store = getObjectStore();
+  setObjectStore(realTimeStore(store));
+  try {
+    return await work();
+  } finally {
+    setObjectStore(store);
+  }
 }
 
 /** HH:MM of the `i`-th of a row of steps that starts at `hour` o'clock, `gap` minutes apart. */

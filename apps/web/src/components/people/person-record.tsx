@@ -6,7 +6,6 @@ import {
   Banner,
   Button,
   Card,
-  CardHeader,
   EmptyState,
   GradePill,
   Page,
@@ -14,7 +13,6 @@ import {
   RecordPage,
   SharedElement,
   TabPanel,
-  Tag,
   sharedName,
 } from '@solarhr/ui';
 import { CheckCircle2 } from 'lucide-react';
@@ -36,7 +34,7 @@ import type { FullProfile } from './hooks';
 
 const statusTone = {
   active: 'positive',
-  joining: 'accent',
+  joining: 'neutral',
   exited: 'neutral',
   no_employment: 'neutral',
 } as const;
@@ -119,6 +117,8 @@ export function PersonRecord({
 
   return (
     <RecordPage
+      // Their own record is a personal page: larger type and targets than the one HR works in.
+      register={own ? 'personal' : undefined}
       notice={profile.isError ? <LoadError query={profile} /> : undefined}
       header={{
         title: s.fullName,
@@ -135,21 +135,19 @@ export function PersonRecord({
           : {}),
         leading: (
           <SharedElement name={sharedName('person', personId)}>
-            <Avatar name={s.fullName} size="xl" decorative />
+            <Avatar name={s.fullName} size="lg" decorative />
           </SharedElement>
         ),
         meta: (
           <>
             {s.grade && <GradePill grade={s.grade} />}
-            {s.employeeCode && <Tag>{s.employeeCode}</Tag>}
+            {s.employeeCode && (
+              <span className="code text-callout text-text-2">{s.employeeCode}</span>
+            )}
             <Badge tone={statusTone[s.status]}>{td(`status.${s.status}`)}</Badge>
             {!full && <Badge tone="neutral">{td('reduced')}</Badge>}
-            {full && completeness.data && (
-              <Badge tone={missing.length === 0 ? 'positive' : 'warning'}>
-                {missing.length === 0
-                  ? td('completeness.complete')
-                  : td('missingCount', { count: missing.length })}
-              </Badge>
+            {missing.length > 0 && (
+              <Badge tone="warning">{td('missingCount', { count: missing.length })}</Badge>
             )}
           </>
         ),
@@ -160,31 +158,32 @@ export function PersonRecord({
         : {})}
       aside={
         full && completeness.data ? (
-          <Card>
-            <CardHeader
-              title={t('completeness')}
-              subtitle={
-                missing.length === 0
-                  ? t('completeBody')
-                  : t('missingBody', { count: missing.length })
-              }
-            />
+          <Card padding="sm" as="section">
+            <h2 className="text-headline">{t('completeness')}</h2>
             {missing.length === 0 ? (
-              <p className="flex items-center gap-2 text-body text-positive-ink">
-                <CheckCircle2 aria-hidden="true" className="size-4" />
+              <p className="mt-1 flex items-center gap-2 text-callout text-text-2">
+                <CheckCircle2 aria-hidden="true" className="size-4 text-positive" />
                 {t('allPresent')}
               </p>
             ) : (
-              <ul className="flex flex-col gap-2">
-                {missing.map((key) => (
-                  <li key={key} className="flex items-center justify-between gap-2 text-body">
-                    <span>{tm(key)}</span>
-                    {completeness.data!.blocking.includes(key) && (
-                      <Badge tone="negative">{t('blocksPayroll')}</Badge>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <>
+                <p className="text-callout text-text-2">
+                  {t('missingBody', { count: missing.length })}
+                </p>
+                <ul className="mt-2 flex flex-col divide-y divide-border">
+                  {missing.map((key) => (
+                    <li
+                      key={key}
+                      className="flex items-center justify-between gap-2 py-1.5 text-callout"
+                    >
+                      <span className="min-w-0">{tm(key)}</span>
+                      {completeness.data!.blocking.includes(key) && (
+                        <Badge tone="negative">{t('blocksPayroll')}</Badge>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </Card>
         ) : undefined

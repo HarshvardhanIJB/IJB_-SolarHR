@@ -416,7 +416,7 @@ export function GoalsContext({ goals }: { goals: GoalView[] }) {
           <div className="flex items-start justify-between gap-3">
             <Link
               href={`/staff/performance/goals/${goal.id}`}
-              className="min-w-0 rounded-control text-body font-medium text-accent-ink hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+              className="min-w-0 rounded-control text-body font-medium text-accent-ink hover:underline focus-ring"
             >
               {goal.title}
             </Link>

@@ -77,8 +77,8 @@ export function HandoversPage() {
             </Button>
           )
         }
+        tabs={<AssetsNav inHeader />}
       />
-      <AssetsNav />
       <div className="mb-4">
         <SegmentedControl
           aria-label={t('title')}

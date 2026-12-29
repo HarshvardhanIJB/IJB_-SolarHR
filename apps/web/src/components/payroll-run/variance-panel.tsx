@@ -4,16 +4,20 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   Checkbox,
   ConfirmDialog,
   EmptyState,
   Select,
-  Skeleton,
-  Tag,
-  m,
+  SkeletonTable,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  cn,
   toast,
-  usePreset,
+  useIsPhone,
 } from '@solarhr/ui';
 import { ArrowDownRight, ArrowUpRight, Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -45,7 +49,7 @@ export function VariancePanel({ run }: { run: RunDetail }) {
   const month = useMonthLabel();
   const day = useDayLabel();
   const utils = trpc.useUtils();
-  const smooth = usePreset('smooth');
+  const phone = useIsPhone();
   const variance = trpc.payrollRun.runs.variance.useQuery({ runId: run.id }, { retry: false });
   const [sort, setSort] = useState<'change' | 'name'>('change');
   const [onlyFlagged, setOnlyFlagged] = useState(false);
@@ -90,7 +94,12 @@ export function VariancePanel({ run }: { run: RunDetail }) {
       return x > 0n ? 1 : x < 0n ? -1 : a.personName.localeCompare(b.personName);
     });
   }, [variance.data, sort, onlyFlagged]);
-  if (variance.isLoading) return <Skeleton className="h-64" rounded="card" />;
+  if (variance.isLoading)
+    return (
+      <div className="rounded-card border border-border bg-surface">
+        <SkeletonTable />
+      </div>
+    );
   if (variance.isLoadingError)
     return <LoadError query={variance} title={errorText(variance.error)} />;
   const data = variance.data;
@@ -109,15 +118,41 @@ export function VariancePanel({ run }: { run: RunDetail }) {
   const canMark = access.verify && run.status === 'verifying';
   const unreviewed = rows.filter((r) => r.flagged && !r.reviewed).map((r) => r.personId);
   const maxChange = rows.reduce((a, r) => {
-    const v = BigInt(r.net.change);
-    return (v < 0n ? -v : v) > a ? (v < 0n ? -v : v) : a;
+    const v = absBig(r.net.change);
+    return v > a ? v : a;
   }, 1n);
   const percent = `${Number(BigInt(data.thresholds.percentBp)) / 100}%`;
+  /** Why the pay changed; the change of a rule is named, with the day it took effect. */
+  const reasonsOf = (row: VarianceRow) =>
+    row.reasons
+      .flatMap((reason) =>
+        reason === 'rule_version' && row.rules.length > 0
+          ? row.rules.map((rule) => t('ruleChanged', { rule: rule.name, date: day(rule.from) }))
+          : [t(`reason.${reason}` as never)],
+      )
+      .join(' · ');
+  const markButton = (row: VarianceRow) =>
+    canMark && row.flagged && !row.reviewed ? (
+      <Button
+        size="sm"
+        loading={mark.isPending}
+        onClick={() => mark.mutate({ runId: run.id, personIds: [row.personId] })}
+        data-testid="mark-reviewed"
+      >
+        {t('lookedAt')}
+      </Button>
+    ) : null;
+  const refusalOf = (row: VarianceRow) =>
+    refused.get(row.personId)?.version === version && !row.reviewed ? (
+      <p role="alert" className="whitespace-normal text-callout text-negative-ink">
+        {errorText(refused.get(row.personId)?.error)}
+      </p>
+    ) : null;
   return (
     <div className="flex flex-col gap-4" data-testid="variance">
       {failed}
       <div>
-        <h2 className="text-title-3">{t('title')}</h2>
+        <h2 className="text-title-2">{t('title')}</h2>
         <p className="text-callout text-text-2">
           {t('subtitle', { period: month(data.previousPeriodFrom ?? run.periodFrom, true) })}
         </p>
@@ -125,24 +160,23 @@ export function VariancePanel({ run }: { run: RunDetail }) {
           {t('threshold', { percent, amount: money(data.thresholds.amount) })}
         </p>
       </div>
-      <Card padding="md" data-testid="variance-total">
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <span className="text-headline">{t('total')}</span>
-          <span className="num text-callout text-text-2">
-            {t('was')} {money(data.totals.net.previous)} → {t('now')}{' '}
-            {money(data.totals.net.current)}
-          </span>
-          <Change value={data.totals.net.change} money={money} />
-          <Badge tone={data.flagged > 0 ? 'warning' : 'positive'}>
-            {t('flagged', { count: data.flagged })}
-          </Badge>
-          {data.unreviewed > 0 && (
-            <Badge tone="negative" icon={false}>
-              {t('unreviewed', { count: data.unreviewed })}
-            </Badge>
-          )}
-        </div>
-      </Card>
+      <div
+        className="flex flex-wrap items-center gap-x-5 gap-y-1 text-body"
+        data-testid="variance-total"
+      >
+        <span className="font-semibold">{t('total')}</span>
+        <span className="num">
+          <span className="text-text-2">{t('was')}</span> {money(data.totals.net.previous)}
+        </span>
+        <span className="num">
+          <span className="text-text-2">{t('now')}</span> {money(data.totals.net.current)}
+        </span>
+        <Change value={data.totals.net.change} money={money} />
+        <Badge>{t('flagged', { count: data.flagged })}</Badge>
+        {data.unreviewed > 0 && (
+          <Badge tone="warning">{t('unreviewed', { count: data.unreviewed })}</Badge>
+        )}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <Select
           className="w-full sm:w-52"
@@ -186,94 +220,108 @@ export function VariancePanel({ run }: { run: RunDetail }) {
         cancelLabel={t('notYet')}
         onConfirm={() => markAll.asked && mark.mutate({ runId: run.id, personIds: markAll.asked })}
       />
-      <ol
-        className="flex flex-col divide-y divide-border rounded-card border border-border bg-surface shadow-card"
-        aria-label={t('tableLabel')}
-        data-testid="variance-list"
-      >
-        {rows.map((row, i) => (
-          <li
-            key={row.personId}
-            className="grid grid-cols-1 gap-3 px-4 py-3 [content-visibility:auto] [contain-intrinsic-size:auto_5rem] sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto]"
-            data-testid="variance-row"
-            data-flagged={row.flagged}
-            data-reviewed={row.reviewed}
-          >
-            <span className="min-w-0">
-              <span className="flex flex-wrap items-center gap-2">
-                <span className="truncate text-body font-medium">{row.personName}</span>
-                {row.flagged && (
-                  <Badge
-                    tone={row.reviewed ? 'positive' : 'warning'}
-                    icon={row.reviewed ? <Check /> : undefined}
-                  >
-                    {row.reviewed ? t('reviewed') : t('lookAt')}
-                  </Badge>
-                )}
+      {phone ? (
+        <ul
+          className="divide-y divide-border rounded-card border border-border bg-surface"
+          aria-label={t('tableLabel')}
+          data-testid="variance-list"
+        >
+          {rows.map((row) => (
+            <li
+              key={row.personId}
+              className="flex flex-col gap-1 px-4 py-3"
+              data-testid="variance-row"
+              data-flagged={row.flagged}
+              data-reviewed={row.reviewed}
+            >
+              <span className="flex items-baseline justify-between gap-3">
+                <span className="min-w-0 text-body font-medium">{row.personName}</span>
+                <Change value={row.net.change} money={money} />
               </span>
-              <span className="mt-1 flex flex-wrap gap-1">
-                {row.reasons.flatMap((reason) =>
-                  // The change of a rule is named: one chip per rule, with the day it took effect.
-                  reason === 'rule_version' && row.rules.length > 0
-                    ? row.rules.map((rule) => (
-                        <Tag
-                          key={`rule-${rule.name}`}
-                          className="h-auto min-h-6 max-w-full whitespace-normal py-0.5"
-                        >
-                          {t('ruleChanged', { rule: rule.name, date: day(rule.from) })}
-                        </Tag>
-                      ))
-                    : [<Tag key={reason}>{t(`reason.${reason}` as never)}</Tag>],
-                )}
-              </span>
-            </span>
-            <span className="min-w-0">
-              <span className="num block text-callout text-text-2">
+              <ChangeBar row={row} maxChange={maxChange} />
+              <span className="num text-callout text-text-2">
                 {money(row.net.previous)} → {money(row.net.current)}
               </span>
-              <span
-                aria-hidden="true"
-                className="mt-1 block h-2 overflow-hidden rounded-full bg-surface-2"
-              >
-                <m.span
-                  className={
-                    BigInt(row.net.change) < 0n
-                      ? 'block h-full w-full origin-left rounded-full bg-text-3'
-                      : 'block h-full w-full origin-left rounded-full bg-accent'
-                  }
-                  initial={{ scaleX: 0 }}
-                  animate={{
-                    scaleX: Math.min(
-                      1,
-                      Number((absBig(row.net.change) * 1000n) / maxChange) / 1000,
-                    ),
-                  }}
-                  transition={{ ...smooth, delay: Math.min(i, 10) * 0.02 }}
-                />
+              <span className="text-callout text-text-2">{reasonsOf(row)}</span>
+              <span className="flex flex-wrap items-center justify-between gap-2">
+                <LookState row={row} />
+                {markButton(row)}
               </span>
-            </span>
-            <span className="flex items-center justify-between gap-3 sm:justify-end">
-              <Change value={row.net.change} money={money} />
-              {canMark && row.flagged && !row.reviewed && (
-                <Button
-                  size="sm"
-                  loading={mark.isPending}
-                  onClick={() => mark.mutate({ runId: run.id, personIds: [row.personId] })}
-                  data-testid="mark-reviewed"
-                >
-                  {t('lookedAt')}
-                </Button>
-              )}
-            </span>
-            {refused.get(row.personId)?.version === version && !row.reviewed && (
-              <p role="alert" className="text-callout text-negative-ink sm:col-span-3">
-                {errorText(refused.get(row.personId)?.error)}
-              </p>
-            )}
-          </li>
-        ))}
-      </ol>
+              {refusalOf(row)}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Table
+          label={t('tableLabel')}
+          pinFirstColumn
+          maxHeight="calc(100dvh - 72px)"
+          data-testid="variance-list"
+        >
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('person')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('was')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('now')}</TableHeaderCell>
+              {/* Over the bar and its figure. */}
+              <TableHeaderCell align="right" colSpan={2}>
+                {t('change')}
+              </TableHeaderCell>
+              <TableHeaderCell>{t('reasons')}</TableHeaderCell>
+              <TableHeaderCell>{t('look')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow
+                key={row.personId}
+                data-testid="variance-row"
+                data-flagged={row.flagged}
+                data-reviewed={row.reviewed}
+              >
+                <TableCell header className="font-medium">
+                  {row.personName}
+                </TableCell>
+                <TableCell align="right" className="text-text-2">
+                  {money(row.net.previous)}
+                </TableCell>
+                <TableCell align="right">{money(row.net.current)}</TableCell>
+                <TableCell className="w-[112px] min-w-[112px]">
+                  <ChangeBar row={row} maxChange={maxChange} />
+                </TableCell>
+                <TableCell align="right">
+                  <Change value={row.net.change} money={money} />
+                </TableCell>
+                <TableCell className="min-w-[200px] whitespace-normal text-text-2">
+                  {reasonsOf(row)}
+                </TableCell>
+                <TableCell>
+                  <span className="flex items-center gap-3">
+                    <LookState row={row} />
+                    {markButton(row)}
+                  </span>
+                  {refusalOf(row)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
     </div>
+  );
+}
+
+/** Whether a marked change still needs a look; nothing for a person who was not marked. */
+function LookState({ row }: { row: VarianceRow }) {
+  const t = useTranslations('payrollRun.variance');
+  if (!row.flagged) return null;
+  return (
+    <Badge
+      tone={row.reviewed ? 'positive' : 'warning'}
+      icon={row.reviewed ? <Check aria-hidden="true" /> : undefined}
+    >
+      {row.reviewed ? t('reviewed') : t('lookAt')}
+    </Badge>
   );
 }
 
@@ -287,18 +335,40 @@ const absBig = (x: string) => {
   return v < 0n ? -v : v;
 };
 
+/**
+ * The size of the change beside the biggest one on screen. Amber while a marked person still needs a
+ * look, else neutral. Decoration only: the figure, its sign and the review state are in words.
+ */
+function ChangeBar({ row, maxChange }: { row: VarianceRow; maxChange: bigint }) {
+  const share = Math.min(1, Number((absBig(row.net.change) * 1000n) / maxChange) / 1000);
+  return (
+    <span
+      aria-hidden="true"
+      className="block h-[6px] w-full overflow-hidden rounded-[3px] bg-surface-3"
+    >
+      <span
+        className={cn(
+          'block h-full rounded-[3px]',
+          row.flagged && !row.reviewed ? 'bg-signal' : 'bg-text-3',
+        )}
+        style={{ width: `${share * 100}%` }}
+      />
+    </span>
+  );
+}
+
 function Change({ value, money }: { value: string; money: (v: string) => string }) {
   const v = BigInt(value);
   const up = v > 0n;
   return (
     <span
-      className="num inline-flex items-center gap-1 text-body font-semibold"
+      className="num inline-flex items-center gap-1 whitespace-nowrap font-semibold"
       data-testid="change"
     >
       {v === 0n ? null : up ? (
-        <ArrowUpRight aria-hidden="true" className="size-4 text-warning" />
+        <ArrowUpRight aria-hidden="true" className="size-[14px] text-text-2" />
       ) : (
-        <ArrowDownRight aria-hidden="true" className="size-4 text-positive" />
+        <ArrowDownRight aria-hidden="true" className="size-[14px] text-text-2" />
       )}
       {v < 0n ? '−' : up ? '+' : ''}
       {money((v < 0n ? -v : v).toString())}

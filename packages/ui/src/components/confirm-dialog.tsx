@@ -3,7 +3,6 @@
 import { AnimatePresence, m } from 'motion/react';
 import { AlertDialog as A } from 'radix-ui';
 import { useRef, type ReactNode } from 'react';
-import { cn } from '../lib/cn';
 import { MODAL_SCALE } from '../motion/presets';
 import { usePreset } from '../motion/provider';
 import { useUiT } from '../i18n/use-ui-t';
@@ -55,7 +54,7 @@ export function ConfirmDialog({
           <A.Portal forceMount>
             <A.Overlay asChild forceMount>
               <m.div
-                className="fixed inset-0 z-50 bg-scrim-modal backdrop-blur-[6px]"
+                className="fixed inset-0 z-50 bg-scrim-modal"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -107,9 +106,6 @@ export function ConfirmDialog({
                     <A.Action asChild>
                       <Button
                         variant={destructive ? 'destructive' : 'primary'}
-                        className={cn(
-                          destructive && 'bg-negative-fill text-on-accent hover:bg-negative-fill',
-                        )}
                         loading={confirmLoading ?? false}
                         onClick={(e) => {
                           // Stops the dialog closing itself before the request has answered.

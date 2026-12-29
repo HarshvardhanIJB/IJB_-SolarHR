@@ -301,14 +301,14 @@ function OutlineItem(props: ItemProps) {
         onClick={() => actions.open(id)}
         data-row
         className={cn(
-          'flex min-h-14 cursor-pointer items-center gap-3 rounded-card border bg-surface px-3 py-2 outline-none transition-[box-shadow,border-color] ease-smooth hover:shadow-popover',
-          'focus-visible:ring-3 focus-visible:ring-accent',
-          vacant ? 'border-dashed border-border-strong bg-surface/60' : 'border-border',
+          'flex min-h-[48px] cursor-pointer items-center gap-3 rounded-control border bg-surface px-3 py-1.5 transition-[border-color] ease-smooth hover:border-border-strong',
+          'focus-ring',
+          vacant ? 'border-dashed border-border-strong' : 'border-border',
           frozen && 'bg-surface-2',
-          planned && 'border-dotted border-accent',
+          planned && 'border-dotted border-border-strong',
           node.context && 'opacity-60',
-          selected && 'border-accent ring-3 ring-accent-soft',
-          highlighted && 'ring-4 ring-accent',
+          selected && 'border-focus ring-1 ring-focus',
+          highlighted && 'ring-4 ring-signal',
         )}
         style={{ marginInlineStart: `${Math.min(level - 1, 6) * 16}px` }}
       >
@@ -339,7 +339,7 @@ function OutlineItem(props: ItemProps) {
             <Snowflake aria-hidden="true" className="size-4" />
           </span>
         ) : planned ? (
-          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-ink">
+          <span className="grid size-9 shrink-0 place-items-center rounded-full bg-surface-3 text-text-2">
             <CalendarClock aria-hidden="true" className="size-4" />
           </span>
         ) : (
@@ -357,11 +357,7 @@ function OutlineItem(props: ItemProps) {
         </span>
         <span className="hidden shrink-0 items-center gap-1.5 sm:flex">
           {frozen && <Badge icon={<Snowflake />}>{ts('status.frozenShort')}</Badge>}
-          {planned && (
-            <Badge tone="accent" icon={<CalendarClock />}>
-              {ts('status.plannedShort')}
-            </Badge>
-          )}
+          {planned && <Badge icon={<CalendarClock />}>{ts('status.plannedShort')}</Badge>}
           {node.pending && (
             <Badge tone="warning" icon={<Hourglass />}>
               {ts('pendingShort')}
@@ -380,7 +376,7 @@ function OutlineItem(props: ItemProps) {
               e.stopPropagation();
               actions.hire(id);
             }}
-            className="inline-flex h-7 shrink-0 items-center rounded-full bg-accent-soft px-3 text-caption text-accent-ink outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+            className="inline-flex h-7 shrink-0 items-center rounded-control border border-border-strong bg-surface px-2.5 text-caption font-medium text-accent-ink hover:bg-surface-2"
           >
             {ts('hire')}
             <span className="sr-only"> {node.title}</span>

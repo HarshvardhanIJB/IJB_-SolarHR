@@ -55,13 +55,13 @@ export function TeamTimesheetsPage() {
         col.accessor('loggedMinutes', {
           id: 'logged',
           header: t('logged'),
-          meta: { label: t('logged') },
+          meta: { label: t('logged'), align: 'right' },
           cell: (info) => formatHours(info.getValue()),
         }),
         col.accessor('availableMinutes', {
           id: 'available',
           header: t('available'),
-          meta: { label: t('available') },
+          meta: { label: t('available'), align: 'right' },
           cell: (info) => formatHours(info.getValue()),
         }),
       ] as DataTableColumn<TeamWeeks['rows'][number]>[],

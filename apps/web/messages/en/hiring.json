@@ -139,6 +139,7 @@
     },
     "cols": {
       "requisition": "Requisition",
+      "number": "Number",
       "department": "Department",
       "grade": "Grade",
       "state": "State",
@@ -405,6 +406,7 @@
     },
     "cols": {
       "opening": "Opening",
+      "requisition": "Requisition",
       "department": "Department",
       "status": "Status",
       "applications": "Applications",
@@ -752,8 +754,10 @@
     "myApplications": "My applications",
     "list": {
       "title": "Careers",
-      "heading": "Join us",
-      "lead": "Open roles at {org}. Find one that fits and apply in a few minutes, from your phone if you like.",
+      "heading": "Work at {org}",
+      "openIn": "{count, plural, one {# open role} other {# open roles}} in {places}.",
+      "places": "{count} places",
+      "applyHint": "Choose a role to read about it. You can apply from your phone.",
       "metaDescription": "Open roles at {org}. Apply online in a few minutes.",
       "filters": "Search and filters",
       "search": "Search roles",
@@ -781,8 +785,14 @@
       "facts": "About this role",
       "about": "About the role",
       "bring": "What we are looking for",
-      "closes": "Applications close {date}",
-      "pay": "Pay: {amount}",
+      "fact": {
+        "department": "Department",
+        "location": "Place",
+        "type": "Type",
+        "experience": "Experience",
+        "pay": "Pay",
+        "closes": "Applications close"
+      },
       "experienceRange": "{min} to {max} years",
       "experienceFrom": "{min}+ years",
       "experienceUpTo": "Up to {max} years",

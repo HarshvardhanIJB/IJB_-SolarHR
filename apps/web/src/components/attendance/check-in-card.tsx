@@ -79,7 +79,7 @@ export function CheckInCard() {
   return (
     <Card padding="lg" className="flex flex-col gap-4" aria-labelledby="check-in-title">
       <div>
-        <h2 id="check-in-title" className="text-title-3">
+        <h2 id="check-in-title" className="text-headline">
           {t('title')}
         </h2>
         <p className="mt-1 text-callout text-text-2">{t('text')}</p>

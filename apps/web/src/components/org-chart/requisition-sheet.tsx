@@ -57,7 +57,7 @@ export function RequisitionDraftSheet({
       <SheetContent
         title={t('title')}
         description={t('description')}
-        width="lg"
+        size="lg"
         footer={
           <>
             <Button onClick={onClose}>{t('close')}</Button>
@@ -82,16 +82,14 @@ export function RequisitionDraftSheet({
         )}
         {d && (
           <div
-            className="flex flex-col gap-5 rounded-control outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+            className="flex flex-col gap-5 rounded-control"
             data-testid="requisition-draft"
             role="region"
             aria-label={t('detailsLabel')}
             tabIndex={0}
           >
             <div className="flex flex-wrap items-center gap-2">
-              <Badge tone={d.kind === 'replacement' ? 'warning' : 'accent'}>
-                {t(`kind.${d.kind}`)}
-              </Badge>
+              <Badge tone="neutral">{t(`kind.${d.kind}`)}</Badge>
               {d.kind === 'replacement' && d.previousHolderLeftOn && (
                 <span className="text-callout text-text-2">
                   {t('left', { date: formatDate(d.previousHolderLeftOn) })}

@@ -40,8 +40,7 @@ export function VaultSettingsPage() {
   const { can } = useCan();
   return (
     <Page width="reading">
-      <PageHeader title={t('title')} />
-      <VaultLinks can={can} />
+      <PageHeader title={t('title')} tabs={<VaultLinks can={can} inHeader />} />
       <div className="flex flex-col gap-6">
         <Policy />
         <Checklist mayEdit={can('vault.checklist.manage')} />

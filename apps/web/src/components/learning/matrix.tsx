@@ -1,6 +1,18 @@
 'use client';
 
-import { EmptyState, Page, PageHeader, PageSkeleton, Select } from '@solarhr/ui';
+import {
+  EmptyState,
+  Page,
+  PageHeader,
+  PageSkeleton,
+  Select,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -45,77 +57,56 @@ export function MatrixPage() {
         ) : (
           <>
             <Note>{t('legend')}</Note>
-            <div
-              className="mt-3 overflow-x-auto rounded-card border border-border outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
-              role="region"
-              aria-label={t('title')}
-              tabIndex={0}
-            >
-              <table className="w-full border-collapse text-callout">
-                <thead>
-                  <tr className="border-b border-border">
-                    <th
-                      scope="col"
-                      className="sticky left-0 border-r border-border bg-surface px-3 py-2 text-left"
-                    >
-                      {t('person')}
-                    </th>
-                    {data.columns.map((column) => (
-                      <th key={column.id} scope="col" className="px-3 py-2 text-left font-medium">
-                        {column.name}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.rows.map((row) => (
-                    <tr
-                      key={row.personId}
-                      className="border-b border-border"
-                      data-testid="matrix-row"
-                      data-person={row.name}
-                    >
-                      <th scope="row" className="sticky left-0 bg-surface px-3 py-2 text-left">
-                        <Link
-                          href={`/staff/learning/people/${row.personId}`}
-                          className="text-accent-ink"
-                        >
-                          {row.name}
-                        </Link>
-                        <span className="block font-normal text-text-2">{row.title}</span>
-                      </th>
-                      {row.cells.map((cell, i) => {
-                        const column = data.columns[i]!;
-                        const has =
-                          cell.level === null
-                            ? '—'
-                            : column.kind === 'certification'
-                              ? t('held')
-                              : (data.levelNames[cell.level - 1] ?? String(cell.level));
-                        const needs =
-                          cell.required === null || column.kind === 'certification'
-                            ? null
-                            : (data.levelNames[cell.required - 1] ?? String(cell.required));
-                        return (
-                          <td
-                            key={cell.columnId}
-                            className="px-3 py-2 align-top"
-                            data-gap={cell.gap}
-                          >
-                            <span className="block text-text">{has}</span>
-                            {cell.gap && (
-                              <span className="block text-negative-ink">
-                                {needs ? t('gapNeeds', { level: needs }) : t('gapMissing')}
-                              </span>
-                            )}
-                          </td>
-                        );
-                      })}
-                    </tr>
+            <Table label={t('title')} pinFirstColumn className="mt-3">
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>{t('person')}</TableHeaderCell>
+                  {data.columns.map((column) => (
+                    <TableHeaderCell key={column.id} className="whitespace-normal">
+                      {column.name}
+                    </TableHeaderCell>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {data.rows.map((row) => (
+                  <TableRow key={row.personId} data-testid="matrix-row" data-person={row.name}>
+                    <TableCell header>
+                      <Link
+                        href={`/staff/learning/people/${row.personId}`}
+                        className="font-medium text-accent-ink"
+                      >
+                        {row.name}
+                      </Link>
+                      <span className="block text-text-2">{row.title}</span>
+                    </TableCell>
+                    {row.cells.map((cell, i) => {
+                      const column = data.columns[i]!;
+                      const has =
+                        cell.level === null
+                          ? '—'
+                          : column.kind === 'certification'
+                            ? t('held')
+                            : (data.levelNames[cell.level - 1] ?? String(cell.level));
+                      const needs =
+                        cell.required === null || column.kind === 'certification'
+                          ? null
+                          : (data.levelNames[cell.required - 1] ?? String(cell.required));
+                      return (
+                        <TableCell key={cell.columnId} className="align-top" data-gap={cell.gap}>
+                          <span className="block text-text">{has}</span>
+                          {cell.gap && (
+                            <span className="block text-negative-ink">
+                              {needs ? t('gapNeeds', { level: needs }) : t('gapMissing')}
+                            </span>
+                          )}
+                        </TableCell>
+                      );
+                    })}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </>
         )}
       </div>

@@ -87,8 +87,8 @@ export function YearEndPage() {
             </Button>
           ) : undefined
         }
+        tabs={<LeaveSectionNav inHeader />}
       />
-      <LeaveSectionNav />
       {runs.isLoadingError && <LoadError query={runs} title={errorText(runs.error)} />}
       {runs.isLoading && <SkeletonText lines={6} />}
       {runs.data?.length === 0 && (

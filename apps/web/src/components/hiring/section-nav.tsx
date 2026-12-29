@@ -1,10 +1,9 @@
 'use client';
 
-import { cn } from '@solarhr/ui';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
+import { SectionTabs } from '../org/section-tabs';
 import { SECTION_PATHS } from './hooks';
 import { INTERVIEW_PATHS } from './interviews-hooks';
 import { PIPELINE_PATHS } from './pipeline-hooks';
@@ -26,11 +25,11 @@ const items = [
 ] as const;
 
 /**
- * Links between the hiring screens (one row, scrolls on phones). A screen is offered only when the
+ * Links between the hiring screens, one tab row (`inHeader`: in the page header's `tabs` slot). A screen is offered only when the
  * server says the person may open it (the same read the screen itself makes); the answer is the one
  * the staff frame already holds for the navigation.
  */
-export function HiringSectionNav() {
+export function HiringSectionNav({ inHeader = false }: { inHeader?: boolean }) {
   const t = useTranslations('hiring.nav');
   const tp = useTranslations('pipeline.nav');
   const ti = useTranslations('interviews.nav');
@@ -40,38 +39,29 @@ export function HiringSectionNav() {
   const nav = trpc.home.nav.useQuery(undefined, { staleTime: 30_000, retry: false });
   const allowed = new Set(nav.data?.hiringLinks ?? []);
   const shown = items.filter((item) => allowed.has(item.id));
+  const label = (id: (typeof items)[number]['id']) =>
+    id === 'candidates' || id === 'pool' || id === 'settings'
+      ? tp(id)
+      : id === 'offers'
+        ? to('offers')
+        : id === 'onboarding'
+          ? tob('onboarding')
+          : id === 'interviews' || id === 'myInterviews' || id === 'interviewSettings'
+            ? ti(id)
+            : t(id);
+  // The header keeps the row's height while it is not known yet what the person may open.
+  if (inHeader && nav.isLoading) return <div aria-hidden="true" className="h-[40px]" />;
   if (shown.length === 0) return null;
   return (
-    <nav
-      aria-label={t('section')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
-    >
-      {shown.map((item) => {
-        const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-        return (
-          <Link
-            key={item.id}
-            href={item.href}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
-              active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
-            )}
-          >
-            {item.id === 'candidates' || item.id === 'pool' || item.id === 'settings'
-              ? tp(item.id)
-              : item.id === 'offers'
-                ? to('offers')
-                : item.id === 'onboarding'
-                  ? tob('onboarding')
-                  : item.id === 'interviews' ||
-                      item.id === 'myInterviews' ||
-                      item.id === 'interviewSettings'
-                    ? ti(item.id)
-                    : t(item.id)}
-          </Link>
-        );
-      })}
-    </nav>
+    <SectionTabs
+      label={t('section')}
+      inHeader={inHeader}
+      items={shown.map((item) => ({
+        id: item.id,
+        href: item.href,
+        label: label(item.id),
+        active: pathname === item.href || pathname.startsWith(`${item.href}/`),
+      }))}
+    />
   );
 }

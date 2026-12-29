@@ -37,8 +37,7 @@ export function SettingsPage() {
   const current = trpc.leave.settings.get.useQuery(undefined, { retry: false });
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <LeaveSectionNav />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<LeaveSectionNav inHeader />} />
       {current.isLoadingError && <LoadError query={current} title={errorText(current.error)} />}
       {current.isLoading && <SkeletonText lines={4} />}
       {current.data && (

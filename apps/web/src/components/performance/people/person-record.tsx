@@ -48,7 +48,7 @@ function GoalRow({ goal }: { goal: GoalView }) {
         <Link
           href={`/staff/performance/goals/${goal.id}`}
           aria-label={t('goalOpen', { title: goal.title })}
-          className="min-w-0 rounded-xs text-headline text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          className="min-w-0 rounded-xs text-headline text-accent hover:underline focus-ring"
         >
           {goal.title}
         </Link>

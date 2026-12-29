@@ -18,6 +18,8 @@ import {
   createDataTableColumns,
   formatDate,
   toast,
+  Page,
+  PageHeader,
 } from '@solarhr/ui';
 import { Sun } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -181,15 +183,16 @@ export function TalentPoolPage() {
         meta: { label: t('cols.name'), primary: true },
         enableHiding: false,
         cell: (c) => (
-          <span className="block min-w-0">
-            <span className="block truncate font-medium">
-              <RowLink href={PIPELINE_PATHS.candidate(c.row.original.id)}>{c.getValue()}</RowLink>
-            </span>
-            <span className="num block truncate text-callout text-text-2">
-              {c.row.original.phone ?? ''}
-            </span>
-          </span>
+          <RowLink href={PIPELINE_PATHS.candidate(c.row.original.id)} className="font-medium">
+            {c.getValue()}
+          </RowLink>
         ),
+      }),
+      helper.accessor((r) => r.phone ?? '', {
+        id: 'phone',
+        header: t('cols.phone'),
+        cell: (c) => <span className="num text-text-2">{c.getValue() || '—'}</span>,
+        meta: { label: t('cols.phone'), export: false },
       }),
       helper.accessor((r) => r.totalExperienceYears ?? -1, {
         id: 'experience',
@@ -199,7 +202,7 @@ export function TalentPoolPage() {
             {c.getValue() < 0 ? '—' : t('years', { years: c.getValue() })}
           </span>
         ),
-        meta: { label: t('cols.experience'), width: '110px' },
+        meta: { label: t('cols.experience'), width: '110px', align: 'right' },
       }),
       helper.accessor((r) => (r.solarExperience ? 'yes' : 'no'), {
         id: 'solar',
@@ -243,7 +246,7 @@ export function TalentPoolPage() {
         id: 'applied',
         header: t('cols.applied'),
         cell: (c) => (c.getValue() ? <span className="num">{formatDate(c.getValue())}</span> : '—'),
-        meta: { label: t('cols.applied'), width: '120px' },
+        meta: { label: t('cols.applied'), width: '120px', align: 'right' },
       }),
       helper.accessor((r) => r.tags.map((x) => x.name).join(', '), {
         id: 'tags',
@@ -265,10 +268,10 @@ export function TalentPoolPage() {
 
   if (search.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(search.error.data?.code ?? '')) {
     return (
-      <>
-        <HiringSectionNav />
+      <Page>
+        <PageHeader title={t('title')} tabs={<HiringSectionNav inHeader />} />
         <NoAccess />
-      </>
+      </Page>
     );
   }
   const rows = search.data?.items ?? [];
@@ -284,6 +287,7 @@ export function TalentPoolPage() {
           subtitle: search.data
             ? t('subtitle', { count: search.data.total })
             : t('subtitleLoading'),
+          tabs: <HiringSectionNav inHeader />,
           actions: can('recruitment.pool.read') ? (
             <Button disabled={!activeFilters} onClick={() => setSaving(true)}>
               {t('saveView')}
@@ -292,7 +296,6 @@ export function TalentPoolPage() {
         }}
         above={
           <div className="flex flex-col gap-4">
-            <HiringSectionNav />
             {search.data?.retentionMonths != null && (
               <Banner
                 tone="info"
@@ -304,7 +307,7 @@ export function TalentPoolPage() {
             <form
               role="search"
               aria-label={t('filters')}
-              className="grid gap-3 rounded-card border border-border bg-surface p-4 md:grid-cols-3"
+              className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3"
               onSubmit={(e) => {
                 e.preventDefault();
                 run(draft);

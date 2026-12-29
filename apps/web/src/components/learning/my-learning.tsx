@@ -44,7 +44,7 @@ function AssignmentCard({ row }: { row: AssignmentView }) {
     <li>
       <Link
         href={`/staff/learning/courses/${row.trainingId}`}
-        className="block rounded-card focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+        className="block rounded-card focus-ring"
         data-testid="assignment-row"
         data-training={row.trainingName}
       >

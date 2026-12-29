@@ -64,7 +64,7 @@ export function BreakdownTable({ data, testId }: { data: BreakdownLines; testId?
       })}
       <div className="flex items-baseline justify-between gap-3 rounded-control bg-accent-soft px-3 py-3">
         <span className="text-body font-semibold text-accent-ink">{t('totals.net')}</span>
-        <span className="num text-title-3 font-semibold text-accent-ink" data-testid="net-pay">
+        <span className="num text-title-2 font-semibold text-accent-ink" data-testid="net-pay">
           {rupees(data.totals.net)}
         </span>
       </div>

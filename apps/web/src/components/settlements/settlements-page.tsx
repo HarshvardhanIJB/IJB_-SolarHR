@@ -77,8 +77,8 @@ export function SettlementsPage() {
             </Button>
           ) : undefined
         }
+        tabs={<SettlementsSectionNav inHeader />}
       />
-      <SettlementsSectionNav />
       {list.isLoading && <Skeleton className="h-64" rounded="card" />}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && (
@@ -140,7 +140,7 @@ function SettlementRows({ rows }: { rows: SettlementListRow[] }) {
             key={row.id}
             interactive
             padding="md"
-            className="has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent"
+            className="has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-focus"
             data-testid="settlement-row"
             data-status={row.status}
             data-deadline={row.deadline}

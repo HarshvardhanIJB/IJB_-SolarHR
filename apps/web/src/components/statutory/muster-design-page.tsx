@@ -186,8 +186,7 @@ export function MusterDesignPage() {
   if (access.ready && !access.musterLayout)
     return (
       <Page>
-        <PageHeader title={t('title')} subtitle={t('subtitle')} />
-        <ComplianceNav />
+        <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<ComplianceNav inHeader />} />
         <Banner tone="info" title={t('noAccess')} />
       </Page>
     );
@@ -233,8 +232,7 @@ export function MusterDesignPage() {
 
   return (
     <Page width="full">
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <ComplianceNav />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<ComplianceNav inHeader />} />
       <p className="mb-4">
         <Link
           href="/staff/compliance/muster"

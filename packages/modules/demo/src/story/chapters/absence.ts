@@ -1,20 +1,24 @@
-import { and, desc, eq } from '@solarhr/db/orm';
-import { absenceCases, absencePayChoices, people } from '@solarhr/db';
+import { and, asc, desc, eq } from '@solarhr/db/orm';
+import { absenceCases, absencePayChoices, leaveLossOfPay, people } from '@solarhr/db';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import { simplePdf } from '@solarhr/module-joining';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import {
   ABSENCE_PAY_ENTITY,
+  ABSENCE_RETURN_ENTITY,
   chooseAbsencePay,
   getAbsenceCase,
   openAbsenceCase,
   prepareNotice,
+  proposeReturn,
   recordDispatch,
+  recordReply,
+  requestAbsenceUpload,
   runAbsenceNotices,
 } from '@solarhr/module-offboarding';
 import { addDays, atStoryTime, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
-import { realTimeStore } from './joiners';
+import { realTimeStore, withRealTimeDefaultStore } from './joiners';
 import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 /*
@@ -24,6 +28,11 @@ import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
  * running, and how this month is paid has been asked for by HR and approved by a second HR
  * administrator, so nothing is left waiting in anyone's inbox. On a later release the month's pay
  * run goes on without her the same way (`answerAbsence`), and she stays absent in attendance.
+ *
+ * And one who came back: away for six working days in an earlier month (the time chapter records no
+ * punch and HR's loss of pay, so that month is paid like any other), HR opens the case on the sixth
+ * morning, the notice is delivered, the reply arrives by e-mail the same day, and the return is
+ * proposed and approved the next morning. The case stands closed, with its reply.
  */
 
 /** Compliance officer: no other chapter gives her a part. */
@@ -32,6 +41,23 @@ export const ABSENT_DAYS = 24;
 const OPENED_DAYS_AGO = 14;
 const ADDRESS = '22 Demo Society, Invented Road, Pune 411004';
 const WITNESS = 'Pooja Demo-Nair';
+
+/** No other chapter gives him a part. */
+export const CAME_BACK = 'Harish Demo-Chauhan';
+/** The month of the story he was away in, the day it began, and how many working days. */
+export const CAME_BACK_MONTH = 1;
+const AWAY_FROM_DAY = 8;
+/** A case opens once five absent working days are behind it, so he is away one more than that. */
+const AWAY_DAYS = 6;
+const CAME_BACK_ADDRESS = '7 Demo Colony, Invented Lane, Pune 411021';
+
+/** His working days away in a month of the story. */
+export function daysAway(month: string, isWorking: (date: string) => boolean): string[] {
+  const out: string[] = [];
+  for (let d = `${month}-0${AWAY_FROM_DAY}`; out.length < AWAY_DAYS; d = addDays(d, 1))
+    if (isWorking(d)) out.push(d);
+  return out;
+}
 
 /** Her case in the story, the newest if a visitor has opened another. */
 async function storyCase(ctx: StoryContext) {
@@ -149,14 +175,14 @@ function on<R>(ctx: StoryContext, date: string, hhmm: string, work: (now: Date) 
 }
 
 /** The letter of a prepared notice: drawn by the real renderer when there is one. */
-async function draw(ctx: StoryContext, date: string): Promise<void> {
+async function draw(ctx: StoryContext, date: string, name: string): Promise<void> {
   const real = process.env['DEMO_STORY_RENDER'] === 'true' ? createChromiumPdfRenderer() : null;
   const renderer = real ?? {
     fontCss: '',
     render: async () =>
       Buffer.from(
         simplePdf('Demo document: absence notice', [
-          `Demo document for ${STOPPED_COMING}.`,
+          `Demo document for ${name}.`,
           'Invented for the SolarHR demo. It belongs to no real person.',
         ]),
       ),
@@ -177,17 +203,18 @@ async function deliver(
   tally: Tally,
   caseId: string,
   date: string,
+  to: { name: string; address: string } = { name: STOPPED_COMING, address: ADDRESS },
 ): Promise<string | null> {
   const notice = await on(ctx, date, '11:00', () =>
     ctx.as(HR, (s) => prepareNotice(s, { caseId })),
   );
-  await draw(ctx, date);
+  await draw(ctx, date, to.name);
   const { replyDueOn } = await on(ctx, date, '16:00', () =>
     ctx.as(HR, (s) =>
       recordDispatch(s, {
         noticeId: notice.id,
         channel: 'by_hand',
-        address: ADDRESS,
+        address: to.address,
         sentOn: date,
         witness: WITNESS,
       }),
@@ -241,13 +268,103 @@ async function story(ctx: StoryContext, tally: Tally): Promise<void> {
   });
 }
 
+/** HR files the e-mail he sent, with its printout. */
+async function fileReply(ctx: StoryContext, caseId: string, date: string): Promise<void> {
+  const bytes = Buffer.from(
+    simplePdf('Demo document: reply to the notice', [
+      `E-mail from ${CAME_BACK}.`,
+      'Invented for the SolarHR demo. It belongs to no real person.',
+    ]),
+  );
+  const store = realTimeStore();
+  const ticket = await ctx.as(HR, (s) =>
+    requestAbsenceUpload(
+      s,
+      {
+        caseId,
+        purpose: 'reply',
+        fileName: 'reply.pdf',
+        mediaType: 'application/pdf',
+        sizeBytes: bytes.length,
+      },
+      { store },
+    ),
+  );
+  const response = await fetch(ticket.url, {
+    method: 'PUT',
+    headers: ticket.headers,
+    body: new Uint8Array(bytes),
+  });
+  if (!response.ok) throw new Error(`the storage refused the upload (${response.status})`);
+  await ctx.as(HR, (s) =>
+    recordReply(
+      s,
+      {
+        caseId,
+        way: 'email',
+        receivedOn: date,
+        text: 'My father was taken to hospital in our village and I could not call. I will be at work tomorrow and will bring the papers.',
+        uploadId: ticket.intentId,
+      },
+      { store },
+    ),
+  );
+}
+
+async function cameBack(ctx: StoryContext, tally: Tally): Promise<void> {
+  const person = await personByName(ctx, CAME_BACK);
+  if (!person) {
+    tally.skip(`${CAME_BACK} is not on the books`);
+    return;
+  }
+  const [existing] = await ctx.db
+    .select({ id: absenceCases.id })
+    .from(absenceCases)
+    .where(and(eq(absenceCases.orgId, ctx.orgId), eq(absenceCases.personId, person.personId)))
+    .limit(1);
+  if (existing) return;
+  // The days the time chapter left unworked and recorded as loss of pay. A site that had already
+  // run that month has none, and gets no case.
+  const lost = await ctx.db
+    .select({ date: leaveLossOfPay.workDate })
+    .from(leaveLossOfPay)
+    .where(and(eq(leaveLossOfPay.orgId, ctx.orgId), eq(leaveLossOfPay.personId, person.personId)))
+    .orderBy(asc(leaveLossOfPay.workDate))
+    .limit(AWAY_DAYS);
+  if (lost.length < AWAY_DAYS) return;
+  const sixth = lost[AWAY_DAYS - 1]!.date;
+  const backOn = workingDayFrom(addDays(sixth, 1));
+  const { id: caseId } = await on(ctx, sixth, '10:00', () =>
+    ctx.as(HR, (s) => openAbsenceCase(s, { personId: person.personId, source: 'manual' })),
+  );
+  tally.add('absence cases opened');
+  await deliver(ctx, tally, caseId, sixth, { name: CAME_BACK, address: CAME_BACK_ADDRESS });
+  await on(ctx, sixth, '18:00', () => fileReply(ctx, caseId, sixth));
+  await on(ctx, backOn, '11:00', async (now) => {
+    await ctx.as(HR, (s) =>
+      proposeReturn(s, {
+        caseId,
+        returnedOn: backOn,
+        note: 'Back at work. The absent days stay as loss of pay.',
+      }),
+    );
+    // Approving it files the written decision in his file.
+    await withRealTimeDefaultStore(() =>
+      ctx.approveAll(ABSENCE_RETURN_ENTITY, caseId, [HR_CHECKER], now),
+    );
+  });
+  tally.add('absence cases closed');
+}
+
 export const absenceChapter: Chapter = {
   key: 'absence',
-  // 256 counted on GitHub once owed months read the service chain and the brought-in figures.
-  statementBudget: 290,
+  // A deliberate guess with the returned case (256 counted before it), to be set from GitHub's
+  // printed count.
+  statementBudget: 600,
   dependsOn: ['people', 'time'],
-  order: ['absence cases opened', 'absence notices delivered'],
+  order: ['absence cases opened', 'absence notices delivered', 'absence cases closed'],
   async run(ctx, tally) {
     await part(tally, `the absence of ${STOPPED_COMING}`, () => story(ctx, tally));
+    await part(tally, `the absence of ${CAME_BACK}`, () => cameBack(ctx, tally));
   },
 };
