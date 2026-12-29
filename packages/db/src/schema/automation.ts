@@ -81,6 +81,8 @@ export const automationRules = pgTable(
     /** What went wrong with the runs themselves: an action failed, told nobody, or a webhook. */
     troubleCode: text('trouble_code'),
     troubleAt: timestamp('trouble_at', { withTimezone: true }),
+    /** Messages given up on since the webhook mark was made. */
+    troubleCount: integer('trouble_count').notNull().default(0),
     ...makers(),
     ...timestamps(),
   },
@@ -133,8 +135,16 @@ export const automationRuns = pgTable(
     recordType: text('record_type'),
     recordId: uuid('record_id'),
     status: text('status').notNull().default('done'),
-    /** For a `missed` line: the period and, for a schedule, how many runs. No names. */
-    detail: jsonb('detail').$type<{ from: string; to: string; count?: number }>(),
+    /**
+     * For a `missed` line: the period and, for a schedule, how many runs. For a firing: the further
+     * permissions somebody needs to be shown who it was about. No names.
+     */
+    detail: jsonb('detail').$type<{
+      from?: string;
+      to?: string;
+      count?: number;
+      needs?: string[];
+    }>(),
     ranAt: timestamp('ran_at', { withTimezone: true }).notNull(),
   },
   (t) => [

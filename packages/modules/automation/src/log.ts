@@ -113,7 +113,8 @@ export async function listRuns(
     const person = run.personId ? people?.byId.get(run.personId) : undefined;
     const trigger = findTrigger(run.triggerKey);
     if (!person || !trigger || !s.actor.userId || !people) continue;
-    if (await mayName(reach, s.actor.userId, trigger, person, people)) {
+    const about = { person, people, alsoNeeds: run.detail?.needs };
+    if (await mayName(reach, s.actor.userId, trigger, about)) {
       shown.set(run.id, person.name);
     }
   }
@@ -124,7 +125,14 @@ export async function listRuns(
       on: stamp.slice(0, 10),
       time: stamp.slice(11),
       status: run.status as RunView['status'],
-      missed: run.detail ?? null,
+      missed:
+        run.status === 'missed' && run.detail?.from && run.detail.to
+          ? {
+              from: run.detail.from,
+              to: run.detail.to,
+              ...(run.detail.count ? { count: run.detail.count } : {}),
+            }
+          : null,
       triggerKey: run.triggerKey,
       personName: shown.get(run.id) ?? null,
       hasPerson: run.personId !== null,

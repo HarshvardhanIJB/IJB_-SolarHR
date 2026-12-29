@@ -1,7 +1,14 @@
 # WP-61b Automation (CORE-13): handoff
 
 **What exists** `@solarhr/module-automation`; migration `0069_automation` (placeholder number): `automation_rules`, `_rule_versions` (never change), `_runs` (unique rule + occurrence), `_run_actions`, `_tasks`, `_webhook_endpoints`, `_webhook_deliveries`. Screens `/staff/settings/automation[/new|/[id][/edit]|/webhooks]`, `/staff/tasks`; tRPC `automation.*`; worker `automation.sweep` (every 5 min), `automation.webhooks` (every minute); demo chapter `automation`.
-**New permissions (access change)** `automation.rule.read|manage|approve`: admin, hr_admin. `automation.webhook.manage`: admin. Approval `automation.rule_version` (a version that sets a field or calls a webhook): any company-wide holder of approve except its maker; nobody else: it waits and the screen says so.
+**Access changes** new permissions below. Approval `automation.rule_version` (a version that sets a field or calls a webhook): any company-wide holder of approve except its maker; nobody else: it waits and the screen says so.
+| Permission | admin | hr_admin |
+| --- | --- | --- |
+| `automation.rule.read`, `.manage`, `.approve` | yes | yes |
+| `automation.webhook.manage` | yes | no |
+
+A “their manager” rule on “a new joiner is due” tells the seat's manager the joiner's name, title, department and joining date without a permission check, limited to the author's scope and that one trigger.
+**Database** migration `0069` was edited in place: a local, test or preview database that ran an earlier version of it must be recreated (it would try to create the tables again). No deployed site ran it.
 **Triggers** joined, probation/contract/document ending, birthday, anniversary, joiner due, leave/claim/help waiting, exit approved, date on a person, schedule. Modules add with `defineAutomationTrigger` / `defineAutomationField` (settable today: ordinary help priority, raise only; a joiner's reporting place/time/contact, blanks only).
 **Reach** a rule reads and acts as its version's author; a recipient is told only if they may see that thing about the person; a task is seen by its assignee and the rule's owner.
 **Says what happened** runs are done, partly, failed, nothing done, dropped (hourly cap, default 200) or missed (not checked in time); a failed action, a run that did nothing or a webhook that gave up marks the rule, and the owner is told of the last. A passing database fault undoes the firing and it is tried again. Recipients who could never be told, and words the notification guard would refuse, are refused at save.

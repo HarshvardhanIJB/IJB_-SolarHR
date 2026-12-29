@@ -292,7 +292,7 @@
     "text": {
       "failed_actions": "See the run history for what failed and why. A failed action is not tried again.",
       "did_nothing": "Every action of a run was skipped, so nobody was told. The run history says why.",
-      "webhook_failed": "A message was not sent or never arrived. The delivery log says why; the next message that gets through clears this."
+      "webhook_failed": "{count, plural, one {# message was not sent or never arrived} other {# messages were not sent or never arrived}} since {when}. The delivery log says why; the next message that gets through clears this."
     }
   },
   "problems": {

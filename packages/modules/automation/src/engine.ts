@@ -129,6 +129,7 @@ async function runOne(
       personId: occurrence.person?.personId ?? null,
       recordType: occurrence.record?.type ?? null,
       recordId: occurrence.record?.id ?? null,
+      detail: needsOf(occurrence),
       ranAt: context.now,
     };
     let [run] = await s.tx
@@ -200,6 +201,10 @@ async function runOne(
   });
 }
 
+/** What more a viewer needs, to be shown who a firing was about (a sensitive document). */
+const needsOf = (occurrence: Occurrence) =>
+  occurrence.alsoNeeds?.length ? { needs: [...occurrence.alsoNeeds] } : null;
+
 /** A log line: ids, a code and the kind of error. Never its text. */
 function logLine(rule: RuleRow, what: string, error: unknown): string {
   const name = error instanceof Error ? error.name : typeof error;
@@ -250,8 +255,8 @@ async function recordMissed(
     .onConflictDoNothing();
 }
 
-/** Lines of the log that are not firings: they use no room under the cap. */
-const NOT_RUNS = ['dropped', 'missed'];
+/** Lines of the log that are not firings: they use no room under the cap and are not counted. */
+export const NOT_RUNS = ['dropped', 'missed'];
 
 /**
  * One rule: everything new since it was switched on, up to its hourly cap, and a note on the rule
@@ -360,6 +365,7 @@ export async function runRule(
           recordType: o.record?.type ?? null,
           recordId: o.record?.id ?? null,
           status: 'dropped',
+          detail: needsOf(o),
           ranAt: now,
         })),
       )
@@ -378,6 +384,7 @@ export async function runRule(
       ? {
           troubleCode: sql`case when ${keep} then ${automationRules.troubleCode} else ${found} end`,
           troubleAt: sql`case when ${keep} then ${automationRules.troubleAt} else ${found ? now.toISOString() : null}::timestamptz end`,
+          troubleCount: sql`case when ${keep} then ${automationRules.troubleCount} else 0 end`,
         }
       : {};
   await db

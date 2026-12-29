@@ -209,13 +209,19 @@ export async function mayName(
   reach: Reach,
   viewerId: string,
   trigger: TriggerDef<unknown>,
-  person: PersonInfo,
-  people: PeopleIndex,
+  about: {
+    person: PersonInfo;
+    people: PeopleIndex;
+    /** What this firing asks beyond the trigger (a sensitive document). */
+    alsoNeeds?: readonly string[] | undefined;
+  },
 ): Promise<boolean> {
-  const told = await reach.told(viewerId, person, {
+  const told = await reach.told(viewerId, about.person, {
     audience: trigger.audience,
+    alsoNeeds: about.alsoNeeds,
     excludeSubject: trigger.excludeSubject,
-    asLineManager: trigger.lineManagerMayBeTold && people.managerUserId(person) === viewerId,
+    asLineManager:
+      trigger.lineManagerMayBeTold && about.people.managerUserId(about.person) === viewerId,
   });
   return told === 'yes';
 }

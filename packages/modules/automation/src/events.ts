@@ -24,6 +24,28 @@ export const automationEvents = {
       body: 'The rule “{{ruleName}}” could not reach {{endpointName}} and has stopped trying. Open the rule to see why.',
     },
   }),
+  ruleClosed: defineNotificationEvent({
+    key: 'automation.rule.closed',
+    variables: ['ruleName', 'reason'],
+    defaultChannels: ['in_app'],
+    optionalChannels: ['email'],
+    mandatory: ['in_app'],
+    english: {
+      title: 'Your sent-back rule was closed',
+      body: 'An approver closed your sent-back version of “{{ruleName}}”. Their reason: {{reason}}',
+    },
+  }),
+  ruleClosedPlain: defineNotificationEvent({
+    key: 'automation.rule.closed_plain',
+    variables: ['reason'],
+    defaultChannels: ['in_app'],
+    optionalChannels: ['email'],
+    mandatory: ['in_app'],
+    english: {
+      title: 'Your sent-back rule was closed',
+      body: 'An approver closed your sent-back version of an automation rule. Their reason: {{reason}}',
+    },
+  }),
   // The same news when the names themselves would be refused by the guard.
   webhookFailedPlain: defineNotificationEvent({
     key: 'automation.webhook.failed_plain',

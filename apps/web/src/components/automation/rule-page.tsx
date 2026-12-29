@@ -461,7 +461,13 @@ export function RulePage({ ruleId }: { ruleId: string }) {
               )
             }
           >
-            {troubles(`text.${data.troubleCode}` as never)}
+            {troubles(
+              `text.${data.troubleCode}` as never,
+              {
+                count: data.troubleCount,
+                when: data.troubleAt ? whenText(data.troubleAt) : '',
+              } as never,
+            )}
           </Banner>
         )}
         {data.heldCount > 0 && data.cappedAt && shown && (

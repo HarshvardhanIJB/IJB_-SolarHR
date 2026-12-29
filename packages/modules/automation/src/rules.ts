@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, gt, inArray, max, sql } from '@solarhr/db/orm';
+import { and, asc, count, desc, eq, gt, inArray, max, notInArray, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
@@ -19,8 +19,10 @@ import {
   grantsFor,
   hasPermission,
   loadActor,
+  notify,
   NotFoundError,
   ScopedSession,
+  SensitiveContentError,
   submitForApproval,
   systemActor,
   ValidationError,
@@ -29,7 +31,8 @@ import {
 } from '@solarhr/core';
 import { activateVersion } from './approvals';
 import { findField, listFields, listTriggers } from './catalogue';
-import { findOccurrences, orgTimeZone, triggerOf } from './engine';
+import { findOccurrences, NOT_RUNS, orgTimeZone, triggerOf } from './engine';
+import { automationEvents } from './events';
 import { loadPeople } from './people-index';
 import { APPROVAL_ENTITY, AUDIT, automationPermissions as p } from './permissions';
 import { planActions } from './plan';
@@ -319,7 +322,7 @@ export async function dismissTrouble(s: ScopedSession, ruleId: string): Promise<
   if (!rule.troubleCode) return;
   await s.tx
     .update(automationRules)
-    .set({ troubleCode: null, troubleAt: null, updatedAt: rule.updatedAt })
+    .set({ troubleCode: null, troubleAt: null, troubleCount: 0, updatedAt: rule.updatedAt })
     .where(eq(automationRules.id, rule.id));
   await s.audit({
     action: 'automation.rule.dismiss_trouble',
@@ -362,6 +365,37 @@ export async function closeSentBack(
     entityId: rule.id,
     after: { versionId: version.id, reason },
   });
+  await tellOfClosing(s, {
+    ruleId: rule.id,
+    ruleName: rule.name,
+    makerId: request.makerId,
+    reason,
+  });
+}
+
+/**
+ * The author is always told, with the reason: a withdrawal by the system sends nothing. Where the
+ * rule's name and the reason together read like a code, the name is left out.
+ */
+async function tellOfClosing(
+  s: ScopedSession,
+  input: { ruleId: string; ruleName: string; makerId: string; reason: string },
+): Promise<void> {
+  const tell = (plain: boolean) =>
+    s.tx.transaction((inner) =>
+      notify(new ScopedSession(inner, s.actor, getFieldCipher()), {
+        event: plain ? automationEvents.ruleClosedPlain : automationEvents.ruleClosed,
+        recipients: [input.makerId],
+        vars: plain ? { reason: input.reason } : { ruleName: input.ruleName, reason: input.reason },
+        link: { path: `/staff/settings/automation/${input.ruleId}` },
+      }),
+    );
+  try {
+    await tell(false);
+  } catch (error) {
+    if (!(error instanceof SensitiveContentError)) throw error;
+    await tell(true);
+  }
 }
 
 export async function setRuleEnabled(
@@ -384,6 +418,7 @@ export async function setRuleEnabled(
       lastErrorAt: null,
       troubleCode: null,
       troubleAt: null,
+      troubleCount: 0,
       cappedAt: null,
       heldCount: 0,
       updatedBy: s.actor.userId,
@@ -448,6 +483,8 @@ export async function listRules(s: ScopedSession, now: Date = new Date()): Promi
           and(
             inArray(automationRuns.ruleId, ids),
             gt(automationRuns.ranAt, new Date(now.getTime() - 30 * 86_400_000)),
+            // A line saying something did not happen is not a run.
+            notInArray(automationRuns.status, NOT_RUNS),
           ),
         )
         .groupBy(automationRuns.ruleId)
@@ -576,6 +613,7 @@ export interface RuleDetail {
   lastErrorCode: string | null;
   troubleCode: string | null;
   troubleAt: string | null;
+  troubleCount: number;
   cappedAt: string | null;
   heldCount: number;
   active: VersionView | null;
@@ -678,6 +716,7 @@ export async function getRule(
     lastErrorCode: rule.lastErrorCode,
     troubleCode: rule.troubleCode,
     troubleAt: rule.troubleAt?.toISOString() ?? null,
+    troubleCount: rule.troubleCount,
     cappedAt: rule.cappedAt?.toISOString() ?? null,
     heldCount: rule.heldCount,
     active: active ? view(active) : null,
@@ -738,13 +777,11 @@ export async function dryRun(
         );
         const named =
           occurrence.person !== null &&
-          (await mayName(
-            reach,
-            s.actor.userId!,
-            found.context.trigger,
-            occurrence.person,
-            found.people,
-          ));
+          (await mayName(reach, s.actor.userId!, found.context.trigger, {
+            person: occurrence.person,
+            people: found.people,
+            alsoNeeds: occurrence.alsoNeeds,
+          }));
         matches.push({
           personName: named ? occurrence.person!.name : null,
           hasPerson: occurrence.person !== null,

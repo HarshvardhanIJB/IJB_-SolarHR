@@ -53,6 +53,7 @@ export async function activateVersion(
       lastErrorAt: null,
       troubleCode: null,
       troubleAt: null,
+      troubleCount: 0,
       cappedAt: null,
       heldCount: 0,
     })

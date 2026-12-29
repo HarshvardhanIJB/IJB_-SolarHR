@@ -326,12 +326,21 @@ async function end(
       .select({ rule: automationRules })
       .from(automationRuns)
       .innerJoin(automationRules, eq(automationRules.id, automationRuns.ruleId))
-      .where(eq(automationRuns.id, delivery.runId));
+      .where(eq(automationRuns.id, delivery.runId))
+      .for('update', { of: automationRules });
     if (!found) return;
+    // One notice for a trouble, not one for each message: later ones are counted on the rule.
+    const already = found.rule.troubleCode === 'webhook_failed';
     await s.tx
       .update(automationRules)
-      .set({ troubleCode: 'webhook_failed', troubleAt: now, updatedAt: found.rule.updatedAt })
+      .set({
+        troubleCode: 'webhook_failed',
+        troubleAt: already ? found.rule.troubleAt : now,
+        troubleCount: already ? found.rule.troubleCount + 1 : 1,
+        updatedAt: found.rule.updatedAt,
+      })
       .where(eq(automationRules.id, found.rule.id));
+    if (already) return;
     const [target] = await s.tx
       .select({ name: automationWebhookEndpoints.name })
       .from(automationWebhookEndpoints)
@@ -345,7 +354,12 @@ async function gotThrough(db: Database, runId: string | null): Promise<void> {
   if (!runId) return;
   await db
     .update(automationRules)
-    .set({ troubleCode: null, troubleAt: null, updatedAt: sql`${automationRules.updatedAt}` })
+    .set({
+      troubleCode: null,
+      troubleAt: null,
+      troubleCount: 0,
+      updatedAt: sql`${automationRules.updatedAt}`,
+    })
     .where(
       and(
         eq(automationRules.troubleCode, 'webhook_failed'),

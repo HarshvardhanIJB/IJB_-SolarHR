@@ -28,6 +28,7 @@ CREATE TABLE "automation_rules" (
 	"held_count" integer DEFAULT 0 NOT NULL,
 	"trouble_code" text,
 	"trouble_at" timestamp with time zone,
+	"trouble_count" integer DEFAULT 0 NOT NULL,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
