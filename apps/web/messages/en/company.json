@@ -549,7 +549,8 @@
       "restDayBinds": "Hold the month close while a rest day is overdue",
       "restDayBindsHint": "No: rest days owed are recorded and shown only.",
       "holidayRestDayHint": "A rest day is always owed for a weekly off worked.",
-      "registerRequiredHint": "HR verifies the register under Overtime."
+      "registerRequiredHint": "HR verifies the register under Overtime.",
+      "appliesFrom": "Applies from {month}. Until {until}: {value}."
     }
   }
 }

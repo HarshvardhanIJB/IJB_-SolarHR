@@ -13,6 +13,8 @@ For information: with the floor off, today's formula in Maharashtra gives about 
 
 ## Company choices (Company → Overtime; two people; approved changes are audited)
 
+A choice applies from the first pay period that starts on or after the day it is approved, never to a period already begun. The card says from which month.
+
 | Choice | Default | Off | On |
 | --- | --- | --- | --- |
 | Pay at least the statutory figure | off | priced as today | larger of the company figure and twice the hourly wage on statutory hours |

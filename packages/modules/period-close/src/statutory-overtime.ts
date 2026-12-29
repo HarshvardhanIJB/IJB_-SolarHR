@@ -49,7 +49,7 @@ export async function statutoryPeriod(
   const rules = readStatutoryRules(book, period.toDate);
   if (!rules) return null;
   const orgId = t.actor.orgId;
-  const company = await overtimeRulesOn(t.tx, orgId, period.toDate);
+  const company = await overtimeRulesOn(t.tx, orgId, period.fromDate);
   const weekFrom = weekOf(period.fromDate, rules.firstWeekday).from;
   const earlier =
     weekFrom < period.fromDate

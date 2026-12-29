@@ -22,10 +22,12 @@ import {
   getOvertimeDefault,
   getOvertimeRules,
   overtimeDefaultSchema,
+  overtimeRulesOn,
   overtimeRulesSchema,
   proposeOvertimeDefault,
   proposeOvertimeRules,
 } from '@solarhr/core';
+import { settingMonths } from '@solarhr/module-period-close';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
@@ -74,8 +76,21 @@ export const company = router({
       .mutation(({ ctx, input }) => ctx.scope((s) => proposeOvertimeDefault(s, input))),
   }),
   overtimeRules: router({
+    /** The choices, and for the latest change the pay months it takes over between. */
     get: permissionProcedure(p['core.entity.manage']).query(({ ctx }) =>
-      ctx.scope((s) => getOvertimeRules(s)),
+      ctx.scope(async (s) => {
+        const setting = await getOvertimeRules(s);
+        const months = setting.since ? await settingMonths(s, setting.since) : null;
+        return {
+          ...setting,
+          applies: months
+            ? {
+                ...months,
+                previous: await overtimeRulesOn(s.tx, s.actor.orgId, months.previousFrom),
+              }
+            : null,
+        };
+      }),
     ),
     propose: permissionProcedure(p['core.entity.manage'])
       .input(overtimeRulesSchema)

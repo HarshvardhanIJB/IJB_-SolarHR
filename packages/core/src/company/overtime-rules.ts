@@ -69,15 +69,8 @@ export type OvertimeRulesProposal = z.input<typeof overtimeRulesSchema>;
 const settingsOf = (orgId: string) =>
   and(eq(companyChangeRequests.orgId, orgId), eq(companyChangeRequests.subject, 'setting'));
 
-/**
- * The choices in force on a date: the latest approved ones, else the defaults. Only where nothing was
- * chosen: a stored choice that cannot be read is an error, never taken as "off".
- */
-export async function overtimeRulesOn(
-  ex: Executor,
-  orgId: string,
-  date: string,
-): Promise<OvertimeRules> {
+/** The approved choices, the latest approval first. */
+async function approvedChoices(ex: Executor, orgId: string) {
   const changes = await ex
     .select({
       payload: companyChangeRequests.payload,
@@ -86,35 +79,57 @@ export async function overtimeRulesOn(
     .from(companyChangeRequests)
     .where(and(settingsOf(orgId), eq(companyChangeRequests.status, 'approved')))
     .orderBy(desc(companyChangeRequests.decidedAt), desc(companyChangeRequests.id));
-  const change = changes.find(
-    (c) =>
-      c.payload['overtimeRules'] !== undefined && c.effectiveOn !== null && c.effectiveOn <= date,
-  );
-  return change
-    ? overtimeRulesValueSchema.parse(change.payload['overtimeRules'])
-    : DEFAULT_OVERTIME_RULES;
+  return changes.filter((c) => c.payload['overtimeRules'] !== undefined);
+}
+
+/** Only where nothing was chosen: a stored choice that cannot be read is an error, never "off". */
+const read = (change: { payload: Record<string, unknown> } | undefined): OvertimeRules =>
+  change ? overtimeRulesValueSchema.parse(change.payload['overtimeRules']) : DEFAULT_OVERTIME_RULES;
+
+/**
+ * The choices a pay period is worked by, given the period's first day. A change applies from the first
+ * period that starts on or after the day it is approved: never to a period already begun.
+ */
+export async function overtimeRulesOn(
+  ex: Executor,
+  orgId: string,
+  periodStart: string,
+): Promise<OvertimeRules> {
+  const changes = await approvedChoices(ex, orgId);
+  return read(changes.find((c) => c.effectiveOn !== null && c.effectiveOn <= periodStart));
+}
+
+/** The latest approved choices and the day they were approved, whether or not they apply yet. */
+export async function latestOvertimeRules(
+  ex: Executor,
+  orgId: string,
+): Promise<{ value: OvertimeRules; since: string | null }> {
+  const [latest] = await approvedChoices(ex, orgId);
+  return { value: read(latest), since: latest?.effectiveOn ?? null };
 }
 
 const mayChange = (s: ScopedSession) =>
   s.allows(legalEntitiesResource, p['core.entity.manage'], { orgId: s.actor.orgId });
 
 export interface OvertimeRulesSetting {
+  /** The latest approved choices; `since` says from which day's approval, so from which period. */
   current: OvertimeRules;
+  since: string | null;
   canChange: boolean;
   pending: { id: string; value: OvertimeRules; approvalRequestId: string | null } | null;
 }
 
 export async function getOvertimeRules(s: ScopedSession): Promise<OvertimeRulesSetting> {
   const orgId = s.actor.orgId;
-  const current = await overtimeRulesOn(s.tx, orgId, await companyToday(s.tx, orgId));
-  if (!(await mayChange(s))) return { current, canChange: false, pending: null };
+  const { value: current, since } = await latestOvertimeRules(s.tx, orgId);
+  if (!(await mayChange(s))) return { current, since, canChange: false, pending: null };
   const waiting = (
     await s.tx
       .select({ id: companyChangeRequests.id, payload: companyChangeRequests.payload })
       .from(companyChangeRequests)
       .where(and(settingsOf(orgId), eq(companyChangeRequests.status, 'pending')))
   ).find((c) => c.payload['overtimeRules']);
-  if (!waiting) return { current, canChange: true, pending: null };
+  if (!waiting) return { current, since, canChange: true, pending: null };
   const [approval] = await s.tx
     .select({ id: approvalRequests.id })
     .from(approvalRequests)
@@ -129,6 +144,7 @@ export async function getOvertimeRules(s: ScopedSession): Promise<OvertimeRulesS
     .limit(1);
   return {
     current,
+    since,
     canChange: true,
     pending: {
       id: waiting.id,
@@ -138,13 +154,13 @@ export async function getOvertimeRules(s: ScopedSession): Promise<OvertimeRulesS
   };
 }
 
-/** Proposes the choices from today; nothing changes until a second user approves. */
+/** Proposes the choices; approved, they apply from the next pay period to start. */
 export async function proposeOvertimeRules(s: ScopedSession, raw: OvertimeRulesProposal) {
   if (!(await mayChange(s))) throw new AccessDeniedError();
   const { reason, ...value } = parseOrInvalid(() => overtimeRulesSchema.parse(raw));
   const orgId = s.actor.orgId;
   const today = await companyToday(s.tx, orgId);
-  const before = await overtimeRulesOn(s.tx, orgId, today);
+  const { value: before } = await latestOvertimeRules(s.tx, orgId);
   const changed = (Object.keys(value) as (keyof OvertimeRules)[]).filter(
     (key) => value[key] !== before[key],
   );

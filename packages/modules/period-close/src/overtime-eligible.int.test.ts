@@ -41,6 +41,7 @@ import {
   closedOvertimeRegister,
   openExtraWorkMonths,
   pendingExtraWork,
+  settingMonths,
   overtimeRegister,
   periodsFor,
   preCloseChecks,
@@ -143,8 +144,8 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       (c) => c.key === 'register_unverified',
     )?.count ?? 0;
 
-  /** The company's choices from September: what is given, over everything off. */
-  const choose = async (choices: Partial<OvertimeRules>) => {
+  /** The company's choices as approved on a day: what is given, over everything off. */
+  const choose = async (choices: Partial<OvertimeRules>, approvedOn = '2026-09-01') => {
     const [chosen] = await t.client.db
       .insert(companyChangeRequests)
       .values({
@@ -153,7 +154,7 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
         kind: 'update',
         label: 'Overtime rules',
         payload: { overtimeRules: { ...DEFAULT_OVERTIME_RULES, ...choices } },
-        effectiveOn: '2026-09-01',
+        effectiveOn: approvedOn,
         createdBy: (await t.actor('admin')).userId,
       })
       .returning({ id: companyChangeRequests.id });
@@ -284,6 +285,27 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     });
     expect(of(fx.persons.bala).overtimeStatutory).toBeNull();
     expect(of(fx.persons.chetan).overtimeStatutory).toBeNull();
+  });
+
+  it('applies a choice from the first period starting on or after its approval', async () => {
+    const floorOnClose = async () => {
+      const built = await as(hr, async (s) => {
+        const trusted = trustedSession(s);
+        const state = await loadPeriodState(trusted, await periodRow(s, periodId), NOW);
+        return buildSnapshotFigures(trusted, state);
+      });
+      return built.find((b) => b.personId === fx.persons.asha)!.overtimeStatutory!.statutoryFloor;
+    };
+    // The period began on 26 September: approved the day after, it is not for this month.
+    await choose({ statutoryFloor: true }, '2026-09-27');
+    expect(await floorOnClose()).toBe(false);
+    expect(await as(hr, (s) => settingMonths(trustedSession(s), '2026-09-27'))).toMatchObject({
+      from: '2026-10-26',
+      previousTo: '2026-10-25',
+    });
+    await choose({ statutoryFloor: true }, '2026-09-26');
+    expect(await floorOnClose()).toBe(true);
+    await choose({});
   });
 
   it('holds the close for a verified register, never verified by an approver of it', async () => {

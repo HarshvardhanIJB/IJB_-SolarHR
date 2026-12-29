@@ -280,7 +280,7 @@ export async function registerWaits(
   today: string,
   at: Date,
 ): Promise<string[]> {
-  const rules = await overtimeRulesOn(t.tx, t.actor.orgId, period.toDate);
+  const rules = await overtimeRulesOn(t.tx, t.actor.orgId, period.fromDate);
   if (!rules.registerRequired) return [];
   const entries = await registerEntries(t, period, today, at);
   if (entries.length === 0) return [];
@@ -372,7 +372,7 @@ export async function overtimeRegister(
         .where(await personCondition(s, p['period.overtime.read']))
     ).map((r) => r.id),
   );
-  const rules = await overtimeRulesOn(t.tx, s.actor.orgId, period.toDate);
+  const rules = await overtimeRulesOn(t.tx, s.actor.orgId, period.fromDate);
   return {
     lines: await named(
       t,

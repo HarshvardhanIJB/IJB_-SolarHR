@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { useMonthLabel } from '../payroll-run/hooks';
 import { useCompanyErrorText } from './shared';
 
 type Switch =
@@ -27,6 +28,7 @@ interface Rules extends Record<Switch, boolean> {
 export function OvertimeRulesCard() {
   const t = useTranslations('company.overtime.rules');
   const errorText = useCompanyErrorText();
+  const month = useMonthLabel();
   const utils = trpc.useUtils();
   const setting = trpc.company.overtimeRules.get.useQuery(undefined, { retry: false });
   const propose = trpc.company.overtimeRules.propose.useMutation({
@@ -53,8 +55,21 @@ export function OvertimeRulesCard() {
   const form = draft ?? { ...current, rate: String(rateMultipleHundredths / 100) };
   const hundredths = Math.round(Number(form.rate) * 100);
   const rateValid = hundredths >= 200 && hundredths <= 500;
+  // Beside a value the latest change altered: from which month, and what applied until then.
+  const applies = data.applies;
+  const since = (name: keyof typeof data.current, value: (rules: typeof data.current) => string) =>
+    applies && applies.previous[name] !== data.current[name]
+      ? ` ${t('appliesFrom', {
+          month: month(applies.to),
+          until: month(applies.previousTo),
+          value: value(applies.previous),
+        })}`
+      : '';
   const yesNo = (name: Switch) => (
-    <Field label={t(name)} hint={t(`${name}Hint`)}>
+    <Field
+      label={t(name)}
+      hint={`${t(`${name}Hint`)}${since(name, (r) => t(r[name] ? 'yes' : 'no'))}`}
+    >
       <Select
         aria-label={t(name)}
         value={form[name] ? 'yes' : 'no'}
@@ -92,7 +107,10 @@ export function OvertimeRulesCard() {
         <h3 className="text-headline">{t('payHeading')}</h3>
         {yesNo('statutoryFloor')}
         {yesNo('statutoryHours')}
-        <Field label={t('weeklyOffMoney')} hint={t('weeklyOffHint')}>
+        <Field
+          label={t('weeklyOffMoney')}
+          hint={`${t('weeklyOffHint')}${since('weeklyOffMoney', (r) => t(r.weeklyOffMoney))}`}
+        >
           <Select
             aria-label={t('weeklyOffMoney')}
             value={form.weeklyOffMoney}
@@ -102,7 +120,12 @@ export function OvertimeRulesCard() {
             options={(['larger', 'both'] as const).map((v) => ({ value: v, label: t(v) }))}
           />
         </Field>
-        <Field label={t('rate')} hint={t('rateHint')}>
+        <Field
+          label={t('rate')}
+          hint={`${t('rateHint')}${since('rateMultipleHundredths', (r) =>
+            String(r.rateMultipleHundredths / 100),
+          )}`}
+        >
           <Input
             inputMode="decimal"
             aria-label={t('rate')}

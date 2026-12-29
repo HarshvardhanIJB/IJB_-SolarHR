@@ -279,7 +279,7 @@ async function pendingOvertimeOf(t: ScopedSession, periodId: string) {
 
 /** The register not yet verified and rest days overdue, where the company has made either bind. */
 async function overtimeHolds(t: ScopedSession, state: PeriodState) {
-  const binds = (await overtimeRulesOn(t.tx, t.actor.orgId, state.period.toDate)).restDayBinds;
+  const binds = (await overtimeRulesOn(t.tx, t.actor.orgId, state.period.fromDate)).restDayBinds;
   const owed = binds
     ? await restDaysOwedTo(
         t,

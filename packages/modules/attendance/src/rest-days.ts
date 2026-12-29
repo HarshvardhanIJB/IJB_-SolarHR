@@ -23,7 +23,7 @@ import { countingDutyRequests } from './duty';
 import { addDays, isWeeklyOff } from './engine';
 import { attendancePermissions as p } from './permissions';
 import { policyBook } from './policy';
-import { isPeriodLocked } from './seams';
+import { cycleFor, isPeriodLocked } from './seams';
 
 /*
  * The compensatory rest day owed for a weekly off worked by someone eligible for statutory overtime.
@@ -143,9 +143,14 @@ async function owedWhere(
     }
     if (!eligibleOn.get(day.date)!.has(day.personId)) continue;
     if (day.dayType === 'holiday') {
-      if (!holidayEarnsOn.has(day.date))
-        holidayEarnsOn.set(day.date, (await overtimeRulesOn(t.tx, orgId, day.date)).holidayRestDay);
-      if (!holidayEarnsOn.get(day.date)) continue;
+      const key = `${day.personId}|${day.date}`;
+      if (!holidayEarnsOn.has(key)) {
+        // By the choices of the pay period the holiday falls in.
+        const cycle = await cycleFor(t, { personId: day.personId, date: day.date });
+        const choices = await overtimeRulesOn(t.tx, orgId, cycle?.from ?? day.date);
+        holidayEarnsOn.set(key, choices.holidayRestDay);
+      }
+      if (!holidayEarnsOn.get(key)) continue;
     }
     const dueBy = endOfMonthAfter(day.date, followingMonths);
     owed.push({

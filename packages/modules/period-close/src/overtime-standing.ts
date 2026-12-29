@@ -8,6 +8,7 @@ import {
 import { overtimeClassesOn } from '@solarhr/module-people';
 import { overtimeRulesOn, type ScopedSession } from '@solarhr/core';
 import { policyBook, readOvertimeLimit, readStatutoryRules } from './policy';
+import { periodStartOn } from './setting-months';
 import { statutoryPeriod } from './statutory-overtime';
 import { limitWindow } from './pure';
 import { weekOf } from './pure/statutory';
@@ -60,7 +61,11 @@ export async function overtimeStanding(
       continue;
     ahead += approval.minutes;
   }
-  const company = await overtimeRulesOn(t.tx, orgId, query.date);
+  const company = await overtimeRulesOn(
+    t.tx,
+    orgId,
+    await periodStartOn(t, query.date, seat?.legalEntityId ?? undefined),
+  );
   return {
     quarterUsedMinutes: (worked?.people.get(query.personId)?.result.minutes ?? 0) + ahead,
     quarterLimitMinutes: limit,
