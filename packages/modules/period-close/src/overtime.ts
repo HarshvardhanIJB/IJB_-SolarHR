@@ -40,6 +40,7 @@ import {
   daysWithoutShift,
   flagOvertimeLimit,
   limitWindow,
+  needsOvertimeRow,
   type OvertimeDay,
   type OvertimePolicy,
 } from './pure';
@@ -234,7 +235,13 @@ async function workOutOvertime(
     const before = rowOf.get(person.personId);
     const work = statutoryBook?.people.get(person.personId)?.figures ?? null;
     // Nothing is recorded for an exempt person: extra hours on a working day earn nothing.
-    if (((raw === 0 && !work?.minutes) || classed === 'exempt') && !before) continue;
+    const needed = needsOvertimeRow({
+      rawMinutes: raw,
+      statutory: work,
+      exempt: classed === 'exempt',
+      hasRow: Boolean(before),
+    });
+    if (!needed) continue;
 
     // The statutory limit, as a flag.
     const lastDay = recs.length > 0 ? recs[recs.length - 1]!.workDate : period.toDate;

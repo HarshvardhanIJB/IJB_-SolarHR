@@ -175,3 +175,21 @@ export function flagOvertimeLimit(input: {
 }
 
 export { eachDate };
+
+/**
+ * Whether a person's month gets an overtime row. As before for everyone: where there is time over, or
+ * a row already. A statutory count alone makes one only where the company has made it bind pay.
+ */
+export function needsOvertimeRow(input: {
+  rawMinutes: number;
+  statutory: { minutes: number; statutoryFloor: boolean; statutoryHours: boolean } | null;
+  exempt: boolean;
+  hasRow: boolean;
+}): boolean {
+  if (input.hasRow) return true;
+  if (input.exempt) return false;
+  const s = input.statutory;
+  return (
+    input.rawMinutes > 0 || Boolean(s && s.minutes > 0 && (s.statutoryFloor || s.statutoryHours))
+  );
+}

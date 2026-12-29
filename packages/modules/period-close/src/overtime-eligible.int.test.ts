@@ -32,6 +32,8 @@ import {
   restDaysOwedTo,
   proposeDuty,
   recomputeForPeople,
+  registerHolidayProvider,
+  registerLeaveProvider,
   requestDuty,
   restDays,
   setClockOverride,
@@ -272,6 +274,41 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     expect(await counted('2026-10-08')).toBe(1);
   });
 
+  it('counts no more than the minutes approved, as approved', async () => {
+    const asked = await ask('2026-10-19', at('2026-10-18', '09:00'), 31);
+    await approve(lead, asked.id, at('2026-10-18', '18:00'));
+    await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, '2026-10-19', '18:30', '20:00');
+    await as(hr, (s) =>
+      recomputeForPeople(
+        s,
+        { personIds: [fx.persons.asha], from: '2026-10-19', to: '2026-10-19' },
+        { now: NOW },
+      ),
+    );
+    const view = await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
+    expect(view.lines.find((l) => l.date === '2026-10-19')).toMatchObject({
+      statutoryMinutes: 31,
+    });
+  });
+
+  it('makes an eligible person’s overtime row as before, and measures the flag by the statute', async () => {
+    // Nothing is switched on: the row holds the company's count of approved time, and no more.
+    await as(hr, (s) => computePeriodOvertime(s, { periodId }, { now: NOW }));
+    const [row] = await t.client.db
+      .select()
+      .from(periodCloseOvertime)
+      .where(
+        and(
+          eq(periodCloseOvertime.periodId, periodId),
+          eq(periodCloseOvertime.personId, fx.persons.asha),
+        ),
+      );
+    expect(row!.countedMinutes).toBe(row!.days.reduce((sum, day) => sum + day.countedMinutes, 0));
+    // Intended to differ: the quarter is the statute's, the lower of the two figures.
+    expect(row!.statutory).toMatchObject({ limitMinutes: 7500, window: 'quarter' });
+    expect(row!.statutory!.usedMinutes).toBe(row!.statutoryWork!.minutes);
+  });
+
   it('fixes statutory overtime on the close for the eligible only', async () => {
     const built = await as(hr, async (s) => {
       const trusted = trustedSession(s);
@@ -384,6 +421,14 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     await endPolicy('2026-10-26');
     await expect(give('2026-10-27')).rejects.toThrow('errors.attendance.restDayNotWorkedOut');
     await endPolicy(null);
+    // A public holiday or a day of leave still to come is off already.
+    registerHolidayProvider(async () => [{ date: '2026-10-29', label: 'Invented holiday' }]);
+    registerLeaveProvider(async () => [
+      { personId: fx.persons.asha, date: '2026-10-30', portion: 'full', label: 'CL' },
+    ]);
+    for (const day of ['2026-10-29', '2026-10-30'])
+      await expect(give(day)).rejects.toThrow('errors.attendance.restDayNotWorkingDay');
+    registerLeaveSeams();
     await give('2026-10-27');
     expect(await owed()).toEqual([]);
     const [record] = await t.client.db

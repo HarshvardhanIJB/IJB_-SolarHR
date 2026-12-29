@@ -171,6 +171,8 @@ describe.skipIf(!gate.available)('a leaver with approved overtime (database)', (
     const overtime = (await figures())!.lines.find((l) => l.code.endsWith('ot.overtime'));
     expect(overtime).toBeDefined();
     expect(overtime!.amount).toBeGreaterThan(0n);
+    // Eligible, with nothing statutory binding: the company's own line, as for anyone.
+    expect(overtime!.labelKey).toBe('Overtime');
 
     await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
     await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));

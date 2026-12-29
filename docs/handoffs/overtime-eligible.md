@@ -7,6 +7,13 @@
 
 Both are part A, already on `main`. **Part B, with every setting off, changes nobody's pay against `main`** and refuses nothing: an eligible person is paid by their grade's formula on the company's count (tests: `extras.test.ts`).
 
+With everything off, these still differ from `main` for an eligible person; all intended, none changes pay or refuses anything:
+
+- The quarterly flag HR sees counts statutory hours against the lower of the central and the state figure.
+- The close keeps their statutory figures and the month's overtime register.
+- A settlement waits while approved extra work sits in an unclosed month, or a request is undecided.
+- A request records consent, and HR sees weeks past 48 hours marked on the unapproved list.
+
 Branch `claude/overtime-eligible`, migration 0068. **Pay: the owner approves before it lands.** The law supplies the default figures and the comparison; HR decides what binds.
 
 For information: with the floor off, today's formula in Maharashtra gives about ₹2,222 against a statutory ₹2,500 for 10 hours on wages of ₹26,000.
@@ -23,7 +30,7 @@ A choice applies from the first pay period that starts on or after the day it is
 | Hold the close for an overdue rest day | off | recorded and shown | the month cannot close |
 | Hold the close for an unverified register | off | verification optional | the month cannot close |
 | Rest day for a public holiday too | off | weekly offs only | holidays also |
-| Weekly-off pay | the larger | (arises only with one of the first two on) | or both |
+| Weekly-off and public holiday pay | the larger | (arises only with one of the first two on) | or both |
 | Multiple of wages | 2 | (used only by the floor; never under 2) | |
 
 ## What is shown whatever the choices
@@ -52,6 +59,7 @@ The 144-hour proviso sits under the sub-rule for dock, mine and construction wor
 1. Which law governs each site and office: the OSH Code with state rules, or the state's Shops Act? So 8 or 9 hours a day, and 125 or 144 hours a quarter? The comparison uses 8.
 2. Company policy says unapproved hours earn nothing. Weeks past 48 with such hours are marked on the unapproved list.
 3. Is FORM XV or a state form the register?
+4. Work on a public holiday follows the weekly-off choice (the larger of holiday pay and overtime, or both). Is that right for holidays?
 
 ## Judgement calls
 

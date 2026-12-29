@@ -23,7 +23,7 @@ import { countingDutyRequests } from './duty';
 import { addDays, isWeeklyOff } from './engine';
 import { attendancePermissions as p } from './permissions';
 import { policyBook } from './policy';
-import { cycleFor, isPeriodLocked } from './seams';
+import { cycleFor, holidaysFor, isPeriodLocked, leaveFor } from './seams';
 
 /*
  * The compensatory rest day owed for a weekly off worked by someone eligible for statutory overtime.
@@ -263,7 +263,18 @@ export async function giveRestDay(
         eq(attendanceDailyRecords.workDate, input.takenOn),
       ),
     );
+  // A holiday or approved leave is off already, whether or not the day has been worked out yet.
+  const span = { from: input.takenOn, to: input.takenOn };
+  const holidays = await holidaysFor(system, {
+    ...span,
+    legalEntityId: seat.legalEntityId,
+    locationId: seat.locationId,
+    stateCode: seat.stateCode,
+  });
+  const leave = await leaveFor(system, { ...span, personIds: [input.personId] });
   const off =
+    holidays.some((h) => h.date === input.takenOn) ||
+    leave.some((l) => l.date === input.takenOn) ||
     (roster.offDays ? isWeeklyOff(input.takenOn, roster.offDays) : false) ||
     (record !== undefined &&
       (record.dayType !== 'working' || record.status === 'on_leave' || record.workedMinutes > 0));
