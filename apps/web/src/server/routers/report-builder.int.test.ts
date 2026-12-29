@@ -1056,7 +1056,7 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
         'requisitions',
       ];
 
-      type Scope = { scopeType: 'all' | 'entity' | 'department'; scopeRef?: string };
+      type Scope = { scopeType: 'all' | 'entity' | 'department' | 'team'; scopeRef?: string };
       let made = 0;
 
       /** Gives a user a new role with these rights; returns how to take it back. */
@@ -1298,11 +1298,13 @@ describe.skipIf(!gate.available)('report builder (database)', () => {
           }),
         );
         await as(admin, (s) => shareSaved(s, { id, roleIds: [runsRole], userIds: [] }));
-        for (const attempt of [
-          (s: ScopedSession) => runSaved(s, { id }),
-          (s: ScopedSession) => getSaved(s, id),
-          (s: ScopedSession) => exportBuilt(s, { reportId: id }, 'csv'),
-        ]) {
+        // Each answers with something different; only the refusal matters.
+        const opening: ((s: ScopedSession) => Promise<unknown>)[] = [
+          (s) => runSaved(s, { id }),
+          (s) => getSaved(s, id),
+          (s) => exportBuilt(s, { reportId: id }, 'csv'),
+        ];
+        for (const attempt of opening) {
           await expect(as(runsOnly, attempt)).rejects.toMatchObject({
             code: 'errors.core.accessDenied',
           });
