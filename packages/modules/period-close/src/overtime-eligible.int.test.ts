@@ -623,14 +623,6 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       .where(open);
     const kept = await as(hr, (s) => closedOvertimeRegister(s, { periodId }, { now: NOW }));
     expect(kept.lines.length).toBeGreaterThan(0);
-    // A record that changes afterwards (as a move between companies would drop one) changes nothing.
-    await t.client.db
-      .update(attendanceDailyRecords)
-      .set({ workedMinutes: 0 })
-      .where(eq(attendanceDailyRecords.personId, fx.persons.asha));
-    const later = await as(hr, (s) => closedOvertimeRegister(s, { periodId }, { now: NOW }));
-    expect(later.lines).toEqual(kept.lines);
-    expect(later.verification).toMatchObject({ stale: false });
     // A rest day given after the close shows on the closed month, and is no change to what was
     // verified.
     await as(hr, (s) =>
@@ -645,6 +637,14 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       rested.lines.find((l) => l.personId === fx.persons.asha && l.date === '2026-10-18'),
     ).toMatchObject({ restDayTakenOn: '2026-11-03', restDayDueBy: null });
     expect(rested.verification).toMatchObject({ stale: false });
+    // A record that changes afterwards (as a move between companies would drop one) changes nothing.
+    await t.client.db
+      .update(attendanceDailyRecords)
+      .set({ workedMinutes: 0 })
+      .where(eq(attendanceDailyRecords.personId, fx.persons.asha));
+    const later = await as(hr, (s) => closedOvertimeRegister(s, { periodId }, { now: NOW }));
+    expect(later.lines).toEqual(rested.lines);
+    expect(later.verification).toMatchObject({ stale: false });
     await t.client.db
       .update(periodClosePeriods)
       .set({ status: before!.status, currentVersion: before!.currentVersion })
@@ -656,9 +656,17 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       (await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }))).checks.find(
         (c) => c.key === 'earlier_period_open',
       )?.count ?? 0;
-    // The week of 20 September ends on the first day of this month: Sunday and five days before it.
+    // The week of 20 September ends on the first day of this month (the 4th Saturday, off): Sunday,
+    // then five days of nine hours before the month begins. Fifty-three hours, five over.
     for (const day of ['20', '21', '22', '23', '24', '25'])
-      await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, `2026-09-${day}`, '09:00', '18:00');
+      await addWorkedDay(
+        t.client.db,
+        t.orgId,
+        fx.persons.asha,
+        `2026-09-${day}`,
+        '09:00',
+        day === '20' ? '18:00' : '19:00',
+      );
     await as(hr, (s) =>
       recomputeForPeople(
         s,
