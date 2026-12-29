@@ -12,6 +12,8 @@ import {
   formatMoney,
   toast,
   type DataTableView,
+  Page,
+  PageHeader,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
 import Link from 'next/link';
@@ -54,6 +56,11 @@ const STATES = [
 ] as const;
 /** Mine, awaiting and the people columns are views, not columns of their own, so they stay hidden. */
 const hidden = { mine: false, awaiting: false, createdByName: false };
+
+const shortRange = (r: Row) =>
+  [r.budgetMinPaise, r.budgetMaxPaise]
+    .map((paise) => formatMoney(BigInt(paise), { compact: true }))
+    .join(' – ');
 
 /** Hiring → Requisitions: every requisition in the viewer's departments, with saved filters. */
 export function RequisitionsPage() {
@@ -102,10 +109,7 @@ export function RequisitionsPage() {
         departmentName: lookups.department(r.departmentId),
         mine: userId && (r.createdBy === userId || r.hiringManager?.id === userId) ? 'yes' : 'no',
         awaiting: r.awaitingMe ? 'yes' : 'no',
-        range: `${formatMoney(BigInt(r.budgetMinPaise), { compact: true })} – ${formatMoney(
-          BigInt(r.budgetMaxPaise),
-          { compact: true },
-        )}`,
+        range: `${formatMoney(BigInt(r.budgetMinPaise))} – ${formatMoney(BigInt(r.budgetMaxPaise))}`,
       })),
     [list.data, lookups, userId],
   );
@@ -117,17 +121,19 @@ export function RequisitionsPage() {
         meta: { label: t('cols.requisition'), primary: true },
         enableHiding: false,
         cell: (c) => (
-          <span className="block min-w-0">
-            <span className="block truncate font-medium">
-              <RowLink href={`${SECTION_PATHS.requisitions}/${c.row.original.id}`}>
-                {c.getValue()}
-              </RowLink>
-            </span>
-            <span className="num block truncate text-callout text-text-2">
-              {c.row.original.number}
-            </span>
-          </span>
+          <RowLink
+            href={`${SECTION_PATHS.requisitions}/${c.row.original.id}`}
+            className="font-medium"
+          >
+            {c.getValue()}
+          </RowLink>
         ),
+      }),
+      helper.accessor((r) => r.number, {
+        id: 'number',
+        header: t('cols.number'),
+        cell: (c) => <span className="code text-text-2">{c.getValue() || '—'}</span>,
+        meta: { label: t('cols.number'), export: false },
       }),
       helper.accessor('departmentName', {
         header: t('cols.department'),
@@ -161,12 +167,21 @@ export function RequisitionsPage() {
         header: t('cols.budget'),
         enableSorting: false,
         cell: (c) => <span className="num">{c.getValue()}</span>,
-        meta: { label: t('cols.budget') },
+        meta: {
+          label: t('cols.budget'),
+          align: 'right',
+          // The file keeps the short form; the screen shows the amounts in full.
+          exportValue: (r) => shortRange(r as Row),
+        },
       }),
       helper.accessor('targetJoinDate', {
         header: t('cols.target'),
         cell: (c) => <span className="num">{formatDate(c.getValue())}</span>,
-        meta: { label: t('cols.target'), exportValue: (r) => (r as Row).targetJoinDate },
+        meta: {
+          label: t('cols.target'),
+          align: 'right',
+          exportValue: (r) => (r as Row).targetJoinDate,
+        },
       }),
       helper.accessor('mine', {
         header: t('views.mine'),
@@ -189,10 +204,10 @@ export function RequisitionsPage() {
 
   if (list.isError && list.error.data?.code === 'FORBIDDEN') {
     return (
-      <>
-        <HiringSectionNav />
+      <Page>
+        <PageHeader title={t('title')} tabs={<HiringSectionNav inHeader />} />
         <NoAccess />
-      </>
+      </Page>
     );
   }
   const empty = !list.isLoading && rows.length === 0;
@@ -205,6 +220,7 @@ export function RequisitionsPage() {
         subtitle: list.data
           ? t('subtitle', { count: rows.length, awaiting })
           : t('subtitleLoading'),
+        tabs: <HiringSectionNav inHeader />,
         actions: can('recruitment.requisition.create') ? (
           <Button asChild variant="primary" leading={<Plus />}>
             <Link href={`${SECTION_PATHS.requisitions}/new`}>{t('new')}</Link>
@@ -212,14 +228,11 @@ export function RequisitionsPage() {
         ) : undefined,
       }}
       above={
-        <>
-          <HiringSectionNav />
-          {list.isError && list.error.data?.code !== 'FORBIDDEN' && (
-            <LoadError query={list} title={t('loadFailed')}>
-              {errorText(list.error)}
-            </LoadError>
-          )}
-        </>
+        list.isError ? (
+          <LoadError query={list} title={t('loadFailed')}>
+            {errorText(list.error)}
+          </LoadError>
+        ) : undefined
       }
       table={
         list.isLoadingError ? null : empty ? (
@@ -250,6 +263,7 @@ export function RequisitionsPage() {
             searchPlaceholder={t('search')}
             exportFileName="requisitions"
             selectable={false}
+            maxHeight="fill"
             onRowOpen={(r) => router.push(`${SECTION_PATHS.requisitions}/${r.id}`)}
             renderMobileRow={(r) => (
               <span className="flex items-center gap-3">

@@ -34,7 +34,7 @@ export function FlagChips({ flags }: { flags: Flags['flags'][string] | null | un
   const t = useTranslations('compensation.components');
   if (!flags) return <span className="text-text-2">{t('flags.unknown')}</span>;
   return (
-    <span className="flex flex-wrap gap-1" data-testid="wage-flags">
+    <span className="flex flex-wrap gap-x-3" data-testid="wage-flags">
       {(['pf', 'esi', 'bonus'] as const).map((key) => (
         <Badge key={key} tone={flags[key] ? 'positive' : 'neutral'}>
           {t(`flags.${key}`)}: {flags[key] ? t('flags.counts') : t('flags.no')}
@@ -58,9 +58,9 @@ export function ComponentsPage() {
       helper.accessor('code', {
         header: t('cols.component'),
         cell: (c) => (
-          <span className="flex flex-col">
+          <span className="flex items-baseline gap-2">
             <span className="font-medium">{c.row.original.label}</span>
-            <span className="font-mono text-caption text-text-2">{c.getValue()}</span>
+            <span className="code text-caption text-text-2">{c.getValue()}</span>
           </span>
         ),
         meta: { label: t('cols.component') },
@@ -72,11 +72,7 @@ export function ComponentsPage() {
       }),
       helper.accessor('paid', {
         header: t('cols.kind'),
-        cell: (c) => (
-          <Badge tone={c.getValue() ? 'accent' : 'neutral'}>
-            {c.getValue() ? t('paid') : t('working')}
-          </Badge>
-        ),
+        cell: (c) => <span className="text-text-2">{c.getValue() ? t('paid') : t('working')}</span>,
         meta: {
           label: t('cols.kind'),
           exportValue: (r) => ((r as ComponentRow).paid ? 'paid' : 'working'),
@@ -112,8 +108,8 @@ export function ComponentsPage() {
       }),
       helper.accessor('revision', {
         header: t('cols.revision'),
-        cell: (c) => <span className="num">{c.getValue()}</span>,
-        meta: { label: t('cols.revision') },
+        cell: (c) => c.getValue(),
+        meta: { label: t('cols.revision'), align: 'right' },
       }),
     ],
     [t, flags.data],
@@ -130,6 +126,7 @@ export function ComponentsPage() {
       <CollectionPage
         header={{
           title: t('title'),
+          tabs: <CompensationSectionNav inHeader />,
           subtitle: t('subtitle'),
           actions: can('compensation.component.manage') ? (
             <Button variant="primary" leading={<Plus />} onClick={() => setEditing('new')}>
@@ -139,7 +136,6 @@ export function ComponentsPage() {
         }}
         above={
           <div className="flex flex-col gap-4">
-            <CompensationSectionNav />
             {/* A refresh that failed leaves the list on screen with the error above it. */}
             {list.isError && !list.isLoadingError && <LoadError query={list} />}
             <Banner tone="info" title={t('derivedTitle')}>
@@ -172,13 +168,11 @@ export function ComponentsPage() {
                 <span className="flex items-center gap-3">
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body font-medium">{r.label}</span>
-                    <span className="block truncate font-mono text-caption text-text-2">
-                      {r.code}
-                    </span>
+                    <span className="block truncate code text-caption text-text-2">{r.code}</span>
                   </span>
-                  <Badge tone={r.paid ? 'accent' : 'neutral'}>
+                  <span className="text-callout text-text-2">
                     {r.paid ? t('paid') : t('working')}
-                  </Badge>
+                  </span>
                 </span>
               )}
             />
@@ -289,7 +283,7 @@ function ComponentSheet({
               value={code}
               disabled={!!existing || !canManage}
               onChange={(e) => setCode(e.target.value)}
-              className="font-mono"
+              className="code"
             />
           </Field>
           <Field label={t('fields.label')} required>
@@ -316,7 +310,7 @@ function ComponentSheet({
               value={formula}
               disabled={!canManage}
               onChange={(e) => setFormula(e.target.value)}
-              className="font-mono"
+              className="code"
             />
           </Field>
           <Field
@@ -329,7 +323,7 @@ function ComponentSheet({
               value={eligibility}
               disabled={!canManage}
               onChange={(e) => setEligibility(e.target.value)}
-              className="font-mono"
+              className="code"
             />
           </Field>
           <Switch

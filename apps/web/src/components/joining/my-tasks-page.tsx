@@ -119,8 +119,8 @@ export function MyTasksPage() {
             {closed ? t('hideDone') : t('showDone')}
           </Button>
         }
+        tabs={<JoiningSectionNav inHeader />}
       />
-      <JoiningSectionNav />
       <div className="mb-4 max-w-sm">
         <SearchField
           value={search}

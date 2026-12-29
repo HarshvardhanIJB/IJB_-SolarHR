@@ -37,7 +37,7 @@ export function BandPlaceView({
             className={cn(
               'h-2 flex-1 rounded-full',
               place.state === 'within' && place.fifth === n
-                ? 'bg-accent-fill'
+                ? 'bg-primary-fill'
                 : place.state === 'below' && n === 1
                   ? 'bg-warning'
                   : place.state === 'above' && n === 5

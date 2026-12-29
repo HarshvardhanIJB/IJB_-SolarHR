@@ -81,7 +81,7 @@ export function CandidateInterviews() {
           <li key={i.id}>
             <Card className="flex flex-col gap-3" data-testid="candidate-interview">
               <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-accent-soft text-accent-ink">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-2 text-text-2">
                   <CalendarCheck aria-hidden="true" className="size-5" />
                 </span>
                 <span className="min-w-0 flex-1 basis-48">

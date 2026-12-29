@@ -43,7 +43,7 @@ export function SegmentedControl<T extends string>({
       onValueChange={(v) => v && onValueChange(v as T)}
       aria-label={ariaLabel}
       className={cn(
-        'inline-flex items-center rounded-[10px] bg-surface-2 p-0.5',
+        'inline-flex items-center rounded-card bg-surface-2 p-[2px]',
         fullWidth && 'flex w-full',
         className,
       )}
@@ -58,7 +58,9 @@ export function SegmentedControl<T extends string>({
               aria-label={o.ariaLabel}
               className={cn(
                 'relative inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-control font-medium transition-colors duration-150',
-                size === 'sm' ? 'h-7 px-2.5 text-callout' : 'h-8 px-3.5 text-callout',
+                size === 'sm'
+                  ? 'h-[calc(var(--sh-control-sm)-var(--sh-segment-inset))] px-2.5 text-callout'
+                  : 'h-[calc(var(--sh-control-md)-var(--sh-segment-inset))] px-3.5 text-callout',
                 active ? 'text-text' : 'text-text-2 hover:text-text',
                 '[&_svg]:size-4',
               )}
@@ -67,7 +69,7 @@ export function SegmentedControl<T extends string>({
                 <m.span
                   layoutId="thumb"
                   transition={spring}
-                  className="absolute inset-0 rounded-control bg-surface shadow-card dark:bg-surface-3"
+                  className="absolute inset-0 rounded-control border border-border-strong bg-surface dark:bg-surface-3"
                 />
               )}
               <span className="relative z-10 inline-flex items-center gap-1.5">

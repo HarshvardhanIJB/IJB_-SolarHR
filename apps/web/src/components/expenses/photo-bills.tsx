@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge, Banner, Button, Card, DocumentViewer, FileUploader, toast } from '@solarhr/ui';
+import { Badge, Banner, Button, DocumentViewer, FileUploader, toast } from '@solarhr/ui';
 import { ExternalLink } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { offered } from '@solarhr/module-expenses/client';
@@ -111,11 +111,15 @@ export function PendingPhotoCard({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
-    <Card padding="md" data-testid="pending-photo" data-state={state ?? 'none'}>
+    <div
+      className="border-t border-border pt-4"
+      data-testid="pending-photo"
+      data-state={state ?? 'none'}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-headline">{t('waiting')}</p>
         <Badge
-          tone={state === 'done' && !nothing ? 'positive' : reading ? 'accent' : 'warning'}
+          tone={state === 'done' && !nothing ? 'positive' : reading ? 'neutral' : 'warning'}
           icon={false}
         >
           <span role="status">
@@ -155,7 +159,7 @@ export function PendingPhotoCard({
           {t('discard')}
         </Button>
       </div>
-    </Card>
+    </div>
   );
 }
 
@@ -177,7 +181,7 @@ export function PhotoPreview({ photo }: { photo: PendingPhoto }) {
     mutate({ captureId: photo.captureId });
   }, [mutate, photo.captureId]);
   if (error) return <Banner tone="negative" title={errorText(error)} />;
-  if (!url) return <Card padding="lg">{t('uploading')}</Card>;
+  if (!url) return <p className="rounded-control bg-surface-2 p-4">{t('uploading')}</p>;
   return (
     <div data-testid="photo-preview">
       {photo.mediaType === 'application/pdf' ? (

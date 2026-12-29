@@ -24,8 +24,8 @@ export function Switch({ label, description, className, id, ...rest }: SwitchPro
       id={sid}
       aria-describedby={field?.describedBy}
       className={cn(
-        'group relative inline-flex h-[26px] w-[44px] shrink-0 cursor-pointer items-center rounded-full bg-surface-3 p-0.5 transition-colors duration-200',
-        'data-[state=checked]:bg-accent-fill disabled:cursor-not-allowed disabled:opacity-40',
+        'group relative inline-flex h-[26px] w-[44px] shrink-0 cursor-pointer items-center rounded-full bg-surface-3 p-0.5 ring-1 ring-inset ring-border-strong transition-colors duration-200',
+        'data-[state=checked]:bg-primary-fill disabled:cursor-not-allowed disabled:opacity-40',
         className,
       )}
       {...rest}
@@ -34,7 +34,7 @@ export function Switch({ label, description, className, id, ...rest }: SwitchPro
         <m.span
           layout
           transition={spring}
-          className="block size-[22px] rounded-full bg-knob shadow-knob group-data-[state=checked]:ml-auto group-active:scale-x-110"
+          className="block size-[22px] rounded-full bg-knob shadow-knob group-data-[state=checked]:ml-auto group-data-[state=checked]:bg-on-primary group-active:scale-x-110"
         />
       </Sw.Thumb>
     </Sw.Root>
@@ -65,14 +65,14 @@ export function Checkbox({ label, description, className, id, checked, ...rest }
       id={cid}
       checked={checked}
       className={cn(
-        'peer grid size-[18px] shrink-0 place-items-center rounded-[5px] border border-border-strong bg-surface transition-[background-color,border-color,transform] duration-150 active:scale-90',
-        'data-[state=checked]:border-accent-fill data-[state=checked]:bg-accent-fill data-[state=indeterminate]:border-accent-fill data-[state=indeterminate]:bg-accent-fill',
+        'peer grid size-[18px] shrink-0 place-items-center rounded-[4px] border border-border-control bg-surface transition-[background-color,border-color,transform] duration-150 active:scale-90',
+        'data-[state=checked]:border-primary-fill data-[state=checked]:bg-primary-fill data-[state=indeterminate]:border-primary-fill data-[state=indeterminate]:bg-primary-fill',
         'disabled:cursor-not-allowed disabled:opacity-40 aria-invalid:border-negative',
         className,
       )}
       {...rest}
     >
-      <C.Indicator className="text-on-accent">
+      <C.Indicator className="text-on-primary">
         {checked === 'indeterminate' ? (
           <Minus aria-hidden="true" className="size-3.5" strokeWidth={3} />
         ) : (
@@ -126,7 +126,7 @@ export function RadioGroup({ options, variant = 'list', className, ...rest }: Ra
             <label
               key={o.value}
               htmlFor={id}
-              className="group flex cursor-pointer items-start gap-3 rounded-card border border-border bg-surface p-3 transition-colors duration-150 hover:border-border-strong has-[[data-state=checked]]:border-accent has-[[data-state=checked]]:bg-accent-soft"
+              className="group flex cursor-pointer items-start gap-3 rounded-card border border-border bg-surface p-3 transition-colors duration-150 hover:border-border-strong has-[[data-state=checked]]:border-primary-fill has-[[data-state=checked]]:bg-selected"
             >
               <RadioDot id={id} value={o.value} disabled={o.disabled} />
               <span className="min-w-0">
@@ -170,9 +170,9 @@ function RadioDot({
       id={id}
       value={value}
       disabled={disabled}
-      className="mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border border-border-strong bg-surface transition-[border-color,background-color] duration-150 data-[state=checked]:border-accent-fill data-[state=checked]:bg-accent-fill disabled:opacity-40"
+      className="mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full border border-border-control bg-surface transition-[border-color,background-color] duration-150 data-[state=checked]:border-primary-fill data-[state=checked]:bg-primary-fill disabled:opacity-40"
     >
-      <R.Indicator className="size-1.5 rounded-full bg-on-accent" />
+      <R.Indicator className="size-1.5 rounded-full bg-on-primary" />
     </R.Item>
   );
 }
@@ -204,14 +204,14 @@ export function Slider({
       {...rest}
     >
       <S.Track className="relative h-1 grow overflow-hidden rounded-full bg-surface-3">
-        <S.Range className="absolute h-full bg-accent-fill" />
+        <S.Range className="absolute h-full bg-primary-fill" />
       </S.Track>
       {values.map((v, i) => (
         <S.Thumb
           key={i}
           aria-label={thumbLabels?.[i] ?? rest['aria-label']}
           aria-valuetext={formatValue ? formatValue(v) : undefined}
-          className="block size-5 cursor-grab rounded-full border border-border bg-knob shadow-knob transition-transform duration-150 hover:scale-110 active:scale-95 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="block size-5 cursor-grab rounded-full border border-border bg-knob shadow-knob transition-transform duration-150 hover:scale-110 active:scale-95 active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         />
       ))}
     </S.Root>

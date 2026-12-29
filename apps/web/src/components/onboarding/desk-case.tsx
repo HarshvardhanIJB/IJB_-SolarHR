@@ -274,7 +274,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
                   aria-current={i.key === selected ? 'true' : undefined}
                   data-testid={`item-${i.key}`}
                   data-status={i.status}
-                  className={`flex min-h-11 w-full items-center gap-2 rounded-control px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-accent-soft ${i.key === selected ? 'bg-accent-soft' : 'hover:bg-hover'}`}
+                  className={`flex min-h-11 w-full items-center gap-2 rounded-control px-3 py-2 text-left focus-ring ${i.key === selected ? 'bg-selected' : 'hover:bg-hover'}`}
                 >
                   <span className="min-w-0 flex-1 truncate text-callout">{title(i)}</span>
                   {i.enteredVia === 'hr' && <Badge tone="warning">{t('byHr')}</Badge>}
@@ -307,7 +307,7 @@ function Desk({ view, caseId, failed }: { view: DeskCase; caseId: string; failed
               <EmptyState illustration="inbox" title={t('noItems')} description="" />
             </Card>
           )}
-          <h2 className="mb-3 mt-8 text-title-3">{t('history')}</h2>
+          <h2 className="mb-3 mt-8 text-title-2">{t('history')}</h2>
           <Timeline
             items={view.events.slice(0, 40).map((e) => ({
               id: e.id,
@@ -482,7 +482,7 @@ function ItemPanel({
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-title-3" data-testid="item-title">
+          <h2 className="text-headline" data-testid="item-title">
             {title(item)}
           </h2>
           <p className="text-callout text-text-2">

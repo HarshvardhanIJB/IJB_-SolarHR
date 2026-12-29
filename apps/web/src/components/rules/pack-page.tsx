@@ -17,6 +17,12 @@ import {
   TabPanel,
   Tag,
   toast,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { Download, FileSpreadsheet, Pencil, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
@@ -219,7 +225,7 @@ export function PackPage({
                       aria-current={v.id === versionId ? 'true' : undefined}
                       onClick={() => setChoice(v.id)}
                       className={
-                        'flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-accent ' +
+                        'flex w-full flex-col items-start gap-0.5 px-3 py-2 text-left focus-ring ' +
                         (v.id === versionId
                           ? 'border-l-2 border-accent'
                           : 'border-l-2 border-transparent hover:border-border-strong')
@@ -377,52 +383,41 @@ function VersionsTable({
     return <p className="text-callout text-text-2">{t('timelineEmpty')}</p>;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)]">
-      <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-        <table className="w-full min-w-[560px] border-collapse text-callout">
-          <caption className="sr-only">{t('tabs.versions')}</caption>
-          <thead className="bg-surface-2 text-left text-caption text-text-2">
-            <tr>
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('cols.appliesTo')}
-              </th>
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('cols.from')}
-              </th>
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('cols.to')}
-              </th>
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('cols.status')}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {versions.map((v) => (
-              <tr key={v.id}>
-                <td className="px-4 py-2">
-                  <Link
-                    className="text-accent-ink hover:underline"
-                    href={`/staff/settings/rules/versions/${v.id}`}
-                    onClick={(e) => {
-                      e.preventDefault();
-                      onOpen(v.id);
-                    }}
-                  >
-                    {title(v)}
-                  </Link>
-                </td>
-                <td className="num px-4 py-2">{formatDate(v.effectiveFrom)}</td>
-                <td className="num px-4 py-2">
-                  {v.effectiveTo ? formatDate(v.effectiveTo) : t('open')}
-                </td>
-                <td className="px-4 py-2">
-                  <VersionStatusBadge version={v} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Table label={t('tabs.versions')}>
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>{t('cols.appliesTo')}</TableHeaderCell>
+            <TableHeaderCell>{t('cols.from')}</TableHeaderCell>
+            <TableHeaderCell>{t('cols.to')}</TableHeaderCell>
+            <TableHeaderCell>{t('cols.status')}</TableHeaderCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {versions.map((v) => (
+            <TableRow key={v.id}>
+              <TableCell className="whitespace-normal">
+                <Link
+                  className="text-accent-ink hover:underline"
+                  href={`/staff/settings/rules/versions/${v.id}`}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onOpen(v.id);
+                  }}
+                >
+                  {title(v)}
+                </Link>
+              </TableCell>
+              <TableCell className="num">{formatDate(v.effectiveFrom)}</TableCell>
+              <TableCell className="num">
+                {v.effectiveTo ? formatDate(v.effectiveTo) : t('open')}
+              </TableCell>
+              <TableCell>
+                <VersionStatusBadge version={v} />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }
@@ -525,54 +520,45 @@ function RegimeTab({
       {regimes.isLoading && <Skeleton className="h-40" rounded="card" />}
       {regimes.isError && <LoadError query={regimes} />}
       <div className="grid grid-cols-[minmax(0,1fr)]">
-        <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-          <table className="w-full border-collapse text-callout">
-            <caption className="sr-only">{t('title')}</caption>
-            <thead className="bg-surface-2 text-left text-caption text-text-2">
-              <tr>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  {t('state')}
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  {t('applies')}
-                </th>
-                <th scope="col" className="px-4 py-2 font-medium">
-                  {t('selector')}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {(regimes.data ?? []).map((r) => (
-                <tr key={r.state ?? 'all'}>
-                  <td className="px-4 py-2">
-                    {r.state ? `${ts(r.state as never)} (${r.state})` : t('allIndia')}
-                  </td>
-                  <td className="px-4 py-2">
-                    {r.regime ? (
-                      <Badge tone={r.regime === 'new_code' ? 'accent' : 'neutral'}>
-                        {t(`names.${r.regime}`)}
-                      </Badge>
-                    ) : (
-                      <span className="text-text-2">{t('none')}</span>
-                    )}
-                  </td>
-                  <td className="px-4 py-2">
-                    {r.versionId ? (
-                      <Link
-                        className="text-accent-ink hover:underline"
-                        href={`/staff/settings/rules/versions/${r.versionId}`}
-                      >
-                        {t('openSelector')}
-                      </Link>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table label={t('title')}>
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('state')}</TableHeaderCell>
+              <TableHeaderCell>{t('applies')}</TableHeaderCell>
+              <TableHeaderCell>{t('selector')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {(regimes.data ?? []).map((r) => (
+              <TableRow key={r.state ?? 'all'}>
+                <TableCell className="whitespace-normal">
+                  {r.state ? `${ts(r.state as never)} (${r.state})` : t('allIndia')}
+                </TableCell>
+                <TableCell>
+                  {r.regime ? (
+                    <Badge tone={r.regime === 'new_code' ? 'accent' : 'neutral'}>
+                      {t(`names.${r.regime}`)}
+                    </Badge>
+                  ) : (
+                    <span className="text-text-2">{t('none')}</span>
+                  )}
+                </TableCell>
+                <TableCell>
+                  {r.versionId ? (
+                    <Link
+                      className="text-accent-ink hover:underline"
+                      href={`/staff/settings/rules/versions/${r.versionId}`}
+                    >
+                      {t('openSelector')}
+                    </Link>
+                  ) : (
+                    '—'
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </div>
     </div>
   );

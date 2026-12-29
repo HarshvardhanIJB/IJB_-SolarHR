@@ -2,6 +2,7 @@
 
 import {
   Bell,
+  ChevronRight,
   ChevronsLeft,
   ChevronsRight,
   Command as CommandIcon,
@@ -13,7 +14,7 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { AnimatePresence, LayoutGroup, m } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -29,6 +30,7 @@ import { CountBadge } from '../components/badge';
 import { Button, IconButton } from '../components/button';
 import { CommandPalette, type CommandItem } from '../components/command-palette';
 import { Dialog, DialogContent } from '../components/dialog';
+import { SearchField } from '../components/input';
 import { Kbd } from '../components/kbd';
 import {
   Menu,
@@ -46,7 +48,15 @@ import { Tooltip } from '../components/tooltip';
 import { Toaster } from '../components/toast';
 import { Logo } from './logo';
 import { HEADER_END_ID } from '../patterns/page';
+import {
+  navSectionsScript,
+  sectionForPath,
+  showCurrentLink,
+  useNavSections,
+  useServerDrawn,
+} from './nav-sections';
 import { ShellProvider, useShell } from './shell-context';
+import { useBodyRegister } from './use-body-register';
 
 export interface NavItem {
   id: string;
@@ -93,8 +103,9 @@ export interface AppShellProps {
 }
 
 /**
- * HR app shell: translucent sidebar (collapsible to icons), top bar with shrinking title, ⌘K,
- * notifications, profile; inspector on the right; bottom tab bar on phones.
+ * HR app shell: sidebar with sections that open and close (collapsible to icons), a 56 px top bar with
+ * the page's title once it has scrolled away, ⌘K, notifications, profile; inspector on the right; bottom
+ * tab bar on phones. Sets the operational register.
  */
 export function AppShell(props: AppShellProps) {
   return (
@@ -123,6 +134,7 @@ function ShellFrame({
   const shell = useShell();
   const t = useUiT();
   const router = useRouter();
+  useBodyRegister('operational');
   const allItems = useMemo(() => nav.flatMap((s) => s.items), [nav]);
 
   // A page change from the palette or the shell's own navigation starts the tab order afresh, so
@@ -184,6 +196,8 @@ function ShellFrame({
 
   return (
     <div
+      data-register="operational"
+      data-sh-shell
       className="flex min-h-dvh bg-bg text-text"
       // Sidebar, top bar, tab bar, "More" and notification links.
       onClickCapture={(e) => {
@@ -218,7 +232,7 @@ function ShellFrame({
         </main>
       </div>
       <Inspector />
-      <TabBar nav={allItems} primaryIds={primaryNavIds} />
+      <TabBar sections={nav} primaryIds={primaryNavIds} />
       <CommandPalette
         open={shell.paletteOpen}
         onOpenChange={shell.setPaletteOpen}
@@ -255,8 +269,23 @@ function Sidebar({
   const shell = useShell();
   const pathname = usePathname();
   const t = useUiT();
-  const spring = usePreset('snappy');
   const collapsed = shell.sidebarCollapsed;
+  const serverDrawn = useServerDrawn();
+  const holdsCurrent = (section: NavSection) =>
+    section.items.some((item) => isActive(pathname, item));
+  const nearest = nav.some(holdsCurrent) ? undefined : sectionForPath(pathname, nav);
+  const sections = useNavSections(
+    nav.map((section) => ({
+      id: section.id,
+      current: holdsCurrent(section) || section.id === nearest,
+    })),
+  );
+  const list = useRef<HTMLElement>(null);
+  // On load and on a new page only: opening a section by hand never moves the list.
+  const { ready } = sections;
+  useEffect(() => {
+    if (ready) showCurrentLink(list.current);
+  }, [ready, pathname, collapsed]);
   return (
     <aside
       data-sh-chrome
@@ -267,26 +296,67 @@ function Sidebar({
         collapsed ? 'w-[68px]' : 'w-(--container-sidebar)',
       )}
     >
-      <div className={cn('flex h-14 items-center', collapsed ? 'justify-center' : 'px-4')}>
-        <Link
-          href="/"
-          className="rounded-control focus-visible:outline-2 focus-visible:outline-accent"
-          aria-label={brandLabel ?? 'SolarHR'}
-        >
+      <div
+        className={cn('flex h-[56px] shrink-0 items-center', collapsed ? 'justify-center' : 'px-4')}
+      >
+        <Link href="/" className="rounded-control" aria-label={brandLabel ?? 'SolarHR'}>
           <Logo collapsed={collapsed} {...(brandLabel ? { label: brandLabel } : {})} />
         </Link>
       </div>
-      <nav className="scrollbar-none flex-1 overflow-y-auto px-3 pb-3">
-        <LayoutGroup id="sidebar">
-          {nav.map((section) => (
-            <div key={section.id} className="mb-3">
+      <nav
+        ref={list}
+        data-nav-list
+        className="scrollbar-none flex-1 overflow-y-auto px-3 pb-3 pt-1"
+      >
+        {nav.map((section) => {
+          // As icons there are no headings to open, so every entry shows.
+          const open = collapsed || !section.label || sections.isOpen(section.id);
+          const waiting = section.items.reduce((sum, item) => sum + (item.badge ?? 0), 0);
+          const listId = `sh-nav-${section.id}`;
+          return (
+            <div key={section.id} className="mb-1">
               {section.label && !collapsed && (
-                <p className="px-2.5 pb-1 pt-3 text-caption text-text-2">{section.label}</p>
+                <button
+                  type="button"
+                  data-nav-section={section.id}
+                  aria-expanded={open}
+                  aria-controls={listId}
+                  // The stored choice is applied to the page before React takes it over.
+                  suppressHydrationWarning
+                  onClick={() => sections.toggle(section.id)}
+                  className="group/section flex h-[30px] w-full items-center gap-2 rounded-control px-2.5 text-left text-callout font-medium text-text-2 hover:bg-hover hover:text-text focus-visible:-outline-offset-2"
+                >
+                  <span className="min-w-0 truncate">{section.label}</span>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="size-[14px] shrink-0 transition-transform duration-150 group-aria-expanded/section:rotate-90"
+                  />
+                  <span className="ml-auto inline-flex items-center gap-2 group-aria-expanded/section:hidden">
+                    {waiting > 0 && (
+                      <>
+                        <span aria-hidden="true" className="inline-flex">
+                          <CountBadge count={waiting} tone="accent" />
+                        </span>
+                        <span className="sr-only">
+                          {t('shell.sectionCount', { count: waiting })}
+                        </span>
+                      </>
+                    )}
+                    {holdsCurrent(section) && (
+                      <span aria-hidden="true" className="size-[6px] rounded-full bg-signal" />
+                    )}
+                  </span>
+                </button>
               )}
               {section.label && collapsed && (
                 <div className="mx-2 my-2 h-px bg-border" aria-hidden="true" />
               )}
-              <ul className="flex flex-col gap-0.5">
+              <ul
+                id={listId}
+                hidden={!open}
+                suppressHydrationWarning
+                className="flex flex-col gap-px"
+              >
                 {section.items.map((item) => {
                   const active = isActive(pathname, item);
                   const link = (
@@ -295,35 +365,31 @@ function Sidebar({
                       aria-current={active ? 'page' : undefined}
                       aria-label={collapsed ? item.label : undefined}
                       className={cn(
-                        'group relative flex h-9 items-center gap-3 rounded-control text-body outline-none transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent',
+                        'relative flex h-[30px] items-center gap-2.5 rounded-control text-callout transition-colors duration-150 focus-visible:-outline-offset-2',
                         collapsed ? 'justify-center' : 'px-2.5',
                         active
-                          ? 'font-medium text-text'
+                          ? 'bg-surface-2 font-medium text-text'
                           : 'text-text-2 hover:bg-hover hover:text-text',
                       )}
                     >
+                      <span className="shrink-0 [&_svg]:size-[16px]">{item.icon}</span>
+                      {!collapsed && <span className="min-w-0 flex-1 truncate">{item.label}</span>}
+                      {!collapsed && item.badge ? (
+                        <CountBadge count={item.badge} tone="accent" />
+                      ) : null}
                       {active && (
-                        <m.span
-                          layoutId="nav-active"
-                          transition={spring}
-                          className="absolute inset-0 rounded-control bg-pressed"
+                        <span
+                          aria-hidden="true"
+                          className={cn(
+                            'size-[6px] shrink-0 rounded-full bg-signal',
+                            collapsed && 'absolute bottom-[3px] left-1/2 -translate-x-1/2',
+                          )}
                         />
                       )}
-                      <span
-                        className={cn('relative z-10 [&_svg]:size-[18px]', active && 'text-accent')}
-                      >
-                        {item.icon}
-                      </span>
-                      {!collapsed && (
-                        <span className="relative z-10 flex-1 truncate">{item.label}</span>
-                      )}
-                      {!collapsed && item.badge ? (
-                        <CountBadge count={item.badge} tone="accent" className="relative z-10" />
-                      ) : null}
                       {collapsed && item.badge ? (
                         <span
                           aria-hidden="true"
-                          className="absolute right-2 top-1.5 size-2 rounded-full bg-accent"
+                          className="absolute right-1.5 top-1 size-2 rounded-full bg-signal ring-2 ring-surface"
                         />
                       ) : null}
                     </Link>
@@ -342,9 +408,11 @@ function Sidebar({
                 })}
               </ul>
             </div>
-          ))}
-        </LayoutGroup>
+          );
+        })}
       </nav>
+      {/* Runs while the page is parsed, before the first paint: no section jumps open or shut. */}
+      {serverDrawn && <script dangerouslySetInnerHTML={{ __html: navSectionsScript }} />}
       <div
         className={cn(
           'flex flex-col gap-2 border-t border-border p-3',
@@ -389,7 +457,7 @@ function TopBar({
     <header
       data-sh-chrome
       style={{ viewTransitionName: 'sh-topbar' }}
-      className="material sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border px-4 md:px-6"
+      className="material sticky top-0 z-20 flex h-[56px] items-center gap-2 border-b border-border px-4 md:px-6"
     >
       <div className="flex min-w-0 flex-1 items-center gap-3">
         {!shell.titleCollapsed && (
@@ -422,7 +490,7 @@ function TopBar({
       <button
         type="button"
         onClick={() => shell.setPaletteOpen(true)}
-        className="hidden h-8 w-64 md:flex items-center gap-2 rounded-control border border-border bg-surface/60 px-2.5 text-callout text-text-2 transition-colors duration-150 hover:border-border-strong hover:text-text lg:w-80"
+        className="hidden h-[32px] w-64 items-center gap-2 rounded-control border border-border-strong bg-bg px-2.5 text-callout text-text-2 transition-colors duration-150 hover:border-text-3 hover:text-text md:flex lg:w-80"
       >
         <Search aria-hidden="true" className="size-4" />
         <span className="flex-1 text-left">{t('shell.searchPlaceholder')}</span>
@@ -432,7 +500,7 @@ function TopBar({
         <PopoverTrigger asChild>
           <Button
             variant="ghost"
-            className="relative w-9 px-0"
+            className="relative w-(--sh-control-md) px-0"
             aria-label={
               unread ? t('shell.notificationsUnread', { count: unread }) : t('shell.notifications')
             }
@@ -441,7 +509,7 @@ function TopBar({
             {unread > 0 && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute -right-1.5 -top-1.5 size-2 rounded-full bg-negative ring-2 ring-surface"
+                className="pointer-events-none absolute -right-1.5 -top-1.5 size-2 rounded-full bg-signal ring-2 ring-surface"
               />
             )}
           </Button>
@@ -463,12 +531,12 @@ function TopBar({
                   <Link
                     href={n.href}
                     onClick={() => setBellOpen(false)}
-                    className="flex gap-3 rounded-card px-3 py-2.5 hover:bg-hover"
+                    className="flex gap-3 rounded-control px-3 py-2.5 hover:bg-hover"
                   >
                     <NotificationBody n={n} />
                   </Link>
                 ) : (
-                  <div className="flex gap-3 rounded-card px-3 py-2.5">
+                  <div className="flex gap-3 rounded-control px-3 py-2.5">
                     <NotificationBody n={n} />
                   </div>
                 )}
@@ -481,7 +549,7 @@ function TopBar({
         <MenuTrigger asChild>
           <button
             type="button"
-            className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
           >
             <Avatar name={user.name} src={user.photo} size="sm" decorative />
             <span className="sr-only">{t('shell.profile', { name: user.name })}</span>
@@ -541,7 +609,7 @@ function NotificationBody({ n }: { n: ShellNotification }) {
         aria-hidden="true"
         className={cn(
           'mt-1.5 size-2 shrink-0 rounded-full',
-          n.unread ? 'bg-accent' : 'bg-transparent',
+          n.unread ? 'bg-signal' : 'bg-transparent',
         )}
       />
       <span className="min-w-0 flex-1">
@@ -640,7 +708,7 @@ function Inspector() {
             onDragEnd={(_, info) =>
               (info.offset.x > 120 || info.velocity.x > 600) && shell.closeInspector()
             }
-            className="material fixed bottom-2 right-2 top-[64px] z-40 flex w-[min(var(--container-inspector),calc(100vw-16px))] flex-col rounded-sheet border border-border shadow-modal outline-none"
+            className="material fixed bottom-0 right-0 top-[56px] z-40 flex w-[min(var(--container-inspector),100vw)] flex-col border-l border-t border-border shadow-modal outline-none"
           >
             <header className="flex items-start gap-2 px-5 pb-2 pt-4">
               <div className="min-w-0 flex-1">
@@ -676,21 +744,51 @@ function Inspector() {
 }
 
 /* ------------------------------------------------------------------------------------ Tab bar */
-function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | undefined }) {
+function TabBar({
+  sections,
+  primaryIds,
+}: {
+  sections: NavSection[];
+  primaryIds: string[] | undefined;
+}) {
   const pathname = usePathname();
   const t = useUiT();
   const spring = usePreset('snappy');
   const [more, setMore] = useState(false);
+  const [query, setQuery] = useState('');
   const badgeId = useId();
+  const nav = sections.flatMap((s) => s.items);
   const primary = (
     primaryIds
       ? primaryIds.map((id) => nav.find((n) => n.id === id)).filter(Boolean)
       : nav.slice(0, 4)
   ) as NavItem[];
   const rest = nav.filter((n) => !primary.includes(n));
+  const waiting = rest.some((n) => n.badge);
+  const wanted = query.trim().toLocaleLowerCase();
+  // At rest the sheet lists what the bar does not. A search looks at every page the person has.
+  const listed = sections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter((item) =>
+        wanted ? item.label.toLocaleLowerCase().includes(wanted) : rest.includes(item),
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
+  const openMore = (open: boolean) => {
+    setMore(open);
+    if (!open) setQuery('');
+  };
   const moreActive = rest.some((n) => isActive(pathname, n));
   // The unsaved-changes guard takes over a link's click, so it says when to close the sheet.
-  useEffect(() => onLeaveAsked(() => setMore(false)), []);
+  useEffect(
+    () =>
+      onLeaveAsked(() => {
+        setMore(false);
+        setQuery('');
+      }),
+    [],
+  );
   return (
     <>
       <nav
@@ -710,9 +808,10 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
                   aria-describedby={item.badge ? `${badgeId}-${item.id}` : undefined}
                   className={cn(
                     'relative flex h-full min-w-0 flex-col items-center justify-center gap-0.5 text-caption',
-                    active ? 'text-accent-ink' : 'text-text-2',
+                    active ? 'font-semibold text-text' : 'text-text-2',
                   )}
                 >
+                  {active && <TabMarker />}
                   <m.span
                     whileTap={{ scale: 0.85 }}
                     transition={spring}
@@ -722,7 +821,7 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
                     {item.badge ? (
                       <span
                         aria-hidden="true"
-                        className="absolute -right-1 -top-0.5 size-2 rounded-full bg-negative"
+                        className="absolute -right-1 -top-0.5 size-2 rounded-full bg-signal ring-2 ring-surface"
                       />
                     ) : null}
                   </m.span>
@@ -739,40 +838,82 @@ function TabBar({ nav, primaryIds }: { nav: NavItem[]; primaryIds: string[] | un
           <li>
             <button
               type="button"
-              onClick={() => setMore(true)}
+              onClick={() => openMore(true)}
+              aria-describedby={waiting ? `${badgeId}-more` : undefined}
               className={cn(
-                'flex h-full w-full flex-col items-center justify-center gap-0.5 text-caption',
-                moreActive ? 'text-accent-ink' : 'text-text-2',
+                'relative flex h-full w-full flex-col items-center justify-center gap-0.5 text-caption',
+                moreActive ? 'font-semibold text-text' : 'text-text-2',
               )}
             >
-              <Ellipsis aria-hidden="true" className="size-[22px]" />
+              {moreActive && <TabMarker />}
+              <span className="relative">
+                <Ellipsis aria-hidden="true" className="size-[22px]" />
+                {waiting && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -right-1 -top-0.5 size-2 rounded-full bg-signal ring-2 ring-surface"
+                  />
+                )}
+              </span>
               {t('shell.more')}
             </button>
+            {waiting && (
+              <span id={`${badgeId}-more`} className="sr-only">
+                {t('shell.moreAttention')}
+              </span>
+            )}
           </li>
         </ul>
       </nav>
-      <Sheet open={more} onOpenChange={setMore}>
+      <Sheet open={more} onOpenChange={openMore}>
         <SheetContent title={t('shell.more')}>
-          <ul data-sh-nav className="flex flex-col gap-1">
-            {rest.map((item) => (
-              <li key={item.id}>
-                <Link
-                  href={item.href}
-                  onClick={() => setMore(false)}
-                  aria-current={isActive(pathname, item) ? 'page' : undefined}
-                  className="flex h-12 items-center gap-3 rounded-card px-3 text-body hover:bg-hover aria-[current=page]:bg-pressed aria-[current=page]:font-medium [&_svg]:size-5 [&_svg]:text-text-2"
-                >
-                  {item.icon}
-                  <span className="flex-1">{item.label}</span>
-                  {item.badge ? <CountBadge count={item.badge} tone="accent" /> : null}
-                </Link>
-              </li>
+          <SearchField
+            value={query}
+            onValueChange={setQuery}
+            placeholder={t('shell.moreSearch')}
+            aria-label={t('shell.moreSearch')}
+            autoComplete="off"
+            boxClassName="h-[44px]"
+          />
+          <div data-sh-nav className="mt-3 flex flex-col gap-4">
+            {listed.map((section) => (
+              <section key={section.id} aria-label={section.label}>
+                {section.label && (
+                  <h3 className="border-b border-border pb-1.5 text-callout font-medium text-text-2">
+                    {section.label}
+                  </h3>
+                )}
+                <ul className="mt-1 flex flex-col">
+                  {section.items.map((item) => (
+                    <li key={item.id}>
+                      <Link
+                        href={item.href}
+                        onClick={() => openMore(false)}
+                        aria-current={isActive(pathname, item) ? 'page' : undefined}
+                        className="flex h-[44px] items-center gap-3 rounded-control px-2 text-body hover:bg-hover aria-[current=page]:bg-surface-2 aria-[current=page]:font-medium [&_svg]:size-5 [&_svg]:shrink-0 [&_svg]:text-text-2"
+                      >
+                        {item.icon}
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        {item.badge ? <CountBadge count={item.badge} tone="accent" /> : null}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
+          <p role="status" className="text-body text-text-2">
+            {wanted && listed.length === 0 ? t('shell.moreEmpty', { query: query.trim() }) : null}
+          </p>
         </SheetContent>
       </Sheet>
     </>
   );
+}
+
+/** The signal line over the current tab. */
+function TabMarker() {
+  return <span aria-hidden="true" className="absolute inset-x-[30%] top-0 h-[2px] bg-signal" />;
 }
 
 /* --------------------------------------------------------------------------- Shortcuts dialog */

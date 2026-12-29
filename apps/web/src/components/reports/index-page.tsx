@@ -35,7 +35,7 @@ export function ReportsIndexPage() {
                     <li key={report.id}>
                       <Link
                         href={reportHref(report.id)}
-                        className="flex items-center gap-3 px-4 py-3 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+                        className="flex items-center gap-3 px-4 py-3 hover:bg-hover focus-ring"
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block text-body font-medium">{report.title}</span>

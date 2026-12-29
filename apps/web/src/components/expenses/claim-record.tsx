@@ -29,7 +29,7 @@ import { BillFlags } from './flags';
 import { openLink, useDay, useErrorText, useExpenseAccess, useMoney } from './hooks';
 import type { BillView, ClaimDetail } from './hooks';
 import { askPosition } from './position';
-import { ClaimStatusBadge } from './status';
+import { ClaimStatusBadge, OwnClaims } from './status';
 
 const AMOUNT_KEYS = ['claimed', 'accepted', 'verified', 'approved', 'paid'] as const;
 
@@ -347,7 +347,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
           </Badge>
         )}
         {data.can.attach && (
-          <label className="ml-2 inline-flex rounded-control focus-within:ring-3 focus-within:ring-accent-soft">
+          <label className="ml-2 inline-flex rounded-control focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus">
             <input
               type="file"
               className="sr-only"
@@ -360,7 +360,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
                 event.target.value = '';
               }}
             />
-            <span className="inline-flex h-8 cursor-pointer items-center rounded-control border border-border bg-surface px-3 text-callout hover:bg-surface-2 focus-within:outline-2">
+            <span className="inline-flex h-(--sh-control-sm) cursor-pointer items-center rounded-control border border-border-strong bg-surface px-3 text-callout font-medium hover:bg-surface-2">
               {attaching === bill.id ? t('addingFile') : t('addFile')}
             </span>
           </label>
@@ -386,20 +386,24 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
       }))
     : [];
 
+  // A person's own claim is read on a phone; staff read the same record in the operational scale.
   return (
     <RecordPage
+      register={base === 'me' ? 'personal' : undefined}
       notice={claim.isError ? <LoadError query={claim} /> : undefined}
       header={{
         title: c.serial ?? t('draftTitle'),
         subtitle: c.purpose,
         back: { href: listHref, label: t('back') },
         meta: (
-          <ClaimStatusBadge
-            status={c.status}
-            billsPending={c.billsPending}
-            kind={c.kind}
-            payHold={c.payHold}
-          />
+          <OwnClaims.Provider value={base === 'me'}>
+            <ClaimStatusBadge
+              status={c.status}
+              billsPending={c.billsPending}
+              kind={c.kind}
+              payHold={c.payHold}
+            />
+          </OwnClaims.Provider>
         ),
         actions: (
           <>
@@ -477,7 +481,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
               {t('sendBack')}
             </Button>
             <Button
-              variant="destructive"
+              variant="destructive-quiet"
               leading={<X />}
               disabled={comment.trim().length < 3}
               loading={reject.isPending}
@@ -551,7 +555,7 @@ export function ClaimRecord({ claimId, base }: { claimId: string; base: 'me' | '
                   </Button>
                 )}
                 {voucher.data?.state === 'queued' && (
-                  <Badge tone="accent" icon={false}>
+                  <Badge tone="neutral" icon={false}>
                     {t('voucherQueued')}
                   </Badge>
                 )}

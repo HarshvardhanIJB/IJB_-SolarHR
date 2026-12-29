@@ -26,9 +26,9 @@ export function FactsBlock({ facts }: { facts: Answer }) {
     );
   }
   return (
-    <div data-testid="request-facts">
+    <div className="border-t border-border pt-4" data-testid="request-facts">
       <h3 className="mb-2 text-headline">{t('title')}</h3>
-      <DescriptionList items={rows(facts.facts, t as unknown as Say)} />
+      <DescriptionList columns={2} items={rows(facts.facts, t as unknown as Say)} />
     </div>
   );
 }

@@ -5,7 +5,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   CardHeader,
   ConfirmDialog,
   Dialog,
@@ -91,7 +90,7 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="adj-heading" className="text-title-3">
+          <h2 id="adj-heading" className="text-title-2">
             {t('title')}
           </h2>
           <p className="text-callout text-text-2">{t('text')}</p>
@@ -105,48 +104,48 @@ function Adjustments({ run, people }: { run: RunDetail; people: PersonRow[] }) {
       {list.isLoading && <Skeleton className="h-24" rounded="card" />}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
-        <EmptyState illustration="documents" title={t('empty')} />
+        <EmptyState illustration="documents" title={t('empty')} compact />
       )}
-      <ul className="flex flex-col gap-3">
+      <ul className="divide-y divide-border border-y border-border empty:hidden">
         {(list.data ?? []).map((a) => (
-          <li key={a.id}>
-            <Card padding="md" data-testid="adjustment" data-status={a.status}>
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 basis-full flex-1 sm:basis-0">
-                  <p className="text-headline">
-                    {a.typeLabel} · {a.personName}
-                  </p>
-                  <p className="text-callout text-text-2">{a.reason}</p>
-                  <p className="text-caption text-text-2">{t('by', { name: a.requestedBy })}</p>
-                </div>
-                {a.amount !== null ? (
-                  <span className="num text-headline">{money(a.amount)}</span>
-                ) : (
-                  <span className="text-callout text-text-2">{t('noFigures')}</span>
-                )}
-                <Badge tone={TONE[a.status as keyof typeof TONE]}>
-                  {t(`status_${a.status}` as never)}
-                </Badge>
-                {a.status === 'pending' && canAdd && (
-                  <Button size="sm" variant="ghost" onClick={() => withdrawing.ask(a)}>
-                    {t('withdraw')}
-                  </Button>
-                )}
+          <li key={a.id} className="py-3" data-testid="adjustment" data-status={a.status}>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 basis-full flex-1 sm:basis-0">
+                <p className="text-headline">
+                  {a.typeLabel} · {a.personName}
+                </p>
+                <p className="text-callout text-text-2">{a.reason}</p>
+                <p className="text-caption text-text-2">{t('by', { name: a.requestedBy })}</p>
               </div>
-              {a.status === 'pending' && a.typeKey === SALARY_DAYS_WORKED.key && (
-                <DaysWorkedNote paidDays={a.paidDays} />
+              {a.amount !== null ? (
+                <span className="num text-headline">{money(a.amount)}</span>
+              ) : (
+                <span className="text-callout text-text-2">{t('noFigures')}</span>
               )}
-              {a.status === 'pending' && a.approvalId && (
-                <div className="mt-3 flex flex-col gap-3" data-testid="approval">
-                  <ApprovalCard requestId={a.approvalId} texts={texts} />
+              <Badge tone={TONE[a.status as keyof typeof TONE]}>
+                {t(`status_${a.status}` as never)}
+              </Badge>
+              {a.status === 'pending' && canAdd && (
+                <Button size="sm" variant="ghost" onClick={() => withdrawing.ask(a)}>
+                  {t('withdraw')}
+                </Button>
+              )}
+            </div>
+            {a.status === 'pending' && a.typeKey === SALARY_DAYS_WORKED.key && (
+              <DaysWorkedNote paidDays={a.paidDays} />
+            )}
+            {a.status === 'pending' && a.approvalId && (
+              <div className="mt-3 flex flex-col gap-3" data-testid="approval">
+                <ApprovalCard requestId={a.approvalId} texts={texts} />
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   <ApprovalDecisionBar
                     requestId={a.approvalId}
                     texts={texts}
                     onDecided={() => void utils.payrollRun.invalidate()}
                   />
                 </div>
-              )}
-            </Card>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -323,7 +322,7 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
     <section aria-labelledby="hold-heading" className="flex flex-col gap-3" data-testid="holds">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="hold-heading" className="text-title-3">
+          <h2 id="hold-heading" className="text-title-2">
             {t('title')}
           </h2>
           <p className="text-callout text-text-2">{t('text')}</p>
@@ -335,36 +334,38 @@ function Holds({ run, people }: { run: RunDetail; people: PersonRow[] }) {
         )}
       </div>
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
-      {list.data && list.data.length === 0 && <EmptyState illustration="done" title={t('empty')} />}
-      <ul className="flex flex-col gap-3">
+      {list.data && list.data.length === 0 && (
+        <EmptyState illustration="done" title={t('empty')} compact />
+      )}
+      <ul className="divide-y divide-border border-y border-border empty:hidden">
         {(list.data ?? []).map((h: HoldRow) => (
-          <li key={h.id}>
-            <Card padding="md" data-testid="hold" data-status={h.status}>
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 basis-full flex-1 sm:basis-0">
-                  <p className="text-headline">{h.personName}</p>
-                  <p className="text-callout text-text-2">{h.reason}</p>
-                </div>
-                <Badge tone={TONE[h.status as keyof typeof TONE]}>
-                  {t(`status_${h.status}` as never)}
-                </Badge>
-                {canHold && (h.status === 'pending' || h.status === 'approved') && (
-                  <Button size="sm" variant="ghost" onClick={() => lifting.ask(h)}>
-                    {t('lift')}
-                  </Button>
-                )}
+          <li key={h.id} className="py-3" data-testid="hold" data-status={h.status}>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 basis-full flex-1 sm:basis-0">
+                <p className="text-headline">{h.personName}</p>
+                <p className="text-callout text-text-2">{h.reason}</p>
               </div>
-              {h.status === 'pending' && h.approvalId && (
-                <div className="mt-3 flex flex-col gap-3" data-testid="approval">
-                  <ApprovalCard requestId={h.approvalId} texts={texts} />
+              <Badge tone={TONE[h.status as keyof typeof TONE]}>
+                {t(`status_${h.status}` as never)}
+              </Badge>
+              {canHold && (h.status === 'pending' || h.status === 'approved') && (
+                <Button size="sm" variant="ghost" onClick={() => lifting.ask(h)}>
+                  {t('lift')}
+                </Button>
+              )}
+            </div>
+            {h.status === 'pending' && h.approvalId && (
+              <div className="mt-3 flex flex-col gap-3" data-testid="approval">
+                <ApprovalCard requestId={h.approvalId} texts={texts} />
+                <div className="flex flex-wrap items-center justify-end gap-2">
                   <ApprovalDecisionBar
                     requestId={h.approvalId}
                     texts={texts}
                     onDecided={() => void utils.payrollRun.invalidate()}
                   />
                 </div>
-              )}
-            </Card>
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -478,50 +479,44 @@ function Releases({ run }: { run: RunDetail }) {
   return (
     <section aria-labelledby="rel-heading" className="flex flex-col gap-3" data-testid="releases">
       <div>
-        <h2 id="rel-heading" className="text-title-3">
+        <h2 id="rel-heading" className="text-title-2">
           {t('releaseTitle')}
         </h2>
         <p className="text-callout text-text-2">{t('releaseText')}</p>
       </div>
       {releasable.isError && <LoadError query={releasable} title={errorText(releasable.error)} />}
-      <ul className="flex flex-col gap-3">
+      <ul className="divide-y divide-border border-y border-border empty:hidden">
         {list.map((h) => (
-          <li key={h.id}>
-            <Card padding="md" data-testid="releasable">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="min-w-0 basis-full flex-1 sm:basis-0">
-                  <p className="text-headline">{h.personName}</p>
-                  <p className="text-callout text-text-2">
-                    {t('heldIn', { period: month(h.periodFrom, true) })} · {h.reason}
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  loading={select.isPending}
-                  onClick={() => select.mutate({ runId: run.id, holdId: h.id })}
-                  data-testid="release"
-                >
-                  {t('release')}
-                </Button>
+          <li key={h.id} className="py-3" data-testid="releasable">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="min-w-0 basis-full flex-1 sm:basis-0">
+                <p className="text-headline">{h.personName}</p>
+                <p className="text-callout text-text-2">
+                  {t('heldIn', { period: month(h.periodFrom, true) })} · {h.reason}
+                </p>
               </div>
-            </Card>
+              <Button
+                size="sm"
+                loading={select.isPending}
+                onClick={() => select.mutate({ runId: run.id, holdId: h.id })}
+                data-testid="release"
+              >
+                {t('release')}
+              </Button>
+            </div>
           </li>
         ))}
         {(people.data ?? [])
           .filter((p) => p.releasesHold)
           .map((p) => (
-            <li key={p.personId}>
-              <Card padding="md" data-testid="release-chosen">
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="min-w-0 basis-full flex-1 text-headline sm:basis-0">
-                    {p.personName}
-                  </p>
-                  <Badge tone="positive">{t('chosen')}</Badge>
-                  <Button size="sm" variant="ghost" onClick={() => dropping.ask(p)}>
-                    {t('undo')}
-                  </Button>
-                </div>
-              </Card>
+            <li key={p.personId} className="py-3" data-testid="release-chosen">
+              <div className="flex flex-wrap items-center gap-3">
+                <p className="min-w-0 basis-full flex-1 text-headline sm:basis-0">{p.personName}</p>
+                <Badge tone="positive">{t('chosen')}</Badge>
+                <Button size="sm" variant="ghost" onClick={() => dropping.ask(p)}>
+                  {t('undo')}
+                </Button>
+              </div>
             </li>
           ))}
       </ul>

@@ -1,10 +1,27 @@
 'use client';
 
-import { DocumentViewer, FileUploader, PdfFrame, UploadList, type UploadItem } from '@solarhr/ui';
+import {
+  DocumentViewer,
+  FileUploader,
+  PdfFrame,
+  SignedDocumentCard,
+  UploadList,
+  type SignedDocumentState,
+  type UploadItem,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
+import { foundationText as f } from '../data/foundation';
 import { SampleId } from '../sample-doc';
 import { Specimen, SpecimenGrid } from '../specimen';
+
+const signedStates: SignedDocumentState[] = [
+  'todo',
+  'downloaded',
+  'uploaded',
+  'accepted',
+  'sentBack',
+];
 
 export function MediaGroup() {
   const t = useTranslations('showcase.g.media');
@@ -18,6 +35,8 @@ export function MediaGroup() {
       message: t('blurry'),
     },
   ]);
+  // The first card moves on when its document is downloaded and when a copy is uploaded.
+  const [signed, setSigned] = useState<SignedDocumentState>('todo');
   useEffect(() => {
     const iv = setInterval(() => {
       setItems((list) =>
@@ -80,6 +99,36 @@ export function MediaGroup() {
         >
           <SampleId />
         </DocumentViewer>
+      </Specimen>
+      <Specimen title={f.signed.title} description={f.signed.description} wide>
+        <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {signedStates.map((s, i) => {
+            const state = i === 0 ? signed : s;
+            const sent = state === 'uploaded' || state === 'accepted' || state === 'sentBack';
+            return (
+              <SignedDocumentCard
+                key={s}
+                title={f.signed.names[s]}
+                reference={`SUN-F0${i + 1}`}
+                state={state}
+                sentBackReason={f.signed.reason}
+                onDownload={() => i === 0 && setSigned('downloaded')}
+                uploadedFile={sent ? f.signed.file : undefined}
+                upload={
+                  <FileUploader
+                    compact
+                    camera
+                    accept="image/*,application/pdf"
+                    browseLabel={`${f.signed.choose}: ${f.signed.names[s]}`}
+                    onFiles={() => i === 0 && setSigned('uploaded')}
+                  />
+                }
+              >
+                {f.signed.due}
+              </SignedDocumentCard>
+            );
+          })}
+        </div>
       </Specimen>
       <Specimen title={t('pdf.title')} description={t('pdf.description')} wide>
         <div className="mx-auto max-w-[640px]">

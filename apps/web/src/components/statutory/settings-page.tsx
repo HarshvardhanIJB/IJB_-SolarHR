@@ -19,6 +19,12 @@ import {
   Skeleton,
   Textarea,
   toast,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { OBLIGATION_KINDS, type ObligationKind } from '@solarhr/module-statutory/client';
 import { useTranslations } from 'next-intl';
@@ -47,8 +53,7 @@ export function SettingsPage() {
   const access = useStatutoryAccess();
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <ComplianceNav />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<ComplianceNav inHeader />} />
       {settings.isLoading && <Skeleton className="h-64" rounded="card" />}
       {settings.isError && <LoadError query={settings} title={errorText(settings.error)} />}
       {today.isError && <LoadError query={today} title={errorText(today.error)} />}
@@ -83,7 +88,7 @@ function Section({
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3" data-testid={`section-${id}`}>
       <div>
-        <h2 id={id} className="text-title-3">
+        <h2 id={id} className="text-title-2">
           {title}
         </h2>
         {text && <p className="text-callout text-text-2">{text}</p>}
@@ -102,49 +107,32 @@ function Registrations({ data }: { data: SettingsView }) {
         <p className="text-callout text-text-2">{t('empty')}</p>
       ) : (
         <Card padding="none">
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
-            <table
-              className="w-full min-w-[40rem] border-collapse text-callout"
-              data-testid="registrations"
-            >
-              <thead>
-                <tr className="text-left text-caption text-text-2">
-                  <th scope="col" className="px-4 py-2">
-                    {t('entity')}
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    {t('kind')}
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    {t('state')}
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    {t('number')}
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    {t('from')}
-                  </th>
-                  <th scope="col" className="px-4 py-2">
-                    {t('to')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.registrations.map((r) => (
-                  <tr key={r.id} className="border-t border-border">
-                    <td className="px-4 py-2">{r.entityName}</td>
-                    <td className="px-4 py-2">{t(`kinds.${r.kind}` as never)}</td>
-                    <td className="px-4 py-2">
-                      {r.stateCode ? (STATE_NAMES[r.stateCode] ?? r.stateCode) : ''}
-                    </td>
-                    <td className="px-4 py-2">{r.registrationNumber}</td>
-                    <td className="px-4 py-2">{day(r.effectiveFrom)}</td>
-                    <td className="px-4 py-2">{r.effectiveTo ? day(r.effectiveTo) : ''}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table label={t('title')} bordered={false} data-testid="registrations">
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell>{t('entity')}</TableHeaderCell>
+                <TableHeaderCell>{t('kind')}</TableHeaderCell>
+                <TableHeaderCell>{t('state')}</TableHeaderCell>
+                <TableHeaderCell>{t('number')}</TableHeaderCell>
+                <TableHeaderCell>{t('from')}</TableHeaderCell>
+                <TableHeaderCell>{t('to')}</TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {data.registrations.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell className="whitespace-normal">{r.entityName}</TableCell>
+                  <TableCell>{t(`kinds.${r.kind}` as never)}</TableCell>
+                  <TableCell>
+                    {r.stateCode ? (STATE_NAMES[r.stateCode] ?? r.stateCode) : ''}
+                  </TableCell>
+                  <TableCell>{r.registrationNumber}</TableCell>
+                  <TableCell>{day(r.effectiveFrom)}</TableCell>
+                  <TableCell>{r.effectiveTo ? day(r.effectiveTo) : ''}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         </Card>
       )}
     </Section>

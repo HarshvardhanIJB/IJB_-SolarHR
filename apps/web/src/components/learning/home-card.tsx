@@ -60,7 +60,7 @@ export function LearningHomeCard() {
           <li key={row.key}>
             <Link
               href={row.href}
-              className="flex min-h-12 items-center gap-3 rounded-card px-2 py-2 hover:bg-hover focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+              className="flex min-h-12 items-center gap-3 rounded-card px-2 py-2 hover:bg-hover focus-ring"
             >
               <span className="text-accent [&_svg]:size-5">{row.icon}</span>
               <span className="min-w-0 flex-1 text-body text-text">{row.text}</span>

@@ -372,7 +372,7 @@ function GoalLink({ goal, testId }: { goal: GoalView; testId: string }) {
       <Link
         href={`/staff/performance/goals/${goal.id}`}
         data-testid={testId}
-        className="block rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="block rounded-card focus-ring"
       >
         <Card interactive padding="sm">
           <div className="grid gap-2 p-1 md:grid-cols-[minmax(0,1fr)_240px] md:items-center md:gap-6">

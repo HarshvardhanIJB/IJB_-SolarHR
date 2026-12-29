@@ -1284,7 +1284,7 @@ function Total({
       <dt className={cn('text-callout text-text-2', strong && 'text-body font-semibold text-text')}>
         {label}
       </dt>
-      <dd className={cn('num', strong ? 'text-title-3' : 'text-body')}>{value}</dd>
+      <dd className={cn('num', strong ? 'text-headline' : 'text-body')}>{value}</dd>
     </div>
   );
 }

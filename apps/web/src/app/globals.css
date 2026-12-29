@@ -8,3 +8,26 @@
     padding-right: env(safe-area-inset-right);
   }
 }
+
+/*
+ * The demo banner stands above the staff shell, which is as tall as the window by itself, as is its
+ * sidebar. Together they share one window, so a page that fits does not scroll by the banner's height.
+ */
+@media screen {
+  body:has(> [data-demo-banner] ~ [data-sh-shell]) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  body > [data-demo-banner] ~ [data-sh-shell] {
+    flex: 1 0 auto;
+    min-height: 0;
+  }
+
+  /* As tall as the shell, up to the window; its own list scrolls and never makes the shell taller. */
+  body > [data-demo-banner] ~ [data-sh-shell] > aside[data-sh-chrome] {
+    height: auto;
+    max-height: 100dvh;
+    contain: size;
+  }
+}

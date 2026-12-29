@@ -165,7 +165,7 @@ export function ApprovalDecisionBar({
         <span className="mr-auto hidden text-callout text-text-2 sm:inline">{t('yourTurn')}</span>
       )}
       <Button onClick={() => setDialog('sendBack')}>{t('sendBack')}</Button>
-      <Button variant="destructive" onClick={() => setDialog('reject')}>
+      <Button variant="destructive-quiet" onClick={() => setDialog('reject')}>
         {t('reject')}
       </Button>
       <Button

@@ -184,7 +184,7 @@ export function PunchCard() {
   return (
     <Card padding="lg" className="flex flex-col gap-5" aria-labelledby="punch-title">
       <div>
-        <h2 id="punch-title" className="text-title-3">
+        <h2 id="punch-title" className="text-headline">
           {next === 'in' ? t('titleIn') : t('titleOut')}
         </h2>
         <p className="mt-1 text-callout text-text-2" data-testid="punch-state">
