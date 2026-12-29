@@ -51,6 +51,7 @@ import {
   trustedSession,
   userNames,
   usersWithPermission,
+  type CandidateMessage,
   type CandidateNotice,
 } from './shared';
 import { allowedActions, nextStatus, type InterviewAction, type InterviewStatus } from './state';
@@ -478,6 +479,8 @@ export interface InterviewView {
   candidateName: string;
   /** They were e-mailed a calendar invitation, so their calendar holds this interview. */
   candidateInvited: boolean;
+  /** Cancelled, and the cancellation never reached them: it is still in their calendar. */
+  candidateStillHolds: boolean;
   openingId: string;
   openingTitle: string;
   roundName: string;
@@ -529,7 +532,7 @@ async function toViews(s: ScopedSession, rows: InterviewRow[]): Promise<Intervie
     orgId,
     panel.map((m) => m.userId),
   );
-  const invited = await invitedCandidates(s.tx, orgId, rows);
+  const calendars = await candidateCalendars(s.tx, orgId, rows);
   return rows.map((r) => {
     const members = panel.filter((m) => m.interviewId === r.id);
     const done = cards.filter(
@@ -546,7 +549,9 @@ async function toViews(s: ScopedSession, rows: InterviewRow[]): Promise<Intervie
       applicationNumber: app?.number ?? '',
       candidateId: r.candidateId,
       candidateName: app?.name ?? '',
-      candidateInvited: invited.has(r.id),
+      candidateInvited: calendars.invited.has(r.id),
+      candidateStillHolds:
+        r.status === 'cancelled' && calendars.invited.has(r.id) && !calendars.withdrawn.has(r.id),
       openingId: r.openingId,
       openingTitle: titles.find((t) => t.id === r.openingId)?.title ?? '',
       roundName: r.roundName,
@@ -1619,12 +1624,15 @@ export async function getCandidateInvite(
   });
 }
 
-/** Which of these interviews the candidate was e-mailed a calendar file for. */
-async function invitedCandidates(
+/**
+ * Which of these interviews the candidate was e-mailed a calendar file for, and which of those
+ * they were also e-mailed the cancellation of.
+ */
+async function candidateCalendars(
   ex: Executor,
   orgId: string,
   rows: readonly InterviewRow[],
-): Promise<Set<string>> {
+): Promise<{ invited: Set<string>; withdrawn: Set<string> }> {
   const sent = await ex
     .select({ calendar: notificationDeliveryExtras.calendar })
     .from(candidateMessages)
@@ -1639,33 +1647,55 @@ async function invitedCandidates(
         isNotNull(notificationDeliveryExtras.calendar),
       ),
     );
-  return new Set(
-    rows.filter((r) => sent.some((m) => m.calendar!.includes(`UID:${r.uid}`))).map((r) => r.id),
-  );
+  const ids = (match: (calendar: string) => boolean) =>
+    new Set(
+      rows
+        .filter((r) => sent.some((m) => m.calendar!.includes(`UID:${r.uid}`) && match(m.calendar!)))
+        .map((r) => r.id),
+    );
+  return {
+    invited: ids(() => true),
+    withdrawn: ids((calendar) => calendar.includes('METHOD:CANCEL')),
+  };
 }
 
 /**
  * For an interview ended with its application: a candidate who was sent an invitation is sent the
  * cancellation too, so that it leaves their calendar. It is the organisation's own message, so it
- * goes whether or not whoever ended the application may write to candidates.
+ * goes whether or not whoever ended the application may write to candidates. When it cannot go
+ * (no template, consent withdrawn, no channel) the interview's history says so, and the candidate
+ * record warns that the entry is still in their calendar.
  */
 export async function withdrawCandidateInvite(s: ScopedSession, row: InterviewRow): Promise<void> {
   const orgId = s.actor.orgId;
-  const actorId = s.actor.userId ?? row.createdBy;
-  if (!actorId || !(await invitedCandidates(s.tx, orgId, [row])).has(row.id)) return;
-  const sender = new ScopedSession(
-    s.tx,
-    { ...systemActor(orgId, s.actor.request), userId: actorId },
-    getFieldCipher(),
-  );
-  const ctx = await loadApplicationUnscoped(s.tx, orgId, row.applicationId);
-  await messageCandidateWithReason(
-    sender,
-    ctx.application,
-    INTERVIEW_MESSAGE_KEYS.cancelled,
-    candidateValues(row),
-    await candidateAttachment(sender, ctx, row),
-  );
+  if (!(await candidateCalendars(s.tx, orgId, [row])).invited.has(row.id)) return;
+  // Sent in a colleague's name: a candidate who withdraws is not the author of the reply.
+  const actorId = s.actor.userType === 'staff' ? s.actor.userId : row.createdBy;
+  let told: CandidateMessage = { notice: 'refused', reason: null };
+  if (actorId) {
+    const sender = new ScopedSession(
+      s.tx,
+      { ...systemActor(orgId, s.actor.request), userId: actorId },
+      getFieldCipher(),
+    );
+    const ctx = await loadApplicationUnscoped(s.tx, orgId, row.applicationId);
+    told = await messageCandidateWithReason(
+      sender,
+      ctx.application,
+      INTERVIEW_MESSAGE_KEYS.cancelled,
+      candidateValues(row),
+      await candidateAttachment(sender, ctx, row),
+    );
+  }
+  if (told.notice === 'sent') return;
+  await s.tx.insert(interviewEventRows).values({
+    orgId,
+    interviewId: row.id,
+    applicationId: row.applicationId,
+    kind: 'candidate_not_told',
+    actorUserId: s.actor.userId,
+    detail: { notice: told.notice, ...(told.reason ? { code: told.reason } : {}) },
+  });
 }
 
 /** For the candidate record: the interviews of one application, with who sits on each panel. */

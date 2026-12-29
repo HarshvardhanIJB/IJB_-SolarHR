@@ -179,6 +179,7 @@
     "back": "Candidates",
     "possibleDuplicate": "Possible duplicate",
     "consentWithdrawn": "Consent withdrawn",
+    "stillInCalendar": "A cancelled interview is still in their calendar: tell them another way.",
     "message": "Message",
     "tags": "Tags",
     "withdrawConsent": "Record consent withdrawn",

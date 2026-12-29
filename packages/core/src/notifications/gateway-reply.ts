@@ -54,11 +54,51 @@ export function acceptedId(body: string, rule: SuccessRule, status: number): str
     const next = text.charAt(word.length);
     return text.startsWith(word) && !/[a-z0-9]/.test(next) ? fallback : null;
   }
-  const found = scalar(at(parsedReply(body), rule.path));
+  const reply = parsedReply(body);
+  const found = scalar(at(reply, rule.path));
   if (rule.kind === 'equals') {
     return found?.toLowerCase() === rule.value.toLowerCase() ? fallback : null;
   }
-  return found && found !== 'false' && found !== '0' ? found.slice(0, 200) : null;
+  if (!found || found === 'false' || found === '0') return null;
+  return statusAllows(reply, rule.path) ? found.slice(0, 200) : null;
+}
+
+const SUCCESS_WORDS =
+  /^(success|succeeded|successful|ok|accepted|queued|enqueued|submitted|sent|delivered|pending|processing|created|held_for_quality_assessment|true|0|200|201|202)$/;
+
+/** A status beside the id, or on the reply itself, must say something that means success. */
+function statusAllows(reply: unknown, idPath: string): boolean {
+  const beside = idPath.includes('.') ? at(reply, idPath.slice(0, idPath.lastIndexOf('.'))) : null;
+  return [beside, reply].every((node) => {
+    if (!node || typeof node !== 'object') return true;
+    return Object.entries(node).every(([name, value]) => {
+      const word = scalar(value);
+      return !/^(message_?)?status$/i.test(name) || word === null
+        ? true
+        : SUCCESS_WORDS.test(word.toLowerCase());
+    });
+  });
+}
+
+/** The reply's field names (never a value), for writing the success setting. */
+export function replyShape(body: string): string {
+  const reply = parsedReply(body);
+  if (!reply) {
+    const text = body.trim();
+    return !text ? 'an empty reply' : text.startsWith('<') ? 'XML or a web page' : 'plain text';
+  }
+  const paths: string[] = [];
+  const walk = (node: object, prefix: string, depth: number) => {
+    for (const [name, value] of Object.entries(node)) {
+      // A field name with digits or signs could be a number or an address: left out.
+      if (paths.length >= 12 || !/^([A-Za-z_-]{1,30}|0)$/.test(name)) continue;
+      const path = prefix ? `${prefix}.${name}` : name;
+      if (value && typeof value === 'object' && depth < 3) walk(value, path, depth + 1);
+      else paths.push(path);
+    }
+  };
+  walk(reply, '', 0);
+  return paths.length ? paths.join(', ') : 'no readable field names';
 }
 
 const NO_ERROR = /^(|0+|false|null|none|ok|success)$/;
@@ -92,9 +132,9 @@ export function saysRefused(body: string): boolean {
   return /^\W*(err|error|fail|invalid|rejected|denied|unauthori[sz]ed)/i.test(body.trim());
 }
 
-const SUBJECT = 'mobile|number|recipient|msisdn|phone|template';
+const SUBJECT = 'mobile(?:\\s*no)?|number|recipient|msisdn|phone(?:\\s*number)?|template';
 const WRONG =
-  'invalid|wrong|unknown|unregistered|rejected|blocked|dnd|not\\s+(?:a\\s+)?(?:valid|registered|found|approved|reachable)';
+  'invalid|wrong|unknown|unregistered|rejected|blocked|dnd|not\\s+(?:a\\s+)?(?:valid|registered|found|approved|reachable)|not\\s+in\\s+(?:the\\s+)?allowed';
 const NAMES_THE_MESSAGE = new RegExp(
   `\\b(?:${WRONG})\\b[^"{}]{0,30}\\b(?:${SUBJECT})\\b|\\b(?:${SUBJECT})\\b[^"{}]{0,30}\\b(?:${WRONG})\\b`,
   'i',
@@ -104,7 +144,9 @@ const NAMES_THE_MESSAGE = new RegExp(
  * Whether a refusal names the recipient or the content (a bad number, a rejected template) rather
  * than the account. The text is only looked at here; none of it is stored.
  */
-export const refusesThisMessage = (body: string): boolean => NAMES_THE_MESSAGE.test(body);
+export const refusesThisMessage = (body: string): boolean =>
+  // `invalid_number` is two words to a person.
+  NAMES_THE_MESSAGE.test(body.replaceAll('_', ' '));
 
 /** A short error code from the reply, safe to store: never a long run of digits, never words. */
 export function replyCode(body: string): string | null {

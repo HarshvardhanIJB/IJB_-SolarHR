@@ -15,6 +15,7 @@ import {
 import type { ScopedSession } from '@solarhr/core';
 import {
   addDeliveryCalendar,
+  registerResendCheck,
   assertNoSensitiveText,
   ConflictError,
   DELIVERY_MAX_ATTEMPTS,
@@ -372,6 +373,16 @@ export interface SentMessage {
   messageId: string;
   deliveryId: string;
 }
+
+/** A candidate message sent again is held to the rule of the first time: consent still given. */
+registerResendCheck(DELIVERY_EVENT_KEY, async (s, deliveryId) => {
+  const [row] = await s.tx
+    .select({ withdrawn: candidates.consentWithdrawnAt })
+    .from(candidateMessages)
+    .innerJoin(candidates, eq(candidates.id, candidateMessages.candidateId))
+    .where(eq(candidateMessages.deliveryId, deliveryId));
+  if (row?.withdrawn) throw new ConflictError('errors.notifications.consentWithdrawn');
+});
 
 /** Queues one message and records it on the candidate's timeline. */
 export async function sendMessage(

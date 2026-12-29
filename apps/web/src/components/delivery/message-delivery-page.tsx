@@ -4,6 +4,7 @@ import {
   Badge,
   Banner,
   Button,
+  ConfirmDialog,
   Dialog,
   DialogContent,
   Field,
@@ -126,7 +127,17 @@ function ChannelCard({
   const format = useFormatter();
   const utils = trpc.useUtils();
   const errorText = useErrorText();
-  const [reason, setReason] = useState<string | null>(null);
+  const [chosen, setReason] = useState<string | null>(null);
+  // A filter whose last row has gone (sent again, say) is no filter: the view cannot be trapped.
+  const reason = overview.failedByReason.some((group) => group.reason === chosen) ? chosen : null;
+  const [unsure, setUnsure] = useState<string | null>(null);
+  const stop = trpc.notifications.delivery.stop.useMutation({
+    onSuccess: () => {
+      toast({ title: t('stopped'), tone: 'positive' });
+      void utils.notifications.delivery.invalidate();
+    },
+    onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
+  });
   const filtered = trpc.notifications.delivery.failed.useQuery(
     { channel: overview.channel, reason: reason ?? '' },
     { enabled: reason !== null, retry: false },
@@ -134,6 +145,7 @@ function ChannelCard({
   const resend = trpc.notifications.delivery.resend.useMutation({
     onSuccess: () => {
       toast({ title: t('resent'), tone: 'positive' });
+      setUnsure(null);
       void utils.notifications.delivery.invalidate();
     },
     onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
@@ -196,6 +208,55 @@ function ChannelCard({
       )}
       {setup === 'ready' && !paused && overview.stalled > 0 && (
         <Banner tone="warning" title={t('stalled')} className="mb-3" />
+      )}
+      {setup === 'ready' && (
+        <p className="mb-3 text-callout text-text-2">
+          {overview.testConfirmedAt
+            ? t('tested', {
+                date: format.dateTime(new Date(overview.testConfirmedAt), { dateStyle: 'medium' }),
+              })
+            : t('notTested')}
+        </p>
+      )}
+      {overview.waitingLines.length > 0 && (
+        <div className="mb-3">
+          <h3 className="mb-2 text-callout font-medium">{t('waitingTitle')}</h3>
+          <Table label={`${t('waitingTitle')} — ${name}`}>
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell>{t('columns.person')}</TableHeaderCell>
+                <TableHeaderCell>{t('columns.to')}</TableHeaderCell>
+                <TableHeaderCell>{t('columns.notice')}</TableHeaderCell>
+                <TableHeaderCell align="right">{t('columns.since')}</TableHeaderCell>
+                <TableHeaderCell align="right">
+                  <span className="sr-only">{t('columns.actions')}</span>
+                </TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {overview.waitingLines.map((line) => (
+                <TableRow key={line.id}>
+                  <TableCell header>{line.person ?? t('candidate')}</TableCell>
+                  <TableCell className="num">{line.to}</TableCell>
+                  <TableCell className="min-w-[200px] whitespace-normal">{line.event}</TableCell>
+                  <TableCell align="right">
+                    {format.relativeTime(new Date(line.since), new Date())}
+                  </TableCell>
+                  <TableCell align="right">
+                    <Button
+                      size="sm"
+                      variant="destructive-quiet"
+                      loading={stop.isPending && stop.variables?.id === line.id}
+                      onClick={() => stop.mutate({ id: line.id })}
+                    >
+                      {t('stop')}
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
       {overview.confidentialFailed > 0 && (
         <p className="mb-3 text-callout text-text-2">
@@ -269,7 +330,11 @@ function ChannelCard({
                       size="sm"
                       variant="secondary"
                       loading={resend.isPending && resend.variables?.id === line.id}
-                      onClick={() => resend.mutate({ id: line.id })}
+                      onClick={() =>
+                        line.result === 'unconfirmed'
+                          ? setUnsure(line.id)
+                          : resend.mutate({ id: line.id })
+                      }
                     >
                       {t('resend')}
                     </Button>
@@ -280,6 +345,16 @@ function ChannelCard({
           </TableBody>
         </Table>
       )}
+      <ConfirmDialog
+        open={unsure !== null}
+        onOpenChange={(open) => !open && setUnsure(null)}
+        title={t('resendTitle')}
+        description={t('resendBody')}
+        confirmLabel={t('resendConfirm')}
+        cancelLabel={t('cancel')}
+        confirmLoading={resend.isPending}
+        onConfirm={() => unsure && resend.mutate({ id: unsure, mayHaveArrived: true })}
+      />
     </section>
   );
 }

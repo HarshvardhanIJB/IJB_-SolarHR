@@ -256,6 +256,23 @@ describe.skipIf(!gate.available)('calendar feed (database)', () => {
     expect((await read(second)).status).toBe(404);
   });
 
+  it('reads as ended once the person has left, before any calendar app asks', async () => {
+    await newToken();
+    const spell = and(
+      eq(employments.orgId, t.orgId),
+      eq(employments.personId, t.id('person:POS-0005')),
+    );
+    await db.update(employments).set({ endDate: '2025-01-31' }).where(spell);
+    try {
+      expect(await as('employee').calendarFeed.status()).toMatchObject({
+        issuedAt: null,
+        ended: { by: 'exit' },
+      });
+    } finally {
+      await db.update(employments).set({ endDate: null }).where(spell);
+    }
+  });
+
   it('dies for good when the person has left', async () => {
     const token = await newToken();
     const spell = and(

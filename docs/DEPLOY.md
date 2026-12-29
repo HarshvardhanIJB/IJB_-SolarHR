@@ -609,18 +609,20 @@ How delivery behaves (**Settings › Company › Message delivery** shows each c
 
 - A channel that is not set up: its messages wait, and after 3 days are marked not sent.
 - A refused recipient or message is not tried again.
-- A failure of the setup (key, address, an unrecognised reply, the mail server's sign-in or sender) pauses the
-  channel. Its card shows why; messages wait (up to 3 days) until **Send a test message to myself** gets through.
-- A temporary failure is tried again; after 5 tries the channel rests 15 minutes and the message keeps waiting.
+- One message never stops a channel. It is paused when two different people's messages fail in a way that looks
+  like the setup (or an outage), or when a test message fails. Administrators are told in the app, and again
+  before waiting messages are dropped. An outage's pause ends after 15 minutes; any other ends with a good test.
 - A send with no answer is tried once more with the same message id, then shown as "Not confirmed". A provider
   that ignores the id may deliver it twice.
+- Nothing older than 3 days goes out. A waiting message can be marked as failed from the screen.
 - A failed message can be sent again from the screen within 3 days.
 - A screen that shows "Set up" reads the web service's variables. If messages wait more than ten minutes it says
   so: check that `worker` has the same values.
 - SMS and WhatsApp go only with a template id registered on that screen for the message; otherwise they show
   "No template registered". Register the ids your DLT registration and WhatsApp account gave.
-- After setting a gateway, press **Send a test message to myself** and check the phone: gateways differ in how
-  they report a refusal.
+- **A channel is not ready until a test message has been confirmed.** After setting its variables, press **Send
+  a test message to myself** and check that it arrived. If it fails as "not recognised", the card names the
+  fields of the gateway's reply (never their values): set `…_GATEWAY_SUCCESS` to match and test again.
 
 **Calendar feed.** A person can turn on a calendar subscription on their Security page. Its address,
 `/api/calendar-feed/<secret>/calendar.ics`, works without sign-in and without the site password, because

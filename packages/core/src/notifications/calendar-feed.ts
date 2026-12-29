@@ -1,7 +1,15 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from '@solarhr/db/orm';
-import { accessChanges, calendarFeeds, users, type Executor } from '@solarhr/db';
-import type { Actor } from '../access/actor';
+import {
+  accessChanges,
+  calendarFeeds,
+  employments,
+  orgs,
+  people,
+  users,
+  type Executor,
+} from '@solarhr/db';
+import { businessDate, type Actor } from '../access/actor';
 import type { ScopedSession } from '../access/scope';
 import { writeAudit } from '../audit/audit';
 import { AccessDeniedError } from '../errors';
@@ -117,6 +125,38 @@ const stoppedByChange = (db: Executor) =>
     );
 
 /**
+ * The day a person's last employment ended, when every one of them has; null while they are still
+ * employed, or have no record as a person. An exit ends their feed whether or not anything asked
+ * for it since.
+ */
+export async function leftOn(
+  s: ScopedSession,
+  userId: string,
+  now: Date = new Date(),
+): Promise<string | null> {
+  const [person] = await s.tx
+    .select({ id: people.id, active: people.active })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, userId)));
+  if (!person) return null;
+  const [org] = await s.tx
+    .select({ timezone: orgs.timezone })
+    .from(orgs)
+    .where(eq(orgs.id, s.actor.orgId));
+  const today = businessDate(org!.timezone, now);
+  if (!person.active) return today;
+  const spells = await s.tx
+    .select({ end: employments.endDate })
+    .from(employments)
+    .where(and(eq(employments.orgId, s.actor.orgId), eq(employments.personId, person.id)));
+  if (!spells.length || spells.some((e) => e.end === null || e.end >= today)) return null;
+  return spells
+    .map((e) => e.end!)
+    .sort()
+    .at(-1)!;
+}
+
+/**
  * Whether the signed-in person's feed is on, and since when its address has been the same. One
  * that was ended is not on, and the answer says when and by what.
  */
@@ -129,6 +169,11 @@ export async function calendarFeedStatus(
   if (row.endedAt) {
     const by = row.endedBy === BY_TRIGGER ? 'disable' : (row.endedBy as FeedEndedBy);
     return { issuedAt: null, ended: { at: row.endedAt, by } };
+  }
+  const gone = await leftOn(s, userId);
+  if (gone) {
+    await endCalendarFeed(s.tx, s.actor, userId, 'exit');
+    return { issuedAt: null, ended: { at: new Date(`${gone}T00:00:00Z`), by: 'exit' } };
   }
   const [stopped] = await s.tx
     .select({ kind: accessChanges.kind, at: accessChanges.appliedAt })

@@ -89,6 +89,12 @@ export function CandidateRecord({ id }: { id: string }) {
     { openingId: selected?.openingId ?? '' },
     { enabled: Boolean(selected && data?.can.move), retry: false },
   );
+  // A cancelled interview that never left the candidate's calendar: said where they are rejected.
+  const calendarCheck = trpc.interviews.forApplication.useQuery(
+    { applicationId: selected?.id ?? '' },
+    { enabled: Boolean(selected) && can('recruitment.interview.read'), retry: false },
+  );
+  const stillHolds = Boolean(calendarCheck.data?.some((i) => i.candidateStillHolds));
   const card = board.data?.cards.find((c) => c.applicationId === selected?.id);
   const stages = board.data?.stages ?? [];
   const currentStage = stages.find((s) => s.id === card?.stageId);
@@ -99,6 +105,8 @@ export function CandidateRecord({ id }: { id: string }) {
       toast({ title: t('moved'), tone: 'positive' });
       setTarget('');
       void utils.pipeline.invalidate();
+      // Rejecting cancels interviews: the calendar warning above reads them again.
+      void utils.interviews.invalidate();
     },
     onError: (error) => {
       toast({ title: errorText(error), tone: 'negative' });
@@ -214,7 +222,13 @@ export function CandidateRecord({ id }: { id: string }) {
   return (
     <>
       <RecordPage
-        notice={record.isError ? <LoadError query={record} /> : undefined}
+        notice={
+          record.isError ? (
+            <LoadError query={record} />
+          ) : stillHolds ? (
+            <Banner tone="warning" title={t('stillInCalendar')} />
+          ) : undefined
+        }
         header={{
           title: c.fullName,
           subtitle: (

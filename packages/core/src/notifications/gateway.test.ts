@@ -142,6 +142,7 @@ describe('gateway sender', () => {
     [400, '{}', 'channel'],
     [400, '{"message":"invalid mobile number"}', 'message'],
     [422, '{"error":"template rejected"}', 'message'],
+    [400, '{"error":{"message":"Recipient phone number not in allowed list"}}', 'message'],
     [401, '{}', 'channel'],
     [403, '{}', 'channel'],
     [404, '{}', 'channel'],
@@ -179,6 +180,10 @@ describe('gateway sender', () => {
     ['ERR: INVALID TEMPLATE', 'message'],
     ['ERROR: insufficient balance', 'channel'],
     ['{"status":0}', 'unrecognised'],
+    ['{"id":"1","status":"undeliverable"}', 'unrecognised'],
+    ['{"id":"1","message_status":"held"}', 'unrecognised'],
+    ['{"error":"invalid_number"}', 'message'],
+    ['{"error":"Invalid MobileNo"}', 'message'],
     ['<?xml version="1.0"?><response><code>13</code></response>', 'unrecognised'],
     ['<!doctype html><title>Sign in</title><p>Down for maintenance</p>', 'unrecognised'],
     ['{"message":"queued"}', 'unrecognised'],
@@ -189,6 +194,28 @@ describe('gateway sender', () => {
     const error = await failureOf(sender().send(message));
     expect(error, 'a reply that is not an acceptance must fail').toBeDefined();
     expect(error.kind).toBe(kind);
+    clean(error);
+  });
+
+  it('marks a 500 or 502 as something that may have been taken', async () => {
+    for (const [status, maybeSent] of [
+      [500, true],
+      [502, true],
+      [503, false],
+      [429, false],
+    ] as const) {
+      answer = { status, body: '{}' };
+      expect((await failureOf(sender().send(message))).maybeSent, String(status)).toBe(maybeSent);
+    }
+  });
+
+  it('names the reply’s fields, and none of their values, when it cannot read it', async () => {
+    answer = {
+      status: 200,
+      body: `{"data":{"ref":"${PHONE}"},"state":"fine","${PHONE.slice(3)}":"sent"}`,
+    };
+    const error = await failureOf(sender().send(message));
+    expect(error.shape).toBe('data.ref, state');
     clean(error);
   });
 

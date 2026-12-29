@@ -1282,6 +1282,31 @@ describe.skipIf(!gate.available)('interviews, scorecards, screening and checks (
     for (const file of withdrawn) expect(file.calendar).toContain('SEQUENCE:1');
   });
 
+  it('records and flags a candidate who could not be told their entry is gone', async () => {
+    await apply('gita', 'Gita Demo-Applicant');
+    const made = await schedule('hradmin', 'gita', { date: day(18) });
+    const id = (made as { id: string }).id;
+    await q(
+      `update candidates set consent_withdrawn_at = now()
+        where id = (select candidate_id from interviews where id = $1)`,
+      [id],
+    );
+    // How a candidate who withdraws is recorded: a member of staff moves the application.
+    await as('hradmin', (s) =>
+      moveApplication(s, { applicationId: apps.gita!.id, toKind: 'withdrawn', reasonId }),
+    );
+    const item = (await as('hradmin', (s) => listInterviews(s))).items.find((i) => i.id === id)!;
+    expect(item).toMatchObject({ candidateInvited: true, candidateStillHolds: true });
+    const [event] = await q<{ detail: { notice: string; code: string } }>(
+      `select detail from interview_events where interview_id = $1 and kind = 'candidate_not_told'`,
+      [id],
+    );
+    expect(event!.detail).toEqual({
+      notice: 'refused',
+      code: 'errors.pipeline.message.consentWithdrawn',
+    });
+  });
+
   it('tells HR when a real site has no e-mail to reach the candidate with', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     try {

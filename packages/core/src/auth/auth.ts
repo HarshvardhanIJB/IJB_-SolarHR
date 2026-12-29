@@ -112,6 +112,11 @@ const ENDS_OTHER_SESSIONS = new Set([
 ]);
 
 export function createAuth(options: CreateAuthOptions) {
+  // Who asked to sign other devices out, per request, until the act has succeeded or failed.
+  const signingOut = new WeakMap<
+    Request,
+    { userId: string; by: 'password_reset' | 'other_devices' }
+  >();
   const policy = { ...defaultAuthPolicy, ...options.policy };
   const signInPolicy = options.signInPolicy ?? allowAllSignInPolicy;
   const { db, orgId, otpSender } = options;
@@ -205,7 +210,8 @@ export function createAuth(options: CreateAuthOptions) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        // Before the sessions go, so that the address cannot outlive them.
+        // Who is asking, read before their sessions go. The address is ended afterwards, and only
+        // when the act went through: a wrong current password ends nothing.
         if (ENDS_OTHER_SESSIONS.has(ctx.path)) {
           const keeps =
             ctx.path === '/change-password' &&
@@ -213,7 +219,7 @@ export function createAuth(options: CreateAuthOptions) {
           const session = keeps ? null : await getSessionFromCtx(ctx);
           if (session) {
             const by = ctx.path === '/change-password' ? 'password_reset' : 'other_devices';
-            await endCalendarFeed(db, self(session.user.id, ctx.request), session.user.id, by);
+            if (ctx.request) signingOut.set(ctx.request, { userId: session.user.id, by });
           }
           return;
         }
@@ -263,6 +269,12 @@ export function createAuth(options: CreateAuthOptions) {
         if (ctx.path === RESET_REQUEST_PATH && !(await canResetPassword(phone))) {
           return ctx.json({ status: true });
         }
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        const asked = ctx.request && signingOut.get(ctx.request);
+        if (!asked || ctx.context.returned instanceof APIError) return;
+        signingOut.delete(ctx.request!);
+        await endCalendarFeed(db, self(asked.userId, ctx.request), asked.userId, asked.by);
       }),
     },
     databaseHooks: {

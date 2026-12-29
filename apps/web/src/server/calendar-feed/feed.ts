@@ -5,12 +5,12 @@ import {
   endCalendarFeed,
   findCalendarFeed,
   hashCalendarToken,
+  leftOn,
   loadActor,
   withScope,
   type ScopedSession,
 } from '@solarhr/core';
 import {
-  employments,
   learningNominations,
   learningSessions,
   learningTrainings,
@@ -103,6 +103,11 @@ async function eventsOf(
         });
       }
     }
+    if (!found.length) {
+      // A real state (no seat on the day, or no calendar published), but a feed that loses its
+      // holidays should leave a trace.
+      console.warn(`[calendar] no holidays found: user=${s.actor.userId}`);
+    }
     return found;
   };
   // The person's own bookings only, by construction.
@@ -175,22 +180,15 @@ export async function readCalendarFeed(
     .where(eq(orgs.id, found.orgId));
   const today = businessDate(org!.timezone, now);
   return withScope(db, actor, async (s): Promise<FeedReply> => {
+    if (await leftOn(s, found.userId, now)) {
+      // They have left: the address stops for good, not only while they are away.
+      await endCalendarFeed(s.tx, s.actor, found.userId, 'exit');
+      return { status: 404 };
+    }
     const [person] = await s.tx
-      .select({ id: people.id, active: people.active })
+      .select({ id: people.id })
       .from(people)
       .where(and(eq(people.orgId, found.orgId), eq(people.userId, found.userId)));
-    if (person) {
-      const spells = await s.tx
-        .select({ end: employments.endDate })
-        .from(employments)
-        .where(and(eq(employments.orgId, found.orgId), eq(employments.personId, person.id)));
-      const left = spells.length > 0 && spells.every((e) => e.end !== null && e.end < today);
-      if (!person.active || left) {
-        // They have left: the address stops for good, not only while they are away.
-        await endCalendarFeed(s.tx, s.actor, found.userId, 'exit');
-        return { status: 404 };
-      }
-    }
     return { status: 200, body: buildFeed(await eventsOf(s, person?.id ?? null, today), now) };
   });
 }

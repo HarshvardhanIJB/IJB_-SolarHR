@@ -4,7 +4,7 @@ import {
   accessChanges,
   auditLog,
   calendarFeeds,
-  notificationChannelPauses,
+  notificationChannelStates,
   notificationChannelTemplates,
   notificationDeliveries,
   notificationDeliveryExtras,
@@ -15,15 +15,17 @@ import {
 } from '@solarhr/db';
 import { systemActor } from '../access/actor';
 import { withScope, type ScopedSession } from '../access/scope';
-import { AccessDeniedError } from '../errors';
+import { AccessDeniedError, ValidationError } from '../errors';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
 import {
   failedDeliveries,
   messageDeliveryOverview,
+  registerResendCheck,
   removeChannelTemplate,
   resendDelivery,
   saveChannelTemplate,
   sendTestMessage,
+  stopDelivery,
 } from './admin';
 import {
   calendarFeedStatus,
@@ -39,19 +41,21 @@ import {
   type ExternalChannel,
   type OutgoingMessage,
 } from './channels';
+import { deliverNotification, dispatchQueuedDeliveries } from './delivery';
 import {
-  deliverNotification,
-  dispatchQueuedDeliveries,
   EMPTY_VALUE_REASON,
   LOST_JOB_REASON,
   NO_TEMPLATE_REASON,
   notSetUpReason,
   pausedReason,
+  REQUEUED_TOO_OFTEN_REASON,
   SENSITIVE_VALUE_REASON,
+  STOPPED_REASON,
   TEST_EVENT_KEY,
-} from './delivery';
+  TOO_OLD_REASON,
+} from './delivery-rules';
 import { defineNotificationEvent } from './events';
-import { notify } from './service';
+import { notify, setNotificationPreference } from './service';
 
 const gate = await databaseTestGate();
 
@@ -86,7 +90,7 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
   afterEach(async () => {
     resetChannelSenders();
     await db.delete(notificationDeliveries);
-    await db.delete(notificationChannelPauses);
+    await db.delete(notificationChannelStates);
   });
 
   const send = (who: string, extra: { calendar?: { filename: string; content: string } } = {}) =>
@@ -217,21 +221,92 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
       enqueue: async () => undefined,
     });
   const deliver = (id: string) => deliverNotification(db, id, production);
-  const pauses = () => db.select().from(notificationChannelPauses);
-  const age = (days: number) =>
-    db.update(notificationDeliveries).set({ createdAt: new Date(Date.now() - days * 24 * HOUR) });
+  const states = () => db.select().from(notificationChannelStates);
+  const paused = async () => (await states()).filter((s) => s.pausedAt !== null);
+  const age = (days: number, id?: string) =>
+    db
+      .update(notificationDeliveries)
+      .set({ createdAt: new Date(Date.now() - days * 24 * HOUR) })
+      .where(id ? eq(notificationDeliveries.id, id) : undefined);
+  const byId = async (id: string) =>
+    (await db.select().from(notificationDeliveries).where(eq(notificationDeliveries.id, id)))[0]!;
+  /** One e-mail to each of these people, in this order. */
+  const mailTo = async (...who: string[]) => {
+    const ids: string[] = [];
+    for (const person of who) {
+      await send(person);
+      const rows = await db
+        .select()
+        .from(notificationDeliveries)
+        .where(
+          and(
+            eq(notificationDeliveries.channel, 'email'),
+            eq(notificationDeliveries.userId, t.userId(person)),
+          ),
+        );
+      ids.push(rows.find((row) => !ids.includes(row.id))!.id);
+    }
+    return ids;
+  };
+  /** A server that refuses some addresses in a way that looks like our setup, and takes the rest. */
+  const picky = (bad: string[], failure: DeliveryError) => {
+    const handed: string[] = [];
+    registerChannelSender({
+      channel: 'email',
+      async send(message) {
+        handed.push(message.to);
+        if (bad.includes(message.to)) throw failure;
+        return { providerMessageId: 'ok' };
+      },
+    });
+    return handed;
+  };
+  const refusal = () => new DeliveryError('The gateway refused the request (400).', 'channel');
+  const told = async (eventKey: string) =>
+    (
+      await db
+        .select()
+        .from(notifications)
+        .where(
+          and(eq(notifications.userId, t.userId('hradmin')), eq(notifications.eventKey, eventKey)),
+        )
+    ).length;
 
-  it('queues a lost job again when nothing was tried, even after days of no worker', async () => {
+  it('queues a lost job again when nothing was tried', async () => {
     fake('email');
     await send('hrexec');
     await run();
     expect((await rowOf('email')).status).toBe('dispatched');
-    await age(5);
+    await age(1);
     const later = await run(new Date(Date.now() + 25 * HOUR));
     expect(later.requeued).toBeGreaterThan(0);
     const row = await rowOf('email');
     expect(row).toMatchObject({ lastError: null, attempts: 0 });
     expect(row.status).not.toBe('failed');
+  });
+
+  it('gives a job that keeps being lost up after three requeues', async () => {
+    fake('email');
+    await send('hrexec');
+    await run();
+    const { id, orgId } = await rowOf('email');
+    await db.insert(notificationDeliveryExtras).values({ deliveryId: id, orgId, requeues: 3 });
+    const later = await run(new Date(Date.now() + 25 * HOUR));
+    expect(later.marked).toContainEqual({
+      channel: 'email',
+      reason: REQUEUED_TOO_OFTEN_REASON,
+      count: 1,
+    });
+  });
+
+  it('sends nothing older than three days, on a channel that works either', async () => {
+    const handed = fake('email');
+    await send('hrexec');
+    await age(5);
+    const result = await run();
+    expect(result.marked).toContainEqual({ channel: 'email', reason: TOO_OLD_REASON, count: 1 });
+    expect(await rowOf('email')).toMatchObject({ status: 'failed', lastError: TOO_OLD_REASON });
+    expect(handed).toEqual([]);
   });
 
   it('marks a lost job not confirmed when a send was under way, and says how many', async () => {
@@ -245,6 +320,17 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     const later = await run(new Date(Date.now() + 25 * HOUR));
     expect(later.marked).toContainEqual({ channel: 'email', reason: LOST_JOB_REASON, count: 1 });
     expect(await rowOf('email')).toMatchObject({ status: 'failed', lastError: LOST_JOB_REASON });
+  });
+
+  it('comes back later, and does not finish, while a send looks under way', async () => {
+    const handed = fake('email');
+    await send('hrexec');
+    const { id, orgId } = await rowOf('email');
+    await db
+      .insert(notificationDeliveryExtras)
+      .values({ deliveryId: id, orgId, sendingSince: new Date() });
+    expect(await deliver(id)).toBe('retry');
+    expect(handed).toEqual([]);
   });
 
   it('tries an attempt that may have gone out once more, then leaves it unconfirmed', async () => {
@@ -274,71 +360,136 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     expect(handed).toEqual([]);
   });
 
-  it('pauses a channel for a setup failure and starts again when a test gets through', async () => {
-    const why = 'The gateway did not accept the request (401).';
-    const refused = fake('sms', new DeliveryError(why, 'channel'));
-    await as('hradmin', (s) =>
-      saveChannelTemplate(s, {
-        eventKey: TEST_EVENT_KEY,
-        channel: 'sms',
-        templateId: 'test-1',
-        variables: [],
-      }),
-    );
-    await send('hrexec');
-    await send('director');
-    const [first, second] = await db
-      .select()
-      .from(notificationDeliveries)
-      .where(eq(notificationDeliveries.channel, 'sms'));
-    expect(await deliver(first!.id)).toBe('waiting');
-    // The next one is not even tried.
-    expect(await deliver(second!.id)).toBe('waiting');
-    expect(refused).toHaveLength(1);
-    const overview = await as('hradmin', (s) => messageDeliveryOverview(s));
-    expect(overview.find((c) => c.channel === 'sms')).toMatchObject({
-      waiting: 2,
-      pause: { reason: why, resumeAfter: null },
+  it('never pauses a channel for one delivery, however often it fails', async () => {
+    const handed = picky([t.email('hrexec')], refusal());
+    const [bad, good] = await mailTo('hrexec', 'director');
+    expect(await deliver(bad!)).toBe('retry');
+    expect(await deliver(good!)).toBe('sent');
+    const outcomes = [];
+    for (let i = 0; i < 4; i += 1) outcomes.push(await deliver(bad!));
+    expect(outcomes).toEqual(['retry', 'retry', 'retry', 'failed']);
+    expect(await paused()).toEqual([]);
+    expect(await byId(bad!)).toMatchObject({
+      status: 'failed',
+      lastError: 'The gateway refused the request (400).',
     });
+    expect(handed).toHaveLength(6);
+  });
 
-    const working = fake('sms');
-    await as('hradmin', (s) => sendTestMessage(s, { channel: 'sms', setup: 'ready' }));
+  it('pauses when a second recipient fails the same way, and tells the administrators', async () => {
+    const why = 'The gateway did not accept the request (401).';
+    const refused = fake('email', new DeliveryError(why, 'channel'));
+    const before = await told('core.notifications.channel_paused');
+    const [first, second, third] = await mailTo('hrexec', 'director', 'payroll');
+    expect(await deliver(first!)).toBe('retry');
+    expect(await deliver(second!)).toBe('waiting');
+    // The next one is not even tried.
+    expect(await deliver(third!)).toBe('waiting');
+    expect(refused).toHaveLength(2);
+    expect(await told('core.notifications.channel_paused')).toBe(before + 1);
+    const overview = await as('hradmin', (s) => messageDeliveryOverview(s));
+    const email = overview.find((c) => c.channel === 'email')!;
+    expect(email).toMatchObject({ waiting: 3, pause: { reason: why, resumeAfter: null } });
+    expect(email.waitingLines.map((line) => line.event)).toContain('Reminder: …');
+    expect(JSON.stringify(email.waitingLines)).not.toContain(t.email('hrexec'));
+
+    const working = fake('email');
+    await as('hradmin', (s) => sendTestMessage(s, { channel: 'email', setup: 'ready' }));
     const [test] = await db
       .select()
       .from(notificationDeliveries)
       .where(eq(notificationDeliveries.eventKey, TEST_EVENT_KEY));
     expect(await deliver(test!.id)).toBe('sent');
-    expect(await pauses()).toEqual([]);
-    expect(await deliver(first!.id)).toBe('sent');
+    expect(await paused()).toEqual([]);
+    expect((await states())[0]!.testConfirmedAt).toBeTruthy();
+    expect(await deliver(first!)).toBe('sent');
     expect(working).toHaveLength(2);
-    await db
-      .delete(notificationChannelTemplates)
-      .where(eq(notificationChannelTemplates.eventKey, TEST_EVENT_KEY));
   });
 
-  it('pauses for a while, not for good, when an outage uses up the retries', async () => {
+  it('fails for good a message that still fails after the channel has worked again', async () => {
+    picky([t.email('hrexec'), t.email('director')], refusal());
+    const [first, second] = await mailTo('hrexec', 'director');
+    expect(await deliver(first!)).toBe('retry');
+    expect(await deliver(second!)).toBe('waiting');
+    await as('hradmin', (s) => sendTestMessage(s, { channel: 'email', setup: 'ready' }));
+    const [test] = await db
+      .select()
+      .from(notificationDeliveries)
+      .where(eq(notificationDeliveries.eventKey, TEST_EVENT_KEY));
+    expect(await deliver(test!.id)).toBe('sent');
+    expect(await deliver(first!)).toBe('failed');
+    expect(await deliver(second!)).toBe('failed');
+    expect(await paused()).toEqual([]);
+    expect((await byId(first!)).lastError).toBe(
+      'Refused after the channel resumed. The gateway refused the request (400).',
+    );
+  });
+
+  it('pauses on a failed test, showing the reply’s field names', async () => {
+    fake(
+      'email',
+      new DeliveryError('Not confirmed: the reply was not recognised (200).', 'unrecognised', {
+        shape: 'data.ref, state',
+      }),
+    );
+    await as('hradmin', (s) => sendTestMessage(s, { channel: 'email', setup: 'ready' }));
+    const [test] = await db.select().from(notificationDeliveries);
+    expect(await deliver(test!.id)).toBe('failed');
+    expect((await paused())[0]!.reason).toContain('Reply fields: data.ref, state.');
+  });
+
+  it('pauses for a while, not for good, when an outage hits two people’s messages', async () => {
     fake('email', new DeliveryError('The mail server could not be reached.', 'temporary'));
+    const [first, second] = await mailTo('hrexec', 'director');
+    const { maxAttempts } = await byId(first!);
+    const outcomes = [];
+    for (let i = 0; i < maxAttempts; i += 1) outcomes.push(await deliver(first!));
+    expect(outcomes.at(-1)).toBe('failed');
+    expect(await paused()).toEqual([]);
+    expect(await deliver(second!)).toBe('waiting');
+    expect((await paused())[0]!.resumeAfter!.getTime()).toBeGreaterThan(Date.now());
+    // The first was the outage's fault too, so it waits again with the rest.
+    expect(await byId(first!)).toMatchObject({ status: 'queued', attempts: 0 });
+    fake('email');
+    await db.update(notificationChannelStates).set({ resumeAfter: new Date(Date.now() - 1) });
+    expect(await deliver(first!)).toBe('sent');
+    expect(await deliver(second!)).toBe('sent');
+  });
+
+  it('does not say "not sent" of what a server may have taken', async () => {
+    fake(
+      'email',
+      new DeliveryError('The gateway could not take the message just now (502).', 'temporary', {
+        maybeSent: true,
+      }),
+    );
     await send('hrexec');
     const { id, maxAttempts } = await rowOf('email');
-    const outcomes = [];
-    for (let i = 0; i < maxAttempts; i += 1) outcomes.push(await deliver(id));
-    expect(outcomes.at(-1)).toBe('waiting');
-    expect(await rowOf('email')).toMatchObject({ status: 'queued' });
-    expect((await pauses())[0]!.resumeAfter!.getTime()).toBeGreaterThan(Date.now());
+    for (let i = 0; i < maxAttempts; i += 1) await deliver(id);
+    expect((await byId(id)).lastError).toMatch(/^Not confirmed as sent\./);
+  });
+
+  const paus = async (days: number) => {
+    await send('hrexec');
+    const { orgId } = await rowOf('email');
+    await db
+      .insert(notificationChannelStates)
+      .values({ orgId, channel: 'email', reason: 'The key was refused.', pausedAt: new Date() });
+    await age(days);
+  };
+
+  it('warns the administrators before waiting messages are dropped, once', async () => {
     fake('email');
-    await db.update(notificationChannelPauses).set({ resumeAfter: new Date(Date.now() - 1) });
-    expect(await deliver(id)).toBe('sent');
-    await db.delete(notificationChannelPauses);
+    await paus(2.5);
+    const before = await told('core.notifications.messages_expiring');
+    await run();
+    await run();
+    expect(await told('core.notifications.messages_expiring')).toBe(before + 1);
   });
 
   it('gives up on a paused channel after three days and counts what it gave up', async () => {
     fake('email');
-    await send('hrexec');
-    const { orgId } = await rowOf('email');
-    await db
-      .insert(notificationChannelPauses)
-      .values({ orgId, channel: 'email', reason: 'The key was refused.', pausedAt: new Date() });
-    await age(4);
+    await paus(4);
     const result = await run();
     const reason = pausedReason('email', 'The key was refused.');
     expect(result.marked).toContainEqual({ channel: 'email', reason, count: 1 });
@@ -346,10 +497,24 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     expect(overview.find((c) => c.channel === 'email')!.failedByReason).toEqual([
       { reason, count: 1 },
     ]);
-    await db.delete(notificationChannelPauses);
   });
 
-  it('lets an administrator send a failed message again inside its three days', async () => {
+  it('lets an administrator end a waiting delivery, audited', async () => {
+    fake('email');
+    await send('hrexec');
+    const { id } = await rowOf('email');
+    await expect(as('employee', (s) => stopDelivery(s, id))).rejects.toThrow(AccessDeniedError);
+    await as('hradmin', (s) => stopDelivery(s, id));
+    expect(await byId(id)).toMatchObject({ status: 'failed', lastError: STOPPED_REASON });
+    expect(await deliver(id)).toBe('skipped');
+    const audited = await db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'notifications.delivery.stop'));
+    expect(audited).toHaveLength(1);
+  });
+
+  it('lets an administrator send a failed message again, with the checks of a first send', async () => {
     fake('email', new DeliveryError('The mail server rejected the message (554).', 'message'));
     await send('hrexec');
     const { id } = await rowOf('email');
@@ -363,18 +528,44 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     expect(listed).toMatchObject([{ id, canResend: true }]);
     await expect(as('employee', (s) => resendDelivery(s, id))).rejects.toThrow(AccessDeniedError);
     await as('hradmin', (s) => resendDelivery(s, id));
-    expect(await rowOf('email')).toMatchObject({ status: 'queued', attempts: 0, lastError: null });
+    expect(await byId(id)).toMatchObject({ status: 'queued', attempts: 0, lastError: null });
     const audited = await db
       .select()
       .from(auditLog)
       .where(eq(auditLog.action, 'notifications.delivery.resend'));
     expect(audited).toHaveLength(1);
 
-    await deliver(id);
-    await age(4);
-    await expect(as('hradmin', (s) => resendDelivery(s, id))).rejects.toMatchObject({
-      code: 'errors.notifications.tooOld',
+    const again = async (set: Partial<typeof notificationDeliveries.$inferInsert>) => {
+      await db
+        .update(notificationDeliveries)
+        .set({ status: 'failed', ...set })
+        .where(eq(notificationDeliveries.id, id));
+      return (options?: { mayHaveArrived: boolean }) =>
+        as('hradmin', (s) => resendDelivery(s, id, options));
+    };
+    const unsure = await again({ lastError: LOST_JOB_REASON });
+    await expect(unsure()).rejects.toMatchObject({
+      code: 'errors.notifications.mayHaveArrived',
     });
+    await unsure({ mayHaveArrived: true });
+
+    registerResendCheck(reminder.key, async () => {
+      throw new ValidationError('errors.notifications.consentWithdrawn');
+    });
+    const refused = await again({ lastError: 'x' });
+    await expect(refused()).rejects.toMatchObject({
+      code: 'errors.notifications.consentWithdrawn',
+    });
+    registerResendCheck(reminder.key, async () => undefined);
+    await as('hrexec', (s) =>
+      setNotificationPreference(s, { eventKey: reminder.key, channel: 'email', enabled: false }),
+    );
+    await expect(refused()).rejects.toMatchObject({ code: 'errors.notifications.switchedOff' });
+    await as('hrexec', (s) =>
+      setNotificationPreference(s, { eventKey: reminder.key, channel: 'email', enabled: true }),
+    );
+    await age(4);
+    await expect(refused()).rejects.toMatchObject({ code: 'errors.notifications.tooOld' });
   });
 
   it('takes a calendar file with the e-mail only', async () => {
@@ -461,8 +652,9 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     await send('hrexec');
     await as('interviewer', (s) => issueCalendarFeed(s));
     await db
-      .insert(notificationChannelPauses)
-      .values({ orgId: t.orgId, channel: 'whatsapp', reason: 'x', pausedAt: new Date() });
+      .insert(notificationChannelStates)
+      .values({ orgId: t.orgId, channel: 'whatsapp', reason: 'x', pausedAt: new Date() })
+      .onConflictDoNothing();
     const [other] = await db
       .insert(orgs)
       .values({ slug: 'other-delivery', name: 'Other (invented)', timezone: 'Asia/Kolkata' })
@@ -471,7 +663,7 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
       withScope(db, systemActor(orgId), async (s) => [
         (await s.tx.select().from(notificationChannelTemplates)).length,
         (await s.tx.select().from(notificationDeliveryExtras)).length,
-        (await s.tx.select().from(notificationChannelPauses)).length,
+        (await s.tx.select().from(notificationChannelStates)).length,
         (await s.tx.select().from(calendarFeeds)).length,
       ]);
     for (const count of await seenBy(t.orgId)) expect(count).toBeGreaterThan(0);

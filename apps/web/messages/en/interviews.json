@@ -75,7 +75,8 @@
       "completed": "Completed",
       "no_show": "Marked no-show",
       "confirmed": "Candidate confirmed",
-      "reschedule_requested": "Candidate asked for another time"
+      "reschedule_requested": "Candidate asked for another time",
+      "candidate_not_told": "Candidate not told: it is still in their calendar"
     },
     "cancelled": "Interview cancelled",
     "noShowRecorded": "No-show recorded",

@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+  boolean,
   check,
   integer,
   jsonb,
@@ -62,24 +63,36 @@ export const notificationDeliveryExtras = pgTable(
     sendingSince: timestamp('sending_since', { withTimezone: true }),
     /** Attempts whose result is not known. */
     unconfirmed: integer('unconfirmed').notNull().default(0),
+    /** A server answered an attempt in a way that may mean it took the message (500, 502). */
+    maybeSent: boolean('maybe_sent').notNull().default(false),
+    /** When this delivery was part of a channel's pause. */
+    heldAt: timestamp('held_at', { withTimezone: true }),
+    /** Times it was queued again after its job was lost. */
+    requeues: integer('requeues').notNull().default(0),
   },
   (t) => [orgIsolation(t.orgId)],
 );
 
 /**
- * A channel held back because our setup, not one message, is at fault. Its deliveries wait. Removed
- * when a test message gets through; `resume_after` ends a pause for an outage by itself.
+ * What is known about a channel: whether it is paused, the last delivery that failed in a way that
+ * looks like our setup (the first of the two it takes to pause), and when it last worked.
  */
-export const notificationChannelPauses = pgTable(
-  'notification_channel_pauses',
+export const notificationChannelStates = pgTable(
+  'notification_channel_states',
   {
     orgId: uuid('org_id')
       .notNull()
       .references(() => orgs.id),
     channel: notificationChannel('channel').notNull(),
-    reason: text('reason').notNull(),
-    pausedAt: timestamp('paused_at', { withTimezone: true }).notNull(),
+    /** Set while the channel is paused; `resume_after` ends a pause for an outage by itself. */
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    reason: text('reason'),
     resumeAfter: timestamp('resume_after', { withTimezone: true }),
+    suspectDeliveryId: uuid('suspect_delivery_id'),
+    lastSuccessAt: timestamp('last_success_at', { withTimezone: true }),
+    testConfirmedAt: timestamp('test_confirmed_at', { withTimezone: true }),
+    /** When administrators were told that waiting messages are about to be dropped. */
+    warnedAt: timestamp('warned_at', { withTimezone: true }),
   },
   (t) => [primaryKey({ columns: [t.orgId, t.channel] }), orgIsolation(t.orgId)],
 );

@@ -5,6 +5,7 @@ import {
   parseSuccessRule,
   refusesThisMessage,
   replyCode,
+  replyShape,
   saysRefused,
   type SuccessRule,
 } from './gateway-reply';
@@ -113,6 +114,7 @@ export function readReply(
     return new DeliveryError(
       `Not confirmed: the gateway’s reply was not recognised ${at}.`,
       'unrecognised',
+      { shape: replyShape(reply) },
     );
   }
   if (SETUP_STATUS.includes(status) || status < 400) {
@@ -122,7 +124,14 @@ export function readReply(
     return new DeliveryError(`Not confirmed: the gateway did not answer in time ${at}.`, 'timeout');
   }
   if (status === 429 || status >= 500) {
-    return new DeliveryError(`The gateway could not take the message just now ${at}.`, 'temporary');
+    // A 500 or 502 can come after the message was taken.
+    return new DeliveryError(
+      `The gateway could not take the message just now ${at}.`,
+      'temporary',
+      {
+        maybeSent: status === 500 || status === 502,
+      },
+    );
   }
   return refusesThisMessage(reply)
     ? new DeliveryError(`The gateway refused the recipient or the template ${at}.`, 'message')

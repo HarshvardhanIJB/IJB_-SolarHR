@@ -1,9 +1,10 @@
-import { and, count, desc, eq, gte, inArray, like, notLike, sql } from '@solarhr/db/orm';
+import { and, asc, count, desc, eq, gte, inArray, like, notLike, sql } from '@solarhr/db/orm';
 import {
-  notificationChannelPauses,
+  notificationChannelStates,
   notificationChannelTemplates,
   notificationDeliveries,
   notificationDeliveryExtras,
+  notificationPreferences,
   users,
 } from '@solarhr/db';
 import type { ScopedSession } from '../access/scope';
@@ -15,12 +16,20 @@ import { externalChannels, type ChannelSetup } from './config';
 import {
   EMPTY_VALUE_REASON,
   insideWaitWindow,
-  SENSITIVE_VALUE_REASON,
   NO_TEMPLATE_REASON,
   pauseInForce,
+  SENSITIVE_VALUE_REASON,
+  STOPPED_REASON,
+  STOPPED_UNCONFIRMED_REASON,
   TEST_EVENT_KEY,
-} from './delivery';
-import { listNotificationEvents, offeredChannels, placeholdersOf } from './events';
+} from './delivery-rules';
+import {
+  effectiveChannels,
+  listNotificationEvents,
+  offeredChannels,
+  placeholdersOf,
+} from './events';
+import { assertNoSensitiveText } from './guard';
 import { resolveText } from './messages';
 import { DELIVERY_MAX_ATTEMPTS, notificationPermissions } from './service';
 
@@ -46,6 +55,7 @@ const COUNT_DAYS = 7;
 const FILTERED_LIMIT = 50;
 /** A message still waiting after this long on a channel that is set up points at the worker. */
 const STALLED_MINUTES = 10;
+const WAITING_LIMIT = 20;
 
 export type GatewayChannel = 'sms' | 'whatsapp';
 
@@ -200,9 +210,23 @@ export interface DeliveryLine {
   canResend: boolean;
 }
 
+/** A delivery still in the queue, so that one that is stuck can be seen and ended. */
+export interface WaitingLine {
+  id: string;
+  since: Date;
+  person: string | null;
+  to: string;
+  /** What kind of notice it is, in words. */
+  event: string;
+}
+
 export interface ChannelOverview {
   channel: ExternalChannel;
   waiting: number;
+  /** The oldest of those waiting; never those of a confidential matter. */
+  waitingLines: WaitingLine[];
+  /** When a test message was last confirmed; null: this channel has not been shown to work. */
+  testConfirmedAt: Date | null;
   /** Of those waiting, the ones queued more than ten minutes ago. */
   stalled: number;
   /** Set while the channel is held back because of our setup or an outage. */
@@ -217,10 +241,42 @@ export interface ChannelOverview {
 
 const resultOf = (status: 'sent' | 'failed', reason: string | null): DeliveryLine['result'] => {
   if (status === 'sent') return 'sent';
-  if (reason?.startsWith('Not sent') || reason === NO_TEMPLATE_REASON) return 'not_sent';
-  if (reason === EMPTY_VALUE_REASON || reason === SENSITIVE_VALUE_REASON) return 'not_sent';
-  return reason?.startsWith('Not confirmed') ? 'unconfirmed' : 'failed';
+  if (reason?.startsWith('Not confirmed')) return 'unconfirmed';
+  const never = [NO_TEMPLATE_REASON, EMPTY_VALUE_REASON, SENSITIVE_VALUE_REASON];
+  return reason?.startsWith('Not sent') || never.includes(reason ?? '') ? 'not_sent' : 'failed';
 };
+
+/** A notice's kind in words, its blanks left open. */
+function eventLabel(key: string): string {
+  if (key === TEST_EVENT_KEY) return 'Test message';
+  if (key === CANDIDATE_MESSAGE_EVENT) return 'A message to a candidate';
+  const event = listNotificationEvents().find((e) => e.key === key);
+  return event ? resolveText(event.titleKey).replace(/\{\{\s*\w+\s*\}\}/g, '…') : key;
+}
+
+async function waitingLines(s: ScopedSession, channel: ExternalChannel): Promise<WaitingLine[]> {
+  const rows = await s.tx
+    .select({ d: notificationDeliveries, person: users.name, userType: users.userType })
+    .from(notificationDeliveries)
+    .innerJoin(users, eq(users.id, notificationDeliveries.userId))
+    .where(
+      and(
+        eq(notificationDeliveries.orgId, s.actor.orgId),
+        eq(notificationDeliveries.channel, channel),
+        inArray(notificationDeliveries.status, ['queued', 'dispatched']),
+        notLike(notificationDeliveries.eventKey, CONFIDENTIAL_EVENTS),
+      ),
+    )
+    .orderBy(asc(notificationDeliveries.createdAt))
+    .limit(WAITING_LIMIT);
+  return rows.map(({ d, person, userType }) => ({
+    id: d.id,
+    since: d.createdAt,
+    person: d.eventKey === CANDIDATE_MESSAGE_EVENT && userType === 'staff' ? null : person,
+    to: maskDestination(d.destination),
+    event: eventLabel(d.eventKey),
+  }));
+}
 
 /** The newest deliveries of a channel with one outcome; never those of a confidential matter. */
 async function lines(
@@ -261,10 +317,14 @@ export async function messageDeliveryOverview(s: ScopedSession): Promise<Channel
   manage(s);
   const orgId = s.actor.orgId;
   const since = new Date(Date.now() - COUNT_DAYS * 24 * 60 * 60 * 1000);
-  const pauses = await s.tx
+  const paused = await s.tx
     .select()
-    .from(notificationChannelPauses)
-    .where(and(eq(notificationChannelPauses.orgId, orgId), pauseInForce(new Date())));
+    .from(notificationChannelStates)
+    .where(and(eq(notificationChannelStates.orgId, orgId), pauseInForce(new Date())));
+  const states = await s.tx
+    .select()
+    .from(notificationChannelStates)
+    .where(eq(notificationChannelStates.orgId, orgId));
   const result: ChannelOverview[] = [];
   for (const channel of externalChannels) {
     const ofChannel = and(
@@ -295,13 +355,15 @@ export async function messageDeliveryOverview(s: ScopedSession): Promise<Channel
       .select({ value: count() })
       .from(notificationDeliveries)
       .where(and(recentFailure, like(notificationDeliveries.eventKey, CONFIDENTIAL_EVENTS)));
-    const pause = pauses.find((p) => p.channel === channel);
+    const pause = paused.find((p) => p.channel === channel);
     result.push({
       channel,
       waiting: waiting?.value ?? 0,
       stalled: waiting?.stalled ?? 0,
+      waitingLines: await waitingLines(s, channel),
+      testConfirmedAt: states.find((p) => p.channel === channel)?.testConfirmedAt ?? null,
       pause: pause
-        ? { reason: pause.reason, since: pause.pausedAt, resumeAfter: pause.resumeAfter }
+        ? { reason: pause.reason ?? '', since: pause.pausedAt!, resumeAfter: pause.resumeAfter }
         : null,
       sent: await lines(s, channel, 'sent', 5),
       notSent: await lines(s, channel, 'failed', 10),
@@ -323,25 +385,77 @@ export async function failedDeliveries(
   return lines(s, input.channel, 'failed', FILTERED_LIMIT, input.reason);
 }
 
-/** Puts a failed delivery back in the queue, while it is inside its three days. */
-export async function resendDelivery(s: ScopedSession, id: string): Promise<void> {
+/**
+ * A module's own check before one of its messages is sent again: it throws to refuse. Core cannot
+ * know, for one, whether a candidate has since withdrawn consent.
+ */
+export type ResendCheck = (s: ScopedSession, deliveryId: string) => Promise<void>;
+const resendChecks = new Map<string, ResendCheck>();
+
+export function registerResendCheck(eventKey: string, check: ResendCheck): void {
+  resendChecks.set(eventKey, check);
+}
+
+/** What a first send would refuse: sensitive text, a login since closed, a channel switched off. */
+async function assertMaySend(
+  s: ScopedSession,
+  row: typeof notificationDeliveries.$inferSelect,
+): Promise<void> {
+  if (row.subject) assertNoSensitiveText('subject', row.subject);
+  assertNoSensitiveText('body', row.body);
+  await resendChecks.get(row.eventKey)?.(s, row.id);
+  if (row.eventKey === CANDIDATE_MESSAGE_EVENT) return;
+  const [user] = await s.tx
+    .select({ status: users.status })
+    .from(users)
+    .where(eq(users.id, row.userId));
+  if (user?.status !== 'active') throw new ConflictError('errors.notifications.inactive');
+  const event = listNotificationEvents().find((e) => e.key === row.eventKey);
+  if (!event) return;
+  const preferences = await s.tx
+    .select()
+    .from(notificationPreferences)
+    .where(
+      and(
+        eq(notificationPreferences.orgId, s.actor.orgId),
+        eq(notificationPreferences.userId, row.userId),
+        eq(notificationPreferences.eventKey, event.key),
+      ),
+    );
+  const on = effectiveChannels(event, new Map(preferences.map((p) => [p.channel, p.enabled])));
+  if (!on.includes(row.channel)) throw new ConflictError('errors.notifications.switchedOff');
+}
+
+const ownDelivery = (s: ScopedSession, id: string) =>
+  and(
+    eq(notificationDeliveries.orgId, s.actor.orgId),
+    eq(notificationDeliveries.id, id),
+    notLike(notificationDeliveries.eventKey, CONFIDENTIAL_EVENTS),
+  );
+
+/**
+ * Puts a failed delivery back in the queue, while it is inside its three days. One that may have
+ * arrived is sent again only when the person says so.
+ */
+export async function resendDelivery(
+  s: ScopedSession,
+  id: string,
+  options: { mayHaveArrived?: boolean } = {},
+): Promise<void> {
   manage(s);
   const [row] = await s.tx
     .select()
     .from(notificationDeliveries)
-    .where(
-      and(
-        eq(notificationDeliveries.orgId, s.actor.orgId),
-        eq(notificationDeliveries.id, id),
-        eq(notificationDeliveries.status, 'failed'),
-        notLike(notificationDeliveries.eventKey, CONFIDENTIAL_EVENTS),
-      ),
-    )
+    .where(and(ownDelivery(s, id), eq(notificationDeliveries.status, 'failed')))
     .for('update');
   if (!row) throw new NotFoundError();
   if (!insideWaitWindow(row.createdAt, new Date())) {
     throw new ConflictError('errors.notifications.tooOld');
   }
+  if (row.lastError?.startsWith('Not confirmed') && !options.mayHaveArrived) {
+    throw new ConflictError('errors.notifications.mayHaveArrived');
+  }
+  await assertMaySend(s, row);
   await s.tx
     .update(notificationDeliveries)
     .set({
@@ -354,7 +468,7 @@ export async function resendDelivery(s: ScopedSession, id: string): Promise<void
     .where(eq(notificationDeliveries.id, row.id));
   await s.tx
     .update(notificationDeliveryExtras)
-    .set({ sendingSince: null, unconfirmed: 0 })
+    .set({ sendingSince: null, unconfirmed: 0, maybeSent: false, heldAt: null, requeues: 0 })
     .where(eq(notificationDeliveryExtras.deliveryId, row.id));
   await s.audit({
     action: 'notifications.delivery.resend',
@@ -362,6 +476,36 @@ export async function resendDelivery(s: ScopedSession, id: string): Promise<void
     entityId: row.id,
     before: { status: 'failed', reason: row.lastError },
     after: { status: 'queued', channel: row.channel },
+  });
+}
+
+/** Ends a waiting delivery by hand, so that one that is stuck holds nothing up. */
+export async function stopDelivery(s: ScopedSession, id: string): Promise<void> {
+  manage(s);
+  const [row] = await s.tx
+    .select()
+    .from(notificationDeliveries)
+    .where(
+      and(ownDelivery(s, id), inArray(notificationDeliveries.status, ['queued', 'dispatched'])),
+    )
+    .for('update');
+  if (!row) throw new NotFoundError();
+  const [extras] = await s.tx
+    .select()
+    .from(notificationDeliveryExtras)
+    .where(eq(notificationDeliveryExtras.deliveryId, row.id));
+  const gone = extras && (extras.sendingSince || extras.unconfirmed > 0 || extras.maybeSent);
+  const reason = gone ? STOPPED_UNCONFIRMED_REASON : STOPPED_REASON;
+  await s.tx
+    .update(notificationDeliveries)
+    .set({ status: 'failed', lastError: reason, updatedAt: new Date() })
+    .where(eq(notificationDeliveries.id, row.id));
+  await s.audit({
+    action: 'notifications.delivery.stop',
+    entityType: 'notifications.delivery',
+    entityId: row.id,
+    before: { status: row.status },
+    after: { status: 'failed', reason, channel: row.channel },
   });
 }
 

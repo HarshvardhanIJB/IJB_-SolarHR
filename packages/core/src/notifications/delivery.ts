@@ -1,20 +1,6 @@
+import { and, asc, eq, inArray, lte, ne, notExists, or, sql } from '@solarhr/db/orm';
 import {
-  and,
-  asc,
-  eq,
-  exists,
-  gt,
-  inArray,
-  isNotNull,
-  isNull,
-  lte,
-  ne,
-  notExists,
-  or,
-  sql,
-} from '@solarhr/db/orm';
-import {
-  notificationChannelPauses,
+  notificationChannelStates,
   notificationChannelTemplates,
   notificationDeliveries,
   notificationDeliveryAttempts,
@@ -22,7 +8,7 @@ import {
   type Database,
 } from '@solarhr/db';
 import { systemActor } from '../access/actor';
-import { withScope } from '../access/scope';
+import { withScope, type ScopedSession } from '../access/scope';
 import { getEnv } from '../env';
 import {
   createDevOutboxSender,
@@ -30,6 +16,26 @@ import {
   registeredChannelSender,
   type ExternalChannel,
 } from './channels';
+import {
+  channelPausedNotice,
+  EMPTY_VALUE_REASON,
+  externalChannelLabels,
+  insideWaitWindow,
+  LOST_JOB_REASON,
+  mayHaveGone,
+  messagesExpiringNotice,
+  NO_TEMPLATE_REASON,
+  notSetUpReason,
+  pausedReason,
+  pauseInForce,
+  REQUEUED_TOO_OFTEN_REASON,
+  SENSITIVE_VALUE_REASON,
+  tellAdministrators,
+  TEST_EVENT_KEY,
+  TOO_OLD_REASON,
+  TOO_OLD_UNCONFIRMED_REASON,
+  WAIT_MS,
+} from './delivery-rules';
 import { findSensitiveValue } from './guard';
 
 /*
@@ -45,60 +51,39 @@ import { findSensitiveValue } from './guard';
  * Message bodies are never logged.
  *
  * The rules, so that nothing is ever shown as sent that no server accepted:
- *  - A channel with no sender (not set up): its deliveries wait, untouched. One still waiting after
- *    three days is marked not sent, so that old news does not go out the day settings arrive.
- *  - A failure of our setup (key, address, an answer we cannot read) pauses the channel. Its
- *    deliveries wait in the same three days until a test message gets through. An outage pauses it
- *    for a quarter of an hour once the retries are used up.
+ *  - A channel with no sender (not set up): its deliveries wait, untouched.
+ *  - Nothing older than three days goes out, however it came to wait: it is marked not sent, or
+ *    not confirmed when something may already have left.
  *  - A refusal of this recipient or content is not retried.
+ *  - A failure that looks like our setup (key, address, an unreadable answer) or an outage holds
+ *    or fails that delivery only. The channel pauses when a SECOND delivery, to someone else,
+ *    fails that way with no success between, or when a test message fails. So one bad message can
+ *    never stop the rest. An outage's pause ends by itself; any other ends with a test that gets
+ *    through. A delivery that was part of a pause and fails again after the channel has worked is
+ *    failed for good.
  *  - A gateway that needs a registered template and a delivery without one: not sent, and said so.
  *  - An attempt that may have gone out (no answer in time, or a crash before the result was
  *    written) is tried once more with the same message id, then left as not confirmed. A provider
- *    that ignores that id can therefore get the message twice, not five times.
- *  - A delivery whose job stopped before anything was tried is put back in the queue.
+ *    that ignores that id can therefore get the message twice.
+ *  - A delivery whose job stopped before anything was tried is put back in the queue, three times
+ *    at most.
  */
 
-/** How long a delivery waits for its channel. A delivery mechanic, not a policy. */
-export const SETUP_WAIT_DAYS = 3;
-const WAIT_MS = SETUP_WAIT_DAYS * 24 * 60 * 60 * 1000;
 /** A handed-out delivery nobody has touched for this long has lost its job. */
 const LOST_JOB_MS = 24 * 60 * 60 * 1000;
-/** A send marked as under way this recently is another job's, still running. */
+/** A send marked as under way this recently is another job's, or one that just crashed. */
 const SENDING_MS = 2 * 60 * 1000;
 /** How long an outage pauses a channel. */
 const OUTAGE_PAUSE_MS = 15 * 60 * 1000;
+/** Administrators are told this long before waiting messages are dropped. */
+const WARN_AHEAD_MS = 24 * 60 * 60 * 1000;
+const MAX_REQUEUES = 3;
 
-/** The test message's own key: not an event. It goes even while its channel is paused. */
-export const TEST_EVENT_KEY = 'core.notifications.test';
-
-export const externalChannelLabels: Record<ExternalChannel, string> = {
-  email: 'E-mail',
-  sms: 'SMS',
-  whatsapp: 'WhatsApp',
-};
 const allChannels = Object.keys(externalChannelLabels) as ExternalChannel[];
-
-/* Stored reasons. Those beginning "Not sent" never reached a server. */
-export const NO_TEMPLATE_REASON = 'No template registered.';
-export const EMPTY_VALUE_REASON = 'A value the template needs was empty.';
-export const SENSITIVE_VALUE_REASON = 'A value the template needs looked sensitive.';
-export const LOST_JOB_REASON = 'Not confirmed as sent: the job sending it stopped.';
-export const notSetUpReason = (channel: ExternalChannel) =>
-  `Not sent: ${externalChannelLabels[channel]} was not set up for ${SETUP_WAIT_DAYS} days.`;
-export const pausedReason = (channel: ExternalChannel, why: string) =>
-  `Not sent: ${externalChannelLabels[channel]} was paused for ${SETUP_WAIT_DAYS} days. ${why}`;
-
-/** Whether a delivery is still young enough to wait, or to be sent again. */
-export const insideWaitWindow = (createdAt: Date, now: Date) =>
-  now.getTime() - createdAt.getTime() < WAIT_MS;
-
-/** A pause in force at `at`. */
-export const pauseInForce = (at: Date) =>
-  or(isNull(notificationChannelPauses.resumeAfter), gt(notificationChannelPauses.resumeAfter, at));
 
 export interface DispatchResult {
   dispatched: number;
-  /** Deliveries this run marked not sent, by channel and reason: counts only. */
+  /** Deliveries this run marked not sent or not confirmed, by channel and reason: counts only. */
   marked?: { channel: ExternalChannel; reason: string; count: number }[];
   /** Deliveries put back after their job was lost with nothing tried. */
   requeued?: number;
@@ -128,6 +113,7 @@ export async function dispatchQueuedDeliveries(
   const able = allChannels.filter((channel) => senderFor(channel, production));
   const at = (input.now ?? (() => new Date()))();
   const expired = lte(notificationDeliveries.createdAt, new Date(at.getTime() - WAIT_MS));
+  const queued = eq(notificationDeliveries.status, 'queued');
   const marked: NonNullable<DispatchResult['marked']> = [];
   const markFailed = async (
     channel: ExternalChannel,
@@ -141,57 +127,87 @@ export async function dispatchQueuedDeliveries(
       .returning({ id: notificationDeliveries.id });
     if (rows.length) marked.push({ channel, reason, count: rows.length });
   };
+  /** Too old: what may have left is said to be unconfirmed, the rest not sent. */
+  const expire = async (
+    channel: ExternalChannel,
+    reason: string,
+    where: ReturnType<typeof and>,
+  ) => {
+    await markFailed(channel, TOO_OLD_UNCONFIRMED_REASON, and(where, mayHaveGone));
+    await markFailed(channel, reason, where);
+  };
 
-  // Lost jobs. One with a send under way may have gone out; any other is simply queued again.
+  // Lost jobs. One with a send under way may have gone out; any other is queued again.
   const lost = and(
     eq(notificationDeliveries.status, 'dispatched'),
     lte(notificationDeliveries.updatedAt, new Date(at.getTime() - LOST_JOB_MS)),
   );
+  const underWay = sql`exists (
+    select 1 from ${notificationDeliveryExtras} x
+     where x.delivery_id = ${notificationDeliveries.id} and x.sending_since is not null)`;
+  const requeuedOften = sql`exists (
+    select 1 from ${notificationDeliveryExtras} x
+     where x.delivery_id = ${notificationDeliveries.id} and x.requeues >= ${MAX_REQUEUES})`;
   for (const channel of allChannels) {
-    await markFailed(
-      channel,
-      LOST_JOB_REASON,
-      and(
-        lost,
-        exists(
-          db
-            .select({ id: notificationDeliveryExtras.deliveryId })
-            .from(notificationDeliveryExtras)
-            .where(
-              and(
-                eq(notificationDeliveryExtras.deliveryId, notificationDeliveries.id),
-                isNotNull(notificationDeliveryExtras.sendingSince),
-              ),
-            ),
-        ),
-      ),
-    );
+    await markFailed(channel, LOST_JOB_REASON, and(lost, underWay));
+    await markFailed(channel, REQUEUED_TOO_OFTEN_REASON, and(lost, requeuedOften));
+    await expire(channel, TOO_OLD_REASON, and(lost, expired));
   }
   const requeued = await db
     .update(notificationDeliveries)
     .set({ status: 'queued', dispatchedAt: null, updatedAt: at })
     .where(lost)
-    .returning({ id: notificationDeliveries.id });
-
-  // Waiting too long: on a channel that is not set up, or on a paused one.
-  const queued = eq(notificationDeliveries.status, 'queued');
-  for (const channel of allChannels.filter((c) => !able.includes(c))) {
-    await markFailed(channel, notSetUpReason(channel), and(queued, expired));
+    .returning({ id: notificationDeliveries.id, orgId: notificationDeliveries.orgId });
+  for (const row of requeued) {
+    await db
+      .insert(notificationDeliveryExtras)
+      .values({ deliveryId: row.id, orgId: row.orgId, requeues: 1 })
+      .onConflictDoUpdate({
+        target: notificationDeliveryExtras.deliveryId,
+        set: { requeues: sql`${notificationDeliveryExtras.requeues} + 1` },
+      });
   }
-  const pauses = await db.select().from(notificationChannelPauses).where(pauseInForce(at));
+
+  // Waiting too long, with the most telling reason first.
+  for (const channel of allChannels.filter((c) => !able.includes(c))) {
+    await expire(channel, notSetUpReason(channel), and(queued, expired));
+  }
+  const pauses = await db.select().from(notificationChannelStates).where(pauseInForce(at));
   for (const pause of pauses) {
     const channel = pause.channel as ExternalChannel;
-    await markFailed(
-      channel,
-      pausedReason(channel, pause.reason),
-      and(
-        queued,
-        expired,
-        eq(notificationDeliveries.orgId, pause.orgId),
-        ne(notificationDeliveries.eventKey, TEST_EVENT_KEY),
-      ),
+    const waiting = and(
+      queued,
+      eq(notificationDeliveries.orgId, pause.orgId),
+      eq(notificationDeliveries.channel, channel),
+      ne(notificationDeliveries.eventKey, TEST_EVENT_KEY),
     );
+    await expire(channel, pausedReason(channel, pause.reason ?? ''), and(waiting, expired));
+    if (pause.warnedAt) continue;
+    const [soon] = await db
+      .select({ id: notificationDeliveries.id })
+      .from(notificationDeliveries)
+      .where(
+        and(
+          waiting,
+          lte(notificationDeliveries.createdAt, new Date(at.getTime() - WAIT_MS + WARN_AHEAD_MS)),
+        ),
+      )
+      .limit(1);
+    if (!soon) continue;
+    await withScope(db, systemActor(pause.orgId), async (s) => {
+      await tellAdministrators(s, messagesExpiringNotice, channel);
+      await s.tx
+        .update(notificationChannelStates)
+        .set({ warnedAt: at })
+        .where(
+          and(
+            eq(notificationChannelStates.orgId, pause.orgId),
+            eq(notificationChannelStates.channel, channel),
+          ),
+        );
+    });
   }
+  for (const channel of able) await expire(channel, TOO_OLD_REASON, and(queued, expired));
 
   const result = (dispatched: number): DispatchResult => ({
     dispatched,
@@ -211,12 +227,12 @@ export async function dispatchQueuedDeliveries(
             eq(notificationDeliveries.eventKey, TEST_EVENT_KEY),
             notExists(
               tx
-                .select({ channel: notificationChannelPauses.channel })
-                .from(notificationChannelPauses)
+                .select({ channel: notificationChannelStates.channel })
+                .from(notificationChannelStates)
                 .where(
                   and(
-                    eq(notificationChannelPauses.orgId, notificationDeliveries.orgId),
-                    eq(notificationChannelPauses.channel, notificationDeliveries.channel),
+                    eq(notificationChannelStates.orgId, notificationDeliveries.orgId),
+                    eq(notificationChannelStates.channel, notificationDeliveries.channel),
                     pauseInForce(at),
                   ),
                 ),
@@ -254,6 +270,177 @@ export function safeErrorText(error: unknown): string {
   return findSensitiveValue(text) ? '[redacted provider error]' : text;
 }
 
+type Delivery = typeof notificationDeliveries.$inferSelect;
+type Extras = typeof notificationDeliveryExtras.$inferSelect;
+
+interface Attempt {
+  error: string | null;
+  failure: DeliveryError | null;
+  unconfirmed: number;
+}
+
+/**
+ * What an attempt means for its delivery and its channel, decided with the channel's row locked,
+ * and written together with the attempt.
+ */
+async function settle(
+  s: ScopedSession,
+  delivery: Delivery,
+  extras: Extras | undefined,
+  { error, failure, unconfirmed }: Attempt,
+  providerMessageId: string | null,
+  at: Date,
+): Promise<DeliveryOutcome> {
+  const { orgId } = delivery;
+  const channel = delivery.channel as ExternalChannel;
+  const test = delivery.eventKey === TEST_EVENT_KEY;
+  const ofChannel = and(
+    eq(notificationChannelStates.orgId, orgId),
+    eq(notificationChannelStates.channel, channel),
+  );
+  await s.tx.insert(notificationChannelStates).values({ orgId, channel }).onConflictDoNothing();
+  const [state] = await s.tx
+    .select()
+    .from(notificationChannelStates)
+    .where(ofChannel)
+    .for('update');
+
+  const attempt = delivery.attempts + 1;
+  const kind = failure?.kind ?? null;
+  const usedUp = attempt >= delivery.maxAttempts;
+  const maybeSent = Boolean(extras?.maybeSent) || Boolean(failure?.maybeSent);
+  let outcome: DeliveryOutcome;
+  let reason = error;
+  let heldAt = extras?.heldAt ?? null;
+  const channelChange: Partial<typeof notificationChannelStates.$inferInsert> = {};
+  let pause: { resumeAfter: Date | null } | undefined;
+  const pauseFor = {
+    resumeAfter: kind === 'temporary' ? new Date(at.getTime() + OUTAGE_PAUSE_MS) : null,
+  };
+  let witness: string | null = null;
+
+  if (error === null) {
+    outcome = 'sent';
+    channelChange.lastSuccessAt = at;
+    channelChange.suspectDeliveryId = null;
+    if (test) {
+      Object.assign(channelChange, {
+        pausedAt: null,
+        reason: null,
+        resumeAfter: null,
+        warnedAt: null,
+        testConfirmedAt: at,
+      });
+    }
+  } else if (kind === 'message') outcome = 'failed';
+  else if (kind === 'timeout') outcome = unconfirmed >= 2 ? 'failed' : 'retry';
+  else if (kind === null) outcome = usedUp ? 'failed' : 'retry';
+  else if (test) {
+    // A failed test says the channel does not work: its answer is wanted now.
+    outcome = kind === 'temporary' && !usedUp ? 'retry' : 'failed';
+    if (outcome === 'failed') pause = pauseFor;
+    if (failure?.shape) reason = `${error} Reply fields: ${failure.shape}.`;
+  } else if (heldAt && state!.lastSuccessAt && state!.lastSuccessAt > heldAt) {
+    // The channel has worked since it was held with this one: the fault is this message's.
+    outcome = 'failed';
+    reason = `Refused after the channel resumed. ${error}`;
+  } else {
+    if (state!.suspectDeliveryId && state!.suspectDeliveryId !== delivery.id) {
+      const [other] = await s.tx
+        .select({ destination: notificationDeliveries.destination })
+        .from(notificationDeliveries)
+        .where(eq(notificationDeliveries.id, state!.suspectDeliveryId));
+      // Two messages to one bad recipient prove nothing about the channel.
+      if (other && other.destination !== delivery.destination) witness = state!.suspectDeliveryId;
+    }
+    if (witness) {
+      pause = pauseFor;
+      heldAt = at;
+      outcome = kind === 'unrecognised' || (maybeSent && usedUp) ? 'failed' : 'waiting';
+    } else {
+      channelChange.suspectDeliveryId = delivery.id;
+      outcome = kind === 'unrecognised' || usedUp ? 'failed' : 'retry';
+    }
+  }
+  if (outcome === 'failed' && maybeSent && !reason!.startsWith('Not confirmed')) {
+    reason = `Not confirmed as sent. ${reason}`;
+  }
+
+  await s.tx.insert(notificationDeliveryAttempts).values({
+    orgId,
+    deliveryId: delivery.id,
+    attempt,
+    outcome: error === null ? 'sent' : 'error',
+    error,
+    providerMessageId,
+    attemptedAt: at,
+  });
+  await s.tx
+    .update(notificationDeliveries)
+    .set({
+      // A held delivery starts its tries again when the channel comes back.
+      attempts: outcome === 'waiting' ? 0 : attempt,
+      status:
+        outcome === 'sent' || outcome === 'failed'
+          ? outcome
+          : outcome === 'waiting'
+            ? 'queued'
+            : 'dispatched',
+      lastError: reason,
+      providerMessageId,
+      sentAt: outcome === 'sent' ? at : null,
+      updatedAt: at,
+    })
+    .where(
+      and(eq(notificationDeliveries.orgId, orgId), eq(notificationDeliveries.id, delivery.id)),
+    );
+  await s.tx
+    .update(notificationDeliveryExtras)
+    .set({ sendingSince: null, unconfirmed, maybeSent, heldAt })
+    .where(eq(notificationDeliveryExtras.deliveryId, delivery.id));
+
+  if (pause) {
+    const alreadyPaused = state!.pausedAt !== null;
+    Object.assign(channelChange, {
+      pausedAt: at,
+      reason: reason!,
+      resumeAfter: pause.resumeAfter,
+      suspectDeliveryId: null,
+      warnedAt: null,
+    });
+    if (witness) await holdWitness(s, witness, at);
+    if (!alreadyPaused) await tellAdministrators(s, channelPausedNotice, channel);
+    console.warn(`[delivery] ${channel} paused: ${reason}`);
+  }
+  if (Object.keys(channelChange).length) {
+    await s.tx.update(notificationChannelStates).set(channelChange).where(ofChannel);
+  }
+  return outcome;
+}
+
+/**
+ * The first of the two that showed the fault. It was the setup, not the message, so it waits with
+ * the rest, unless something may already have left.
+ */
+async function holdWitness(s: ScopedSession, id: string, at: Date): Promise<void> {
+  const [row] = await s.tx
+    .select()
+    .from(notificationDeliveries)
+    .where(eq(notificationDeliveries.id, id))
+    .for('update');
+  if (!row) return;
+  await s.tx
+    .update(notificationDeliveryExtras)
+    .set({ heldAt: at })
+    .where(eq(notificationDeliveryExtras.deliveryId, id));
+  if (row.status !== 'failed' || row.lastError?.startsWith('Not confirmed')) return;
+  if (!insideWaitWindow(row.createdAt, at)) return;
+  await s.tx
+    .update(notificationDeliveries)
+    .set({ status: 'queued', attempts: 0, dispatchedAt: null, updatedAt: at })
+    .where(eq(notificationDeliveries.id, id));
+}
+
 /**
  * Sends one delivery. Already sent or failed deliveries are skipped (safe to run twice). Each
  * attempt is logged; what a failure does to the delivery and to its channel is in the rules above.
@@ -280,35 +467,40 @@ export async function deliverNotification(
     withScope(db, systemActor(delivery.orgId), async (s) => {
       await s.tx.update(notificationDeliveries).set(values).where(thisDelivery);
     });
-  const hold = async (expiredReason: string) => {
-    const expired = !insideWaitWindow(delivery.createdAt, now());
-    await set(
-      expired
-        ? { status: 'failed', lastError: expiredReason, updatedAt: now() }
-        : { status: 'queued', dispatchedAt: null, updatedAt: now() },
-    );
-    return expired ? 'failed' : 'waiting';
-  };
-
-  const sender = senderFor(channel, options.production ?? getEnv().NODE_ENV === 'production');
-  if (!sender) return hold(notSetUpReason(channel));
-  if (!test) {
-    const [pause] = await db
-      .select()
-      .from(notificationChannelPauses)
-      .where(
-        and(
-          eq(notificationChannelPauses.orgId, delivery.orgId),
-          eq(notificationChannelPauses.channel, channel),
-          pauseInForce(now()),
-        ),
-      );
-    if (pause) return hold(pausedReason(channel, pause.reason));
-  }
   const [extras] = await db
     .select()
     .from(notificationDeliveryExtras)
     .where(eq(notificationDeliveryExtras.deliveryId, delivery.id));
+
+  const sender = senderFor(channel, options.production ?? getEnv().NODE_ENV === 'production');
+  const [pause] = test
+    ? []
+    : await db
+        .select()
+        .from(notificationChannelStates)
+        .where(
+          and(
+            eq(notificationChannelStates.orgId, delivery.orgId),
+            eq(notificationChannelStates.channel, channel),
+            pauseInForce(now()),
+          ),
+        );
+  if (!insideWaitWindow(delivery.createdAt, now())) {
+    const gone = extras && (extras.unconfirmed > 0 || extras.maybeSent || extras.sendingSince);
+    const reason = gone
+      ? TOO_OLD_UNCONFIRMED_REASON
+      : !sender
+        ? notSetUpReason(channel)
+        : pause
+          ? pausedReason(channel, pause.reason ?? '')
+          : TOO_OLD_REASON;
+    await set({ status: 'failed', lastError: reason, updatedAt: now() });
+    return 'failed';
+  }
+  if (!sender || pause) {
+    await set({ status: 'queued', dispatchedAt: null, updatedAt: now() });
+    return 'waiting';
+  }
 
   let template: { id: string; values: string[] } | undefined;
   if (sender.needsTemplate) {
@@ -346,13 +538,14 @@ export async function deliverNotification(
       .from(notificationDeliveries)
       .where(thisDelivery)
       .for('update');
-    if (!row || row.status === 'sent' || row.status === 'failed') return 'taken' as const;
+    if (!row || row.status === 'sent' || row.status === 'failed') return 'done' as const;
     const [mark] = await s.tx
       .select()
       .from(notificationDeliveryExtras)
       .where(eq(notificationDeliveryExtras.deliveryId, delivery.id));
     const since = mark?.sendingSince;
-    if (since && now().getTime() - since.getTime() < SENDING_MS) return 'taken' as const;
+    // Another job is at it, or one has just crashed: this one must come back, not finish.
+    if (since && now().getTime() - since.getTime() < SENDING_MS) return 'busy' as const;
     const unconfirmed = (mark?.unconfirmed ?? 0) + (since ? 1 : 0);
     if (unconfirmed >= 2) {
       await s.tx
@@ -370,13 +563,13 @@ export async function deliverNotification(
       });
     return { unconfirmed };
   });
-  if (claim === 'taken') return 'skipped';
+  if (claim === 'done') return 'skipped';
+  if (claim === 'busy') return 'retry';
   if (claim === 'lost') return 'failed';
 
-  const attempt = delivery.attempts + 1;
   let providerMessageId: string | null = null;
   let error: string | null = null;
-  let kind: DeliveryError['kind'] | null = null;
+  let failure: DeliveryError | null = null;
   try {
     ({ providerMessageId } = await sender.send({
       deliveryId: delivery.id,
@@ -391,86 +584,14 @@ export async function deliverNotification(
     }));
   } catch (caught) {
     error = safeErrorText(caught);
-    kind = caught instanceof DeliveryError ? caught.kind : null;
+    failure = caught instanceof DeliveryError ? caught : null;
   }
-
-  const unconfirmed = claim.unconfirmed + (kind === 'timeout' ? 1 : 0);
-  const at = now();
-  let outcome: DeliveryOutcome;
-  /** Set when the channel is to be paused; `resumeAfter` null: until a test gets through. */
-  let pause: { resumeAfter: Date | null } | undefined;
-  const usedUp = attempt % delivery.maxAttempts === 0;
-  if (error === null) outcome = 'sent';
-  else if (kind === 'message') outcome = 'failed';
-  else if (kind === 'unrecognised') {
-    outcome = 'failed';
-    pause = { resumeAfter: null };
-  } else if (kind === 'timeout') outcome = unconfirmed >= 2 ? 'failed' : 'retry';
-  else if (kind === 'channel') {
-    outcome = 'waiting';
-    pause = { resumeAfter: null };
-  } else if (kind === 'temporary') {
-    outcome = usedUp ? 'waiting' : 'retry';
-    if (usedUp) pause = { resumeAfter: new Date(at.getTime() + OUTAGE_PAUSE_MS) };
-  } else outcome = attempt >= delivery.maxAttempts ? 'failed' : 'retry';
-  // A test message never waits: it is the way out of a pause, and its answer is wanted now.
-  if (test) {
-    pause = undefined;
-    if (outcome === 'waiting') outcome = 'failed';
-  }
-
-  // The attempt, the outcome and the pause in one transaction.
-  await withScope(db, systemActor(delivery.orgId), async (s) => {
-    await s.tx.insert(notificationDeliveryAttempts).values({
-      orgId: delivery.orgId,
-      deliveryId: delivery.id,
-      attempt,
-      outcome: error === null ? 'sent' : 'error',
-      error,
-      providerMessageId,
-      attemptedAt: at,
-    });
-    await s.tx
-      .update(notificationDeliveries)
-      .set({
-        attempts: attempt,
-        status:
-          outcome === 'sent' || outcome === 'failed'
-            ? outcome
-            : outcome === 'waiting'
-              ? 'queued'
-              : 'dispatched',
-        lastError: error,
-        providerMessageId,
-        sentAt: outcome === 'sent' ? at : null,
-        updatedAt: at,
-      })
-      .where(thisDelivery);
-    await s.tx
-      .update(notificationDeliveryExtras)
-      .set({ sendingSince: null, unconfirmed })
-      .where(eq(notificationDeliveryExtras.deliveryId, delivery.id));
-    if (pause) {
-      const values = { reason: error!, pausedAt: at, resumeAfter: pause.resumeAfter };
-      await s.tx
-        .insert(notificationChannelPauses)
-        .values({ orgId: delivery.orgId, channel, ...values })
-        .onConflictDoUpdate({
-          target: [notificationChannelPauses.orgId, notificationChannelPauses.channel],
-          set: values,
-        });
-    }
-    if (test && outcome === 'sent') {
-      await s.tx
-        .delete(notificationChannelPauses)
-        .where(
-          and(
-            eq(notificationChannelPauses.orgId, delivery.orgId),
-            eq(notificationChannelPauses.channel, channel),
-          ),
-        );
-    }
-  });
-  if (pause) console.warn(`[delivery] ${channel} paused: ${error}`);
-  return outcome;
+  const attempt = {
+    error,
+    failure,
+    unconfirmed: claim.unconfirmed + (failure?.kind === 'timeout' ? 1 : 0),
+  };
+  return withScope(db, systemActor(delivery.orgId), (s) =>
+    settle(s, delivery, extras, attempt, providerMessageId, now()),
+  );
 }

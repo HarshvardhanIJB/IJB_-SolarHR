@@ -16,6 +16,7 @@ import {
   resendDelivery,
   saveChannelTemplate,
   sendTestMessage,
+  stopDelivery,
   setNotificationPreference,
   SETUP_WAIT_DAYS,
   templatableEvents,
@@ -45,8 +46,15 @@ const delivery = router({
     .input(z.object({ channel: z.enum(externalChannels), reason: z.string().max(400) }))
     .query(({ ctx, input }) => ctx.scope((s) => failedDeliveries(s, input))),
   resend: administrator
+    .input(z.object({ id: z.uuid(), mayHaveArrived: z.boolean().optional() }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) =>
+        resendDelivery(s, input.id, { mayHaveArrived: input.mayHaveArrived ?? false }),
+      ),
+    ),
+  stop: administrator
     .input(z.object({ id: z.uuid() }))
-    .mutation(({ ctx, input }) => ctx.scope((s) => resendDelivery(s, input.id))),
+    .mutation(({ ctx, input }) => ctx.scope((s) => stopDelivery(s, input.id))),
   saveTemplate: administrator
     .input(
       templateKey.extend({

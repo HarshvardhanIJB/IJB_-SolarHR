@@ -576,6 +576,18 @@ describe.skipIf(!gate.available)('auth (database)', () => {
     await call('/sign-in/email', credentials);
     // Signing in ends nothing.
     expect((await feed()).endedAt).toBeNull();
+    // Nor does a password change that is refused.
+    const refused = await call(
+      '/change-password',
+      {
+        currentPassword: 'not-the-password',
+        newPassword: 'x'.repeat(20),
+        revokeOtherSessions: true,
+      },
+      { cookie: here.cookie },
+    );
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect((await feed()).endedAt).toBeNull();
     expect((await call('/revoke-other-sessions', {}, { cookie: here.cookie })).status).toBe(200);
     expect((await feed()).endedBy).toBe('other_devices');
 

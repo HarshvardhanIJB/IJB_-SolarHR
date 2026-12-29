@@ -39,12 +39,20 @@ export type FailureKind = 'message' | 'channel' | 'temporary' | 'timeout' | 'unr
  * which can echo an address or a key.
  */
 export class DeliveryError extends Error {
+  /** The server may have taken the message although it reports a failure. */
+  readonly maybeSent: boolean;
+  /** The reply's field names, never its values: shown after a failed test so a setting can be written. */
+  readonly shape: string | undefined;
+
   constructor(
     readonly reason: string,
     readonly kind: FailureKind,
+    options: { maybeSent?: boolean; shape?: string } = {},
   ) {
     super(reason);
     this.name = 'DeliveryError';
+    this.maybeSent = options.maybeSent ?? false;
+    this.shape = options.shape;
   }
 }
 
