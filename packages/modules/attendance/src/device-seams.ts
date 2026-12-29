@@ -18,6 +18,8 @@ export function registerClosedDaysProvider(next: ClosedDaysProvider | null): voi
   provider = next;
 }
 
+export const hasClosedDaysProvider = () => provider !== null;
+
 export const dayKey = (personId: string, date: string) => `${personId}|${date}`;
 
 /** Which of these person-days are in a closed period. */

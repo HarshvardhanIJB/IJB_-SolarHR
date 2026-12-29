@@ -11,6 +11,9 @@ import {
   logFormatSchema,
   mapDeviceUser,
   mappablePeople,
+  pendingConfirmations,
+  previewConfirmation,
+  releaseWorseDays,
   previewDeviceImport,
   punchOrigin,
   runDeviceImport,
@@ -75,6 +78,7 @@ export const devices = router({
         definition: logFormatSchema,
         directionRule: z.enum(['file', 'alternate', 'first_last']),
         repeatSeconds: z.number().int().min(0).max(3600),
+        otherPunchSeconds: z.number().int().min(0).max(3600).optional(),
         active: z.boolean(),
       }),
     )
@@ -105,6 +109,11 @@ export const devices = router({
   onlyDays: read
     .input(z.object({ from: date, to: date }))
     .query(({ ctx, input }) => ctx.scope((s) => deviceOnlyDays(s, input))),
+  pending: bring.query(({ ctx }) => ctx.scope((s) => pendingConfirmations(s))),
+  confirmation: bring
+    .input(z.object({ deviceId: id, importId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => previewConfirmation(s, input))),
+  worseDays: read.query(({ ctx }) => ctx.scope((s) => releaseWorseDays(s))),
   origin: records
     .input(z.object({ punchId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => punchOrigin(s, input.punchId))),

@@ -132,7 +132,13 @@ function ImportCard({ device }: { device: DeviceRow }) {
       { ...request(shown.of, hold), expect: shown.data.fingerprint },
       {
         onSuccess: (done) => {
-          toast({ title: t('done', { count: done.toImport }), tone: 'positive' });
+          toast({
+            title:
+              done.toConfirm > 0
+                ? t('sent', { count: done.toConfirm })
+                : t('done', { count: done.toImport }),
+            tone: 'positive',
+          });
           setReport({ of: shown.of, data: done, done: done.recompute });
           void utils.devices.invalidate();
         },
@@ -150,7 +156,8 @@ function ImportCard({ device }: { device: DeviceRow }) {
       r.closed.reads +
       r.noEmployment +
       r.outsideAccess +
-      r.held
+      r.held +
+      r.toConfirm
     : 0;
   return (
     <Card padding="md" data-testid="device-import">
@@ -200,7 +207,14 @@ function ImportCard({ device }: { device: DeviceRow }) {
           )}
           {report.done && (
             <div data-testid="import-outcome">
-              <Banner tone="positive" title={t('done', { count: r.toImport })}>
+              <Banner
+                tone="positive"
+                title={
+                  r.toConfirm > 0
+                    ? t('sent', { count: r.toConfirm })
+                    : t('done', { count: r.toImport })
+                }
+              >
                 {report.done.skipped > 0 && <p>{t('skipped', { count: report.done.skipped })}</p>}
                 {report.done.unraised > 0 && (
                   <p>{t('unraised', { count: report.done.unraised })}</p>
@@ -233,7 +247,9 @@ function ImportCard({ device }: { device: DeviceRow }) {
                   onClick={() => commit(report)}
                   data-testid="import-commit"
                 >
-                  {t('commit', { count: r.toImport })}
+                  {r.toConfirm > 0
+                    ? t('send', { count: r.toConfirm })
+                    : t('commit', { count: r.toImport })}
                 </Button>
               </div>
             </>
@@ -245,8 +261,9 @@ function ImportCard({ device }: { device: DeviceRow }) {
 }
 
 /** What a dry run would do, or an import did. */
-function Report({ report: r }: { report: DeviceReport }) {
+export function Report({ report: r }: { report: DeviceReport }) {
   const t = useTranslations('attendance.devices.import');
+  const status = useTranslations('attendance.day.status');
   const locale = useLocale();
   const count: Record<(typeof TILES)[number], number> = {
     rows: r.rows,
@@ -282,6 +299,33 @@ function Report({ report: r }: { report: DeviceReport }) {
         {t('daysChanging', { count: r.daysChanging })} {t('daysNew', { count: r.daysNew })}
       </p>
       {r.guessed > 0 && <Banner tone="warning" title={t('guessed', { count: r.guessed })} />}
+      {r.nearPunch > 0 && <Banner tone="info" title={t('nearPunch', { count: r.nearPunch })} />}
+      {r.pending > 0 && <Banner tone="info" title={t('pending', { count: r.pending })} />}
+      {r.statusChanges > 0 && (
+        <div data-testid="needs-confirmation">
+          <Banner tone="warning" title={t('statusChanges', { count: r.statusChanges })} />
+        </div>
+      )}
+      {r.ownReads > 0 && <Banner tone="info" title={t('ownReads', { count: r.ownReads })} />}
+      {r.worse.length > 0 && (
+        <div data-testid="worse-days">
+          <Banner tone="negative" title={t('worseTitle', { count: r.worse.length })}>
+            <ul className="list-disc pl-5">
+              {r.worse.slice(0, 20).map((x) => (
+                <li key={`${x.date}|${x.employeeCode}|${x.name}`}>
+                  {t('worseDay', {
+                    name: x.name,
+                    date: formatDay(x.date, locale),
+                    before: status(x.before as 'present'),
+                    after: status(x.after as 'present'),
+                  })}
+                </li>
+              ))}
+            </ul>
+            {r.worse.length > 20 && <p>{t('more', { count: r.worse.length - 20 })}</p>}
+          </Banner>
+        </div>
+      )}
       {r.held > 0 && <Banner tone="info" title={t('held', { count: r.held })} />}
       {r.later > 0 && <Banner tone="info" title={t('later', { count: r.later })} />}
       {r.otherColumns > 0 && (
@@ -593,7 +637,8 @@ function History({ deviceId }: { deviceId: string }) {
     (c.outsideAccess ?? 0) +
     (c.later ?? 0) +
     (c.held ?? 0) +
-    (c.otherColumns ?? 0);
+    (c.otherColumns ?? 0) +
+    (c.toConfirm ?? 0);
   return (
     <Card padding="md" data-testid="device-history">
       <h2 className="text-headline">{t('title')}</h2>

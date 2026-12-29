@@ -6,14 +6,22 @@ import {
   attendanceDeviceLines,
   attendanceDeviceUsers,
   attendancePunches,
+  people,
 } from '@solarhr/db';
-import { ConflictError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  ConflictError,
+  submitForApproval,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import { now as clockNow } from './clock';
 import { loadDirectory, orgTimeZone, recomputeDays, trustedSession } from './compute';
 import { owningDayIn } from './device-days';
+import { dayEffects, statusRank } from './device-effect';
 import { closedDays, dayKey } from './device-seams';
 import {
   DEVICE_AUDIT,
+  DEVICE_IMPORT_APPROVAL,
   importableDevicesResource,
   peopleInScope,
   personLabels,
@@ -44,8 +52,11 @@ import {
  * again under the settings the device has by then when it is run.
  */
 
-/** The most punches one import makes; the rest of a longer log waits and is run next. */
-export const IMPORT_PUNCH_LIMIT = 10_000;
+/**
+ * The most punches one import makes: what one request writes (and tries out first) comfortably.
+ * The rest of a longer log waits and is run next.
+ */
+export const IMPORT_PUNCH_LIMIT = 2_000;
 
 export interface DeviceImportInput {
   deviceId: string;
@@ -58,7 +69,18 @@ export interface DeviceImportInput {
 }
 
 export type WaitingReason =
-  'unmatched' | 'closed' | 'noEmployment' | 'outsideAccess' | 'later' | 'held' | 'columns';
+  | 'unmatched'
+  | 'closed'
+  | 'noEmployment'
+  | 'outsideAccess'
+  | 'later'
+  | 'held'
+  | 'columns'
+  /** The importer's own read: someone else has to confirm it. */
+  | 'own'
+  /** Waiting for a second person, because a day already worked out would change. */
+  | 'confirm'
+  | 'rejected';
 
 export type DayProblemKind = 'noCheckOut' | 'twoArrivals';
 
@@ -87,7 +109,7 @@ export interface DeviceImportReport {
   noEmployment: number;
   outsideAccess: number;
   future: number;
-  /** Reads left waiting because one import makes at most 10,000 punches: run them next. */
+  /** Reads left waiting because one import makes at most 2,000 punches: run them next. */
   later: number;
   /** Reads left waiting because the importer keeps their days back. */
   held: number;
@@ -112,11 +134,28 @@ export interface DeviceImportReport {
   to: string | null;
   /** The zone the device's clock is taken to keep. */
   timeZone: string;
+  /** A second read close to the person's own web or phone punch: the same event. */
+  nearPunch: number;
+  /** Reads that wait for a second person, and why. */
+  toConfirm: number;
+  ownReads: number;
+  /** Days already worked out whose status would change. */
+  statusChanges: number;
+  /** Of those, the days that would come out worse. */
+  worse: {
+    date: string;
+    name: string;
+    employeeCode: string;
+    before: string;
+    after: string;
+  }[];
+  /** Waiting reads already sent to a second person. */
+  pending: number;
   /** What this plan would do, in one value. */
   fingerprint: string;
 }
 
-type Outcome = 'import' | 'repeat' | 'future' | WaitingReason;
+type Outcome = 'import' | 'repeat' | 'near' | 'future' | 'pending' | WaitingReason;
 
 interface Candidate {
   line: number;
@@ -196,7 +235,11 @@ function fromKept(format: LogFormat, timeZone: string, line: KeptLine): Candidat
     writtenAs: line.writtenAs,
     keptId: line.id,
     deviceDate: again ? again.date : localDate(line.occurredAt, timeZone),
-    ...(again ? {} : { outcome: 'columns' as const }),
+    ...(line.confirmImportId
+      ? { outcome: 'pending' as const }
+      : again
+        ? {}
+        : { outcome: 'columns' as const }),
   };
 }
 
@@ -288,7 +331,12 @@ async function fromFile(
     else if (!used.has(was.id)) {
       used.add(was.id);
       // The kept text stays the read's own; the file's reading of it is the current one.
-      candidates.push({ ...candidate, writtenAs: was.writtenAs, keptId: was.id });
+      candidates.push({
+        ...candidate,
+        writtenAs: was.writtenAs,
+        keptId: was.id,
+        ...(was.confirmImportId ? { outcome: 'pending' as const } : {}),
+      });
     } else repeats += 1;
   }
   const first = addDays(
@@ -313,6 +361,8 @@ interface Entry {
   ms: number;
   direction: 'in' | 'out';
   date: string;
+  /** A web or phone punch: the person's own, not a device read. */
+  own?: boolean;
 }
 
 /**
@@ -346,6 +396,8 @@ async function resolve(
   candidates: Candidate[],
   at: Date,
   holdOpenDays: boolean,
+  /** The importer's own person: their reads are never taken by their own import. */
+  importer: string | null,
 ): Promise<DayProblem[]> {
   const mappings = await s.tx
     .select()
@@ -374,8 +426,11 @@ async function resolve(
   }
   const ids = [...new Set(candidates.flatMap((c) => (c.personId ? [c.personId] : [])))];
   const inScope = await peopleInScope(s, ids, p['attendance.device.import']);
-  for (const c of candidates)
-    if (!c.outcome && !inScope.has(c.personId!)) c.outcome = 'outsideAccess';
+  for (const c of candidates) {
+    if (c.outcome) continue;
+    if (c.personId === importer) c.outcome = 'own';
+    else if (!inScope.has(c.personId!)) c.outcome = 'outsideAccess';
+  }
   const open = candidates.filter((c) => !c.outcome);
   if (open.length === 0) return [];
   const people = [...new Set(open.map((c) => c.personId!))];
@@ -426,8 +481,10 @@ async function resolve(
       ms: punch.at.getTime(),
       direction: punch.direction as 'in' | 'out',
       date: owningDayIn(directory, timeZone, punch.personId, punch.at).date,
+      own: punch.source === 'web' || punch.source === 'phone',
     });
   }
+  const near = device.otherPunchSeconds * 1000;
   const gap = device.repeatSeconds * 1000;
   const byFile = device.directionRule === 'file';
   let made = 0;
@@ -440,6 +497,10 @@ async function resolve(
     }
     const list = listOf(c.personId!);
     const ms = c.at.getTime();
+    if (list.some((e) => e.own && Math.abs(e.ms - ms) <= near)) {
+      c.outcome = 'near';
+      continue;
+    }
     const repeated = list.some(
       (e) => Math.abs(e.ms - ms) <= gap && (!byFile || !c.direction || e.direction === c.direction),
     );
@@ -478,7 +539,23 @@ async function resolve(
   return problems;
 }
 
-async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promise<Plan> {
+/** The person behind the signed-in login, if any. */
+async function importerPerson(s: ScopedSession): Promise<string | null> {
+  if (!s.actor.userId) return null;
+  const [row] = await s.tx
+    .select({ id: people.id })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), eq(people.userId, s.actor.userId)));
+  return row?.id ?? null;
+}
+
+/** `confirming`: the reads an earlier import left for a second person, taken by that person. */
+async function plan(
+  s: ScopedSession,
+  input: DeviceImportInput,
+  at: Date,
+  confirming?: string,
+): Promise<Plan> {
   const device = await s.get(importableDevicesResource, input.deviceId);
   if (!device.active) throw new ConflictError('errors.attendance.deviceInactive');
   const format = logFormatSchema.parse(device.definition);
@@ -487,7 +564,12 @@ async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promi
   let already = 0;
   let inFile = 0;
   let unreadable: LogProblem[] = [];
-  if (input.file) {
+  if (confirming) {
+    candidates = (await waitingLines(s, device))
+      .filter((line) => line.confirmImportId === confirming)
+      .map((line) => fromKept(format, device.timeZone, { ...line, confirmImportId: null }));
+    rows = candidates.length;
+  } else if (input.file) {
     const read = await fromFile(s, device, format, input.file.bytes);
     ({ candidates, rows, already, unreadable } = read);
     inFile = read.repeats;
@@ -497,10 +579,33 @@ async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promi
     );
     rows = candidates.length;
   }
-  const problems = await resolve(s, device, candidates, at, input.holdOpenDays ?? false);
+  const problems = await resolve(
+    s,
+    device,
+    candidates,
+    at,
+    input.holdOpenDays ?? false,
+    await importerPerson(s),
+  );
+  // What the reads that could go in would do to days already worked out. Any change waits for a
+  // second person, unless this is that person confirming.
+  const effects = await dayEffects(
+    s,
+    candidates.flatMap((c) =>
+      c.outcome === 'import'
+        ? [{ personId: c.personId!, workDate: c.workDate!, at: c.at, direction: c.as! }]
+        : [],
+    ),
+    at,
+  );
+  const changes = effects.filter((e) => e.before !== null && e.after !== e.before);
+  const worse = changes.filter((e) => statusRank(e.after ?? 'absent') < statusRank(e.before!));
+  if (!confirming && changes.length > 0)
+    for (const c of candidates) if (c.outcome === 'import') c.outcome = 'confirm';
 
   const of = (outcome: Outcome) => candidates.filter((c) => c.outcome === outcome);
-  const imports = of('import');
+  // Those that will be punches now, and those that will be once someone confirms them.
+  const imports = candidates.filter((c) => c.outcome === 'import' || c.outcome === 'confirm');
   const unknown = new Map<string, number>();
   for (const c of of('unmatched')) unknown.set(c.userId, (unknown.get(c.userId) ?? 0) + 1);
   const closed = of('closed');
@@ -513,6 +618,7 @@ async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promi
   const labels = await personLabels(s, [
     ...[...byUser.values()].map((x) => x.personId),
     ...problems.map((x) => x.personId),
+    ...worse.map((x) => x.personId),
   ]);
   const label = (personId: string) => labels.get(personId) ?? { name: '', employeeCode: '' };
   const orgZone = await orgTimeZone(s);
@@ -558,7 +664,7 @@ async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promi
       rows,
       unreadable: unreadable.slice(0, 50),
       unreadableCount: unreadable.length,
-      toImport: imports.length,
+      toImport: of('import').length,
       already,
       repeats: of('repeat').length + inFile,
       unknown: [...unknown]
@@ -597,6 +703,19 @@ async function plan(s: ScopedSession, input: DeviceImportInput, at: Date): Promi
       from: seenDates[0] ?? null,
       to: seenDates.at(-1) ?? null,
       timeZone: device.timeZone,
+      nearPunch: of('near').length,
+      toConfirm: of('confirm').length + of('own').length,
+      ownReads: of('own').length,
+      statusChanges: changes.length,
+      worse: worse
+        .map((x) => ({
+          date: x.date,
+          before: x.before!,
+          after: x.after ?? 'absent',
+          ...label(x.personId),
+        }))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.name.localeCompare(b.name)),
+      pending: of('pending').length,
       fingerprint,
     },
   };
@@ -611,59 +730,17 @@ export async function previewDeviceImport(
   return (await plan(s, input, options.now ?? clockNow())).report;
 }
 
-export async function runDeviceImport(
+/**
+ * Writes what a plan decided: punches for what goes in, and each kept read left saying why not.
+ * `maker` is whose punches they are; the audit names the person acting.
+ */
+async function writeReads(
   s: ScopedSession,
-  input: DeviceImportInput,
-  options: { now?: Date } = {},
-): Promise<DeviceImportReport & { importId: string; recompute: RecomputeOutcome }> {
-  const at = options.now ?? clockNow();
-  // Imports take turns, so two never decide from the same punches.
-  await s.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtext(${`attendance:device-import:${s.actor.orgId}`}))`,
-  );
-  const { device, candidates, report } = await plan(s, input, at);
-  if (input.expect && input.expect !== report.fingerprint)
-    throw new ConflictError('errors.attendance.devicePlanChanged');
-  // The bytes as they came, so the recorded hash is the file's own.
-  const sha256 = input.file ? createHash('sha256').update(input.file.bytes).digest('hex') : null;
-  const importId = randomUUID();
-  const counts = {
-    rows: report.rows,
-    imported: report.toImport,
-    already: report.already,
-    repeats: report.repeats,
-    unknown: report.unknown.reduce((n, x) => n + x.reads, 0),
-    closed: report.closed.reads,
-    noEmployment: report.noEmployment,
-    outsideAccess: report.outsideAccess,
-    future: report.future,
-    later: report.later,
-    held: report.held,
-    otherColumns: report.otherColumns,
-    guessed: report.guessed,
-    unreadable: report.unreadableCount,
-    daysChanged: report.daysChanging,
-  };
-  await s.tx.insert(attendanceDeviceImports).values({
-    id: importId,
-    orgId: s.actor.orgId,
-    deviceId: device.id,
-    kind: input.file ? 'file' : 'rerun',
-    fileName: input.file?.name.slice(0, 200) ?? null,
-    fileSha256: sha256,
-    readWith: {
-      definition: device.definition,
-      directionRule: device.directionRule,
-      repeatSeconds: device.repeatSeconds,
-      timeZone: device.timeZone,
-    },
-    counts,
-    firstDate: report.from,
-    lastDate: report.to,
-    importedBy: s.actor.userId!,
-    importedAt: at,
-  });
-
+  device: DeviceRow,
+  candidates: readonly Candidate[],
+  run: { importId: string; maker: string; at: Date; awaiting?: string },
+): Promise<RecomputeOutcome> {
+  const { importId, maker, at, awaiting } = run;
   const trusted = trustedSession(s);
   /** What the current settings make of a read; a read from other columns is left as it was. */
   const reading = (c: Candidate) => ({
@@ -700,7 +777,7 @@ export async function runDeviceImport(
         selfieDocumentId: null,
         // A device read carries no position, so it never satisfies a location check.
         location: { status: 'not_checked', distanceM: null, accuracyM: null },
-        createdBy: s.actor.userId,
+        createdBy: maker,
       },
       { auditAs: s, from: { importId, line: c.line } },
     );
@@ -709,6 +786,7 @@ export async function runDeviceImport(
       punchId: punch.id,
       workDate: c.workDate!,
       waitingReason: null,
+      confirmImportId: null,
     };
     if (c.keptId)
       await s.tx
@@ -721,16 +799,22 @@ export async function runDeviceImport(
     dayPeople.add(c.personId!);
   }
   // Reads kept before that are still no punch: a repeat is finished, the rest say why they wait.
+  const waits = (c: Candidate) => ({
+    waitingReason: c.outcome ?? null,
+    confirmImportId: c.outcome === 'confirm' || c.outcome === 'own' ? (awaiting ?? null) : null,
+  });
+  const repeated = (c: Candidate) => c.outcome === 'repeat' || c.outcome === 'near';
   for (const c of candidates) {
-    if (!c.keptId || c.outcome === 'import') continue;
+    // What already waits for a second person is left as it is.
+    if (!c.keptId || c.outcome === 'import' || c.outcome === 'pending') continue;
     await s.tx
       .update(attendanceDeviceLines)
       .set(
         c.outcome === 'columns' || c.outcome === 'future'
-          ? { waitingReason: c.outcome }
-          : c.outcome === 'repeat'
-            ? { ...reading(c), status: 'repeat', waitingReason: null }
-            : { ...reading(c), waitingReason: c.outcome ?? null },
+          ? { waitingReason: c.outcome, confirmImportId: null }
+          : repeated(c)
+            ? { ...reading(c), status: 'repeat', waitingReason: null, confirmImportId: null }
+            : { ...reading(c), ...waits(c) },
       )
       .where(eq(attendanceDeviceLines.id, c.keptId));
   }
@@ -742,9 +826,9 @@ export async function runDeviceImport(
     await s.tx.insert(attendanceDeviceLines).values(
       part.map((c) => ({
         ...newLine(c, randomUUID()),
-        status: c.outcome === 'repeat' ? 'repeat' : 'waiting',
+        status: repeated(c) ? 'repeat' : 'waiting',
         workDate: c.workDate ?? null,
-        waitingReason: c.outcome === 'repeat' ? null : (c.outcome ?? null),
+        ...(repeated(c) ? {} : waits(c)),
       })),
     );
 
@@ -760,6 +844,82 @@ export async function runDeviceImport(
     recompute.skipped += done.skipped;
     recompute.unraised += done.unraised;
   }
+  return recompute;
+}
+
+/** Imports take turns, so two never decide from the same punches. */
+const takeTurn = (s: ScopedSession) =>
+  s.tx.execute(
+    sql`select pg_advisory_xact_lock(hashtext(${`attendance:device-import:${s.actor.orgId}`}))`,
+  );
+
+export async function runDeviceImport(
+  s: ScopedSession,
+  input: DeviceImportInput,
+  options: { now?: Date } = {},
+): Promise<DeviceImportReport & { importId: string; recompute: RecomputeOutcome }> {
+  const at = options.now ?? clockNow();
+  await takeTurn(s);
+  const { device, candidates, report } = await plan(s, input, at);
+  if (input.expect && input.expect !== report.fingerprint)
+    throw new ConflictError('errors.attendance.devicePlanChanged');
+  // The bytes as they came, so the recorded hash is the file's own.
+  const sha256 = input.file ? createHash('sha256').update(input.file.bytes).digest('hex') : null;
+  const importId = randomUUID();
+  const counts = {
+    rows: report.rows,
+    imported: report.toImport,
+    already: report.already,
+    repeats: report.repeats,
+    unknown: report.unknown.reduce((n, x) => n + x.reads, 0),
+    closed: report.closed.reads,
+    noEmployment: report.noEmployment,
+    outsideAccess: report.outsideAccess,
+    future: report.future,
+    later: report.later,
+    held: report.held,
+    nearPunch: report.nearPunch,
+    toConfirm: report.toConfirm,
+    otherColumns: report.otherColumns,
+    guessed: report.guessed,
+    unreadable: report.unreadableCount,
+    daysChanged: report.daysChanging,
+  };
+  await s.tx.insert(attendanceDeviceImports).values({
+    id: importId,
+    orgId: s.actor.orgId,
+    deviceId: device.id,
+    kind: input.file ? 'file' : 'rerun',
+    fileName: input.file?.name.slice(0, 200) ?? null,
+    fileSha256: sha256,
+    readWith: {
+      definition: device.definition,
+      directionRule: device.directionRule,
+      repeatSeconds: device.repeatSeconds,
+      timeZone: device.timeZone,
+    },
+    counts,
+    firstDate: report.from,
+    lastDate: report.to,
+    importedBy: s.actor.userId!,
+    importedAt: at,
+  });
+
+  const held = candidates.some((c) => c.outcome === 'confirm' || c.outcome === 'own');
+  const recompute = await writeReads(s, device, candidates, {
+    importId,
+    maker: s.actor.userId!,
+    at,
+    ...(held ? { awaiting: importId } : {}),
+  });
+  if (held)
+    await submitForApproval(s, {
+      entityType: DEVICE_IMPORT_APPROVAL,
+      entityId: importId,
+      makerId: s.actor.userId!,
+      title: `Device reads to confirm: ${device.name}`,
+      facts: { legalEntityId: device.legalEntityId },
+    });
 
   await s.audit({
     action: input.file ? 'attendance.device.imported' : 'attendance.device.rerun',
@@ -768,4 +928,49 @@ export async function runDeviceImport(
     metadata: { deviceId: device.id, ...counts, ...recompute, ...(sha256 ? { sha256 } : {}) },
   });
   return { ...report, importId, recompute };
+}
+
+/** The dry run of the reads an import left for a second person, as that person would take them. */
+export async function previewConfirmation(
+  s: ScopedSession,
+  input: { deviceId: string; importId: string },
+  options: { now?: Date } = {},
+): Promise<DeviceImportReport> {
+  return (await plan(s, { deviceId: input.deviceId }, options.now ?? clockNow(), input.importId))
+    .report;
+}
+
+/**
+ * The second person's confirmation: the reads are decided again under today's settings and taken
+ * as the importer's punches. The approver's own stay waiting, for yet another person.
+ */
+export async function confirmReads(
+  s: ScopedSession,
+  input: { deviceId: string; importId: string; maker: string },
+  options: { now?: Date } = {},
+): Promise<void> {
+  const at = options.now ?? clockNow();
+  await takeTurn(s);
+  const { device, candidates, report } = await plan(
+    s,
+    { deviceId: input.deviceId },
+    at,
+    input.importId,
+  );
+  const recompute = await writeReads(s, device, candidates, {
+    importId: input.importId,
+    maker: input.maker,
+    at,
+  });
+  await s.audit({
+    action: 'attendance.device.confirmed',
+    entityType: DEVICE_AUDIT.import,
+    entityId: input.importId,
+    metadata: {
+      deviceId: device.id,
+      imported: report.toImport,
+      statusChanges: report.statusChanges,
+      ...recompute,
+    },
+  });
 }

@@ -9,6 +9,7 @@ import {
   Page,
   PageHeader,
   Skeleton,
+  toast,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -16,7 +17,9 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { DecisionButtons, useDecidable } from './decision';
 import { DeviceDialog } from './device-dialog';
+import { Report } from './device-page';
 import { formatDay, useAccess, useClock, useErrorText } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
 
@@ -47,6 +50,7 @@ export function DevicesPage() {
         }
       />
       <AttendanceSectionNav />
+      {access.deviceImport && <Confirmations />}
       {list.isLoading && <Skeleton className="h-48" rounded="card" />}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
@@ -90,6 +94,7 @@ export function DevicesPage() {
           }
         />
       )}
+      {list.data && list.data.length > 0 && <WorseDays />}
       {adding && <DeviceDialog device={null} onClose={() => setAdding(false)} />}
     </Page>
   );
@@ -168,6 +173,102 @@ function DeviceOnlyDays({ latest }: { latest: string | null }) {
           </table>
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Device reads waiting for a second person, with what they would do, and the decision. */
+function Confirmations() {
+  const t = useTranslations('attendance.devices.confirm');
+  const locale = useLocale();
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const pending = trpc.devices.pending.useQuery(undefined, { retry: false });
+  const decidable = useDecidable('attendance.device_import');
+  const look = trpc.devices.confirmation.useMutation({
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  if (pending.isLoading) return <Skeleton className="mb-6 h-24" rounded="card" />;
+  if (pending.isLoadingError) return <LoadError query={pending} title={errorText(pending.error)} />;
+  const rows = pending.data ?? [];
+  // Nothing waiting: no card.
+  if (rows.length === 0) return null;
+  return (
+    <Card padding="md" className="mb-6" data-testid="confirmations">
+      <h2 className="text-headline">{t('title')}</h2>
+      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      {pending.isError && <LoadError query={pending} title={errorText(pending.error)} />}
+      <ul className="mt-3 flex flex-col gap-4">
+        {rows.map((x) => {
+          const what = t('row', {
+            device: x.device,
+            by: x.by ?? '',
+            date: formatDay(x.on, locale),
+          });
+          return (
+            <li key={x.importId} className="flex flex-col gap-3" data-testid="confirmation-row">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="min-w-0 flex-1 basis-56">{what}</span>
+                <Button
+                  size="sm"
+                  loading={look.isPending && look.variables?.importId === x.importId}
+                  onClick={() => look.mutate({ deviceId: x.deviceId, importId: x.importId })}
+                  data-testid="see-confirmation"
+                >
+                  {t('see')}
+                </Button>
+                {decidable.has(x.requestId) ? (
+                  <DecisionButtons
+                    requestId={x.requestId}
+                    subject={what}
+                    onDone={() => {
+                      look.reset();
+                      void utils.devices.invalidate();
+                    }}
+                  />
+                ) : (
+                  <Badge tone="neutral">{t('another')}</Badge>
+                )}
+              </div>
+              {look.data && look.variables?.importId === x.importId && (
+                <div className="flex flex-col gap-4">
+                  <Report report={look.data} />
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
+
+/** Days a release worked out again that came out worse. */
+function WorseDays() {
+  const t = useTranslations('attendance.devices.release');
+  const status = useTranslations('attendance.day.status');
+  const locale = useLocale();
+  const errorText = useErrorText();
+  const days = trpc.devices.worseDays.useQuery(undefined, { retry: false });
+  if (days.isLoadingError) return <LoadError query={days} title={errorText(days.error)} />;
+  if (!days.data || days.data.length === 0) return null;
+  return (
+    <Card padding="md" className="mt-6" data-testid="release-worse-days">
+      <h2 className="text-headline">{t('title')}</h2>
+      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      {days.isError && <LoadError query={days} title={errorText(days.error)} />}
+      <ul className="mt-3 flex flex-col gap-1">
+        {days.data.map((x) => (
+          <li key={`${x.date}|${x.employeeCode}`}>
+            {t('row', {
+              name: x.name,
+              date: formatDay(x.date, locale),
+              before: status(x.before as 'present'),
+              after: status(x.after as 'present'),
+            })}
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

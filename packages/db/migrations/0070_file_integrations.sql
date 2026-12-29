@@ -31,6 +31,7 @@ CREATE TABLE "attendance_device_lines" (
 	"punch_id" uuid,
 	"work_date" date,
 	"waiting_reason" text,
+	"confirm_import_id" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "attendance_device_lines_read_uq" UNIQUE("org_id","device_id","device_user_id","written_as"),
 	CONSTRAINT "attendance_device_lines_punch_uq" UNIQUE("punch_id"),
@@ -68,6 +69,7 @@ CREATE TABLE "attendance_devices" (
 	"definition" jsonb NOT NULL,
 	"direction_rule" text DEFAULT 'alternate' NOT NULL,
 	"repeat_seconds" integer DEFAULT 60 NOT NULL,
+	"other_punch_seconds" integer DEFAULT 300 NOT NULL,
 	"active" boolean DEFAULT true NOT NULL,
 	"created_by" uuid,
 	"updated_by" uuid,
@@ -75,7 +77,8 @@ CREATE TABLE "attendance_devices" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "attendance_devices_org_name_uq" UNIQUE("org_id","name"),
 	CONSTRAINT "attendance_devices_rule_ck" CHECK ("attendance_devices"."direction_rule" in ('file', 'alternate', 'first_last')),
-	CONSTRAINT "attendance_devices_repeat_ck" CHECK ("attendance_devices"."repeat_seconds" between 0 and 3600)
+	CONSTRAINT "attendance_devices_repeat_ck" CHECK ("attendance_devices"."repeat_seconds" between 0 and 3600),
+	CONSTRAINT "attendance_devices_other_ck" CHECK ("attendance_devices"."other_punch_seconds" between 0 and 3600)
 );
 --> statement-breakpoint
 ALTER TABLE "attendance_devices" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint

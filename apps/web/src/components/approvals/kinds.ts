@@ -118,6 +118,11 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     module: 'attendance',
     screen: to('/staff/attendance/settings'),
   },
+  'attendance.device_import': {
+    key: 'attendance_device_import',
+    module: 'attendance',
+    screen: to('/staff/attendance/devices'),
+  },
   'period_close.close': {
     key: 'period_close_close',
     module: 'period_close',

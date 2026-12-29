@@ -9,9 +9,14 @@ import {
 } from '@solarhr/core/testing';
 import { recomputeDays } from './compute';
 import { zonedMs } from './engine';
-import { registerPeriodLock, resetSeams } from './seams';
+import { registerClosedDaysProvider } from './device-seams';
+import { resetSeams } from './seams';
 import { seedAttendanceForTest } from './testing';
-import { applyAutomaticCheckoutRule } from './worked-time-change';
+import {
+  applyAutomaticCheckoutRule,
+  releaseAutomaticCheckoutRule,
+  releaseWorseDays,
+} from './worked-time-change';
 
 /*
  * The release step for the check-out rule: a stored day that still shows the automatic time is put
@@ -71,11 +76,23 @@ describe.skipIf(!gate.available)('automatic check-out rule at release (database)
         .set({ lastOutAt: ist(date, '18:00'), workedMinutes: 480 })
         .where(eq(attendanceDailyRecords.id, (await record(date)).id));
     }
-    registerPeriodLock((_s, query) => Promise.resolve(query.date === CLOSED));
   }, 180_000);
   afterAll(async () => {
+    registerClosedDaysProvider(null);
     resetSeams();
     await t?.drop();
+  });
+  let untouched: unknown;
+
+  it('refuses to run where closed periods are not known', async () => {
+    registerClosedDaysProvider(null);
+    await expect(releaseAutomaticCheckoutRule(t.client.db, t.orgId)).rejects.toThrow(
+      'period close',
+    );
+    registerClosedDaysProvider((_s, query) =>
+      Promise.resolve(new Map(query.personIds.map((id) => [id, new Set([CLOSED])]))),
+    );
+    untouched = await record(CLOSED);
   });
 
   it('would stay wrong under an ordinary recompute, since no input changed', async () => {
@@ -87,27 +104,32 @@ describe.skipIf(!gate.available)('automatic check-out rule at release (database)
   });
 
   it('works the open day out again and says why, and leaves the closed day', async () => {
-    const done = await system((s) => applyAutomaticCheckoutRule(s, { now: NOW }));
-    expect(done).toEqual({ affected: 1, changed: 1, closed: 1 });
+    // Nine to four is six hours: a half day at this grade's minimum, so the day is listed.
+    const done = await releaseAutomaticCheckoutRule(t.client.db, t.orgId);
+    expect(done).toMatchObject({ affected: 1, changed: 1, closed: 1 });
     expect((await record(OPEN)).lastOutAt).toEqual(ist(OPEN, '16:00'));
     expect((await record(OPEN)).workedMinutes).toBe(360);
-    expect((await record(CLOSED)).lastOutAt).toEqual(ist(CLOSED, '18:00'));
+    expect(await record(CLOSED)).toEqual(untouched);
     const audits = await t.client.db
       .select()
       .from(auditLog)
       .where(eq(auditLog.action, 'attendance.day.recomputed'));
     expect(audits).toHaveLength(1);
     expect(audits[0]!.metadata).toMatchObject({
-      reason: 'automatic_checkout_rule',
+      reason: 'The real check-out now stands in place of the automatic one',
       workDate: OPEN,
     });
+    const worse = await system((s) => releaseWorseDays(s));
+    expect(worse).toHaveLength(done.worse);
     expect(audits[0]!.before).toMatchObject({ workedMinutes: 480 });
     expect(audits[0]!.after).toMatchObject({ workedMinutes: 360 });
   });
 
-  it('changes nothing the second time', async () => {
+  it('finds nothing and writes nothing the second time', async () => {
+    const stored = await record(OPEN);
     const again = await system((s) => applyAutomaticCheckoutRule(s, { now: NOW }));
-    expect(again).toMatchObject({ changed: 0 });
+    expect(again).toMatchObject({ affected: 0, changed: 0 });
+    expect(await record(OPEN)).toEqual(stored);
     expect(
       await t.client.db
         .select()

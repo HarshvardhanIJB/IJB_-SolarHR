@@ -44,5 +44,7 @@ export * from './device-import';
 export * from './device-seams';
 export * from './pure/device-log';
 export * from './worked-time-change';
+export * from './device-effect';
+export * from './device-confirm';
 
 registerAttendanceApprovals();

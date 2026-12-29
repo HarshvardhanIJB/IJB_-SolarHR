@@ -633,6 +633,10 @@
         "name": "Location retention change",
         "needs": "{count, plural, one {# shorter location retention} other {# shorter location retention changes}} to decide"
       },
+      "attendance_device_import": {
+        "name": "Device reads to confirm",
+        "needs": "{count, plural, one {# device import} other {# device imports}} to confirm"
+      },
       "period_close_close": {
         "name": "Attendance period close",
         "needs": "{count, plural, one {# attendance period to close} other {# attendance periods to close}} to decide"

@@ -613,6 +613,8 @@ describe('the automatic check-out and a check-out the person made', () => {
     const r = day(punch('in', '09:00'), automatic(), punch('out', '20:00'));
     expect(r.lastOut).toBe(at(DATE, '20:00'));
     expect(r.flags).not.toContain('auto_checkout');
+    // As before the change: the later check-out also counts as a second one.
+    expect(r.flags).toContain('duplicate_out');
   });
 
   it('leaves a day with only the automatic check-out as it was', () => {

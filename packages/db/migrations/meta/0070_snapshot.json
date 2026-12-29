@@ -1,5 +1,5 @@
 {
-  "id": "269333ff-cef5-43b9-adb2-8d532b3d40d3",
+  "id": "2a2fa7b0-d672-4329-aac9-97b5c95e6e17",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -23346,6 +23346,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "confirm_import_id": {
+          "name": "confirm_import_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -23728,6 +23734,13 @@
           "notNull": true,
           "default": 60
         },
+        "other_punch_seconds": {
+          "name": "other_punch_seconds",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 300
+        },
         "active": {
           "name": "active",
           "type": "boolean",
@@ -23835,6 +23848,10 @@
         "attendance_devices_repeat_ck": {
           "name": "attendance_devices_repeat_ck",
           "value": "\"attendance_devices\".\"repeat_seconds\" between 0 and 3600"
+        },
+        "attendance_devices_other_ck": {
+          "name": "attendance_devices_other_ck",
+          "value": "\"attendance_devices\".\"other_punch_seconds\" between 0 and 3600"
         }
       },
       "isRLSEnabled": false

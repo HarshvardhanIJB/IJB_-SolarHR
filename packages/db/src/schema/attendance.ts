@@ -710,6 +710,8 @@ export const attendanceDevices = pgTable(
     directionRule: text('direction_rule').notNull().default('alternate'),
     /** A second read of the same person within this many seconds is not a second punch. */
     repeatSeconds: integer('repeat_seconds').notNull().default(60),
+    /** A read this close to the person's own web or phone punch is that punch, not another. */
+    otherPunchSeconds: integer('other_punch_seconds').notNull().default(300),
     active: boolean('active').notNull().default(true),
     ...makers(),
     ...timestamps(),
@@ -721,6 +723,7 @@ export const attendanceDevices = pgTable(
       sql`${t.directionRule} in ('file', 'alternate', 'first_last')`,
     ),
     check('attendance_devices_repeat_ck', sql`${t.repeatSeconds} between 0 and 3600`),
+    check('attendance_devices_other_ck', sql`${t.otherPunchSeconds} between 0 and 3600`),
     orgIsolation(t.orgId),
   ],
 );
@@ -810,6 +813,8 @@ export const attendanceDeviceLines = pgTable(
     workDate: date('work_date'),
     /** Why a waiting read was not taken when last looked at. */
     waitingReason: text('waiting_reason'),
+    /** The import whose second-person confirmation this read is waiting for. */
+    confirmImportId: uuid('confirm_import_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [

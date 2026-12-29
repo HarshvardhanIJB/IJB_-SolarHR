@@ -215,7 +215,14 @@ export interface JournalView {
   } | null;
   /** How this run posts its final settlements, and those it posts on their own. */
   posting: SettlementPosting;
-  settlements: { personId: string; employeeCode: string; name: string; paid: boolean }[];
+  settlements: {
+    personId: string;
+    employeeCode: string;
+    name: string;
+    paid: boolean;
+    /** A voucher file has been made: until then their pay is in no journal. */
+    made: boolean;
+  }[];
 }
 
 /** File kinds of a run's journal files, by what they post. */
@@ -358,6 +365,11 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
   const { run, journal, unmapped, unmappedExtras, posting, separate } = await build(s, input.runId);
   const names = await unitNames(s);
   const paid = await settlementPaid(s, run, separate);
+  const made = new Set(
+    (await journalFiles(s, input.runId))
+      .filter((f) => f.kind.startsWith('settlement_'))
+      .map((f) => String(f.summary.personId)),
+  );
   return {
     skipped: unmappedExtras.map((u) => ({ key: u.key, label: u.label, side: u.side })),
     run: {
@@ -376,6 +388,7 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
       employeeCode: p.employeeCode ?? '',
       name: p.name,
       paid: paid.has(p.personId),
+      made: made.has(p.personId),
     })),
   };
 }
@@ -434,6 +447,30 @@ interface Payment extends PaidAmount {
   id: string;
   /** False once a payment recorded paid has since come back. */
   stillPaid: boolean;
+  /**
+   * The payment and the event that began this paid spell (or gave it another date): paid again
+   * after coming back, or on a corrected date, it is another thing to book.
+   */
+  key: string;
+}
+
+/** The day and event of each payment's current (or last) paid spell, from its history. */
+export function paidSpells(
+  events: readonly { id: string; paymentId: string; status: string; date: string | null }[],
+): Map<string, { event: string; date: string | null }> {
+  const spells = new Map<string, { event: string; date: string | null }>();
+  const open = new Set<string>();
+  for (const e of events) {
+    if (e.status !== 'paid') {
+      open.delete(e.paymentId);
+      continue;
+    }
+    // A repeat on the same day (another reason noted) is the same spell.
+    if (!open.has(e.paymentId) || spells.get(e.paymentId)!.date !== e.date)
+      spells.set(e.paymentId, { event: e.id, date: e.date });
+    open.add(e.paymentId);
+  }
+  return spells;
 }
 
 /** Every payment of the run that was ever recorded paid, with the day it was. */
@@ -444,27 +481,28 @@ async function paymentsOf(s: ScopedSession, runId: string) {
     .select()
     .from(payrollPayments)
     .where(and(eq(payrollPayments.orgId, s.actor.orgId), eq(payrollPayments.runId, runId)));
-  // The history is append-only, so the day a payment was recorded paid never moves afterwards.
+  // The history is append-only, so what a payment was recorded as is all there.
   const events = rows.length
     ? await s.tx
         .select({
+          id: payrollPaymentEvents.id,
           paymentId: payrollPaymentEvents.paymentId,
+          status: payrollPaymentEvents.status,
           date: payrollPaymentEvents.eventDate,
         })
         .from(payrollPaymentEvents)
         .where(
           and(
             eq(payrollPaymentEvents.orgId, s.actor.orgId),
-            eq(payrollPaymentEvents.status, 'paid'),
             inArray(
               payrollPaymentEvents.paymentId,
               rows.map((r) => r.id),
             ),
           ),
         )
-        .orderBy(asc(payrollPaymentEvents.createdAt))
+        .orderBy(asc(payrollPaymentEvents.createdAt), asc(payrollPaymentEvents.id))
     : [];
-  const paidOn = new Map(events.map((e) => [e.paymentId, e.date]));
+  const spells = paidSpells(events);
   const files = await s.tx
     .select({ id: payrollBankFiles.id, valueDate: payrollBankFiles.valueDate })
     .from(payrollBankFiles)
@@ -474,12 +512,14 @@ async function paymentsOf(s: ScopedSession, runId: string) {
   const payments: Payment[] = [];
   for (const r of rows) {
     const person = byPerson.get(r.personId);
-    if (!person || !paidOn.has(r.id)) continue;
+    const spell = spells.get(r.id);
+    if (!person || !spell) continue;
     payments.push({
       id: r.id,
+      key: `${r.id}@${spell.event}`,
       stillPaid: r.status === 'paid',
       accountId: accountOfFile.get(r.bankFileId)!,
-      date: paidOn.get(r.id) ?? valueDates.get(r.bankFileId)!,
+      date: spell.date ?? valueDates.get(r.bankFileId)!,
       dims: person.dims,
       amount: await unsealJson<bigint>(s, SEAL.amount, r.amountEnc),
     });
@@ -494,16 +534,17 @@ async function paymentsOf(s: ScopedSession, runId: string) {
 async function buildPaymentEntries(s: ScopedSession, runId: string) {
   const { run, runRow, payments, labels } = await paymentsOf(s, runId);
   const earlier = (await journalFiles(s, runId)).filter((f) => f.kind.startsWith('payment_'));
-  const idsOf = (f: (typeof earlier)[number]) => String(f.summary.payments ?? '').split(' ');
-  const taken = new Set(earlier.flatMap(idsOf));
-  const fresh = payments.filter((p) => p.stillPaid && !taken.has(p.id));
+  const keysOf = (f: (typeof earlier)[number]) => String(f.summary.payments ?? '').split(' ');
+  const taken = new Set(earlier.flatMap(keysOf));
+  const takenIds = new Set([...taken].map((key) => key.split('@')[0]!));
+  const fresh = payments.filter((p) => p.stillPaid && !taken.has(p.key));
   const last = Math.max(0, ...earlier.map((f) => Number(f.summary.batch ?? 0)));
   const again = fresh.length === 0 && last > 0;
-  const lastIds = new Set(
-    again ? idsOf(earlier.find((f) => Number(f.summary.batch) === last)!) : [],
+  const lastKeys = new Set(
+    again ? keysOf(earlier.find((f) => Number(f.summary.batch) === last)!) : [],
   );
-  // A remade file never books a payment that has since come back.
-  const chosen = again ? payments.filter((p) => lastIds.has(p.id) && p.stillPaid) : fresh;
+  // A remade file never books a payment that has since come back or been recorded again.
+  const chosen = again ? payments.filter((p) => lastKeys.has(p.key) && p.stillPaid) : fresh;
   const mapping = await mappingOn(s, run.payDate);
   const { costBasis } = await journalSettings(s);
   const { entries, unmapped } = buildPayments(chosen, mapping, costBasis);
@@ -522,10 +563,11 @@ async function buildPaymentEntries(s: ScopedSession, runId: string) {
     labels,
     unmapped: [...words.values()],
     batch: again ? last : last + 1,
-    paymentIds: chosen.map((p) => p.id).sort(),
+    paymentKeys: chosen.map((p) => p.key).sort(),
     again,
-    inFiles: taken.size,
-    cameBack: payments.filter((p) => taken.has(p.id) && !p.stillPaid).length,
+    inFiles: takenIds.size,
+    cameBack: payments.filter((p) => takenIds.has(p.id) && !p.stillPaid).length,
+    rebooked: fresh.filter((p) => takenIds.has(p.id)).length,
   };
 }
 
@@ -543,6 +585,8 @@ export interface PaymentVouchersView {
   inFiles: number;
   /** Payments in a file that have since been returned or failed: to be reversed in the books. */
   cameBack: number;
+  /** Payments in this file that an earlier one also holds, since recorded again: reverse that one. */
+  rebooked: number;
 }
 
 export async function getPaymentVouchers(
@@ -551,10 +595,8 @@ export async function getPaymentVouchers(
 ): Promise<PaymentVouchersView> {
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
-  const { entries, labels, unmapped, again, inFiles, cameBack } = await buildPaymentEntries(
-    s,
-    input.runId,
-  );
+  const { entries, labels, unmapped, again, inFiles, cameBack, rebooked } =
+    await buildPaymentEntries(s, input.runId);
   const names = await unitNames(s);
   return {
     unmapped: unmapped.map((u) => ({ key: u.key, label: u.label, side: u.side })),
@@ -567,6 +609,7 @@ export async function getPaymentVouchers(
     again,
     inFiles,
     cameBack,
+    rebooked,
   };
 }
 
@@ -856,7 +899,7 @@ export async function exportPaymentVouchers(
   require_(s, 'payroll.journal.read');
   require_(s, 'payroll.result.read');
   await lockRunJournal(s, input.runId);
-  const { run, runRow, entries, unmapped, batch, paymentIds } = await buildPaymentEntries(
+  const { run, runRow, entries, unmapped, batch, paymentKeys } = await buildPaymentEntries(
     s,
     input.runId,
   );
@@ -887,7 +930,7 @@ export async function exportPaymentVouchers(
       lines: entries.reduce((n, e) => n + e.journal.lines.length, 0),
       posting: await postingOf(s, input.runId),
       batch,
-      payments: paymentIds,
+      payments: paymentKeys,
       content: contentOf(vouchers),
     },
     deps,

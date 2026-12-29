@@ -28,7 +28,7 @@ export function useVoucherSaved() {
     saveLink(file.url, file.fileName);
     if (file.changedSince)
       toast({ title: t('changedSince', { when: day(file.changedSince) }), tone: 'warning' });
-    void utils.payrollOutputs.journal.history.invalidate();
+    void utils.payrollOutputs.journal.invalidate();
   };
 }
 
@@ -51,6 +51,14 @@ export function SeparateSettlements({
     <Card padding="md" data-testid="separate-settlements">
       <h2 className="text-headline">{t('separateTitle')}</h2>
       <p className="mt-1 text-callout text-text-2">{t('separateText')}</p>
+      {settlements.some((x) => !x.made) && (
+        <div className="mt-3" data-testid="vouchers-unmade">
+          <Banner
+            tone="warning"
+            title={t('unmade', { count: settlements.filter((x) => !x.made).length })}
+          />
+        </div>
+      )}
       <ul className="mt-3 flex flex-col gap-2">
         {settlements.map((x) => (
           <li key={x.personId} className="flex flex-wrap items-center gap-3">
@@ -131,6 +139,11 @@ export function PaymentVouchers({ runId }: { runId: string }) {
       {p && p.cameBack > 0 && (
         <div className="mt-3" data-testid="payments-came-back">
           <Banner tone="warning" title={t('cameBack', { count: p.cameBack })} />
+        </div>
+      )}
+      {p && p.rebooked > 0 && (
+        <div className="mt-3" data-testid="payments-rebooked">
+          <Banner tone="warning" title={t('rebooked', { count: p.rebooked })} />
         </div>
       )}
       {p && p.again && <p className="mt-3 text-callout text-text-2">{t('again')}</p>}

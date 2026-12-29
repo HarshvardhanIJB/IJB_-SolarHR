@@ -451,8 +451,10 @@
       "csv": "CSV",
       "again": "Every payment recorded as paid is already in a file. A file made now holds the last one’s vouchers again, so do not import both.",
       "inFiles": "{count, plural, one {# payment is already in an earlier file and is left out.} other {# payments are already in earlier files and are left out.}}",
-      "cameBack": "{count, plural, one {# payment in a file has since come back. Reverse it in your books.} other {# payments in files have since come back. Reverse them in your books.}}"
-    }
+      "cameBack": "{count, plural, one {# payment in a file has since come back. Reverse it in your books.} other {# payments in files have since come back. Reverse them in your books.}}",
+      "rebooked": "{count, plural, one {# payment was recorded again after it went into a file. It is booked afresh here: reverse the earlier entry first.} other {# payments were recorded again after they went into files. They are booked afresh here: reverse the earlier entries first.}}"
+    },
+    "unmade": "{count, plural, one {# settlement has no voucher yet, so that person’s pay, PF and tax are in no journal.} other {# settlements have no voucher yet, so those people’s pay, PF and tax are in no journal.}}"
   },
   "reports": {
     "title": "Cost reports",

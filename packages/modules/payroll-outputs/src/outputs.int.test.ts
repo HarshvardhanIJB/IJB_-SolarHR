@@ -1344,8 +1344,8 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         const paymentIds = await payRows(id, [leaver.personId, rows[1]!.personId]);
         const rest = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
         expect(rest.posting).toBe('separate');
-        expect(rest.settlements.map((x) => [x.personId, x.paid])).toEqual([
-          [leaver.personId, true],
+        expect(rest.settlements.map((x) => [x.personId, x.paid, x.made])).toEqual([
+          [leaver.personId, true, false],
         ]);
         expect(rest.totals!.balanced).toBe(true);
         // A payment that comes back after it went into a file is not booked by the remade one.
@@ -1363,6 +1363,31 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
         const total = (v: typeof both) => v.entries.reduce((a, e) => a + T(e.total), 0n);
         expect(total(left)).toBeLessThan(total(both));
         expect(total(left)).toBeGreaterThan(0n);
+        // Paid again after coming back, it is booked afresh, and the earlier entry said to go.
+        await db()
+          .update(payrollPayments)
+          .set({ status: 'paid' })
+          .where(eq(payrollPayments.id, paymentIds[1]!));
+        for (const status of ['returned', 'paid'] as const)
+          await db().insert(payrollPaymentEvents).values({
+            orgId: t.orgId,
+            paymentId: paymentIds[1]!,
+            status,
+            eventDate: '2026-08-31',
+            source: 'manual',
+          });
+        const anew = await vouchers();
+        expect(anew).toMatchObject({ again: false, rebooked: 1, cameBack: 0 });
+        expect(total(anew)).toBe(total(both) - total(left));
+        // A corrected date is another thing to book too.
+        await db().insert(payrollPaymentEvents).values({
+          orgId: t.orgId,
+          paymentId: paymentIds[0]!,
+          status: 'paid',
+          eventDate: '2026-08-30',
+          source: 'manual',
+        });
+        expect((await vouchers()).rebooked).toBe(2);
         const own = await as(st, st.preparer, (s) =>
           exportSettlementVoucher(
             s,
@@ -1371,6 +1396,9 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
           ),
         );
         const [voucher] = readTallyVouchers(await file(own.url));
+        expect(
+          (await as(st, st.preparer, (s) => getJournal(s, { runId: id }))).settlements[0]!.made,
+        ).toBe(true);
         expect(imbalanceOf([voucher!])).toBe(0n);
         const debit = voucher!.entries
           .filter((e) => e.side === 'debit')

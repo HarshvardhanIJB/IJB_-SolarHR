@@ -11,13 +11,22 @@ import {
   locations,
   positionVersions,
 } from '@solarhr/db';
-import { AccessDeniedError, withScope, type Actor } from '@solarhr/core';
+import {
+  AccessDeniedError,
+  approveRequest,
+  rejectRequest,
+  systemActor,
+  withScope,
+  type Actor,
+} from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
-import { previewDeviceImport, runDeviceImport } from './device-import';
+import './register';
+import { loadDirectory, recomputeDays } from './compute';
+import { previewConfirmation, previewDeviceImport, runDeviceImport } from './device-import';
 import { owningDayIn } from './device-days';
 import {
   deviceImports,
@@ -25,10 +34,10 @@ import {
   deviceUsers,
   listDevices,
   mapDeviceUser,
+  pendingConfirmations,
   punchOrigin,
   saveDevice,
 } from './devices';
-import { loadDirectory } from './compute';
 import { zonedMs } from './engine';
 import { owningDay } from './person';
 import { punch } from './punch';
@@ -552,5 +561,248 @@ describe.skipIf(!gate.available)('device log import (database)', () => {
     expect(imports.find((i) => i.fileName === 'bom.dat')!.sha256).toBe(
       createHash('sha256').update(bytes).digest('hex'),
     );
+  });
+});
+
+describe.skipIf(!gate.available)('a second person for device reads (database)', () => {
+  let t: SeededTestDatabase;
+  let kavita: Actor; // HR administrator, the person of POS-0002
+  let rohan: Actor; // HR executive of the same entity, the person of POS-0003
+  let sameer: Actor; // the person of POS-0005
+  let meera: Actor; // system administrator
+  let deviceId: string;
+  const person = (seat: string) => t.id(`person:${seat}`);
+  const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
+    withScope(t.client.db, actor, work);
+  const punchesOf = async (seat: string, date: string) =>
+    (
+      await t.client.db
+        .select()
+        .from(attendancePunches)
+        .where(eq(attendancePunches.personId, person(seat)))
+        .orderBy(asc(attendancePunches.punchedAt))
+    ).filter((x) => x.punchedAt >= ist(date, '00:00') && x.punchedAt <= ist(date, '23:59'));
+  const dayOf = (ids: string[], date: string) =>
+    ids.flatMap((id) => [read(id, `${date} 09:00:00`, '0'), read(id, `${date} 18:00:00`, '1')]);
+  const bring = (actor: Actor, lines: string[]) =>
+    as(actor, (s) =>
+      runDeviceImport(s, { deviceId, file: log('d.dat', lines.join('\n')) }, { now: NOW }),
+    );
+  const look = (actor: Actor, lines: string[]) =>
+    as(actor, (s) =>
+      previewDeviceImport(s, { deviceId, file: log('d.dat', lines.join('\n')) }, { now: NOW }),
+    );
+  const worked = (seat: string, date: string) =>
+    withScope(t.client.db, systemActor(t.orgId), (s) =>
+      recomputeDays(s, { personIds: [person(seat)], from: date, to: date, now: NOW }),
+    );
+  const requestFor = async (importId: string) =>
+    (await as(kavita, (s) => pendingConfirmations(s))).find((x) => x.importId === importId)!;
+  const approve = (actor: Actor, requestId: string) =>
+    as(actor, (s) => approveRequest(s, requestId, { comment: null }, { now: NOW }));
+  const refused = async (work: PromiseLike<unknown>) => {
+    try {
+      await work;
+      return false;
+    } catch {
+      return true;
+    }
+  };
+
+  beforeAll(async () => {
+    t = await createSeededTestDatabase();
+    await seedAttendanceForTest(t);
+    sameer = await grantRole(t, 'employee', 'employee');
+    kavita = await t.actor('hradmin');
+    rohan = await t.actor('hrexec');
+    meera = await t.actor('admin');
+    const [site] = await t.client.db
+      .select()
+      .from(locations)
+      .where(and(eq(locations.orgId, t.orgId), eq(locations.code, 'PUN-HO')));
+    const device = await as(kavita, (s) =>
+      saveDevice(s, {
+        name: 'Demo office door',
+        locationId: site!.id,
+        timeZone: TZ,
+        format: 'attlog',
+        definition: DEVICE_LOG_FORMATS[0]!.definition,
+        directionRule: 'alternate',
+        repeatSeconds: 60,
+        active: true,
+      }),
+    );
+    deviceId = device.id;
+    for (const [deviceUserId, seat] of [
+      ['1', 'POS-0003'],
+      ['2', 'POS-0005'],
+      ['3', 'POS-0002'],
+    ] as const)
+      await as(kavita, (s) => mapDeviceUser(s, { deviceId, deviceUserId, personId: person(seat) }));
+  }, 180_000);
+  afterAll(async () => {
+    resetSeams();
+    await t?.drop();
+  });
+
+  it('never takes the importer’s own reads by their own import: another person confirms', async () => {
+    const done = await bring(rohan, dayOf(['1', '2'], '2026-10-20'));
+    expect(done).toMatchObject({ toImport: 2, toConfirm: 2, ownReads: 2 });
+    expect(await punchesOf('POS-0005', '2026-10-20')).toHaveLength(2);
+    expect(await punchesOf('POS-0003', '2026-10-20')).toEqual([]);
+    const request = await requestFor(done.importId);
+    expect(await refused(approve(rohan, request.requestId))).toBe(true);
+    await approve(kavita, request.requestId);
+    const own = await punchesOf('POS-0003', '2026-10-20');
+    expect(own.map((x) => [x.direction, x.source, x.createdBy])).toEqual([
+      ['in', 'device', rohan.userId],
+      ['out', 'device', rohan.userId],
+    ]);
+    const audits = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(eq(auditLog.action, 'attendance.device.confirmed'));
+    expect(audits.map((a) => a.actorUserId)).toEqual([kavita.userId]);
+  });
+
+  it('waits for a second person before changing a day already worked out', async () => {
+    await worked('POS-0005', '2026-10-21');
+    const lines = dayOf(['2'], '2026-10-21');
+    expect(await look(rohan, lines)).toMatchObject({
+      toImport: 0,
+      toConfirm: 2,
+      ownReads: 0,
+      statusChanges: 1,
+      worse: [],
+    });
+    const done = await bring(rohan, lines);
+    expect(await punchesOf('POS-0005', '2026-10-21')).toEqual([]);
+    // Sent once: the same file again neither imports nor asks again.
+    expect(await bring(rohan, lines)).toMatchObject({ toImport: 0, toConfirm: 0, pending: 2 });
+    const request = await requestFor(done.importId);
+    const seen = await as(kavita, (s) =>
+      previewConfirmation(s, { deviceId, importId: done.importId }, { now: NOW }),
+    );
+    expect(seen).toMatchObject({ toImport: 2, statusChanges: 1 });
+    await approve(kavita, request.requestId);
+    expect(await punchesOf('POS-0005', '2026-10-21')).toHaveLength(2);
+    const [day] = await t.client.db
+      .select()
+      .from(attendanceDailyRecords)
+      .where(
+        and(
+          eq(attendanceDailyRecords.personId, person('POS-0005')),
+          eq(attendanceDailyRecords.workDate, '2026-10-21'),
+        ),
+      );
+    expect(day!.status).toBe('present');
+  });
+
+  it('releases the reads when the second person says no', async () => {
+    await worked('POS-0005', '2026-10-22');
+    const done = await bring(rohan, dayOf(['2'], '2026-10-22'));
+    const request = await requestFor(done.importId);
+    await as(kavita, (s) =>
+      rejectRequest(s, request.requestId, { comment: 'Not what the door shows' }, { now: NOW }),
+    );
+    expect(await punchesOf('POS-0005', '2026-10-22')).toEqual([]);
+    const lines = await t.client.db
+      .select()
+      .from(attendanceDeviceLines)
+      .where(eq(attendanceDeviceLines.importId, done.importId));
+    expect(lines.map((l) => [l.status, l.waitingReason, l.confirmImportId])).toEqual([
+      ['waiting', 'rejected', null],
+      ['waiting', 'rejected', null],
+    ]);
+  });
+
+  it('never lets someone confirm reads of their own days', async () => {
+    await worked('POS-0002', '2026-10-23');
+    const done = await bring(rohan, dayOf(['3'], '2026-10-23'));
+    const request = await requestFor(done.importId);
+    expect(await refused(approve(kavita, request.requestId))).toBe(true);
+    expect(await punchesOf('POS-0002', '2026-10-23')).toEqual([]);
+    // With the only HR administrator in the file, the step falls to an administrator.
+    await approve(meera, request.requestId);
+    expect(await punchesOf('POS-0002', '2026-10-23')).toHaveLength(2);
+  });
+
+  it('counts a read beside the person’s own punch as that punch', async () => {
+    await as(sameer, (s) =>
+      punch(
+        s,
+        { idempotencyKey: 'second-person-own-1', source: 'web' },
+        { now: ist('2026-10-28', '09:00') },
+      ),
+    );
+    const report = await look(kavita, [
+      read('2', '2026-10-28 09:02:00', '0'),
+      read('2', '2026-10-28 18:00:00', '1'),
+    ]);
+    expect(report).toMatchObject({ nearPunch: 1, problems: [] });
+    // The evening read closes the day the person opened: it is the departure, not a second arrival.
+    expect(report.people[0]!.samples.map((x) => [x.time, x.direction])).toEqual([['18:00', 'out']]);
+  });
+
+  it('names the days that would come out worse before anything is sent', async () => {
+    for (const time of ['09:00', '18:00'])
+      await as(sameer, (s) =>
+        punch(
+          s,
+          { idempotencyKey: `second-person-day-${time}`, source: 'web' },
+          { now: ist('2026-10-27', time) },
+        ),
+      );
+    await as(kavita, async (s) => {
+      const [device] = await listDevices(s);
+      await saveDevice(s, {
+        id: device!.id,
+        name: device!.name,
+        locationId: device!.locationId,
+        timeZone: TZ,
+        format: device!.format,
+        definition: device!.definition,
+        directionRule: 'file',
+        repeatSeconds: 60,
+        active: true,
+      });
+    });
+    const report = await look(kavita, [
+      read('2', '2026-10-27 09:30:00', '1'),
+      read('2', '2026-10-27 17:30:00', '0'),
+    ]);
+    expect(report.worse.map((x) => [x.date, x.before, x.after])).toEqual([
+      ['2026-10-27', 'present', 'absent'],
+    ]);
+    expect(report.toImport).toBe(0);
+    // The trial that found this left nothing behind.
+    expect(await punchesOf('POS-0005', '2026-10-27')).toHaveLength(2);
+  });
+
+  it('refuses to give a used id to someone else without the date, and keeps the past match', async () => {
+    const give = (seat: string, effectiveFrom?: string) =>
+      as(kavita, (s) =>
+        mapDeviceUser(s, {
+          deviceId,
+          deviceUserId: '80',
+          personId: person(seat),
+          ...(effectiveFrom ? { effectiveFrom } : {}),
+        }),
+      );
+    await give('POS-0004');
+    await give('POS-0004');
+    await expect(give('POS-0005')).rejects.toThrow('errors.attendance.deviceUserDate');
+    await expect(give('POS-0005', '2000-01-01')).rejects.toThrow(
+      'errors.attendance.deviceUserLater',
+    );
+    const users = await give('POS-0005', '2026-11-01');
+    expect(
+      users.mapped
+        .filter((m) => m.deviceUserId === '80')
+        .map((m) => [m.person!.personId, m.effectiveFrom, m.effectiveTo]),
+    ).toEqual([
+      [person('POS-0005'), '2026-11-01', null],
+      [person('POS-0004'), '2000-01-01', '2026-10-31'],
+    ]);
   });
 });

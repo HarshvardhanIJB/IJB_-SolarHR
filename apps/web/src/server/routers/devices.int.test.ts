@@ -44,14 +44,17 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'devices.run': (c) => c.devices.run({ deviceId: ID }),
   'devices.onlyDays': (c) => c.devices.onlyDays({ from: '2026-11-01', to: '2026-11-30' }),
   'devices.origin': (c) => c.devices.origin({ punchId: ID }),
+  'devices.pending': (c) => c.devices.pending(),
+  'devices.confirmation': (c) => c.devices.confirmation({ deviceId: ID, importId: ID }),
+  'devices.worseDays': (c) => c.devices.worseDays(),
 };
 
-const READ = ['formats', 'list', 'get', 'users', 'imports', 'onlyDays', 'origin'];
+const READ = ['formats', 'list', 'get', 'users', 'imports', 'onlyDays', 'origin', 'worseDays'];
 
 /** Who may call what (a login also has `origin` wherever it may read attendance records). */
 const MAY: Record<string, string[]> = {
   hradmin: Object.keys(calls).map((k) => k.slice('devices.'.length)),
-  hrexec: [...READ, 'preview', 'run'],
+  hrexec: [...READ, 'preview', 'run', 'pending', 'confirmation'],
   manager: ['origin'],
   employee: ['origin'],
   director: ['origin'],

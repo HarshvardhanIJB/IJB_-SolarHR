@@ -51,6 +51,7 @@ export function DeviceDialog({
   const [outText, setOutText] = useState(def.outValues.join(', '));
   const [rule, setRule] = useState<(typeof RULES)[number]>(device?.directionRule ?? 'alternate');
   const [repeat, setRepeat] = useState(String(device?.repeatSeconds ?? 60));
+  const [other, setOther] = useState(String(device?.otherPunchSeconds ?? 300));
   const [active, setActive] = useState(device?.active ?? true);
   const [sample, setSample] = useState<string[]>([]);
   const save = trpc.devices.save.useMutation({
@@ -123,7 +124,13 @@ export function DeviceDialog({
             <Button
               variant="primary"
               loading={save.isPending}
-              disabled={name.trim().length < 2 || !chosen || !timeZone || !/^\d+$/.test(repeat)}
+              disabled={
+                name.trim().length < 2 ||
+                !chosen ||
+                !timeZone ||
+                !/^\d+$/.test(repeat) ||
+                !/^\d+$/.test(other)
+              }
               onClick={() =>
                 save.mutate({
                   ...(device ? { id: device.id } : {}),
@@ -134,6 +141,7 @@ export function DeviceDialog({
                   definition: { ...def, inValues: values(inText), outValues: values(outText) },
                   directionRule: rule,
                   repeatSeconds: Number(repeat),
+                  otherPunchSeconds: Number(other),
                   active,
                 })
               }
@@ -312,6 +320,15 @@ export function DeviceDialog({
                 max={3600}
                 value={repeat}
                 onChange={(e) => setRepeat(e.target.value)}
+              />
+            </Field>
+            <Field label={t('otherPunchSeconds')} hint={t('otherPunchHint')}>
+              <Input
+                type="number"
+                min={0}
+                max={3600}
+                value={other}
+                onChange={(e) => setOther(e.target.value)}
               />
             </Field>
             <div className="self-end">

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
 import {
+  approvalRequests,
   attendanceDeviceImports,
   attendanceDeviceLines,
   attendanceDevices,
@@ -32,6 +33,9 @@ import { logFormatSchema, normaliseUserId, type LogFormat } from './pure/device-
  * legal entity through its site; who may see, manage or import for it follows that entity, and the
  * people a device's user ids may stand for follow the caller's person scope.
  */
+
+/** The approval a second person gives before reads change days already worked out. */
+export const DEVICE_IMPORT_APPROVAL = 'attendance.device_import';
 
 export const DEVICE_AUDIT = {
   device: 'attendance.device',
@@ -78,6 +82,7 @@ export interface DeviceView {
   definition: LogFormat;
   directionRule: 'file' | 'alternate' | 'first_last';
   repeatSeconds: number;
+  otherPunchSeconds: number;
   active: boolean;
   /** Reads kept that are not punches yet. */
   waiting: number;
@@ -136,6 +141,7 @@ async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<Devi
       definition: logFormatSchema.parse(r.definition),
       directionRule: r.directionRule as DeviceView['directionRule'],
       repeatSeconds: r.repeatSeconds,
+      otherPunchSeconds: r.otherPunchSeconds,
       active: r.active,
       waiting: waiting.find((x) => x.deviceId === r.id)?.n ?? 0,
       lastImportOn: seen ? businessDate(timeZone, new Date(seen)) : null,
@@ -195,6 +201,8 @@ export interface DeviceInput {
   definition: unknown;
   directionRule: 'file' | 'alternate' | 'first_last';
   repeatSeconds: number;
+  /** A read this close to the person's own web or phone punch is that punch (default 300). */
+  otherPunchSeconds?: number | undefined;
   active: boolean;
 }
 
@@ -203,12 +211,10 @@ export async function saveDevice(s: ScopedSession, input: DeviceInput): Promise<
   if (name.length < 2 || name.length > 80)
     throw new ValidationError('errors.attendance.deviceName');
   if (!knownZone(input.timeZone)) throw new ValidationError('errors.attendance.deviceTimeZone');
-  if (
-    !Number.isInteger(input.repeatSeconds) ||
-    input.repeatSeconds < 0 ||
-    input.repeatSeconds > 3600
-  )
-    throw new ValidationError('errors.attendance.deviceRepeat');
+  const otherPunchSeconds = input.otherPunchSeconds ?? 300;
+  for (const seconds of [input.repeatSeconds, otherPunchSeconds])
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > 3600)
+      throw new ValidationError('errors.attendance.deviceRepeat');
   const definition = logFormatSchema.safeParse(input.definition);
   if (!definition.success) throw new ValidationError('errors.attendance.deviceFormat');
   const [site] = await s.tx
@@ -231,6 +237,7 @@ export async function saveDevice(s: ScopedSession, input: DeviceInput): Promise<
     definition: definition.data as unknown as Record<string, unknown>,
     directionRule: input.directionRule,
     repeatSeconds: input.repeatSeconds,
+    otherPunchSeconds,
     active: input.active,
   };
   const row = input.id
@@ -394,8 +401,9 @@ export async function deviceUsers(s: ScopedSession, deviceId: string): Promise<D
 export const FROM_THE_START = '2000-01-01';
 
 /**
- * Says whom a device user id stands for, from a date. A later date closes the row in force the day
- * before; the same date corrects it (what was already imported stays where it was).
+ * Says whom a device user id stands for, from a date. A past mapping is never given another
+ * person: an id that goes to someone else needs the date it does, and the row in force ends the
+ * day before, so earlier reads stay with whoever held the id then.
  */
 export async function mapDeviceUser(
   s: ScopedSession,
@@ -429,43 +437,83 @@ export async function mapDeviceUser(
         eq(attendanceDeviceUsers.deviceUserId, deviceUserId),
       ),
     );
+  const open = rows.find((r) => r.effectiveTo === null);
+  // Said again for the same person: nothing to change.
+  if (open?.personId === input.personId && input.effectiveFrom === undefined)
+    return deviceUsers(s, input.deviceId);
+  if (rows.length > 0 && input.effectiveFrom === undefined)
+    throw new ConflictError('errors.attendance.deviceUserDate');
   const from = input.effectiveFrom ?? FROM_THE_START;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) throw new ValidationError('errors.core.badDate');
-  if (rows.some((r) => r.effectiveFrom > from))
+  if (rows.some((r) => r.effectiveFrom >= from))
     throw new ConflictError('errors.attendance.deviceUserLater');
-  const same = rows.find((r) => r.effectiveFrom === from);
-  if (same) {
+  for (const row of rows.filter((r) => r.effectiveTo === null || r.effectiveTo >= from))
     await s.tx
       .update(attendanceDeviceUsers)
-      .set({ personId: input.personId, updatedBy: s.actor.userId })
-      .where(eq(attendanceDeviceUsers.id, same.id));
-  } else {
-    for (const open of rows.filter((r) => r.effectiveTo === null || r.effectiveTo >= from))
-      await s.tx
-        .update(attendanceDeviceUsers)
-        .set({ effectiveTo: addDays(from, -1), updatedBy: s.actor.userId })
-        .where(eq(attendanceDeviceUsers.id, open.id));
-    await s.tx.insert(attendanceDeviceUsers).values({
-      orgId: s.actor.orgId,
-      deviceId: input.deviceId,
-      deviceUserId,
-      personId: input.personId,
-      effectiveFrom: from,
-      createdBy: s.actor.userId,
-    });
-  }
+      .set({ effectiveTo: addDays(from, -1), updatedBy: s.actor.userId })
+      .where(eq(attendanceDeviceUsers.id, row.id));
+  await s.tx.insert(attendanceDeviceUsers).values({
+    orgId: s.actor.orgId,
+    deviceId: input.deviceId,
+    deviceUserId,
+    personId: input.personId,
+    effectiveFrom: from,
+    createdBy: s.actor.userId,
+  });
   await s.audit({
     action: 'attendance.device.user_mapped',
     entityType: DEVICE_AUDIT.user,
     entityId: input.deviceId,
-    metadata: {
-      deviceUserId,
-      personId: input.personId,
-      from,
-      ...(same ? { was: same.personId } : {}),
-    },
+    metadata: { deviceUserId, personId: input.personId, from },
   });
   return deviceUsers(s, input.deviceId);
+}
+
+/** Imports whose reads wait for a second person, on devices the caller may see. */
+export async function pendingConfirmations(s: ScopedSession): Promise<
+  {
+    importId: string;
+    requestId: string;
+    deviceId: string;
+    device: string;
+    by: string | null;
+    on: string;
+  }[]
+> {
+  const devices = await s.list(devicesResource);
+  if (devices.length === 0) return [];
+  const rows = await s.tx
+    .select({
+      importId: attendanceDeviceImports.id,
+      deviceId: attendanceDeviceImports.deviceId,
+      at: attendanceDeviceImports.importedAt,
+      by: users.name,
+      requestId: approvalRequests.id,
+    })
+    .from(approvalRequests)
+    .innerJoin(attendanceDeviceImports, eq(attendanceDeviceImports.id, approvalRequests.entityId))
+    .leftJoin(users, eq(users.id, attendanceDeviceImports.importedBy))
+    .where(
+      and(
+        eq(approvalRequests.orgId, s.actor.orgId),
+        eq(approvalRequests.entityType, DEVICE_IMPORT_APPROVAL),
+        eq(approvalRequests.status, 'pending'),
+        inArray(
+          attendanceDeviceImports.deviceId,
+          devices.map((d) => d.id),
+        ),
+      ),
+    )
+    .orderBy(desc(attendanceDeviceImports.importedAt));
+  const timeZone = await orgTimeZone(s);
+  return rows.map((r) => ({
+    importId: r.importId,
+    requestId: r.requestId,
+    deviceId: r.deviceId,
+    device: devices.find((d) => d.id === r.deviceId)!.name,
+    by: r.by,
+    on: businessDate(timeZone, r.at),
+  }));
 }
 
 export interface DeviceImportView {

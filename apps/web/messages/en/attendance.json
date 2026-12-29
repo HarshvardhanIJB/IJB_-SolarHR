@@ -99,7 +99,9 @@
     "deviceInactive": "This device is not in use, so nothing can be imported from it.",
     "deviceFileTooLarge": "The file is too large. Split it into parts of up to 100,000 lines.",
     "deviceNoReads": "No line of this file could be read. Check the column settings of the device.",
-    "devicePlanChanged": "Something changed since the dry run, so nothing was imported."
+    "devicePlanChanged": "Something changed since the dry run, so nothing was imported.",
+    "deviceUserDate": "This id already stands for someone. Give the date it goes to the new person.",
+    "deviceResubmit": "These reads were released when the request was sent back. Import the file or run the waiting reads again."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -871,7 +873,9 @@
       "active": "In use",
       "cancel": "Cancel",
       "save": "Save",
-      "saved": "Device saved."
+      "saved": "Device saved.",
+      "otherPunchSeconds": "Same event as a web or phone punch within (seconds)",
+      "otherPunchHint": "A device read this close to the person’s own punch is not counted again."
     },
     "import": {
       "title": "Import a log file",
@@ -930,7 +934,15 @@
       "stored": {
         "in": "in {date} {time}",
         "out": "out {date} {time}"
-      }
+      },
+      "send": "{count, plural, one {Send # read for confirmation} other {Send # reads for confirmation}}",
+      "sent": "{count, plural, one {# read sent to a second person.} other {# reads sent to a second person.}}",
+      "nearPunch": "{count, plural, one {# read is the same event as a web or phone punch and is not counted again.} other {# reads are the same events as web or phone punches and are not counted again.}}",
+      "pending": "{count, plural, one {# read is already waiting for a second person.} other {# reads are already waiting for a second person.}}",
+      "statusChanges": "{count, plural, one {# day already worked out would change status, so a second person confirms this import.} other {# days already worked out would change status, so a second person confirms this import.}}",
+      "ownReads": "{count, plural, one {# read is your own, so someone else confirms it.} other {# reads are your own, so someone else confirms them.}}",
+      "worseTitle": "{count, plural, one {# day would get worse} other {# days would get worse}}",
+      "worseDay": "{name}, {date}: {before} becomes {after}"
     },
     "users": {
       "title": "Who each user id is",
@@ -947,7 +959,7 @@
       "add": "Match a user id",
       "unknownReads": "{count, plural, one {# read} other {# reads}} waiting",
       "dialogTitle": "Match a user id",
-      "dialogText": "Reads of this id count for the chosen employee. A mistake cannot be undone for punches already imported.",
+      "dialogText": "Reads of this id count for the chosen employee. A mistake cannot be undone for punches already imported. If the id is already someone’s, give the date it changes hands.",
       "deviceUserId": "User id on the device",
       "employee": "Employee",
       "choose": "Choose an employee",
@@ -965,7 +977,10 @@
         "held": "Kept back with its day",
         "columns": "Read with other columns",
         "future": "Time in the future",
-        "ready": "Ready to run"
+        "ready": "Ready to run",
+        "own": "The importer’s own, for someone else",
+        "confirm": "With a second person",
+        "rejected": "Sent back by the second person"
       }
     },
     "history": {
@@ -980,6 +995,18 @@
       "rerun": "Waiting reads checked again",
       "hash": "SHA-256 {value}",
       "notTaken": "Not taken"
+    },
+    "confirm": {
+      "title": "Device reads to confirm",
+      "text": "These would change days already worked out, or are the importer’s own, so another person decides.",
+      "row": "{device}, sent by {by} on {date}",
+      "see": "What it would do",
+      "another": "Another person decides"
+    },
+    "release": {
+      "title": "Days a release worked out again that got worse",
+      "text": "The real check-out now stands in place of the automatic one, so these days show less than before.",
+      "row": "{name}, {date}: {before} became {after}"
     }
   }
 }
