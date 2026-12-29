@@ -1,5 +1,5 @@
 import type { ScopedSession } from '@solarhr/core';
-import { closedPersonMonth, paysExtra } from '@solarhr/module-period-close';
+import { closedPersonMonth, paysExtra, personMonthAsOf } from '@solarhr/module-period-close';
 import { COUNTRY } from './constants';
 import { policyBook, readPolicy } from './policy';
 import { overtimeWageMissing, priceExtras, type ExtrasInput } from './pure/extras';
@@ -25,13 +25,17 @@ export async function priceClosedMonth(
     periodFrom: string;
     payDate: string;
     wages: MonthWages;
+    /** Price the month as it stood then, rather than as it stands. */
+    asOf?: Date;
   },
 ): Promise<{
   overtime: bigint;
   holiday: bigint;
   category: { overtime: string; holiday: string };
 } | null> {
-  const row = await closedPersonMonth(s, input);
+  const row = input.asOf
+    ? await personMonthAsOf(s, { ...input, at: input.asOf })
+    : await closedPersonMonth(s, input);
   if (!row) return null;
   const book = await policyBook(s);
   const policy = readPolicy(book, input.payDate);

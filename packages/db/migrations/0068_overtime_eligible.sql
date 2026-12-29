@@ -199,8 +199,12 @@ BEGIN
     RETURN COALESCE(NEW, OLD);
   END IF;
   IF TG_OP = 'UPDATE' THEN
-    -- paid_at set with a run: paid by it. Set alone: closed by HR as settled by adjustment.
-    IF OLD.paid_at IS NOT NULL OR NEW.paid_at IS NULL
+    -- paid_at set with a run: paid by it. Set alone: closed by HR as settled by adjustment. A paid
+    -- row's date moves only later, when HR settles what the month holds beyond what was paid.
+    IF NEW.paid_at IS NULL
+       OR (OLD.paid_at IS NOT NULL
+           AND (OLD.paid_run_id IS NULL OR NEW.paid_run_id IS DISTINCT FROM OLD.paid_run_id
+                OR NEW.paid_at <= OLD.paid_at))
        OR (NEW.org_id, NEW.settlement_id, NEW.person_id, NEW.legal_entity_id, NEW.period_from,
            NEW.period_to, NEW.minutes, NEW.days, NEW.wages_enc)
           IS DISTINCT FROM

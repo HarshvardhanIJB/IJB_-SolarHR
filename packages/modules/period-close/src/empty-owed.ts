@@ -1,16 +1,22 @@
 import { and, eq, isNull } from '@solarhr/db/orm';
-import { settlementOvertimeOwed } from '@solarhr/db';
+import { payrollRuns, periodClosePeriods, settlementOvertimeOwed } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { closedPersonMonth, paysExtra } from './closed-months';
 
 /**
- * Owed rows that hold no hours go once their month has closed with nothing to pay, so they neither
- * pile up nor stand for work later. Called after the month is marked closed. Audited as removed.
+ * Owed rows that hold no hours go once a run has read their closed month and found nothing to pay:
+ * the month can then no longer be reopened, so nothing can arrive for it. Audited as removed.
  */
-export async function removeEmptyOwed(
-  t: ScopedSession,
-  period: { legalEntityId: string; fromDate: string },
-): Promise<void> {
+export async function removeEmptyOwedReadBy(t: ScopedSession, runId: string): Promise<void> {
+  const [period] = await t.tx
+    .select({
+      legalEntityId: periodClosePeriods.legalEntityId,
+      fromDate: periodClosePeriods.fromDate,
+    })
+    .from(payrollRuns)
+    .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, payrollRuns.attendancePeriodId))
+    .where(and(eq(payrollRuns.orgId, t.actor.orgId), eq(payrollRuns.id, runId)));
+  if (!period) return;
   const rows = await t.tx
     .select()
     .from(settlementOvertimeOwed)

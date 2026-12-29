@@ -650,7 +650,8 @@
     "noticeDaysChanged": "The number of days to recover has changed since this page was opened. Open the settlement again and check it.",
     "noticeStillRunning": "The notice period is still running. Approve once its last day has passed, so that every day is counted.",
     "noNoticeDays": "There are no notice days to waive on this settlement.",
-    "owedNotRehired": "Only an owed month of someone taken on again can be closed by hand."
+    "owedNotRehired": "Only an owed month of someone taken on again, or a listed difference, can be closed by hand.",
+    "owedMonthOpen": "That month is not closed yet, so there is nothing to settle. Close the month first."
   },
   "reveal": {
     "title": "Figures are hidden",
@@ -690,12 +691,19 @@
     "close_first_action": "Close the month first",
     "settle_now_action": "Settle now"
   },
-  "rehiredOwed": {
-    "title": "Extra work owed to someone taken on again",
-    "text": "No payment after leaving will pay it. Check what their pay already included, settle any rest by an adjustment, then close the month here.",
-    "note": "How it was settled",
-    "month": "{from} to {to}",
+  "byHand": {
+    "title": "Extra work to settle by an adjustment",
+    "rehired": "Taken on again, so no payment after leaving will pay it: month {from} to {to}.",
+    "difference": "Closed again with more than was paid: month {from} to {to}.",
+    "monthOpen": "The month is not closed yet, so there is nothing to settle.",
     "close": "Settled by adjustment",
+    "dialogTitle": "Close as settled by adjustment",
+    "dialogText": "First check what their pay already included, then settle the rest by an adjustment. Once closed, no list shows this month again.",
+    "figure": "The closed month holds {hours} hours of overtime and {days} days off paid as holiday work.",
+    "amount": "At the wages of the settlement that comes to {amount}.",
+    "noAmount": "The amount cannot be worked out: work it from the hours.",
+    "note": "How it was settled",
+    "cancel": "Cancel",
     "done": "Closed as settled by adjustment"
   }
 }

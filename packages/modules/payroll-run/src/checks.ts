@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, isNull, notExists, or } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, isNull, notExists, or } from '@solarhr/db/orm';
 import {
   employments,
   orgs,
@@ -9,10 +9,8 @@ import {
   personDetails,
   rulePacks,
   users,
-  settlementOvertimeOwed,
   settlements,
 } from '@solarhr/db';
-import { closedPersonMonth, paysExtra } from '@solarhr/module-period-close';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
 import { absenceFindings, owedDays, type AbsenceCheckKey } from './absence-checks';
 import { joiningDeclarationYears } from '@solarhr/module-onboarding';
@@ -20,16 +18,15 @@ import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
 import { COUNTRY, SEAL } from './constants';
 import { afterExitBasis, currentFingerprint, paidElsewhere } from './compute';
-import { delegated, namesOf, require_, today, unseal } from './context';
+import { delegated, namesOf, require_, today } from './context';
 import {
   attendancePeriodOf,
   compensationOf,
   declaredForYear,
   loadMembers,
   loadRun,
-  type RowExtras,
 } from './gather';
-import { notThroughPayroll } from './former-checks';
+import { afterExitWaiting, notThroughPayroll } from './former-checks';
 import { taxDeclarationSource } from './declarations';
 import { openingStandings } from './opening-facts';
 import { policyBook } from './policy';
@@ -387,65 +384,53 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       count: 0,
       link: { kind: 'person', section: 'record' },
     });
-    // Extra work owed on leaving whose month is not closed cannot be priced: said, not left silent.
-    const owed = former.length
-      ? await s.tx
-          .select({
-            personId: settlementOvertimeOwed.personId,
-            periodFrom: settlementOvertimeOwed.periodFrom,
-          })
-          .from(settlementOvertimeOwed)
-          .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
-          .where(
-            and(
-              eq(settlementOvertimeOwed.orgId, s.actor.orgId),
-              eq(settlementOvertimeOwed.legalEntityId, run.legalEntityId),
-              isNull(settlementOvertimeOwed.paidAt),
-              // Never for someone taken on again since (settled by hand).
-              notExists(
-                s.tx
-                  .select({ id: employments.id })
-                  .from(employments)
-                  .where(
-                    and(
-                      eq(employments.orgId, settlementOvertimeOwed.orgId),
-                      eq(employments.personId, settlementOvertimeOwed.personId),
-                      gt(employments.startDate, settlements.lastWorkingDay),
-                    ),
-                  ),
-              ),
-              inArray(settlements.status, ['approved', 'paid']),
-              inArray(
-                settlementOvertimeOwed.personId,
-                former.map((r) => r.personId),
-              ),
-            ),
-          )
-      : [];
-    const waitingFor = new Set<string>();
-    for (const row of owed) {
-      const month = await closedPersonMonth(s, { ...row, legalEntityId: run.legalEntityId });
-      if (!month) waitingFor.add(row.personId);
-      else if (paysExtra(month)) {
-        // Closed, with something to pay, and a computed row without the line: it priced at nothing.
-        const computed = former.find((r) => r.personId === row.personId)?.extrasEnc;
-        if (!computed) continue;
-        const extras = fromJson<RowExtras>(await unseal(s, SEAL.extras, computed));
-        // The key settlements registers its owed-work source under.
-        if (!extras.sources.some((x) => x.key === 'overtime_owed')) waitingFor.add(row.personId);
-      }
-    }
+    // Extra work owed on leaving that this run has no money for (its month open, or it cannot be
+    // priced): said, not left silent.
+    const waitingFor = await afterExitWaiting(s, {
+      legalEntityId: run.legalEntityId,
+      personIds: former.map((r) => r.personId),
+      payDate: run.payDate,
+    });
+    out({
+      key: 'after_exit_overtime_waiting',
+      severity: 'warning',
+      items: waitingFor.map((personId) => item(personId, names)),
+      count: 0,
+      link: { kind: 'person', section: 'record' },
+    });
     // Held people too: what is held is released later, with nothing to say it then.
     const paidHere = counted.filter((r) => r.afterExit);
     const findings = await notThroughPayroll(
       s,
       paidHere.map((r) => ({ personId: r.personId, employmentId: r.employmentId })),
     );
+    // A settlement already paid whose recoverable balance is not recorded as recovered warns too.
+    const stillDue = paidHere.length
+      ? new Set(
+          (
+            await s.tx
+              .select({ personId: settlements.personId })
+              .from(settlements)
+              .where(
+                and(
+                  eq(settlements.orgId, s.actor.orgId),
+                  eq(settlements.status, 'paid'),
+                  eq(settlements.recoverable, true),
+                  isNull(settlements.recoveredOn),
+                  inArray(
+                    settlements.personId,
+                    paidHere.map((r) => r.personId),
+                  ),
+                ),
+              )
+          ).map((r) => r.personId),
+        )
+      : new Set<string>();
     out({
       key: 'after_exit_money_due',
       severity: 'warning',
       items: paidHere
-        .filter((r) => findings.get(r.personId)?.moneyDue)
+        .filter((r) => findings.get(r.personId)?.moneyDue || stillDue.has(r.personId))
         .map((r) => item(r.personId, names)),
       count: 0,
       link: { kind: 'person', section: 'record' },

@@ -37,6 +37,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'settlements.settlement.recompute': (c) => c.settlements.settlement.recompute({ id: ID }),
   'settlements.settlement.chooseOvertime': (c) =>
     c.settlements.settlement.chooseOvertime({ id: ID, choice: 'settle_now' }),
+  'settlements.settlement.owedFigure': (c) =>
+    c.settlements.settlement.owedFigure({ id: ID, owedId: ID }),
   'settlements.settlement.settleOwed': (c) =>
     c.settlements.settlement.settleOwed({ id: ID, owedId: ID, note: 'Settled.' }),
   'settlements.settlement.addRecovery': (c) =>
@@ -176,6 +178,7 @@ const MAY: Record<string, string[]> = {
     ...OPEN,
     'settlements.settlement.approve',
     'settlements.settlement.settleOwed',
+    'settlements.settlement.owedFigure',
     'settlements.settlement.waiveNotice',
     'settlements.settlement.sendBack',
     ...STATEMENT,
@@ -188,6 +191,7 @@ const MAY: Record<string, string[]> = {
     ...FIGURES,
     'settlements.settlement.approve',
     'settlements.settlement.settleOwed',
+    'settlements.settlement.owedFigure',
     'settlements.settlement.waiveNotice',
     'settlements.settlement.sendBack',
     ...STATEMENT,

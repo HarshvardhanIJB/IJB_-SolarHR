@@ -21,6 +21,7 @@ export {
   cancelSettlement,
   chooseOvertime,
   settleOwedByAdjustment,
+  owedFigure,
   type CancelEmployment,
   getSettlement,
   getSettlementFigures,

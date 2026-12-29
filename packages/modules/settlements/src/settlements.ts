@@ -1,4 +1,10 @@
-import { closeOwedByHand, recordOvertimeOwed, rehiredOwed } from './overtime-owed';
+import {
+  closeOwedByHand,
+  owedAmount,
+  owedToSettle,
+  recordOvertimeOwed,
+  type OwedToSettle,
+} from './overtime-owed';
 import { and, asc, desc, eq, gt, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
@@ -652,31 +658,57 @@ async function askedSinceApproval(s: ScopedSession, row: SettlementRow): Promise
 }
 
 /**
- * Closes for good a month owed to someone since taken on again, once HR has settled it by an
- * adjustment: no payment after exit will pay it. By someone who may approve settlements, never the
- * one who prepared or verified this one, nor the person; audited with the note.
+ * Closes for good a month HR has settled by an adjustment: one owed to someone since taken on again,
+ * or the difference of a month closed again after it was paid. Only once the month is closed, so
+ * there is a figure to settle. By someone who may approve settlements, never the one who prepared or
+ * verified this one, nor the person; audited with the note.
  */
 export async function settleOwedByAdjustment(
   s: ScopedSession,
   input: { id: string; owedId: string; note: string },
   options: { now?: Date } = {},
 ): Promise<void> {
-  require_(s, p['settlements.settlement.approve']);
-  const row = await lockRow(s, input.id, p['settlements.settlement.approve']);
-  refuse('approve', s, row);
+  const { row, item } = await owedForClosing(s, input);
   const note = input.note.trim();
   if (note.length < 3 || note.length > 200)
     throw new ValidationError('errors.settlements.reasonRequired');
-  const open = await rehiredOwed(s, row);
-  const owed = open.find((o) => o.id === input.owedId);
-  if (!owed) throw new ConflictError('errors.settlements.owedNotRehired');
-  await closeOwedByHand(s, owed.id, options.now ?? clockNow());
+  await closeOwedByHand(s, item.id, options.now ?? clockNow());
   await s.audit({
-    action: 'settlements.overtime_owed.settled_by_adjustment',
+    action:
+      item.kind === 'difference'
+        ? 'settlements.overtime_owed.difference_settled'
+        : 'settlements.overtime_owed.settled_by_adjustment',
     entityType: AUDIT.settlement,
     entityId: row.id,
-    metadata: { personId: row.personId, periodFrom: owed.periodFrom, note },
+    metadata: { personId: row.personId, periodFrom: item.periodFrom, note },
   });
+}
+
+/** What a month to be settled by hand comes to, for whoever is about to close it. Audited. */
+export async function owedFigure(
+  s: ScopedSession,
+  input: { id: string; owedId: string },
+  options: { now?: Date } = {},
+): Promise<{ amount: string | null }> {
+  const { row, item } = await owedForClosing(s, input);
+  const amount = await owedAmount(s, item, (options.now ?? clockNow()).toISOString().slice(0, 10));
+  await s.audit({
+    action: 'settlements.overtime_owed.amount_read',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    metadata: { personId: row.personId, periodFrom: item.periodFrom },
+  });
+  return { amount: amount === null ? null : amount.toString() };
+}
+
+async function owedForClosing(s: ScopedSession, input: { id: string; owedId: string }) {
+  require_(s, p['settlements.settlement.approve']);
+  const row = await lockRow(s, input.id, p['settlements.settlement.approve']);
+  refuse('approve', s, row);
+  const item = (await owedToSettle(s, row)).find((o) => o.id === input.owedId);
+  if (!item) throw new ConflictError('errors.settlements.owedNotRehired');
+  if (!item.closed) throw new ConflictError('errors.settlements.owedMonthOpen');
+  return { row, item };
 }
 
 /**
@@ -1504,8 +1536,8 @@ export interface SettlementView extends SettlementListRow {
   warnings: string[];
   /** HR's choice while approved extra work was not yet in the figures. */
   overtimeChoice: 'close_first' | 'settle_now' | null;
-  /** Owed months of someone taken on again: settled by adjustment, then closed by hand. */
-  rehiredOwed: { id: string; periodFrom: string; periodTo: string }[];
+  /** Owed months HR settles by an adjustment and then closes by hand. */
+  owedToSettle: OwedToSettle[];
   mayCloseOwed: boolean;
   recoveredOn: string | null;
   recoveryReference: string | null;
@@ -1754,7 +1786,7 @@ export async function getSettlement(
       ...((await askedSinceApproval(s, row)) ? ['OVERTIME_ASKED_SINCE'] : []),
     ],
     overtimeChoice: row.overtimeChoice,
-    rehiredOwed: await rehiredOwed(s, row),
+    owedToSettle: await owedToSettle(s, row),
     mayCloseOwed: can(s, p['settlements.settlement.approve']),
     mine: row.personUserId !== null && row.personUserId === me,
     openedAt: row.createdAt.toISOString(),

@@ -84,3 +84,26 @@ export async function notThroughPayroll(
     }
   return out;
 }
+
+/**
+ * Who among people paid after exit has money owed that this run does not hold, for the run to say
+ * why. Registered by the module that keeps what is owed.
+ */
+export type AfterExitWaiting = (
+  s: ScopedSession,
+  input: { legalEntityId: string; personIds: readonly string[]; payDate: string },
+) => Promise<readonly string[]>;
+
+let waiting: AfterExitWaiting | null = null;
+
+export function registerAfterExitWaiting(source: AfterExitWaiting): void {
+  waiting = source;
+}
+
+export async function afterExitWaiting(
+  s: ScopedSession,
+  input: Parameters<AfterExitWaiting>[1],
+): Promise<readonly string[]> {
+  if (!waiting || input.personIds.length === 0) return [];
+  return waiting(s, input);
+}

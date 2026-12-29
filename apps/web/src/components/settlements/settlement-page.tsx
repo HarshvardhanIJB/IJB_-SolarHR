@@ -222,48 +222,26 @@ function OvertimeChoice({ view }: { view: SettlementView }) {
 }
 
 /**
- * Extra work owed to someone since taken on again: no payment after exit pays it. HR settles each
- * month by an adjustment, and someone who may approve settlements closes it here.
+ * Months HR settles by an adjustment: owed to someone taken on again, or closed again holding more
+ * than was paid. Each is closed once, with a note, by someone who may approve settlements, and only
+ * once the month is closed, so that there is a figure to settle.
  */
-function RehiredOwed({ view }: { view: SettlementView }) {
-  const t = useTranslations('settlements.rehiredOwed');
+function OwedByHand({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.byHand');
   const day = useDayLabel();
-  const errorText = useErrorText();
-  const utils = trpc.useUtils();
-  const [note, setNote] = useState('');
-  const settle = trpc.settlements.settlement.settleOwed.useMutation({
-    onSuccess: () => {
-      toast({ title: t('done'), tone: 'positive' });
-      setNote('');
-      void utils.settlements.invalidate();
-    },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
-  });
+  const [open, setOpen] = useState<SettlementView['owedToSettle'][number] | null>(null);
   return (
-    <div data-testid="rehired-owed">
+    <div data-testid="owed-by-hand">
       <Banner tone="warning" title={t('title')}>
-        <p>{t('text')}</p>
-        {view.mayCloseOwed && (
-          <Field label={t('note')}>
-            <Input
-              aria-label={t('note')}
-              value={note}
-              maxLength={200}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </Field>
-        )}
-        <ul className="flex flex-col gap-2 pt-2">
-          {view.rehiredOwed.map((o) => (
+        <ul className="flex flex-col gap-2">
+          {view.owedToSettle.map((o) => (
             <li key={o.id} className="flex flex-wrap items-center gap-2">
-              <span>{t('month', { from: day(o.periodFrom), to: day(o.periodTo) })}</span>
-              {view.mayCloseOwed && (
-                <Button
-                  size="sm"
-                  disabled={note.trim().length < 3}
-                  loading={settle.isPending}
-                  onClick={() => settle.mutate({ id: view.id, owedId: o.id, note })}
-                >
+              <span>
+                {t(o.kind, { from: day(o.periodFrom), to: day(o.periodTo) })}
+                {o.closed ? '' : ` ${t('monthOpen')}`}
+              </span>
+              {view.mayCloseOwed && o.closed && (
+                <Button size="sm" onClick={() => setOpen(o)}>
                   {t('close')}
                 </Button>
               )}
@@ -271,7 +249,81 @@ function RehiredOwed({ view }: { view: SettlementView }) {
           ))}
         </ul>
       </Banner>
+      {open && <SettleDialog id={view.id} item={open} onClose={() => setOpen(null)} />}
     </div>
+  );
+}
+
+function SettleDialog({
+  id,
+  item,
+  onClose,
+}: {
+  id: string;
+  item: SettlementView['owedToSettle'][number];
+  onClose: () => void;
+}) {
+  const t = useTranslations('settlements.byHand');
+  const money = useMoney();
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [note, setNote] = useState('');
+  const figure = trpc.settlements.settlement.owedFigure.useMutation({
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const read = figure.mutate;
+  // Read once, when the dialog opens: the read is logged.
+  useEffect(() => read({ id, owedId: item.id }), [read, id, item.id]);
+  const settle = trpc.settlements.settlement.settleOwed.useMutation({
+    onSuccess: () => {
+      toast({ title: t('done'), tone: 'positive' });
+      void utils.settlements.invalidate();
+      onClose();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const amount = figure.data?.amount;
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent
+        title={t('dialogTitle')}
+        description={t('dialogText')}
+        size="sm"
+        footer={
+          <>
+            <Button onClick={onClose}>{t('cancel')}</Button>
+            <Button
+              variant="primary"
+              disabled={note.trim().length < 3}
+              loading={settle.isPending}
+              onClick={() => settle.mutate({ id, owedId: item.id, note })}
+            >
+              {t('close')}
+            </Button>
+          </>
+        }
+      >
+        <p className="text-body" data-testid="owed-figure">
+          {t('figure', {
+            hours: Math.round((item.minutes / 60) * 100) / 100,
+            days: item.days,
+          })}{' '}
+          {figure.isPending
+            ? ''
+            : amount === null || amount === undefined
+              ? t('noAmount')
+              : t('amount', { amount: money(amount) })}
+        </p>
+        <Field label={t('note')}>
+          <Input
+            aria-label={t('note')}
+            value={note}
+            maxLength={200}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </Field>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -448,7 +500,7 @@ function Notices({ view }: { view: SettlementView }) {
         </div>
       )}
       {view.status === 'draft' && <OvertimeChoice view={view} />}
-      {view.rehiredOwed.length > 0 && <RehiredOwed view={view} />}
+      {view.owedToSettle.length > 0 && <OwedByHand view={view} />}
       {view.problems.length > 0 && (
         <div data-testid="problems">
           <Banner tone="negative" title={t('problemsTitle')}>
