@@ -1,12 +1,12 @@
 import { findOrgIdBySlug, getEnv } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { SUFFIX } from './env';
 
 /* Database access for these browser tests only (the e2e database). */
 
 /** Removes the rules and addresses these tests made, with everything that hangs off them. */
 export async function removeAutomationData(): Promise<void> {
-  const client = createDb(getEnv().DATABASE_URL, { max: 1 });
+  const client = createTestClient(getEnv().DATABASE_URL, { max: 1 });
   try {
     const orgId = await findOrgIdBySlug(client.db, getEnv().AUTH_ORG_SLUG);
     const mine = `select id from automation_rules where org_id = $1 and name like $2`;
