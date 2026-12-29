@@ -48,18 +48,18 @@ export interface RestDayGiven {
 }
 
 async function figuresOn(t: ScopedSession, date: string) {
-  const resolution = (await policyBook(t)).resolve('worker_protection', {
-    date,
-    scope: { country: 'IN' },
-  });
-  const number = (field: string) => {
-    const value = resolution.count(field);
+  const book = await policyBook(t);
+  const scope = { date, scope: { country: 'IN' } };
+  const protection = book.resolve('worker_protection', scope);
+  const overtime = book.resolve('statutory_overtime', scope);
+  const number = (from: typeof overtime, field: string) => {
+    const value = from.count(field);
     return Number(value.n) / Number(value.d);
   };
   return {
-    followingMonths: number('rest_day_following_months'),
-    perWeek: number('compensatory_holidays_per_week'),
-    firstWeekday: number('week_first_weekday'),
+    followingMonths: number(protection, 'rest_day_following_months'),
+    perWeek: number(overtime, 'compensatory_holidays_per_week'),
+    firstWeekday: number(overtime, 'week_first_weekday'),
   };
 }
 
@@ -127,10 +127,11 @@ async function owedWhere(
     ).map((r) => `${r.personId}|${r.workedOn}`),
   );
   const counting = await countingDutyRequests(t, ids, worked[0]!.date, today);
-  const { followingMonths } = await figuresOn(t, today);
   const eligibleOn = new Map<string, Set<string>>();
   const holidayEarnsOn = new Map<string, boolean>();
   const owed: RestDayOwed[] = [];
+  // The window is read once someone eligible turns out to be owed: nobody else needs the rule.
+  let followingMonths: number | null = null;
   for (const day of worked) {
     if (given.has(`${day.personId}|${day.date}`)) continue;
     if (counting.get(`${day.personId}|${day.date}|off_day`)?.id !== day.requestId) continue;
@@ -152,6 +153,7 @@ async function owedWhere(
       }
       if (!holidayEarnsOn.get(key)) continue;
     }
+    followingMonths ??= (await figuresOn(t, today)).followingMonths;
     const dueBy = endOfMonthAfter(day.date, followingMonths);
     owed.push({
       personId: day.personId,

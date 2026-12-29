@@ -226,8 +226,10 @@ async function eligibleWeeks(
   eligible: readonly string[],
 ): Promise<Map<string, EligibleWeek> & { first?: StatutoryRules }> {
   const out: Map<string, EligibleWeek> & { first?: StatutoryRules } = new Map();
+  // Nobody eligible: the statutory figures concern no line, and are not read.
+  if (eligible.length === 0) return out;
   const rules = readStatutoryRules(book, input.to);
-  if (!rules || eligible.length === 0) return out;
+  if (!rules) return out;
   out.first = rules;
   const from = weekOf(input.from, rules.firstWeekday).from;
   const records = await dailyRecords(t, { personIds: eligible, from, to: input.to });

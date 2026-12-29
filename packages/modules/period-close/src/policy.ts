@@ -70,7 +70,10 @@ export function readOvertimePolicy(
   }
 }
 
-/** What the law gives someone eligible for overtime, read from the `worker_protection` pack. */
+/**
+ * What the law gives someone eligible for overtime, read from the `statutory_overtime` pack (and the
+ * rest day's window from `worker_protection`). Read only where an eligible person needs it.
+ */
 export interface StatutoryRules {
   dailyMinutes: number;
   weeklyMinutes: number;
@@ -91,11 +94,14 @@ export interface StatutoryRules {
  */
 export function readStatutoryRules(book: RuleBook, date: string): StatutoryRules | null {
   try {
-    const resolution = book.resolve('worker_protection', { date, scope: { country: COUNTRY } });
-    const number = (field: string) => {
-      const value = resolution.count(field);
-      return Number(value.n) / Number(value.d);
+    const scope = { date, scope: { country: COUNTRY } };
+    const resolution = book.resolve('statutory_overtime', scope);
+    const protection = book.resolve('worker_protection', scope);
+    const value = (from: typeof resolution, field: string) => {
+      const found = from.count(field);
+      return Number(found.n) / Number(found.d);
     };
+    const number = (field: string) => value(resolution, field);
     return {
       dailyMinutes: number('daily_hours') * 60,
       weeklyMinutes: number('weekly_hours') * 60,
@@ -106,8 +112,8 @@ export function readStatutoryRules(book: RuleBook, date: string): StatutoryRules
       dayDivisor: number('wage_day_divisor'),
       quarterLimitMinutes: number('overtime_quarter_limit_hours') * 60,
       compHolidaysPerWeek: number('compensatory_holidays_per_week'),
-      restDayFollowingMonths: number('rest_day_following_months'),
-      versionIds: resolution.versionIds,
+      restDayFollowingMonths: value(protection, 'rest_day_following_months'),
+      versionIds: [...resolution.versionIds, ...protection.versionIds],
     };
   } catch (error) {
     if (error instanceof RulesError && error.code === 'NO_RULE') return null;

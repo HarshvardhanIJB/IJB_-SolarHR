@@ -47,12 +47,13 @@ const PACK_KEYS = [
   'separation_tax',
   'after_exit_payments',
   'worker_protection',
+  'statutory_overtime',
 ];
 
 describe('statutory packs load through the engine', () => {
   const book = statutoryBook();
 
-  it('defines exactly the eighteen catalogue packs', () => {
+  it('defines exactly the nineteen catalogue packs', () => {
     expect(STATUTORY_PACKS.map((p) => p.key)).toEqual(PACK_KEYS);
     expect(
       book

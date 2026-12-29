@@ -954,6 +954,7 @@ const LEAVE = (state: string) => `leave_statutory.IN-${state}.old_act.2025-04-01
 const HOURS_CODE = 'working_hours.IN.new_code.2025-11-21';
 const LEAVE_CODE = 'leave_statutory.IN.new_code.2025-11-21';
 const WORKER_PROTECTION = 'worker_protection.IN.2025-11-21';
+const STATUTORY_OVERTIME = 'statutory_overtime.IN.2025-11-21';
 const CENTRAL_RULE =
   'Central sphere only: from the Central Rules; a State makes its own rules for a private establishment.';
 const MH_UNRESOLVED =
@@ -975,26 +976,26 @@ const HOURS_FINDINGS: Finding[] = [
     [at(OSH_CODE_DGFASLI, 's.26(3)')],
     'The Central Rules, 2026 (r.68, read in summary only) add a limit of two a week and a notice; to confirm.',
   ),
-  ok(WORKER_PROTECTION, 'daily_hours', [at(OSH_CODE, 's.25(1)(a)')]),
-  ok(WORKER_PROTECTION, 'weekly_max_days', [at(OSH_CODE, 's.26(1)')]),
-  ok(WORKER_PROTECTION, 'week_first_weekday', [at(OSH_CODE, 's.2(1)(zzk)')]),
-  ok(WORKER_PROTECTION, 'overtime_multiple', [at(OSH_CODE, 's.27')]),
-  unsettled(WORKER_PROTECTION, 'weekly_hours', [at(OSH_RULES, 'r.69(1)(b)')], CENTRAL_RULE),
-  unsettled(WORKER_PROTECTION, 'wage_day_divisor', [at(OSH_RULES, 'r.69(3)')], CENTRAL_RULE),
+  ok(STATUTORY_OVERTIME, 'daily_hours', [at(OSH_CODE, 's.25(1)(a)')]),
+  ok(STATUTORY_OVERTIME, 'weekly_max_days', [at(OSH_CODE, 's.26(1)')]),
+  ok(STATUTORY_OVERTIME, 'week_first_weekday', [at(OSH_CODE, 's.2(1)(zzk)')]),
+  ok(STATUTORY_OVERTIME, 'overtime_multiple', [at(OSH_CODE, 's.27')]),
+  unsettled(STATUTORY_OVERTIME, 'weekly_hours', [at(OSH_RULES, 'r.69(1)(b)')], CENTRAL_RULE),
+  unsettled(STATUTORY_OVERTIME, 'wage_day_divisor', [at(OSH_RULES, 'r.69(3)')], CENTRAL_RULE),
   unsettled(
-    WORKER_PROTECTION,
+    STATUTORY_OVERTIME,
     'overtime_quarter_limit_hours',
     [at(OSH_RULES, 'r.69(4), proviso')],
     `${CENTRAL_RULE} The proviso sits under the sub-rule for dock, mine and construction work.`,
   ),
   unsettled(
-    WORKER_PROTECTION,
+    STATUTORY_OVERTIME,
     'rounding_half_from_minutes rounding_hour_above_minutes',
     [at(OSH_RULES, 'r.69(2)')],
     CENTRAL_RULE,
   ),
   unsettled(
-    WORKER_PROTECTION,
+    STATUTORY_OVERTIME,
     'compensatory_holidays_per_week',
     [at(OSH_RULES, 'r.68(1)')],
     CENTRAL_RULE,
