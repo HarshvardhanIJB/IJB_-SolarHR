@@ -10,6 +10,7 @@ export interface ShownLink {
   link: string | null;
   expiresAt: string | Date;
   sentTo: 'email' | null;
+  sendFailed?: boolean | undefined;
 }
 
 /**
@@ -46,6 +47,7 @@ export function LinkDialog({ links, onClose }: { links: ShownLink[]; onClose: ()
             {links.map((entry) => (
               <li key={`${entry.name}-${entry.link ?? 'sent'}`} className="flex flex-col gap-1.5">
                 <span className="text-callout font-medium">{entry.name}</span>
+                {entry.sendFailed && <Banner tone="warning" title={t('sendFailed')} />}
                 {entry.link ? (
                   <div className="flex items-start gap-2">
                     <code

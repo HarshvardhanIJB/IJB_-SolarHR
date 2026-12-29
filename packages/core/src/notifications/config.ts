@@ -21,7 +21,13 @@ export function gatewayConfigFrom(env: Env, channel: 'sms' | 'whatsapp'): Gatewa
   const url = env[`${prefix}_URL`];
   const authValue = env[`${prefix}_AUTH_VALUE`];
   return url && authValue
-    ? { url, authValue, authHeader: env[`${prefix}_AUTH_HEADER`], body: env[`${prefix}_BODY`] }
+    ? {
+        url,
+        authValue,
+        authHeader: env[`${prefix}_AUTH_HEADER`],
+        body: env[`${prefix}_BODY`],
+        success: env[`${prefix}_SUCCESS`],
+      }
     : null;
 }
 

@@ -87,6 +87,7 @@ export function PersonAccess({ userId }: { userId: string }) {
           link: issued.link,
           expiresAt: issued.expiresAt,
           sentTo: issued.sentTo,
+          sendFailed: issued.sendFailed,
         },
       ]);
       void utils.access.invalidate();
@@ -101,6 +102,7 @@ export function PersonAccess({ userId }: { userId: string }) {
           link: issued.link,
           expiresAt: issued.expiresAt,
           sentTo: issued.sentTo,
+          sendFailed: issued.sendFailed,
         },
       ]);
       void utils.access.invalidate();

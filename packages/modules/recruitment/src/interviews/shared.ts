@@ -255,8 +255,9 @@ export async function notifyQuietly(
   path: string,
   calendar?: CalendarFile,
 ): Promise<void> {
-  const to = [...new Set(recipients)].filter((id) => id !== s.actor.userId);
-  // Whoever made the change already knows; a person is never told about their own action.
+  // Whoever made the change already knows, so they are not told about their own action, except
+  // that their calendar needs the file like anyone else's.
+  const to = [...new Set(recipients)].filter((id) => calendar || id !== s.actor.userId);
   if (to.length === 0) return;
   try {
     await s.tx.transaction((inner) =>

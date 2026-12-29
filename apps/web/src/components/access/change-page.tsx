@@ -44,6 +44,7 @@ export function ChangePage({ changeId }: { changeId: string }) {
           link: issued.link,
           expiresAt: issued.expiresAt,
           sentTo: issued.sentTo,
+          sendFailed: issued.sendFailed,
         },
       ]);
       void utils.access.invalidate();

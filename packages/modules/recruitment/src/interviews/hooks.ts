@@ -8,7 +8,7 @@ import {
 } from '@solarhr/db';
 import { registerStageChangeHook, type StageChange } from '../pipeline/hooks';
 import { interviewEvents } from './events';
-import { interviewPath, inviteAttachment, staffInvite } from './service';
+import { interviewPath, inviteAttachment, staffInvite, withdrawCandidateInvite } from './service';
 import { notifyQuietly } from './shared';
 import { describeInstant } from './time';
 import type { ScopedSession } from '@solarhr/core';
@@ -16,7 +16,8 @@ import type { ScopedSession } from '@solarhr/core';
 /*
  * When an application is rejected or withdrawn, its scheduled interviews no longer make sense:
  * they are cancelled (same UID, higher sequence, so calendars drop them) and the panel is told.
- * The candidate is not messaged here: they get the rejection or withdrawal message instead.
+ * A candidate who was sent an invitation is sent the cancellation; the rejection or withdrawal
+ * message itself is not sent here.
  */
 async function cancelOpenInterviews(s: ScopedSession, change: StageChange): Promise<void> {
   if (change.to.kind !== 'rejected' && change.to.kind !== 'withdrawn') return;
@@ -65,6 +66,8 @@ async function cancelOpenInterviews(s: ScopedSession, change: StageChange): Prom
       .from(interviewPanel)
       .where(and(eq(interviewPanel.interviewId, row.id), isNull(interviewPanel.removedAt)));
     const when = describeInstant(row.startsAt, row.timeZone);
+    /** The entry as it now stands: the same event, one version on, cancelled. */
+    const gone = { ...row, status: 'cancelled', sequence: row.sequence + 1 };
     const [app] = await s.tx
       .select({ name: applications.fullName, title: jobOpenings.publicTitle })
       .from(applications)
@@ -81,10 +84,9 @@ async function cancelOpenInterviews(s: ScopedSession, change: StageChange): Prom
         openingTitle: app?.title ?? '',
       },
       interviewPath(row.id),
-      inviteAttachment(
-        await staffInvite(s, { ...row, status: 'cancelled', sequence: row.sequence + 1 }),
-      ),
+      inviteAttachment(await staffInvite(s, gone)),
     );
+    await withdrawCandidateInvite(s, gone);
   }
 }
 

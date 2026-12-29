@@ -1,15 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from '@solarhr/db/orm';
 import {
   applicationPipeline,
   applications,
+  candidateMessages,
   interviewEvents as interviewEventRows,
   interviewPanel,
   interviewRounds,
   interviews,
   interviewScorecards,
   jobOpenings,
+  notificationDeliveryExtras,
   openingStages,
   orgs,
   users,
@@ -20,12 +22,14 @@ import {
 import {
   AccessDeniedError,
   ConflictError,
+  getFieldCipher,
   hasPermission,
   NotFoundError,
+  ScopedSession,
+  systemActor,
   ValidationError,
   withScope,
   type Actor,
-  type ScopedSession,
 } from '@solarhr/core';
 import { moveApplication } from '../pipeline/service';
 import { recruitmentPermissions as p } from '../permissions';
@@ -472,6 +476,8 @@ export interface InterviewView {
   applicationNumber: string;
   candidateId: string;
   candidateName: string;
+  /** They were e-mailed a calendar invitation, so their calendar holds this interview. */
+  candidateInvited: boolean;
   openingId: string;
   openingTitle: string;
   roundName: string;
@@ -523,6 +529,7 @@ async function toViews(s: ScopedSession, rows: InterviewRow[]): Promise<Intervie
     orgId,
     panel.map((m) => m.userId),
   );
+  const invited = await invitedCandidates(s.tx, orgId, rows);
   return rows.map((r) => {
     const members = panel.filter((m) => m.interviewId === r.id);
     const done = cards.filter(
@@ -539,6 +546,7 @@ async function toViews(s: ScopedSession, rows: InterviewRow[]): Promise<Intervie
       applicationNumber: app?.number ?? '',
       candidateId: r.candidateId,
       candidateName: app?.name ?? '',
+      candidateInvited: invited.has(r.id),
       openingId: r.openingId,
       openingTitle: titles.find((t) => t.id === r.openingId)?.title ?? '',
       roundName: r.roundName,
@@ -1609,6 +1617,55 @@ export async function getCandidateInvite(
       openingTitle: found.title,
     });
   });
+}
+
+/** Which of these interviews the candidate was e-mailed a calendar file for. */
+async function invitedCandidates(
+  ex: Executor,
+  orgId: string,
+  rows: readonly InterviewRow[],
+): Promise<Set<string>> {
+  const sent = await ex
+    .select({ calendar: notificationDeliveryExtras.calendar })
+    .from(candidateMessages)
+    .innerJoin(
+      notificationDeliveryExtras,
+      eq(notificationDeliveryExtras.deliveryId, candidateMessages.deliveryId),
+    )
+    .where(
+      and(
+        eq(candidateMessages.orgId, orgId),
+        inArray(candidateMessages.applicationId, [...new Set(rows.map((r) => r.applicationId))]),
+        isNotNull(notificationDeliveryExtras.calendar),
+      ),
+    );
+  return new Set(
+    rows.filter((r) => sent.some((m) => m.calendar!.includes(`UID:${r.uid}`))).map((r) => r.id),
+  );
+}
+
+/**
+ * For an interview ended with its application: a candidate who was sent an invitation is sent the
+ * cancellation too, so that it leaves their calendar. It is the organisation's own message, so it
+ * goes whether or not whoever ended the application may write to candidates.
+ */
+export async function withdrawCandidateInvite(s: ScopedSession, row: InterviewRow): Promise<void> {
+  const orgId = s.actor.orgId;
+  const actorId = s.actor.userId ?? row.createdBy;
+  if (!actorId || !(await invitedCandidates(s.tx, orgId, [row])).has(row.id)) return;
+  const sender = new ScopedSession(
+    s.tx,
+    { ...systemActor(orgId, s.actor.request), userId: actorId },
+    getFieldCipher(),
+  );
+  const ctx = await loadApplicationUnscoped(s.tx, orgId, row.applicationId);
+  await messageCandidateWithReason(
+    sender,
+    ctx.application,
+    INTERVIEW_MESSAGE_KEYS.cancelled,
+    candidateValues(row),
+    await candidateAttachment(sender, ctx, row),
+  );
 }
 
 /** For the candidate record: the interviews of one application, with who sits on each panel. */

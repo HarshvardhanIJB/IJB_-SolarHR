@@ -95,6 +95,7 @@
     "copyFor": "Copy the link for {name}",
     "copied": "Link copied",
     "sent": "Sent to their e-mail address.",
+    "sendFailed": "The e-mail could not be sent. Hand this link over yourself.",
     "expires": "Works until {when}",
     "done": "Done"
   },

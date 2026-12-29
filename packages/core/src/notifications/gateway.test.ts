@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { DeliveryError, OutgoingMessage } from './channels';
-import { createGatewaySender, gatewayBody } from './gateway';
+import { createGatewaySender, gatewayBody, type GatewayConfig } from './gateway';
 
 /* A local HTTPS fake with a certificate made for this run: no real gateway is ever called. */
 
@@ -17,7 +17,7 @@ let folder: string;
 let server: Server;
 let url: string;
 let ca: string;
-let answer: { status: number; body: string };
+let answer: { status: number; body: string; silent?: boolean };
 let seen: { headers: Record<string, unknown>; body: string }[] = [];
 
 const message: OutgoingMessage = {
@@ -48,6 +48,8 @@ beforeAll(async () => {
     request.on('data', (chunk) => (body += chunk));
     request.on('end', () => {
       seen.push({ headers: request.headers, body });
+      // Takes the message and never answers.
+      if (answer.silent) return;
       response.writeHead(answer.status, { 'content-type': 'application/json' });
       response.end(answer.body);
     });
@@ -57,6 +59,7 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  server?.closeAllConnections();
   await new Promise((resolve) => server?.close(resolve));
   if (folder) rmSync(folder, { recursive: true, force: true });
 });
@@ -66,11 +69,11 @@ beforeEach(() => {
   answer = { status: 200, body: '{"id":"msg-42"}' };
 });
 
-const sender = (trust = true) =>
+const sender = (trust = true, over: Partial<GatewayConfig> = {}) =>
   createGatewaySender(
     'sms',
-    { url, authHeader: 'authkey', authValue: KEY, body: 'json' },
-    trust ? { ca } : {},
+    { url, authHeader: 'authkey', authValue: KEY, body: 'json', ...over },
+    trust ? { ca, timeoutMs: 1_000 } : {},
   );
 
 const failureOf = async (work: Promise<unknown>) =>
@@ -91,11 +94,13 @@ describe('gateway sender', () => {
     await expect(sender().send(message)).resolves.toEqual({ providerMessageId: 'msg-42' });
     expect(seen).toHaveLength(1);
     expect(seen[0]!.headers['authkey']).toBe(KEY);
+    expect(seen[0]!.headers['idempotency-key']).toBe('d1');
     expect(JSON.parse(seen[0]!.body)).toEqual({
       to: PHONE,
       templateId: '1107000000000000001',
       variables: ['Asha', 'Monday'],
       message: 'Interview: tomorrow',
+      reference: 'd1',
     });
   });
 
@@ -106,6 +111,7 @@ describe('gateway sender', () => {
       template_id: '1107000000000000001',
       var1: 'Asha',
       var2: 'Monday',
+      reference: 'd1',
     });
     expect(JSON.parse(gatewayBody('whatsapp-template', message).body)).toMatchObject({
       messaging_product: 'whatsapp',
@@ -124,49 +130,102 @@ describe('gateway sender', () => {
   });
 
   it.each([
-    [400, true],
-    [422, true],
-    [401, false],
-    [429, false],
-    [500, false],
-    [503, false],
-    [302, false],
-  ])('reads status %s as a failure (permanent: %s)', async (status, permanent) => {
-    answer = { status, body: `{"error":"bad number ${PHONE}"}` };
+    [400, '{}', 'channel'],
+    [400, '{"message":"invalid mobile number"}', 'message'],
+    [422, '{"error":"template rejected"}', 'message'],
+    [401, '{}', 'channel'],
+    [403, '{}', 'channel'],
+    [404, '{}', 'channel'],
+    [405, '{}', 'channel'],
+    [415, '{}', 'channel'],
+    [302, '{}', 'channel'],
+    [408, '{}', 'timeout'],
+    [504, '{}', 'timeout'],
+    [429, '{}', 'temporary'],
+    [500, '{}', 'temporary'],
+    [503, '{}', 'temporary'],
+  ])('reads status %s with %s as a %s failure', async (status, body, kind) => {
+    answer = { status, body };
     const error = await failureOf(sender().send(message));
-    expect(error.permanent).toBe(permanent);
+    expect(error.kind).toBe(kind);
+    expect(error.reason).toContain(`(${status}`);
     clean(error);
   });
 
   it.each([
-    '{"type":"error"}',
-    '{"Status":"Error"}',
-    '{"success":false}',
-    '{"success":"false"}',
-    '{"status":false}',
-    '{"status":"failed"}',
-    '{"return":false}',
-    '{"errors":[{"code":1}]}',
-    'ERROR: invalid template',
-  ])('does not count %s with status 200 as sent', async (body) => {
+    ['{"ErrorCode":"13","ErrorMessage":"Invalid template"}', 'message'],
+    ['[{"status":"error"}]', 'channel'],
+    ['{"messages":[{"status":"rejected"}]}', 'channel'],
+    ['{"data":{"status":"error"}}', 'channel'],
+    ['{"success":0}', 'channel'],
+    ['{"success":false}', 'channel'],
+    ['{"success":"false"}', 'channel'],
+    ['{"status":false}', 'channel'],
+    ['{"status":"undelivered"}', 'channel'],
+    ['{"Status":"Error"}', 'channel'],
+    ['{"return":false}', 'channel'],
+    ['{"errors":[{"code":1}]}', 'channel'],
+    ['{"error":"insufficient balance"}', 'channel'],
+    ['{"id":"x1","status":"failed"}', 'channel'],
+    ['ERR: INVALID TEMPLATE', 'message'],
+    ['ERROR: insufficient balance', 'channel'],
+    ['{"status":0}', 'unrecognised'],
+    ['<?xml version="1.0"?><response><code>13</code></response>', 'unrecognised'],
+    ['<!doctype html><title>Sign in</title><p>Down for maintenance</p>', 'unrecognised'],
+    ['{"message":"queued"}', 'unrecognised'],
+    ['OK 12345', 'unrecognised'],
+    ['', 'unrecognised'],
+  ])('does not count %j with status 200 as sent', async (body, kind) => {
     answer = { status: 200, body };
+    const error = await failureOf(sender().send(message));
+    expect(error, 'a reply that is not an acceptance must fail').toBeDefined();
+    expect(error.kind).toBe(kind);
+    clean(error);
+  });
+
+  it('keeps the reply’s code and none of its words', async () => {
+    answer = { status: 200, body: `{"ErrorCode":"13","ErrorMessage":"no credit for ${PHONE}"}` };
+    const error = await failureOf(sender().send(message));
+    expect(error.reason).toBe('The gateway refused the message (200, code 13).');
+    answer = { status: 200, body: `{"error":{"code":"${PHONE.slice(3)}"}}` };
     clean(await failureOf(sender().send(message)));
   });
 
-  it.each(['{"success":true,"errors":[]}', '{"status":"success","error":null}', 'OK 12345', ''])(
-    'counts %j with status 200 as sent',
-    async (body) => {
-      answer = { status: 200, body };
-      await expect(sender().send(message)).resolves.toBeDefined();
-    },
-  );
+  it('counts as sent only what the success rule names', async () => {
+    const whatsapp = createGatewaySender(
+      'whatsapp',
+      { url, authHeader: 'authkey', authValue: KEY, body: 'whatsapp-template' },
+      { ca },
+    );
+    answer = { status: 200, body: '{"messages":[{"id":"wamid.1","message_status":"accepted"}]}' };
+    await expect(whatsapp.send(message)).resolves.toEqual({ providerMessageId: 'wamid.1' });
+
+    answer = { status: 200, body: '{"type":"success","message":"queued"}' };
+    await expect(sender(true, { success: 'equals:type=success' }).send(message)).resolves.toEqual({
+      providerMessageId: 'http-200',
+    });
+    answer = { status: 200, body: 'OK 12345' };
+    await expect(sender(true, { success: 'text:OK' }).send(message)).resolves.toBeDefined();
+    answer = { status: 200, body: 'OKAY, not really' };
+    expect((await failureOf(sender(true, { success: 'text:OK' }).send(message))).kind).toBe(
+      'unrecognised',
+    );
+  });
+
+  it('says it cannot tell when the gateway takes the message and does not answer', async () => {
+    answer = { status: 200, body: '', silent: true };
+    const error = await failureOf(sender().send(message));
+    expect(seen).toHaveLength(1);
+    expect(error.kind).toBe('timeout');
+    clean(error);
+  });
 
   it('refuses a certificate it cannot verify, whatever the process is told', async () => {
     const before = process.env['NODE_TLS_REJECT_UNAUTHORIZED'];
     process.env['NODE_TLS_REJECT_UNAUTHORIZED'] = '0';
     try {
       const error = await failureOf(sender(false).send(message));
-      expect(error.permanent).toBe(false);
+      expect(error.kind).toBe('channel');
       expect(seen).toHaveLength(0);
       clean(error);
     } finally {
@@ -176,12 +235,10 @@ describe('gateway sender', () => {
   });
 
   it('keeps a key that cannot be a header out of the error', async () => {
-    const broken = createGatewaySender(
-      'sms',
-      { url, authHeader: 'authkey', authValue: `${KEY}\r\nx: 1`, body: 'json' },
-      { ca },
-    );
-    clean(await failureOf(broken.send(message)));
+    const broken = sender(true, { authValue: `${KEY}\r\nx: 1` });
+    const error = await failureOf(broken.send(message));
+    expect(error.kind).toBe('channel');
+    clean(error);
     expect(seen).toHaveLength(0);
   });
 

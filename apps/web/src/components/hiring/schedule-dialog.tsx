@@ -161,17 +161,20 @@ export function ScheduleDialog({
     const notice = result.candidateNotice;
     // A refusal says why, in the message service's own words, when it gave a reason.
     const why = notice === 'refused' ? refusalText(result.candidateReason) : null;
+    const told =
+      notice === 'sent'
+        ? t('candidateNotified')
+        : why
+          ? t('notice.refusedWhy', { reason: why })
+          : notice && notice !== 'off'
+            ? t(`notice.${notice as 'no_template'}`)
+            : undefined;
+    // Moved without a message reaching them: their calendar still shows the old time.
+    const stale = Boolean(interview?.candidateInvited) && notice !== 'sent';
     toast({
       title: moving ? t('moved') : t('scheduled'),
-      description:
-        notice === 'sent'
-          ? t('candidateNotified')
-          : why
-            ? t('notice.refusedWhy', { reason: why })
-            : notice && notice !== 'off'
-              ? t(`notice.${notice as 'no_template'}`)
-              : undefined,
-      tone: notice && notice !== 'sent' && notice !== 'off' ? 'warning' : 'positive',
+      description: stale ? [told, t('calendarStays')].filter(Boolean).join(' ') : told,
+      tone: stale || (notice && notice !== 'sent' && notice !== 'off') ? 'warning' : 'positive',
     });
     void utils.interviews.invalidate();
     void utils.pipeline.invalidate();
@@ -415,6 +418,9 @@ export function ScheduleDialog({
             label={t('notify')}
             description={t('notifyHint')}
           />
+          {interview?.candidateInvited && !notify && (
+            <Banner tone="warning" title={t('calendarStays')} />
+          )}
         </div>
       </SheetContent>
     </Sheet>

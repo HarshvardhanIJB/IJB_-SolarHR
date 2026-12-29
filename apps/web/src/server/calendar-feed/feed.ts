@@ -44,14 +44,20 @@ const daysAgo = (today: string, days: number) =>
 /**
  * One part of the calendar. A login whose roles do not reach it has nothing there. Every other
  * error fails the whole request: a calendar app keeps what it had, where a part silently missing
- * would delete entries from the person's calendar.
+ * would delete entries from the person's calendar. A part left out is logged, with the login's id
+ * and the part's name only.
  */
-async function part(work: () => Promise<FeedEvent[]>): Promise<FeedEvent[]> {
+async function part(
+  userId: string,
+  name: string,
+  work: () => Promise<FeedEvent[]>,
+): Promise<FeedEvent[]> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof AccessDeniedError) return [];
-    throw error;
+    if (!(error instanceof AccessDeniedError)) throw error;
+    console.warn(`[calendar] left out, not allowed: part=${name} user=${userId}`);
+    return [];
   }
 }
 
@@ -127,12 +133,18 @@ async function eventsOf(
     }));
   };
   // Started one after another, never together: they share one database transaction.
-  const parts = [
-    interviews,
-    ...(personId ? [leave(personId), holidays(personId), training(personId)] : []),
+  const parts: [string, () => Promise<FeedEvent[]>][] = [
+    ['interviews', interviews],
+    ...(personId
+      ? ([
+          ['leave', leave(personId)],
+          ['holidays', holidays(personId)],
+          ['training', training(personId)],
+        ] as [string, () => Promise<FeedEvent[]>][])
+      : []),
   ];
   const all: FeedEvent[] = [];
-  for (const work of parts) all.push(...(await part(work)));
+  for (const [name, work] of parts) all.push(...(await part(s.actor.userId!, name, work)));
   return all;
 }
 

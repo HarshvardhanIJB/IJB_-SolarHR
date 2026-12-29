@@ -14,6 +14,7 @@ import type { ScopedSession } from '../../access/scope';
 import { writeAudit } from '../../audit/audit';
 import { AccessDeniedError, ConflictError, NotFoundError, ValidationError } from '../../errors';
 import { registeredChannelSender } from '../../notifications/channels';
+import { safeErrorText } from '../../notifications/delivery';
 import { defaultAuthPolicy } from '../auth';
 import {
   actorUserId,
@@ -51,6 +52,8 @@ export interface IssuedInvitation {
   /** `INVITATION_PATH#<token>`, or null when sent. */
   link: string | null;
   sentTo: 'email' | null;
+  /** True when the e-mail was tried and did not go: the link is handed over instead. */
+  sendFailed: boolean;
 }
 
 export interface IssueOptions {
@@ -112,20 +115,27 @@ export async function issueInvitation(
     // shown once to the second user who approved the recovery, always.
     const email = options.accessChangeId ? undefined : registeredChannelSender('email');
     let sentTo: 'email' | null = null;
+    let sendFailed = false;
     if (email && options.appUrl) {
       const [user] = await tx
         .select({ email: users.email })
         .from(users)
         .where(eq(users.id, userId));
       if (user) {
-        await email.send({
-          deliveryId: invitation!.id,
-          channel: 'email',
-          to: user.email,
-          subject: 'Set up your SolarHR sign-in',
-          body: `Open this link within ${INVITATION_HOURS} hours to choose your password, then set up your second factor: ${new URL(INVITATION_PATH, options.appUrl).toString()}#${token}`,
-        });
-        sentTo = 'email';
+        try {
+          await email.send({
+            deliveryId: invitation!.id,
+            channel: 'email',
+            to: user.email,
+            subject: 'Set up your SolarHR sign-in',
+            body: `Open this link within ${INVITATION_HOURS} hours to choose your password, then set up your second factor: ${new URL(INVITATION_PATH, options.appUrl).toString()}#${token}`,
+          });
+          sentTo = 'email';
+        } catch (error) {
+          // The invitation stands: its link goes to whoever made it, as on a site with no e-mail.
+          sendFailed = true;
+          console.warn(`[access] invitation e-mail not sent: ${safeErrorText(error)}`);
+        }
       }
     }
     await writeAudit(tx, actor, {
@@ -138,6 +148,7 @@ export async function issueInvitation(
         replaced: cancelled.length,
         accessChangeId: options.accessChangeId ?? null,
         sentTo,
+        ...(sendFailed ? { sendFailed } : {}),
       },
     });
     return {
@@ -146,6 +157,7 @@ export async function issueInvitation(
       token: sentTo ? null : token,
       link: sentTo ? null : `${INVITATION_PATH}#${token}`,
       sentTo,
+      sendFailed,
     };
   });
 }

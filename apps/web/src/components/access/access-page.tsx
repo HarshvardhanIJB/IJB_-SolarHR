@@ -70,6 +70,7 @@ export function AccessPage() {
                   link: r.invitation.link,
                   expiresAt: r.invitation.expiresAt,
                   sentTo: r.invitation.sentTo,
+                  sendFailed: r.invitation.sendFailed,
                 },
               ]
             : [],

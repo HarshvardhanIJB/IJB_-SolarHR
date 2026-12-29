@@ -890,6 +890,28 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     expect((await login(plain)).twoFactorEnabled).toBe(true);
   });
 
+  it('keeps an invitation and hands back its link when the e-mail cannot be sent', async () => {
+    const personId = await person('Vani Mail-Down', 'vani.mail-down@demo.solarhr.test');
+    const [made] = await as(key('hradmin'), (s) => createLoginsFor(s, [personId]));
+    if (made?.status !== 'created') throw new Error('no login');
+    registerChannelSender({
+      channel: 'email',
+      send: async () => {
+        throw new Error('mail server away');
+      },
+    });
+    try {
+      const issued = await as(key('hradmin'), (s) =>
+        createInvitation(s, made.userId, { appUrl: 'https://hr.example.test' }),
+      );
+      expect(issued).toMatchObject({ sentTo: null, sendFailed: true });
+      expect(issued.link).toContain(issued.token!);
+      expect((await invitationStatus(db(), t.orgId, issued.token!)).state).toBe('valid');
+    } finally {
+      resetChannelSenders();
+    }
+  });
+
   it('lets application code change neither roles nor what they may do', async () => {
     for (const statement of [
       sql`delete from role_permissions where role_id = ${t.id('role:hr_admin')}`,

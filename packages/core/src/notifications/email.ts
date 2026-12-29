@@ -18,6 +18,8 @@ export interface EmailConfig {
 }
 
 export interface MailMessage {
+  /** The same for every try of one delivery, so that a mail system can drop a repeat. */
+  messageId: string;
   from: string;
   to: string;
   subject: string;
@@ -47,9 +49,11 @@ export function isSingleMailbox(value: string): boolean {
 
 export function buildMail(from: string, message: OutgoingMessage): MailMessage {
   if (!isSingleMailbox(message.to)) {
-    throw new DeliveryError('The recipient’s e-mail address is not a valid address.', true);
+    throw new DeliveryError('The recipient’s e-mail address is not a valid address.', 'message');
   }
+  const domain = from.slice(from.lastIndexOf('@') + 1);
   return {
+    messageId: `<${message.deliveryId.replace(/[^A-Za-z0-9-]/g, '')}@${domain}>`,
     from,
     to: message.to,
     subject: toHeaderText(message.subject ?? ''),
@@ -77,36 +81,43 @@ interface SmtpFailure {
   command?: string;
 }
 
-/** Turns a failed send into a sentence for the administrator and a retry decision. */
+/** Turns a failed send into a sentence for the administrator and what to do about it. */
 export function classifySmtpError(error: unknown): DeliveryError {
   if (error instanceof DeliveryError) return error;
   const { responseCode, code, command } = (error ?? {}) as SmtpFailure;
   const at = typeof responseCode === 'number' ? ` (${responseCode})` : '';
   if (code === 'EAUTH' || [530, 534, 535, 538].includes(responseCode ?? 0)) {
-    return new DeliveryError(`The mail server did not accept the sign-in${at}.`, false);
+    return new DeliveryError(`The mail server did not accept the sign-in${at}.`, 'channel');
   }
   if (typeof responseCode === 'number' && responseCode >= 500) {
     if (command?.startsWith('MAIL')) {
-      return new DeliveryError(`The mail server rejected the sender address${at}.`, true);
+      return new DeliveryError(`The mail server rejected the sender address${at}.`, 'channel');
     }
     if (command?.startsWith('RCPT')) {
-      return new DeliveryError(`The mail server refused the recipient’s address${at}.`, true);
+      return new DeliveryError(`The mail server refused the recipient’s address${at}.`, 'message');
     }
-    return new DeliveryError(`The mail server rejected the message${at}.`, true);
+    if (command?.startsWith('DATA')) {
+      return new DeliveryError(`The mail server rejected the message${at}.`, 'message');
+    }
+    return new DeliveryError(`The mail server refused the connection’s setup${at}.`, 'channel');
   }
   if (typeof responseCode === 'number') {
-    return new DeliveryError(`The mail server asked to try again later${at}.`, false);
+    return new DeliveryError(`The mail server asked to try again later${at}.`, 'temporary');
   }
   if (code === 'EENVELOPE') {
-    return new DeliveryError('The mail server could not take the recipient’s address.', true);
+    return new DeliveryError('The mail server could not take the recipient’s address.', 'message');
   }
   if (code === 'ETLS' || code?.includes('CERT')) {
     return new DeliveryError(
       'The connection to the mail server could not be secured (check its certificate).',
-      false,
+      'channel',
     );
   }
-  return new DeliveryError('The mail server could not be reached.', false);
+  // Silence after the message was handed over: the server may have it.
+  if (command?.startsWith('DATA')) {
+    return new DeliveryError('Not confirmed: the mail server did not answer in time.', 'timeout');
+  }
+  return new DeliveryError('The mail server could not be reached.', 'temporary');
 }
 
 export function createEmailSender(config: EmailConfig, transport: MailTransport): ChannelSender {

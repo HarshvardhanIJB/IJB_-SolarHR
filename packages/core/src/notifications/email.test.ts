@@ -43,7 +43,16 @@ describe('e-mail composition', () => {
     expect(mail.subject).not.toMatch(/[\r\n\u2028\u2029]/);
     expect(mail.subject.startsWith('Asha Bcc: other@example.com')).toBe(true);
     expect(mail.to).toBe('asha@example.com');
-    expect(Object.keys(mail).sort()).toEqual(['attachments', 'from', 'subject', 'text', 'to']);
+    expect(Object.keys(mail).sort()).toEqual([
+      'attachments',
+      'from',
+      'messageId',
+      'subject',
+      'text',
+      'to',
+    ]);
+    // The same for every try of a delivery.
+    expect(mail.messageId).toBe('<d1@example.com>');
   });
 
   it.each([
@@ -59,7 +68,7 @@ describe('e-mail composition', () => {
     expect(isSingleMailbox(to)).toBe(false);
     const error = thrown(() => buildMail(config.from, message({ to })));
     expect(error).toBeInstanceOf(DeliveryError);
-    expect(error.permanent).toBe(true);
+    expect(error.kind).toBe('message');
     // The reason never repeats the address.
     expect(error.reason).not.toContain('@');
   });
@@ -86,17 +95,19 @@ describe('calendar attachment', () => {
 
 describe('SMTP failures', () => {
   it.each([
-    [{ responseCode: 550, command: 'RCPT TO' }, true],
-    [{ responseCode: 553, command: 'MAIL FROM' }, true],
-    [{ responseCode: 554, command: 'DATA' }, true],
-    [{ code: 'EENVELOPE' }, true],
-    [{ responseCode: 451, command: 'RCPT TO' }, false],
-    [{ responseCode: 421 }, false],
-    [{ responseCode: 535, code: 'EAUTH' }, false],
-    [{ code: 'ETIMEDOUT' }, false],
-    [{ code: 'ETLS' }, false],
-  ])('sorts %j (permanent: %s)', (failure, permanent) => {
-    expect(classifySmtpError(failure).permanent).toBe(permanent);
+    [{ responseCode: 550, command: 'RCPT TO' }, 'message'],
+    [{ responseCode: 554, command: 'DATA' }, 'message'],
+    [{ code: 'EENVELOPE' }, 'message'],
+    [{ responseCode: 553, command: 'MAIL FROM' }, 'channel'],
+    [{ responseCode: 502, command: 'EHLO' }, 'channel'],
+    [{ responseCode: 535, code: 'EAUTH' }, 'channel'],
+    [{ code: 'ETLS' }, 'channel'],
+    [{ responseCode: 451, command: 'RCPT TO' }, 'temporary'],
+    [{ responseCode: 421 }, 'temporary'],
+    [{ code: 'ETIMEDOUT', command: 'CONN' }, 'temporary'],
+    [{ code: 'ETIMEDOUT', command: 'DATA' }, 'timeout'],
+  ])('sorts %j as %s', (failure, kind) => {
+    expect(classifySmtpError(failure).kind).toBe(kind);
   });
 
   it('never carries the server’s words, the password or an address into the reason', async () => {

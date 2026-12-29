@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SUCCESS_RULE } from './notifications/gateway-reply';
 
 /**
  * The only place that reads process.env. Everything else calls getEnv().
@@ -115,6 +116,8 @@ export const envSchema = z.object({
     .default('Authorization'),
   SMS_GATEWAY_AUTH_VALUE: z.string().min(1).optional(),
   SMS_GATEWAY_BODY: z.enum(['json', 'form']).default('json'),
+  /** What an accepting reply looks like (docs/DEPLOY.md); the shape has a default. */
+  SMS_GATEWAY_SUCCESS: z.string().regex(SUCCESS_RULE).optional(),
   /** WhatsApp gateway: the same, with one more body shape. */
   WHATSAPP_GATEWAY_URL: z.url({ protocol: /^https$/ }).optional(),
   WHATSAPP_GATEWAY_AUTH_HEADER: z
@@ -123,6 +126,7 @@ export const envSchema = z.object({
     .default('Authorization'),
   WHATSAPP_GATEWAY_AUTH_VALUE: z.string().min(1).optional(),
   WHATSAPP_GATEWAY_BODY: z.enum(['json', 'form', 'whatsapp-template']).default('json'),
+  WHATSAPP_GATEWAY_SUCCESS: z.string().regex(SUCCESS_RULE).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;

@@ -262,8 +262,14 @@ export function InterviewSheet({
     void utils.pipeline.invalidate();
   };
   const cancel = trpc.interviews.cancel.useMutation({
-    onSuccess: () => {
-      toast({ title: t('cancelled'), tone: 'positive' });
+    onSuccess: (result) => {
+      // Not told: the invitation they were sent is still in their calendar.
+      const stale = Boolean(i?.candidateInvited) && result.candidateNotice !== 'sent';
+      toast({
+        title: t('cancelled'),
+        ...(stale ? { description: t('cancelledNotTold') } : {}),
+        tone: stale ? 'warning' : 'positive',
+      });
       setCancelling(false);
       setReason('');
       refresh();

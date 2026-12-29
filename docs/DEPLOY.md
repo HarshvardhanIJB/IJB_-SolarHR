@@ -593,15 +593,28 @@ message. A demo site (`DEMO_MODE=true`) sends nothing whatever is set.
 | `SMS_GATEWAY_URL`, `SMS_GATEWAY_AUTH_VALUE` | your SMS gateway's `https` address and the value of its key header: both or neither |
 | `SMS_GATEWAY_AUTH_HEADER` | the header's name, `Authorization` if absent |
 | `SMS_GATEWAY_BODY` | `json` (`{to, templateId, variables, message}`) or `form` (`to`, `template_id`, `message`, `var1`…) |
+| `SMS_GATEWAY_SUCCESS` | what an accepting reply looks like (below); the default is a message id in `id` |
 | `WHATSAPP_GATEWAY_URL`, `WHATSAPP_GATEWAY_AUTH_VALUE`, `WHATSAPP_GATEWAY_AUTH_HEADER` | the same for WhatsApp |
 | `WHATSAPP_GATEWAY_BODY` | `json`, `form` or `whatsapp-template` (the message shape of the WhatsApp Cloud API) |
+| `WHATSAPP_GATEWAY_SUCCESS` | the same; the default is `id` (`messages.0.id` for `whatsapp-template`) |
+
+**A message counts as sent only when the reply says so.** Ask your gateway what it answers when it accepts, and
+set the rule to match: `id:data.messageId` (a message id at that place), `equals:type=success` (that field has
+that value) or `text:OK` (a plain reply beginning with that word). A reply that does not match is shown as
+"Not confirmed: the gateway's reply was not recognised", and the channel pauses.
 
 **E-mail is not sent yet:** this version has no mail library, and the screen says "Cannot send yet".
 
 How delivery behaves (**Settings › Company › Message delivery** shows each channel and its latest results):
 
 - A channel that is not set up: its messages wait, and after 3 days are marked not sent.
-- A temporary failure is tried again (5 tries); a refused address or message is not.
+- A refused recipient or message is not tried again.
+- A failure of the setup (key, address, an unrecognised reply, the mail server's sign-in or sender) pauses the
+  channel. Its card shows why; messages wait (up to 3 days) until **Send a test message to myself** gets through.
+- A temporary failure is tried again; after 5 tries the channel rests 15 minutes and the message keeps waiting.
+- A send with no answer is tried once more with the same message id, then shown as "Not confirmed". A provider
+  that ignores the id may deliver it twice.
+- A failed message can be sent again from the screen within 3 days.
 - A screen that shows "Set up" reads the web service's variables. If messages wait more than ten minutes it says
   so: check that `worker` has the same values.
 - SMS and WhatsApp go only with a template id registered on that screen for the message; otherwise they show

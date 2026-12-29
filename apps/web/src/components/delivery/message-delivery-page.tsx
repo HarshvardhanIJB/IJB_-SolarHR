@@ -31,6 +31,7 @@ import type { RouterOutputs } from '../org/hooks';
 type Overview = RouterOutputs['notifications']['delivery']['overview'];
 type Channel = Overview['channels'][number]['channel'];
 type GatewayChannel = 'sms' | 'whatsapp';
+type Line = Overview['channels'][number]['sent'][number];
 
 function useErrorText() {
   const t = useTranslations('delivery.errors');
@@ -123,10 +124,36 @@ function ChannelCard({
 }) {
   const t = useTranslations('delivery');
   const format = useFormatter();
+  const utils = trpc.useUtils();
+  const errorText = useErrorText();
+  const [reason, setReason] = useState<string | null>(null);
+  const filtered = trpc.notifications.delivery.failed.useQuery(
+    { channel: overview.channel, reason: reason ?? '' },
+    { enabled: reason !== null, retry: false },
+  );
+  const resend = trpc.notifications.delivery.resend.useMutation({
+    onSuccess: () => {
+      toast({ title: t('resent'), tone: 'positive' });
+      void utils.notifications.delivery.invalidate();
+    },
+    onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
+  });
   const name = t(`channels.${overview.channel}`);
-  const lines = [...overview.sent, ...overview.notSent].sort(
+  const latest = [...overview.sent, ...overview.notSent].sort(
     (a, b) => new Date(b.at).getTime() - new Date(a.at).getTime(),
   );
+  const lines: Line[] = reason === null ? latest : (filtered.data ?? []);
+  const paused = setup === 'ready' && overview.pause !== null;
+  const tone = (line: Line) =>
+    setup === 'demo'
+      ? 'neutral'
+      : line.result === 'sent'
+        ? 'positive'
+        : line.result === 'failed'
+          ? 'negative'
+          : line.result === 'unconfirmed'
+            ? 'warning'
+            : 'neutral';
   return (
     <section
       data-testid={`channel-${overview.channel}`}
@@ -137,8 +164,18 @@ function ChannelCard({
         title={<span id={`channel-${overview.channel}-heading`}>{name}</span>}
         description={t(`setupBody.${setup}`, { channel: name, days: waitDays })}
         action={
-          <Badge tone={setup === 'ready' ? 'positive' : setup === 'demo' ? 'neutral' : 'warning'}>
-            {t(`setup.${setup}`)}
+          <Badge
+            tone={
+              paused
+                ? 'negative'
+                : setup === 'ready'
+                  ? 'positive'
+                  : setup === 'demo'
+                    ? 'neutral'
+                    : 'warning'
+            }
+          >
+            {paused ? t('paused') : t(`setup.${setup}`)}
           </Badge>
         }
       />
@@ -148,10 +185,51 @@ function ChannelCard({
           {t('sendTest')}
         </Button>
       </div>
-      {setup === 'ready' && overview.stalled > 0 && (
+      {paused && overview.pause && (
+        <Banner tone="negative" title={overview.pause.reason} className="mb-3">
+          {overview.pause.resumeAfter
+            ? t('pausedForNow', {
+                time: format.dateTime(new Date(overview.pause.resumeAfter), { timeStyle: 'short' }),
+              })
+            : t('pausedUntilTest')}
+        </Banner>
+      )}
+      {setup === 'ready' && !paused && overview.stalled > 0 && (
         <Banner tone="warning" title={t('stalled')} className="mb-3" />
       )}
-      {lines.length === 0 ? (
+      {overview.confidentialFailed > 0 && (
+        <p className="mb-3 text-callout text-text-2">
+          {t('confidentialFailed', { count: overview.confidentialFailed })}
+        </p>
+      )}
+      {overview.failedByReason.length > 0 && (
+        <div className="mb-3">
+          <h3 className="mb-2 text-callout font-medium">{t('failedWeek')}</h3>
+          <div className="flex flex-wrap gap-2">
+            {overview.failedByReason.map((group) => (
+              <Button
+                key={group.reason}
+                size="sm"
+                variant="secondary"
+                aria-pressed={reason === group.reason}
+                onClick={() => setReason(reason === group.reason ? null : group.reason)}
+              >
+                <span className="num">{group.count}</span> {group.reason}
+              </Button>
+            ))}
+            {reason !== null && (
+              <Button size="sm" variant="ghost" onClick={() => setReason(null)}>
+                {t('showAll')}
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+      {filtered.isError && reason !== null ? (
+        <LoadError query={{ refetch: filtered.refetch }} title={t('loadFailed')} />
+      ) : filtered.isLoading && reason !== null ? (
+        <Skeleton className="h-24" />
+      ) : lines.length === 0 ? (
         <p className="text-callout text-text-2">{t('noneYet')}</p>
       ) : (
         <Table label={t('recent', { channel: name })}>
@@ -162,31 +240,40 @@ function ChannelCard({
               <TableHeaderCell>{t('columns.to')}</TableHeaderCell>
               <TableHeaderCell>{t('columns.reason')}</TableHeaderCell>
               <TableHeaderCell align="right">{t('columns.when')}</TableHeaderCell>
+              <TableHeaderCell align="right">
+                <span className="sr-only">{t('columns.actions')}</span>
+              </TableHeaderCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {lines.map((line) => (
               <TableRow key={line.id}>
                 <TableCell>
-                  <Badge
-                    tone={
-                      line.result === 'sent'
-                        ? 'positive'
-                        : line.result === 'failed'
-                          ? 'negative'
-                          : 'neutral'
-                    }
-                  >
-                    {t(`result.${line.result}`)}
+                  <Badge tone={tone(line)}>
+                    {setup === 'demo' && line.result === 'sent'
+                      ? t('result.demo')
+                      : t(`result.${line.result}`)}
                   </Badge>
                 </TableCell>
-                <TableCell header>{line.person}</TableCell>
+                <TableCell header>{line.person ?? t('candidate')}</TableCell>
                 <TableCell className="num">{line.to}</TableCell>
                 <TableCell className="min-w-[200px] whitespace-normal text-text-2">
                   {line.reason}
                 </TableCell>
                 <TableCell align="right">
                   {format.dateTime(new Date(line.at), { dateStyle: 'medium', timeStyle: 'short' })}
+                </TableCell>
+                <TableCell align="right">
+                  {line.canResend && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={resend.isPending && resend.variables?.id === line.id}
+                      onClick={() => resend.mutate({ id: line.id })}
+                    >
+                      {t('resend')}
+                    </Button>
+                  )}
                 </TableCell>
               </TableRow>
             ))}

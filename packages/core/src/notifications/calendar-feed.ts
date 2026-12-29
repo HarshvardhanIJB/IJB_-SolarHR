@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, eq, gt, inArray, notExists, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gt, inArray, notExists, sql } from '@solarhr/db/orm';
 import { accessChanges, calendarFeeds, users, type Executor } from '@solarhr/db';
 import type { ScopedSession } from '../access/scope';
 import { AccessDeniedError } from '../errors';
@@ -44,17 +44,39 @@ const notStopped = (db: Executor) =>
       ),
   );
 
+/** Why a change to the login stopped an address. */
+export type FeedEndedBy = 'recover' | 'end_sessions' | 'disable';
+
 /**
  * Whether the signed-in person's feed is on, and since when its address has been the same. An
- * address that a change to the login has stopped counts as off.
+ * address that a change to the login has stopped is not on, and the answer says when and why.
  */
-export async function calendarFeedStatus(s: ScopedSession): Promise<{ issuedAt: Date | null }> {
+export async function calendarFeedStatus(
+  s: ScopedSession,
+): Promise<{ issuedAt: Date | null; ended: { at: Date; by: FeedEndedBy } | null }> {
   const userId = requireStaffUser(s);
   const [row] = await s.tx
     .select({ issuedAt: calendarFeeds.issuedAt })
     .from(calendarFeeds)
-    .where(and(mine(s, userId), notStopped(s.tx)));
-  return { issuedAt: row?.issuedAt ?? null };
+    .where(mine(s, userId));
+  if (!row) return { issuedAt: null, ended: null };
+  const [stopped] = await s.tx
+    .select({ kind: accessChanges.kind, at: accessChanges.appliedAt })
+    .from(accessChanges)
+    .where(
+      and(
+        eq(accessChanges.orgId, s.actor.orgId),
+        eq(accessChanges.targetUserId, userId),
+        inArray(accessChanges.kind, [...STOPPING_CHANGES]),
+        eq(accessChanges.status, 'applied'),
+        gt(accessChanges.appliedAt, row.issuedAt),
+      ),
+    )
+    .orderBy(asc(accessChanges.appliedAt))
+    .limit(1);
+  return stopped
+    ? { issuedAt: null, ended: { at: stopped.at!, by: stopped.kind as FeedEndedBy } }
+    : { issuedAt: row.issuedAt, ended: null };
 }
 
 /**

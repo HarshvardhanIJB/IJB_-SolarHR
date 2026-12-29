@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { check, jsonb, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  integer,
+  jsonb,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { id, makers, orgIsolation, timestamps } from './_shared';
 import { users } from './auth';
 import { notificationChannel, notificationDeliveries } from './notifications';
@@ -34,7 +44,7 @@ export const notificationChannelTemplates = pgTable(
   ],
 );
 
-/** What a queued delivery carries beside its text: the template values, or a calendar file. */
+/** What a delivery carries beside its text, and the mark of a send in progress. */
 export const notificationDeliveryExtras = pgTable(
   'notification_delivery_extras',
   {
@@ -44,12 +54,34 @@ export const notificationDeliveryExtras = pgTable(
     orgId: uuid('org_id')
       .notNull()
       .references(() => orgs.id),
-    templateId: text('template_id'),
-    templateValues: jsonb('template_values').$type<string[]>(),
+    /** SMS and WhatsApp: the message's variables, to fill the template registered when it goes. */
+    templateVars: jsonb('template_vars').$type<Record<string, string>>(),
     calendarFilename: text('calendar_filename'),
     calendar: text('calendar'),
+    /** Set while a send is under way. Left set, the message may have gone out unrecorded. */
+    sendingSince: timestamp('sending_since', { withTimezone: true }),
+    /** Attempts whose result is not known. */
+    unconfirmed: integer('unconfirmed').notNull().default(0),
   },
   (t) => [orgIsolation(t.orgId)],
+);
+
+/**
+ * A channel held back because our setup, not one message, is at fault. Its deliveries wait. Removed
+ * when a test message gets through; `resume_after` ends a pause for an outage by itself.
+ */
+export const notificationChannelPauses = pgTable(
+  'notification_channel_pauses',
+  {
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => orgs.id),
+    channel: notificationChannel('channel').notNull(),
+    reason: text('reason').notNull(),
+    pausedAt: timestamp('paused_at', { withTimezone: true }).notNull(),
+    resumeAfter: timestamp('resume_after', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.channel] }), orgIsolation(t.orgId)],
 );
 
 /**

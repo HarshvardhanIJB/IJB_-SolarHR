@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, desc, eq, inArray, isNull, lt, sql } from '@solarhr/db/orm';
 import {
-  notificationChannelTemplates,
   notificationDeliveries,
   notificationDeliveryExtras,
   notificationPreferences,
@@ -119,18 +118,6 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
       ),
     );
 
-  // The templates registered for SMS and WhatsApp. A delivery without one is queued all the same,
-  // and the worker marks it "no template registered" where a real gateway needs one.
-  const gatewayTemplates = await s.tx
-    .select()
-    .from(notificationChannelTemplates)
-    .where(
-      and(
-        eq(notificationChannelTemplates.orgId, orgId),
-        eq(notificationChannelTemplates.eventKey, event.key),
-      ),
-    );
-
   const renderedCache = new Map<NotificationChannel, Rendered>();
   const render = (channel: NotificationChannel): Rendered => {
     const cached = renderedCache.get(channel);
@@ -166,15 +153,17 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
         channel === 'email' ? (input.emailTo?.get(person.id) ?? person.email) : person.phone;
       if (!destination) continue;
       const deliveryId = randomUUID();
-      const gatewayTemplate = gatewayTemplates.find((row) => row.channel === channel);
-      if (gatewayTemplate) {
+      // SMS and WhatsApp keep the variables: the template registered when the message goes is
+      // filled from them, so one registered later still serves a waiting message.
+      if (channel !== 'email') {
         extraRows.push({
           orgId,
           deliveryId,
-          templateId: gatewayTemplate.templateId,
-          templateValues: gatewayTemplate.variables.map((name) => String(input.vars[name] ?? '')),
+          templateVars: Object.fromEntries(
+            Object.entries(input.vars).map(([name, value]) => [name, String(value ?? '')]),
+          ),
         });
-      } else if (channel === 'email' && input.calendar) {
+      } else if (input.calendar) {
         extraRows.push({
           orgId,
           deliveryId,

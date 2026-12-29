@@ -22,14 +22,26 @@ export interface OutgoingMessage {
 }
 
 /**
+ * What a failure means, which decides what happens to the delivery:
+ *  - `message`: this recipient or this content was refused. Failed, not retried.
+ *  - `channel`: our setup is wrong (key, address, sender). Nothing went out: the channel is paused
+ *    and its messages wait until a test message gets through.
+ *  - `temporary`: nothing went out and it may work later. Retried.
+ *  - `timeout`: the server may have taken it. Tried once more, then left as not confirmed.
+ *  - `unrecognised`: the server answered in a way that does not say it accepted. Not confirmed,
+ *    and the channel is paused.
+ */
+export type FailureKind = 'message' | 'channel' | 'temporary' | 'timeout' | 'unrecognised';
+
+/**
  * Why a sender did not send. `reason` is stored on the delivery and read by an administrator, so it
- * is a fixed sentence of ours: never a server's reply text, which can echo an address or a key.
- * A permanent failure is not retried.
+ * is a fixed sentence of ours with at most a status or error code: never a server's reply text,
+ * which can echo an address or a key.
  */
 export class DeliveryError extends Error {
   constructor(
     readonly reason: string,
-    readonly permanent: boolean,
+    readonly kind: FailureKind,
   ) {
     super(reason);
     this.name = 'DeliveryError';

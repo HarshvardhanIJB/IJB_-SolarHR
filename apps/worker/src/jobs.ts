@@ -238,14 +238,22 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
     retryDelay: deps.deliveryRetryDelaySeconds ?? 30,
     retryBackoff: true,
   });
-  await boss.work(OUTBOX_QUEUE, async () =>
-    dispatchQueuedDeliveries(deps.db, {
+  await boss.work(OUTBOX_QUEUE, async () => {
+    const result = await dispatchQueuedDeliveries(deps.db, {
       now,
       enqueue: async ({ id }) => {
         await boss.send(DELIVER_QUEUE, { deliveryId: id }, { singletonKey: id });
       },
-    }),
-  );
+    });
+    // Counts and fixed reasons only: never who or what.
+    for (const row of result.marked ?? []) {
+      console.warn(
+        `[worker] deliveries marked not sent: channel=${row.channel} count=${row.count} reason="${row.reason}"`,
+      );
+    }
+    if (result.requeued) console.warn(`[worker] deliveries queued again: ${result.requeued}`);
+    return result;
+  });
   await boss.work<{ deliveryId: string }>(DELIVER_QUEUE, async ([job]) => {
     if (!job) return;
     const outcome = await deliverNotification(deps.db, job.data.deliveryId, { now });

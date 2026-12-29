@@ -36,10 +36,21 @@
     "actions": "Actions"
   },
   "noneYet": "Nothing sent yet.",
+  "paused": "Paused",
+  "pausedUntilTest": "Messages are waiting. Put the setting right, then send a test message: if it gets through, sending starts again.",
+  "pausedForNow": "Messages are waiting. Sending is tried again at {time}.",
+  "failedWeek": "Failed or not sent in the last 7 days",
+  "confidentialFailed": "{count, plural, one {# message about a confidential matter was not sent} other {# messages about confidential matters were not sent}}",
+  "showAll": "Show the latest of all",
+  "candidate": "A candidate",
+  "resend": "Send again",
+  "resent": "Put back in the queue.",
   "result": {
     "sent": "Sent",
     "not_sent": "Not sent",
-    "failed": "Failed"
+    "failed": "Failed",
+    "unconfirmed": "Not confirmed",
+    "demo": "Not sent (demo)"
   },
   "templates": {
     "title": "SMS and WhatsApp templates",
@@ -64,6 +75,7 @@
     "notSetUp": "This channel is not set up.",
     "noOwnAddress": "Your account has no address or number for this channel.",
     "noTemplate": "Set the template for the test message first.",
+    "tooOld": "This message is more than 3 days old and cannot be sent again.",
     "testLimit": "You have sent several test messages. Try again in an hour.",
     "templateId": "A template id has only letters, numbers and . _ : -",
     "unknownVariable": "Use only the names listed."
@@ -73,6 +85,11 @@
     "body": "Add your approved leave, company holidays, interviews you are on and training you are booked on to your own calendar app.",
     "warning": "Anyone who has this address can read that calendar without signing in. Keep it to yourself; make a new one if it may have been seen. Signing out your other devices does not stop it.",
     "off": "The feed is off.",
+    "ended": {
+      "recover": "Your address stopped on {date}, when your account was recovered. Turn the feed on again for a new one.",
+      "end_sessions": "Your address stopped on {date}, when you were signed out everywhere. Turn the feed on again for a new one.",
+      "disable": "Your address stopped on {date}, when your sign-in was disabled. Turn the feed on again for a new one."
+    },
     "on": "The feed is on since {date}.",
     "turnOn": "Turn on",
     "renew": "Make a new address",

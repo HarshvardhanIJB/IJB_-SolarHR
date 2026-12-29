@@ -1249,6 +1249,39 @@ describe.skipIf(!gate.available)('interviews, scorecards, screening and checks (
     );
   });
 
+  it('sends whoever makes the change their own file, and withdraws the candidate’s on rejection', async () => {
+    await apply('farid', 'Farid Demo-Applicant');
+    const made = await schedule('hradmin', 'farid', {
+      date: day(16),
+      panel: [{ userId: uid('hradmin'), isLead: true }],
+    });
+    const id = (made as { id: string }).id;
+    const files = () =>
+      q<{ destination: string; calendar: string }>(
+        `select d.destination, x.calendar from notification_delivery_extras x
+           join notification_deliveries d on d.id = x.delivery_id
+          where x.calendar like '%' || $1 || '%'`,
+        [`${id}@interviews.solarhr`],
+      );
+    expect((await files()).map((f) => f.destination).sort()).toEqual(
+      ['farid@example.test', t.email('hradmin')].sort(),
+    );
+    const invited = async () =>
+      (await as('hradmin', (s) => listInterviews(s))).items.find((i) => i.id === id)!
+        .candidateInvited;
+    expect(await invited()).toBe(true);
+
+    await as('hradmin', (s) =>
+      moveApplication(s, { applicationId: apps.farid!.id, toKind: 'rejected', reasonId }),
+    );
+    const withdrawn = (await files()).filter((f) => f.calendar.includes('METHOD:CANCEL'));
+    expect(withdrawn.map((f) => f.destination).sort()).toEqual(
+      ['farid@example.test', t.email('hradmin')].sort(),
+    );
+    // The same entry, one version on.
+    for (const file of withdrawn) expect(file.calendar).toContain('SEQUENCE:1');
+  });
+
   it('tells HR when a real site has no e-mail to reach the candidate with', async () => {
     vi.stubEnv('NODE_ENV', 'production');
     try {

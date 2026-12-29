@@ -74,6 +74,14 @@ export function CalendarFeedSection() {
               ? t('on', { date: format.dateTime(new Date(since), { dateStyle: 'medium' }) })
               : t('off')}
           </p>
+          {status.data.ended && (
+            <Banner
+              tone="warning"
+              title={t(`ended.${status.data.ended.by}`, {
+                date: format.dateTime(new Date(status.data.ended.at), { dateStyle: 'medium' }),
+              })}
+            />
+          )}
           <Banner tone="warning" title={t('warning')} />
           {url && (
             <div className="flex flex-col gap-2">

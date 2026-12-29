@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   channelSetup,
   externalChannels,
+  failedDeliveries,
   getEnv,
   getNotificationPreferences,
   listChannelTemplates,
@@ -12,6 +13,7 @@ import {
   notificationChannels,
   notificationPermissions,
   removeChannelTemplate,
+  resendDelivery,
   saveChannelTemplate,
   sendTestMessage,
   setNotificationPreference,
@@ -39,6 +41,12 @@ const delivery = router({
       events: templatableEvents(),
     })),
   ),
+  failed: administrator
+    .input(z.object({ channel: z.enum(externalChannels), reason: z.string().max(400) }))
+    .query(({ ctx, input }) => ctx.scope((s) => failedDeliveries(s, input))),
+  resend: administrator
+    .input(z.object({ id: z.uuid() }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => resendDelivery(s, input.id))),
   saveTemplate: administrator
     .input(
       templateKey.extend({

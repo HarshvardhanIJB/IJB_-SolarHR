@@ -63,11 +63,15 @@ const EXPECTED: Record<string, string> = {
   SMS_GATEWAY_URL: 'the SMS gateway’s https://… address (with SMS_GATEWAY_AUTH_VALUE, or neither)',
   SMS_GATEWAY_AUTH_HEADER: 'a header name: letters, digits and hyphens',
   SMS_GATEWAY_AUTH_VALUE: 'the SMS gateway’s key (with SMS_GATEWAY_URL, or neither)',
+  SMS_GATEWAY_SUCCESS:
+    'what an accepting reply looks like: id:<place>, equals:<place>=<value> or text:<word>',
   SMS_GATEWAY_BODY: 'json or form',
   WHATSAPP_GATEWAY_URL:
     'the WhatsApp gateway’s https://… address (with WHATSAPP_GATEWAY_AUTH_VALUE, or neither)',
   WHATSAPP_GATEWAY_AUTH_HEADER: 'a header name: letters, digits and hyphens',
   WHATSAPP_GATEWAY_AUTH_VALUE: 'the WhatsApp gateway’s key (with WHATSAPP_GATEWAY_URL, or neither)',
+  WHATSAPP_GATEWAY_SUCCESS:
+    'what an accepting reply looks like: id:<place>, equals:<place>=<value> or text:<word>',
   WHATSAPP_GATEWAY_BODY: 'json, form or whatsapp-template',
 };
 
