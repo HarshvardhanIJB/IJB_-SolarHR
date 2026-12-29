@@ -25,6 +25,7 @@ import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-l
 import { proposeBankAccount, proposeIdentifier } from '@solarhr/module-people';
 import { enterApplication } from '@solarhr/module-recruitment';
 import { createCandidate, createStaffWithRole } from '@solarhr/module-recruitment/testing';
+import { seedTravel } from '@solarhr/module-travel/seed';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 import { globalSearch, type SearchGroup, type SearchGroupKind } from './search';
@@ -94,6 +95,8 @@ describe.skipIf(!gate.available)('global search (database)', () => {
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedHomeForTest(t);
+    // The home shows no trips, so its fixtures leave travel's permissions out.
+    await seedTravel(t.client.db, t.orgId);
     registerLeaveSeams();
     registerAttendanceApprovals();
     pinClocks(() => NOW);
@@ -149,10 +152,10 @@ describe.skipIf(!gate.available)('global search (database)', () => {
         where p.id = $1`,
       [sameerPerson],
     );
-    await t.client.pool.query(
+    const trip = await one<{ id: string }>(
       `insert into travel_trips
-         (org_id, person_id, claimant_user_id, legal_entity_id, department_id, purpose, status, serial)
-       values ($1, $2, $3, $4, $5, $6, 'submitted', 'TRV-QF-1')`,
+         (org_id, person_id, claimant_user_id, legal_entity_id, department_id, purpose)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
       [
         t.orgId,
         sameerPerson,
@@ -161,6 +164,10 @@ describe.skipIf(!gate.available)('global search (database)', () => {
         seat.department_id,
         `${WORD} plant visit`,
       ],
+    );
+    await t.client.pool.query(
+      `update travel_trips set status = 'submitted', serial = 'TRV-QF-1' where id = $1`,
+      [trip.id],
     );
     for (const [key, title, sensitive] of [
       ['search_note', `${WORD} welcome note`, false],
@@ -437,7 +444,7 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     const much = await statements(() => search(hr, 'demo'));
     expect(much).toBe(nothing);
     expect(await statements(() => search(hr, WORD))).toBe(nothing);
-    // One per group, and what the groups need first (today, the document types).
+    // Nine groups' own queries and what they need first; see the constant below.
     expect(nothing - bare).toBe(STATEMENTS_FOR_HR);
   });
 
@@ -459,5 +466,11 @@ describe.skipIf(!gate.available)('global search (database)', () => {
   });
 });
 
-/** What `globalSearch` adds to an empty transaction for HR, who sees the whole company. */
-const STATEMENTS_FOR_HR = 13;
+/**
+ * What `globalSearch` adds to an empty transaction for HR, who sees the whole company: one query
+ * for each of people, candidates, documents, leave, corrections, claims, trips and help cases (8),
+ * today's date for people (1), the document types (1), and the engine's inbox (4: today, the
+ * delegations, its requests and the assignments). Somebody with a team or own-records scope takes a
+ * few more, to work out who they are.
+ */
+const STATEMENTS_FOR_HR = 14;
