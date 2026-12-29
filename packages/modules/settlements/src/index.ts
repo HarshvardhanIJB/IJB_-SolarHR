@@ -20,6 +20,7 @@ export {
   approveSettlement,
   cancelSettlement,
   chooseOvertime,
+  settleOwedByAdjustment,
   type CancelEmployment,
   getSettlement,
   getSettlementFigures,

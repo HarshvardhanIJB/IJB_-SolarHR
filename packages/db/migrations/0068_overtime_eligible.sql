@@ -199,7 +199,8 @@ BEGIN
     RETURN COALESCE(NEW, OLD);
   END IF;
   IF TG_OP = 'UPDATE' THEN
-    IF OLD.paid_run_id IS NOT NULL OR NEW.paid_run_id IS NULL OR NEW.paid_at IS NULL
+    -- paid_at set with a run: paid by it. Set alone: closed by HR as settled by adjustment.
+    IF OLD.paid_at IS NOT NULL OR NEW.paid_at IS NULL
        OR (NEW.org_id, NEW.settlement_id, NEW.person_id, NEW.legal_entity_id, NEW.period_from,
            NEW.period_to, NEW.minutes, NEW.days, NEW.wages_enc)
           IS DISTINCT FROM
@@ -211,7 +212,7 @@ BEGIN
     RETURN NEW;
   END IF;
   -- A row with no hours goes once its month has closed with nothing to pay.
-  IF TG_OP = 'DELETE' AND OLD.minutes = 0 AND OLD.paid_run_id IS NULL AND EXISTS (
+  IF TG_OP = 'DELETE' AND OLD.minutes = 0 AND OLD.paid_at IS NULL AND EXISTS (
        SELECT 1 FROM period_close_periods p
         WHERE p.org_id = OLD.org_id AND p.legal_entity_id = OLD.legal_entity_id
           AND p.from_date = OLD.period_from AND p.status = 'closed') THEN
@@ -219,8 +220,8 @@ BEGIN
   END IF;
   SELECT status INTO state FROM settlements WHERE id = COALESCE(NEW.settlement_id, OLD.settlement_id);
   IF state IS DISTINCT FROM 'draft'
-     OR (TG_OP = 'DELETE' AND OLD.paid_run_id IS NOT NULL)
-     OR (TG_OP = 'INSERT' AND NEW.paid_run_id IS NOT NULL) THEN
+     OR (TG_OP = 'DELETE' AND OLD.paid_at IS NOT NULL)
+     OR (TG_OP = 'INSERT' AND (NEW.paid_at IS NOT NULL OR NEW.paid_run_id IS NOT NULL)) THEN
     RAISE EXCEPTION 'settlement_overtime_owed: changes only with a draft settlement'
       USING ERRCODE = 'insufficient_privilege';
   END IF;

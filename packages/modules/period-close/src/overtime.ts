@@ -831,7 +831,7 @@ export async function owedUncomputed(
         eq(settlementOvertimeOwed.orgId, orgId),
         eq(settlementOvertimeOwed.legalEntityId, period.legalEntityId),
         eq(settlementOvertimeOwed.periodFrom, period.fromDate),
-        isNull(settlementOvertimeOwed.paidRunId),
+        isNull(settlementOvertimeOwed.paidAt),
       ),
     );
   if (owed.length === 0) return [];

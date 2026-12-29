@@ -1,5 +1,5 @@
-import { and, eq, inArray, isNull, ne } from '@solarhr/db/orm';
-import { payrollRunPeople, settlementOvertimeOwed, settlements } from '@solarhr/db';
+import { and, eq, gt, inArray, isNull, ne, notExists } from '@solarhr/db/orm';
+import { employments, payrollRunPeople, settlementOvertimeOwed, settlements } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import {
   priceClosedMonth,
@@ -36,8 +36,8 @@ export async function recordOvertimeOwed(
     eq(settlementOvertimeOwed.settlementId, row.id),
   );
   const rows = await t.tx.select().from(settlementOvertimeOwed).where(own);
-  const paid = new Set(rows.filter((x) => x.paidRunId !== null).map((x) => x.periodFrom));
-  const before = new Map(rows.filter((x) => x.paidRunId === null).map((x) => [x.periodFrom, x]));
+  const paid = new Set(rows.filter((x) => x.paidAt !== null).map((x) => x.periodFrom));
+  const before = new Map(rows.filter((x) => x.paidAt === null).map((x) => [x.periodFrom, x]));
   const after = new Map(months.filter((m) => !paid.has(m.from)).map((m) => [m.from, m]));
   // A result that is ok was worked from wages: without them the money could never be worked out.
   if (after.size > 0 && !wages) throw new Error('No wages to record the overtime owed with.');
@@ -90,7 +90,10 @@ export async function recordOvertimeOwed(
   }
 }
 
-/** Unpaid owed months of settlements approved or paid: a draft may still take them in itself. */
+/**
+ * Open owed months of settlements approved or paid (a draft may still take them in itself), of people
+ * not taken on again since.
+ */
 async function payable(t: ScopedSession, personIds: readonly string[], legalEntityId: string) {
   if (personIds.length === 0) return [];
   return t.tx
@@ -102,11 +105,71 @@ async function payable(t: ScopedSession, personIds: readonly string[], legalEnti
         eq(settlementOvertimeOwed.orgId, t.actor.orgId),
         eq(settlementOvertimeOwed.legalEntityId, legalEntityId),
         inArray(settlementOvertimeOwed.personId, [...personIds]),
-        isNull(settlementOvertimeOwed.paidRunId),
+        isNull(settlementOvertimeOwed.paidAt),
         inArray(settlements.status, ['approved', 'paid']),
+        // Taken on again since: what was owed is settled by hand (the month's close lists it), and
+        // is never paid by a later payment after exit.
+        notExists(
+          t.tx
+            .select({ id: employments.id })
+            .from(employments)
+            .where(
+              and(
+                eq(employments.orgId, settlementOvertimeOwed.orgId),
+                eq(employments.personId, settlementOvertimeOwed.personId),
+                gt(employments.startDate, settlements.lastWorkingDay),
+              ),
+            ),
+        ),
       ),
     )
     .orderBy(settlementOvertimeOwed.periodFrom);
+}
+
+/**
+ * A settlement's open owed months, where the person has since been taken on again: no payment after
+ * exit will pay them, so HR settles each by an adjustment and closes it.
+ */
+export async function rehiredOwed(
+  s: ScopedSession,
+  row: SettlementRow,
+): Promise<{ id: string; periodFrom: string; periodTo: string }[]> {
+  const t = trustedSession(s);
+  const [again] = await t.tx
+    .select({ id: employments.id })
+    .from(employments)
+    .where(
+      and(
+        eq(employments.orgId, t.actor.orgId),
+        eq(employments.personId, row.personId),
+        gt(employments.startDate, row.lastWorkingDay),
+      ),
+    )
+    .limit(1);
+  if (!again || (row.status !== 'approved' && row.status !== 'paid')) return [];
+  return t.tx
+    .select({
+      id: settlementOvertimeOwed.id,
+      periodFrom: settlementOvertimeOwed.periodFrom,
+      periodTo: settlementOvertimeOwed.periodTo,
+    })
+    .from(settlementOvertimeOwed)
+    .where(
+      and(
+        eq(settlementOvertimeOwed.orgId, t.actor.orgId),
+        eq(settlementOvertimeOwed.settlementId, row.id),
+        isNull(settlementOvertimeOwed.paidAt),
+      ),
+    )
+    .orderBy(settlementOvertimeOwed.periodFrom);
+}
+
+/** Marks an owed month as no longer owed, with no run: HR settled it by an adjustment. */
+export async function closeOwedByHand(s: ScopedSession, owedId: string, at: Date): Promise<void> {
+  await trustedSession(s)
+    .tx.update(settlementOvertimeOwed)
+    .set({ paidAt: at, updatedAt: at, updatedBy: s.actor.userId })
+    .where(eq(settlementOvertimeOwed.id, owedId));
 }
 
 /** Each owed row whose month can be paid now, with its money. */

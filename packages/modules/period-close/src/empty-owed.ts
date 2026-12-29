@@ -20,7 +20,7 @@ export async function removeEmptyOwed(
         eq(settlementOvertimeOwed.legalEntityId, period.legalEntityId),
         eq(settlementOvertimeOwed.periodFrom, period.fromDate),
         eq(settlementOvertimeOwed.minutes, 0),
-        isNull(settlementOvertimeOwed.paidRunId),
+        isNull(settlementOvertimeOwed.paidAt),
       ),
     );
   for (const row of rows) {

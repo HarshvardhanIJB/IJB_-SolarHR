@@ -11,6 +11,7 @@ import {
   cancelBonusRun,
   cancelSettlement,
   chooseOvertime,
+  settleOwedByAdjustment,
   computeAccrual,
   computeBonusRun,
   createBonusRun,
@@ -187,6 +188,12 @@ const settlement = router({
     .input(z.object({ id, comment: text(500).optional() }))
     .mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => verifySettlement(s, input));
+      return { ok: true };
+    }),
+  settleOwed: approve
+    .input(z.object({ id, owedId: id, note: text(200).min(3) }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => settleOwedByAdjustment(s, input));
       return { ok: true };
     }),
   approve: approve

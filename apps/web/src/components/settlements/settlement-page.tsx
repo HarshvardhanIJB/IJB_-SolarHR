@@ -221,6 +221,60 @@ function OvertimeChoice({ view }: { view: SettlementView }) {
   );
 }
 
+/**
+ * Extra work owed to someone since taken on again: no payment after exit pays it. HR settles each
+ * month by an adjustment, and someone who may approve settlements closes it here.
+ */
+function RehiredOwed({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.rehiredOwed');
+  const day = useDayLabel();
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [note, setNote] = useState('');
+  const settle = trpc.settlements.settlement.settleOwed.useMutation({
+    onSuccess: () => {
+      toast({ title: t('done'), tone: 'positive' });
+      setNote('');
+      void utils.settlements.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  return (
+    <div data-testid="rehired-owed">
+      <Banner tone="warning" title={t('title')}>
+        <p>{t('text')}</p>
+        {view.mayCloseOwed && (
+          <Field label={t('note')}>
+            <Input
+              aria-label={t('note')}
+              value={note}
+              maxLength={200}
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </Field>
+        )}
+        <ul className="flex flex-col gap-2 pt-2">
+          {view.rehiredOwed.map((o) => (
+            <li key={o.id} className="flex flex-wrap items-center gap-2">
+              <span>{t('month', { from: day(o.periodFrom), to: day(o.periodTo) })}</span>
+              {view.mayCloseOwed && (
+                <Button
+                  size="sm"
+                  disabled={note.trim().length < 3}
+                  loading={settle.isPending}
+                  onClick={() => settle.mutate({ id: view.id, owedId: o.id, note })}
+                >
+                  {t('close')}
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </Banner>
+    </div>
+  );
+}
+
 function Notices({ view }: { view: SettlementView }) {
   const t = useTranslations('settlements.detail');
   const tst = useTranslations('settlements.stale');
@@ -394,6 +448,7 @@ function Notices({ view }: { view: SettlementView }) {
         </div>
       )}
       {view.status === 'draft' && <OvertimeChoice view={view} />}
+      {view.rehiredOwed.length > 0 && <RehiredOwed view={view} />}
       {view.problems.length > 0 && (
         <div data-testid="problems">
           <Banner tone="negative" title={t('problemsTitle')}>

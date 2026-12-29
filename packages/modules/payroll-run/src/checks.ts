@@ -400,7 +400,20 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
             and(
               eq(settlementOvertimeOwed.orgId, s.actor.orgId),
               eq(settlementOvertimeOwed.legalEntityId, run.legalEntityId),
-              isNull(settlementOvertimeOwed.paidRunId),
+              isNull(settlementOvertimeOwed.paidAt),
+              // Never for someone taken on again since (settled by hand).
+              notExists(
+                s.tx
+                  .select({ id: employments.id })
+                  .from(employments)
+                  .where(
+                    and(
+                      eq(employments.orgId, settlementOvertimeOwed.orgId),
+                      eq(employments.personId, settlementOvertimeOwed.personId),
+                      gt(employments.startDate, settlements.lastWorkingDay),
+                    ),
+                  ),
+              ),
               inArray(settlements.status, ['approved', 'paid']),
               inArray(
                 settlementOvertimeOwed.personId,

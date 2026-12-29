@@ -1,5 +1,5 @@
-import { recordOvertimeOwed } from './overtime-owed';
-import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
+import { closeOwedByHand, recordOvertimeOwed, rehiredOwed } from './overtime-owed';
+import { and, asc, desc, eq, gt, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   employmentDetails,
@@ -12,6 +12,7 @@ import {
   settlementRecoveries,
   settlements,
   type SettlementRow,
+  attendanceDutyRequests,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -626,6 +627,56 @@ export async function chooseOvertime(
     after: { choice: input.choice },
   });
   return computeRow(s, chosen, options);
+}
+
+/**
+ * Extra work asked for since an approved settlement's figures were fixed, for a day up to the last:
+ * the leaving month's run would pay it and so differ from them. Said on the settlement.
+ */
+async function askedSinceApproval(s: ScopedSession, row: SettlementRow): Promise<boolean> {
+  if (row.status !== 'approved' || !row.approvedAt) return false;
+  const [asked] = await trustedSession(s)
+    .tx.select({ id: attendanceDutyRequests.id })
+    .from(attendanceDutyRequests)
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, s.actor.orgId),
+        eq(attendanceDutyRequests.personId, row.personId),
+        inArray(attendanceDutyRequests.status, ['pending', 'approved', 'sent_back', 'proposed']),
+        gt(attendanceDutyRequests.createdAt, row.approvedAt),
+        lte(attendanceDutyRequests.workDate, row.lastWorkingDay),
+      ),
+    )
+    .limit(1);
+  return Boolean(asked);
+}
+
+/**
+ * Closes for good a month owed to someone since taken on again, once HR has settled it by an
+ * adjustment: no payment after exit will pay it. By someone who may approve settlements, never the
+ * one who prepared or verified this one, nor the person; audited with the note.
+ */
+export async function settleOwedByAdjustment(
+  s: ScopedSession,
+  input: { id: string; owedId: string; note: string },
+  options: { now?: Date } = {},
+): Promise<void> {
+  require_(s, p['settlements.settlement.approve']);
+  const row = await lockRow(s, input.id, p['settlements.settlement.approve']);
+  refuse('approve', s, row);
+  const note = input.note.trim();
+  if (note.length < 3 || note.length > 200)
+    throw new ValidationError('errors.settlements.reasonRequired');
+  const open = await rehiredOwed(s, row);
+  const owed = open.find((o) => o.id === input.owedId);
+  if (!owed) throw new ConflictError('errors.settlements.owedNotRehired');
+  await closeOwedByHand(s, owed.id, options.now ?? clockNow());
+  await s.audit({
+    action: 'settlements.overtime_owed.settled_by_adjustment',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    metadata: { personId: row.personId, periodFrom: owed.periodFrom, note },
+  });
 }
 
 /**
@@ -1453,6 +1504,9 @@ export interface SettlementView extends SettlementListRow {
   warnings: string[];
   /** HR's choice while approved extra work was not yet in the figures. */
   overtimeChoice: 'close_first' | 'settle_now' | null;
+  /** Owed months of someone taken on again: settled by adjustment, then closed by hand. */
+  rehiredOwed: { id: string; periodFrom: string; periodTo: string }[];
+  mayCloseOwed: boolean;
   recoveredOn: string | null;
   recoveryReference: string | null;
   sentBackComment: string | null;
@@ -1695,8 +1749,13 @@ export async function getSettlement(
     sentBackComment: row.sentBackComment,
     statementState: row.statementState,
     attendanceClosed: stored ? stored.attendance.closed : null,
-    warnings: stored?.warnings ?? [],
+    warnings: [
+      ...(stored?.warnings ?? []),
+      ...((await askedSinceApproval(s, row)) ? ['OVERTIME_ASKED_SINCE'] : []),
+    ],
     overtimeChoice: row.overtimeChoice,
+    rehiredOwed: await rehiredOwed(s, row),
+    mayCloseOwed: can(s, p['settlements.settlement.approve']),
     mine: row.personUserId !== null && row.personUserId === me,
     openedAt: row.createdAt.toISOString(),
     trail: trail.map((e) => ({

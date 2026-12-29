@@ -1,9 +1,11 @@
-import { and, eq, gt, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lte, or } from '@solarhr/db/orm';
 import {
   attendanceDutyRequests,
   employments,
   people,
   periodCloseOvertime,
+  periodClosePeriods,
+  periodCloseSnapshots,
   settlementOvertimeOwed,
   settlements,
 } from '@solarhr/db';
@@ -358,10 +360,34 @@ async function leaversOwed(t: ScopedSession, legalEntityId: string) {
     .from(settlementOvertimeOwed)
     .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
     .innerJoin(people, eq(people.id, settlementOvertimeOwed.personId))
+    .leftJoin(
+      periodClosePeriods,
+      and(
+        eq(periodClosePeriods.orgId, settlementOvertimeOwed.orgId),
+        eq(periodClosePeriods.legalEntityId, settlementOvertimeOwed.legalEntityId),
+        eq(periodClosePeriods.fromDate, settlementOvertimeOwed.periodFrom),
+      ),
+    )
+    .leftJoin(
+      periodCloseSnapshots,
+      and(
+        eq(periodCloseSnapshots.periodId, periodClosePeriods.id),
+        eq(periodCloseSnapshots.version, periodClosePeriods.currentVersion),
+      ),
+    )
     .where(
       and(
         eq(settlementOvertimeOwed.orgId, t.actor.orgId),
         eq(settlementOvertimeOwed.legalEntityId, legalEntityId),
+        // Every row still open; of the paid ones only those whose month was closed again after, so
+        // the list does not grow with what is long paid. One closed by hand is on no list.
+        or(
+          isNull(settlementOvertimeOwed.paidAt),
+          and(
+            isNotNull(settlementOvertimeOwed.paidRunId),
+            gt(periodCloseSnapshots.createdAt, settlementOvertimeOwed.paidAt),
+          ),
+        ),
       ),
     )
     .orderBy(people.fullName, settlementOvertimeOwed.periodFrom);

@@ -362,7 +362,10 @@ export const settlementOvertimeOwed = pgTable(
     minutes: integer('minutes').notNull(),
     days: integer('days').notNull(),
     wagesEnc: text('wages_enc').notNull(),
-    /** The run that paid it; null while owed. */
+    /**
+     * The run that paid it, and when it stopped being owed. `paidAt` with no run: closed by HR as
+     * settled by adjustment. Both null while owed.
+     */
     paidRunId: uuid('paid_run_id'),
     paidAt: timestamp('paid_at', { withTimezone: true }),
     ...makers(),
