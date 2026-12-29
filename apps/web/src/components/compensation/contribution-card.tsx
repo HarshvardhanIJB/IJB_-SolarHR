@@ -24,11 +24,18 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { ApprovalPanel } from '../org/approval-panel';
-import { rupees, useCompError, useDefaultDate, type ContributionOverview } from './hooks';
+import {
+  loose,
+  rupees,
+  useCompError,
+  useDefaultDate,
+  type ContributionOverview,
+  type LooseT,
+} from './hooks';
 
 type View = NonNullable<ContributionOverview['current']>;
 
-const yes = (t: ReturnType<typeof useTranslations>, v: boolean) => (v ? t('yes') : t('no'));
+const yes = (t: LooseT, v: boolean) => (v ? t('yes') : t('no'));
 
 /** Contribution settings of one employment (PF, ESI, professional tax, welfare fund, minimum wage). */
 export function ContributionCard({ employmentId }: { employmentId: string }) {
@@ -70,7 +77,7 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
               label: t('pfBasis'),
               value: c.pfMember ? (c.pfRestrictToCeiling ? t('restricted') : t('full')) : '—',
             },
-            { label: t('eps'), value: c.pfMember ? yes(t, c.pfEpsMember) : '—' },
+            { label: t('eps'), value: c.pfMember ? yes(loose(t), c.pfEpsMember) : '—' },
             {
               label: t('vpf'),
               value:
@@ -80,7 +87,7 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
                     ? t('vpfAmount', { value: rupees(c.pfVoluntary.paise) })
                     : t('vpfPercent', { value: c.pfVoluntary.percent }),
             },
-            { label: t('esiDisabled'), value: yes(t, c.esiIsDisabled) },
+            { label: t('esiDisabled'), value: yes(loose(t), c.esiIsDisabled) },
             {
               label: t('pt'),
               value:
@@ -88,7 +95,7 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
                   .filter(Boolean)
                   .join(' · ') || t('standard'),
             },
-            { label: t('lwf'), value: yes(t, c.lwfApplicable) },
+            { label: t('lwf'), value: yes(loose(t), c.lwfApplicable) },
             {
               label: t('minWage'),
               value: c.minWage ? `${c.minWage.zone} / ${c.minWage.skill}` : t('notApplicable'),

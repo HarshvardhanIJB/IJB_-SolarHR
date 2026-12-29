@@ -17,21 +17,31 @@ export interface PageProps {
   className?: string | undefined;
 }
 
+/**
+ * The page's outer frame (width and gutters) with no motion. A loading skeleton uses this: it
+ * appears and leaves as a plain swap, so one navigation plays one entrance, the real page's.
+ */
+export function PageFrame({ children, width = 'content', className }: PageProps) {
+  return (
+    <div
+      className={cn(
+        'mx-auto w-full px-4 pb-16 pt-6 md:px-8 md:pt-8',
+        width === 'content' && 'max-w-(--container-content)',
+        width === 'reading' && 'max-w-(--container-reading)',
+        width === 'full' && 'max-w-none',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
 /** Every page's outer frame: width, gutters, and the page-change transition. */
-export function Page({ children, width = 'content', className }: PageProps) {
+export function Page(props: PageProps) {
   return (
     <PageTransition>
-      <div
-        className={cn(
-          'mx-auto w-full px-4 pb-16 pt-6 md:px-8 md:pt-8',
-          width === 'content' && 'max-w-(--container-content)',
-          width === 'reading' && 'max-w-(--container-reading)',
-          width === 'full' && 'max-w-none',
-          className,
-        )}
-      >
-        {children}
-      </div>
+      <PageFrame {...props} />
     </PageTransition>
   );
 }
