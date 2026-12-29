@@ -66,7 +66,14 @@ test('staff: sign in, enrol two-step verification, sign out, sign in with a code
   await expect(sessions.getByRole('listitem')).toHaveCount(1);
   await expect(page.getByText('You are signed in on this device only.')).toBeVisible();
 
-  // The landing greets by name.
+  // The landing greets by name. Only the section of the current page starts open in the sidebar,
+  // and this page (the account) is not in the one that holds Home.
+  const mySpace = page
+    .getByRole('navigation')
+    .first()
+    .getByRole('button', { name: /^My space/ });
+  if ((await mySpace.getAttribute('aria-expanded')) === 'false') await mySpace.click();
+  await expect(mySpace).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('link', { name: 'Home' }).first().click();
   await expect(
     page.getByRole('heading', { name: `Hello, ${staff.name.split(' ')[0]}` }),

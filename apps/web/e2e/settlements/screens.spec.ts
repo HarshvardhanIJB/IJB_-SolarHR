@@ -364,6 +364,10 @@ for (const theme of ['light', 'dark'] as const) {
         await settle(page);
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
         const name = `${screen.name} ${theme} ${info.project.name}`;
+        // Checked from the top of the page: a screen left scrolled where `prepare` clicked can leave
+        // one small button half under the phone's top bar, which the target-size rule then counts as
+        // too small. The whole page is still scanned.
+        await page.evaluate(() => window.scrollTo(0, 0));
         await expectNoAxeViolations(page, name);
         await expectNoRawKeys(page, name);
         await expectIndianGrouping(page, name);

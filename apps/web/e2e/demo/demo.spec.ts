@@ -143,6 +143,13 @@ test('suggestions: left from any screen, read and exported by an admin, marked a
   expect((await page.request.get('/api/demo/suggestions/export')).status()).toBe(403);
   await page.context().clearCookies({ name: /session/ });
   await signInAs(page, 'hradmin');
+  // Only the section of the current page starts open in the sidebar; the suggestions are in Settings.
+  const settings = page
+    .getByRole('navigation')
+    .first()
+    .getByRole('button', { name: /^Settings/ });
+  if ((await settings.getAttribute('aria-expanded')) === 'false') await settings.click();
+  await expect(settings).toHaveAttribute('aria-expanded', 'true');
   await page.getByRole('link', { name: 'Demo suggestions' }).first().click();
   await expect(page).toHaveURL(/\/staff\/settings\/suggestions$/);
   const rows = page.getByRole('row');
