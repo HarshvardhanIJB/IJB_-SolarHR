@@ -141,7 +141,8 @@ const signedOutSince = (db: Executor) =>
         eq(auditLog.entityType, 'core.user'),
         eq(auditLog.entityId, sql`${calendarFeeds.userId}::text`),
         inArray(auditLog.action, SIGNED_OUT),
-        gt(auditLog.occurredAt, calendarFeeds.issuedAt),
+        // Both times come from the database: the app's clock may differ from it.
+        gt(auditLog.occurredAt, calendarFeeds.issuedDbAt),
       ),
     );
 
@@ -222,7 +223,10 @@ export async function calendarFeedStatus(
         eq(auditLog.entityType, 'core.user'),
         eq(auditLog.entityId, userId),
         inArray(auditLog.action, SIGNED_OUT),
-        gt(auditLog.occurredAt, row.issuedAt),
+        gt(
+          auditLog.occurredAt,
+          sql`(select ${calendarFeeds.issuedDbAt} from ${calendarFeeds} where ${mine(s, userId)})`,
+        ),
       ),
     )
     .orderBy(asc(auditLog.occurredAt))
@@ -251,7 +255,14 @@ export async function issueCalendarFeed(
     .values({ orgId: s.actor.orgId, userId, tokenHash, issuedAt })
     .onConflictDoUpdate({
       target: [calendarFeeds.orgId, calendarFeeds.userId],
-      set: { tokenHash, issuedAt, endedAt: null, endedBy: null, updatedAt: sql`now()` },
+      set: {
+        tokenHash,
+        issuedAt,
+        issuedDbAt: sql`clock_timestamp()`,
+        endedAt: null,
+        endedBy: null,
+        updatedAt: sql`now()`,
+      },
     })
     .returning({ id: calendarFeeds.id });
   await s.audit({

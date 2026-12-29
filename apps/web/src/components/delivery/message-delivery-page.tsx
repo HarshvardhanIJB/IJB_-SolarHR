@@ -216,7 +216,15 @@ function ChannelCard({
             ? t('tested', {
                 date: format.dateTime(new Date(overview.testConfirmedAt), { dateStyle: 'medium' }),
               })
-            : t('notTested')}
+            : t('notTested')}{' '}
+          {overview.lastFailure &&
+            t('lastFailure', {
+              date: format.dateTime(new Date(overview.lastFailure.at), {
+                dateStyle: 'medium',
+                timeStyle: 'short',
+              }),
+              reason: overview.lastFailure.reason,
+            })}
         </p>
       )}
       {overview.waitingLines.length > 0 && (

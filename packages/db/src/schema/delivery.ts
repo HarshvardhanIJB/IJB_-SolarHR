@@ -115,6 +115,10 @@ export const calendarFeeds = pgTable(
     tokenHash: text('token_hash').notNull(),
     /** When this address was made: a later disabling or recovery of the login kills it. */
     issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+    /** The same moment by the database's clock, to set beside the audit log's own times. */
+    issuedDbAt: timestamp('issued_db_at', { withTimezone: true })
+      .notNull()
+      .default(sql`clock_timestamp()`),
     endedAt: timestamp('ended_at', { withTimezone: true }),
     endedBy: text('ended_by'),
     ...timestamps(),

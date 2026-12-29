@@ -11,6 +11,7 @@ import {
   interviews,
   interviewScorecards,
   jobOpenings,
+  notificationDeliveries,
   notificationDeliveryExtras,
   openingStages,
   orgs,
@@ -1634,12 +1635,16 @@ async function candidateCalendars(
   rows: readonly InterviewRow[],
 ): Promise<{ invited: Set<string>; withdrawn: Set<string> }> {
   const sent = await ex
-    .select({ calendar: notificationDeliveryExtras.calendar })
+    .select({
+      calendar: notificationDeliveryExtras.calendar,
+      status: notificationDeliveries.status,
+    })
     .from(candidateMessages)
     .innerJoin(
       notificationDeliveryExtras,
       eq(notificationDeliveryExtras.deliveryId, candidateMessages.deliveryId),
     )
+    .innerJoin(notificationDeliveries, eq(notificationDeliveries.id, candidateMessages.deliveryId))
     .where(
       and(
         eq(candidateMessages.orgId, orgId),
@@ -1647,15 +1652,16 @@ async function candidateCalendars(
         isNotNull(notificationDeliveryExtras.calendar),
       ),
     );
-  const ids = (match: (calendar: string) => boolean) =>
+  const ids = (match: (message: (typeof sent)[number]) => boolean) =>
     new Set(
       rows
-        .filter((r) => sent.some((m) => m.calendar!.includes(`UID:${r.uid}`) && match(m.calendar!)))
+        .filter((r) => sent.some((m) => m.calendar!.includes(`UID:${r.uid}`) && match(m)))
         .map((r) => r.id),
     );
   return {
     invited: ids(() => true),
-    withdrawn: ids((calendar) => calendar.includes('METHOD:CANCEL')),
+    // A cancellation that expired or was refused never reached them: the warning comes back.
+    withdrawn: ids((m) => m.status !== 'failed' && m.calendar!.includes('METHOD:CANCEL')),
   };
 }
 

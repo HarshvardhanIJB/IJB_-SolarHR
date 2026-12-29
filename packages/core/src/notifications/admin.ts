@@ -227,6 +227,8 @@ export interface ChannelOverview {
   waitingLines: WaitingLine[];
   /** When a test message was last confirmed; null: this channel has not been shown to work. */
   testConfirmedAt: Date | null;
+  /** The newest failure, shown beside it: a test confirmed long ago says nothing about today. */
+  lastFailure: { at: Date; reason: string } | null;
   /** Of those waiting, the ones queued more than ten minutes ago. */
   stalled: number;
   /** Set while the channel is held back because of our setup or an outage. */
@@ -362,6 +364,9 @@ export async function messageDeliveryOverview(s: ScopedSession): Promise<Channel
       stalled: waiting?.stalled ?? 0,
       waitingLines: await waitingLines(s, channel),
       testConfirmedAt: states.find((p) => p.channel === channel)?.testConfirmedAt ?? null,
+      lastFailure: await lines(s, channel, 'failed', 1).then(([line]) =>
+        line ? { at: line.at, reason: line.reason ?? '' } : null,
+      ),
       pause: pause
         ? { reason: pause.reason ?? '', since: pause.pausedAt!, resumeAfter: pause.resumeAfter }
         : null,
@@ -482,6 +487,16 @@ export async function resendDelivery(
 /** Ends a waiting delivery by hand, so that one that is stuck holds nothing up. */
 export async function stopDelivery(s: ScopedSession, id: string): Promise<void> {
   manage(s);
+  // It stops being the channel's suspect first: the channel's row is locked before the delivery's.
+  await s.tx
+    .update(notificationChannelStates)
+    .set({ suspectDeliveryId: null })
+    .where(
+      and(
+        eq(notificationChannelStates.orgId, s.actor.orgId),
+        eq(notificationChannelStates.suspectDeliveryId, id),
+      ),
+    );
   const [row] = await s.tx
     .select()
     .from(notificationDeliveries)

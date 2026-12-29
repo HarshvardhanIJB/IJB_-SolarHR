@@ -30,6 +30,7 @@ import {
   pauseInForce,
   REQUEUED_TOO_OFTEN_REASON,
   SENSITIVE_VALUE_REASON,
+  STOPPED_REASON,
   tellAdministrators,
   TEST_EVENT_KEY,
   TOO_OLD_REASON,
@@ -55,12 +56,14 @@ import { findSensitiveValue } from './guard';
  *  - Nothing older than three days goes out, however it came to wait: it is marked not sent, or
  *    not confirmed when something may already have left.
  *  - A refusal of this recipient or content is not retried.
- *  - A failure that looks like our setup (key, address, an unreadable answer) or an outage holds
- *    or fails that delivery only. The channel pauses when a SECOND delivery, to someone else,
- *    fails that way with no success between, or when a test message fails. So one bad message can
- *    never stop the rest. An outage's pause ends by itself; any other ends with a test that gets
- *    through. A delivery that was part of a pause and fails again after the channel has worked is
- *    failed for good.
+ *  - A failure that looks like our setup (key, address, an unreadable answer), an outage or no
+ *    answer at all holds or fails that delivery only. The channel pauses when a SECOND delivery,
+ *    to someone else, fails such a way with no success between, or when a test message fails. So
+ *    one bad message can never stop the rest. A pause for an outage or silence ends by itself; any
+ *    other ends with a test that gets through. A delivery that was part of a pause and is refused
+ *    for our setup again after the channel has worked is failed for good.
+ *  - A delivery a person has stopped stays stopped: nothing queues it again, and only a send that
+ *    did go through changes what it says.
  *  - A gateway that needs a registered template and a delivery without one: not sent, and said so.
  *  - An attempt that may have gone out (no answer in time, or a crash before the result was
  *    written) is tried once more with the same message id, then left as not confirmed. A provider
@@ -75,8 +78,9 @@ const LOST_JOB_MS = 24 * 60 * 60 * 1000;
 const SENDING_MS = 2 * 60 * 1000;
 /** How long an outage pauses a channel. */
 const OUTAGE_PAUSE_MS = 15 * 60 * 1000;
-/** Administrators are told this long before waiting messages are dropped. */
+/** Administrators are told this long before waiting messages are dropped, at most once a day. */
 const WARN_AHEAD_MS = 24 * 60 * 60 * 1000;
+const WARN_AGAIN_MS = 24 * 60 * 60 * 1000;
 const MAX_REQUEUES = 3;
 
 const allChannels = Object.keys(externalChannelLabels) as ExternalChannel[];
@@ -182,7 +186,11 @@ export async function dispatchQueuedDeliveries(
       ne(notificationDeliveries.eventKey, TEST_EVENT_KEY),
     );
     await expire(channel, pausedReason(channel, pause.reason ?? ''), and(waiting, expired));
-    if (pause.warnedAt) continue;
+    // Once per pause, and however often a channel pauses, at most once a day.
+    const { warnedAt, pausedAt } = pause;
+    if (warnedAt && (warnedAt >= pausedAt! || at.getTime() - warnedAt.getTime() < WARN_AGAIN_MS)) {
+      continue;
+    }
     const [soon] = await db
       .select({ id: notificationDeliveries.id })
       .from(notificationDeliveries)
@@ -304,18 +312,32 @@ async function settle(
     .from(notificationChannelStates)
     .where(ofChannel)
     .for('update');
+  // Locked after the channel's row, always in that order: a person may be stopping it just now.
+  const [current] = await s.tx
+    .select({ status: notificationDeliveries.status })
+    .from(notificationDeliveries)
+    .where(and(eq(notificationDeliveries.orgId, orgId), eq(notificationDeliveries.id, delivery.id)))
+    .for('update');
 
   const attempt = delivery.attempts + 1;
   const kind = failure?.kind ?? null;
   const usedUp = attempt >= delivery.maxAttempts;
   const maybeSent = Boolean(extras?.maybeSent) || Boolean(failure?.maybeSent);
+  /** The refusals that are about us, as opposed to the server being away. */
+  const aboutSetup = kind === 'channel' || kind === 'unrecognised';
+  /** What this delivery does on its own, whatever it says about the channel. */
+  const alone =
+    kind === 'unrecognised' || (kind === 'timeout' ? unconfirmed >= 2 : usedUp)
+      ? 'failed'
+      : 'retry';
   let outcome: DeliveryOutcome;
   let reason = error;
   let heldAt = extras?.heldAt ?? null;
   const channelChange: Partial<typeof notificationChannelStates.$inferInsert> = {};
   let pause: { resumeAfter: Date | null } | undefined;
   const pauseFor = {
-    resumeAfter: kind === 'temporary' ? new Date(at.getTime() + OUTAGE_PAUSE_MS) : null,
+    resumeAfter:
+      kind === 'temporary' || kind === 'timeout' ? new Date(at.getTime() + OUTAGE_PAUSE_MS) : null,
   };
   let witness: string | null = null;
 
@@ -323,24 +345,20 @@ async function settle(
     outcome = 'sent';
     channelChange.lastSuccessAt = at;
     channelChange.suspectDeliveryId = null;
-    if (test) {
-      Object.assign(channelChange, {
-        pausedAt: null,
-        reason: null,
-        resumeAfter: null,
-        warnedAt: null,
-        testConfirmedAt: at,
-      });
+    // A pause whose time has passed is over once something gets through.
+    const over = state!.resumeAfter !== null && state!.resumeAfter <= at;
+    if (test || over) {
+      Object.assign(channelChange, { pausedAt: null, reason: null, resumeAfter: null });
     }
+    if (test) Object.assign(channelChange, { warnedAt: null, testConfirmedAt: at });
   } else if (kind === 'message') outcome = 'failed';
-  else if (kind === 'timeout') outcome = unconfirmed >= 2 ? 'failed' : 'retry';
   else if (kind === null) outcome = usedUp ? 'failed' : 'retry';
   else if (test) {
     // A failed test says the channel does not work: its answer is wanted now.
-    outcome = kind === 'temporary' && !usedUp ? 'retry' : 'failed';
+    outcome = kind === 'temporary' && !usedUp ? 'retry' : alone;
     if (outcome === 'failed') pause = pauseFor;
     if (failure?.shape) reason = `${error} Reply fields: ${failure.shape}.`;
-  } else if (heldAt && state!.lastSuccessAt && state!.lastSuccessAt > heldAt) {
+  } else if (aboutSetup && heldAt && state!.lastSuccessAt && state!.lastSuccessAt > heldAt) {
     // The channel has worked since it was held with this one: the fault is this message's.
     outcome = 'failed';
     reason = `Refused after the channel resumed. ${error}`;
@@ -356,15 +374,20 @@ async function settle(
     if (witness) {
       pause = pauseFor;
       heldAt = at;
-      outcome = kind === 'unrecognised' || (maybeSent && usedUp) ? 'failed' : 'waiting';
+      // Held with the rest, unless it may already have gone: then it keeps to its own count.
+      outcome =
+        kind === 'timeout' || kind === 'unrecognised' || (maybeSent && usedUp) ? alone : 'waiting';
     } else {
       channelChange.suspectDeliveryId = delivery.id;
-      outcome = kind === 'unrecognised' || usedUp ? 'failed' : 'retry';
+      outcome = alone;
     }
   }
   if (outcome === 'failed' && maybeSent && !reason!.startsWith('Not confirmed')) {
     reason = `Not confirmed as sent. ${reason}`;
   }
+  // Stopped by a person while it was being sent: it stays stopped, unless it did go.
+  const stopped = current?.status === 'failed' && outcome !== 'sent';
+  if (stopped) delete channelChange.suspectDeliveryId;
 
   await s.tx.insert(notificationDeliveryAttempts).values({
     orgId,
@@ -375,47 +398,51 @@ async function settle(
     providerMessageId,
     attemptedAt: at,
   });
-  await s.tx
-    .update(notificationDeliveries)
-    .set({
-      // A held delivery starts its tries again when the channel comes back.
-      attempts: outcome === 'waiting' ? 0 : attempt,
-      status:
-        outcome === 'sent' || outcome === 'failed'
-          ? outcome
-          : outcome === 'waiting'
-            ? 'queued'
-            : 'dispatched',
-      lastError: reason,
-      providerMessageId,
-      sentAt: outcome === 'sent' ? at : null,
-      updatedAt: at,
-    })
-    .where(
-      and(eq(notificationDeliveries.orgId, orgId), eq(notificationDeliveries.id, delivery.id)),
-    );
+  if (!stopped) {
+    await s.tx
+      .update(notificationDeliveries)
+      .set({
+        // A held delivery starts its tries again when the channel comes back.
+        attempts: outcome === 'waiting' ? 0 : attempt,
+        status:
+          outcome === 'sent' || outcome === 'failed'
+            ? outcome
+            : outcome === 'waiting'
+              ? 'queued'
+              : 'dispatched',
+        lastError: reason,
+        providerMessageId,
+        sentAt: outcome === 'sent' ? at : null,
+        updatedAt: at,
+      })
+      .where(
+        and(eq(notificationDeliveries.orgId, orgId), eq(notificationDeliveries.id, delivery.id)),
+      );
+  }
   await s.tx
     .update(notificationDeliveryExtras)
     .set({ sendingSince: null, unconfirmed, maybeSent, heldAt })
     .where(eq(notificationDeliveryExtras.deliveryId, delivery.id));
 
   if (pause) {
-    const alreadyPaused = state!.pausedAt !== null;
+    // Paused already only while that pause is in force: one that has run out is history.
+    const inForce =
+      state!.pausedAt !== null && (state!.resumeAfter === null || state!.resumeAfter > at);
     Object.assign(channelChange, {
-      pausedAt: at,
+      pausedAt: inForce ? state!.pausedAt : at,
       reason: reason!,
-      resumeAfter: pause.resumeAfter,
+      // One that waits for a test is not turned into one that ends by itself.
+      resumeAfter: inForce && state!.resumeAfter === null ? null : pause.resumeAfter,
       suspectDeliveryId: null,
-      warnedAt: null,
     });
     if (witness) await holdWitness(s, witness, at);
-    if (!alreadyPaused) await tellAdministrators(s, channelPausedNotice, channel);
+    if (!inForce) await tellAdministrators(s, channelPausedNotice, channel);
     console.warn(`[delivery] ${channel} paused: ${reason}`);
   }
   if (Object.keys(channelChange).length) {
     await s.tx.update(notificationChannelStates).set(channelChange).where(ofChannel);
   }
-  return outcome;
+  return stopped ? 'failed' : outcome;
 }
 
 /**
@@ -433,7 +460,9 @@ async function holdWitness(s: ScopedSession, id: string, at: Date): Promise<void
     .update(notificationDeliveryExtras)
     .set({ heldAt: at })
     .where(eq(notificationDeliveryExtras.deliveryId, id));
+  // Never one that may have left, and never one a person stopped.
   if (row.status !== 'failed' || row.lastError?.startsWith('Not confirmed')) return;
+  if (row.lastError === STOPPED_REASON) return;
   if (!insideWaitWindow(row.createdAt, at)) return;
   await s.tx
     .update(notificationDeliveries)

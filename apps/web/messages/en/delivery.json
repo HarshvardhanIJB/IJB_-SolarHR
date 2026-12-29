@@ -54,8 +54,9 @@
   "waitingTitle": "Waiting",
   "stop": "Mark as failed",
   "stopped": "Marked as failed.",
-  "tested": "Last test message confirmed {date}.",
-  "notTested": "This channel is not ready until a test message has been confirmed.",
+  "tested": "Last confirmed test: {date}.",
+  "notTested": "No test message has been confirmed yet.",
+  "lastFailure": "Last failure: {date}. {reason}",
   "result": {
     "sent": "Sent",
     "not_sent": "Not sent",

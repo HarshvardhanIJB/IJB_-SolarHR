@@ -1280,6 +1280,18 @@ describe.skipIf(!gate.available)('interviews, scorecards, screening and checks (
     );
     // The same entry, one version on.
     for (const file of withdrawn) expect(file.calendar).toContain('SEQUENCE:1');
+    const stillHolds = async () =>
+      (await as('hradmin', (s) => listInterviews(s))).items.find((i) => i.id === id)!
+        .candidateStillHolds;
+    expect(await stillHolds()).toBe(false);
+    // The cancellation never gets there after all: the warning comes back.
+    await q(
+      `update notification_deliveries set status = 'failed', last_error = 'x'
+        where id in (select delivery_id from notification_delivery_extras
+                      where calendar like '%METHOD:CANCEL%' and calendar like '%' || $1 || '%')`,
+      [`${id}@interviews.solarhr`],
+    );
+    expect(await stillHolds()).toBe(true);
   });
 
   it('records and flags a candidate who could not be told their entry is gone', async () => {

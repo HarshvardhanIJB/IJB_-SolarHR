@@ -587,7 +587,12 @@ describe.skipIf(!gate.available)('auth (database)', () => {
         })
         .onConflictDoUpdate({
           target: [calendarFeeds.orgId, calendarFeeds.userId],
-          set: { issuedAt: new Date(), endedAt: null, endedBy: null },
+          set: {
+            issuedAt: new Date(),
+            issuedDbAt: sql`clock_timestamp()`,
+            endedAt: null,
+            endedBy: null,
+          },
         });
     const sessionsOf = () =>
       t.client.db.select().from(sessions).where(eq(sessions.userId, userId()));
@@ -661,6 +666,28 @@ describe.skipIf(!gate.available)('auth (database)', () => {
         .from(auditLog)
         .where(and(eq(auditLog.action, 'calendar.feed.off'), eq(auditLog.entityId, userId())));
       expect(ended.length).toBeGreaterThan(0);
+    });
+
+    it('removes the address when neither the record nor the mark can be written', async () => {
+      await turnOn();
+      const here = await signIn();
+      await t.client.pool.query(`
+        create function test_no_writes() returns trigger language plpgsql as
+        $$ begin raise exception 'refusing writes'; end $$;
+        create trigger test_no_mark before update on calendar_feeds
+        for each row execute function test_no_writes();
+        create trigger test_no_record before insert on audit_log
+        for each row when (new.action = 'auth.sessions_revoked')
+        execute function test_no_writes();`);
+      try {
+        expect((await call('/revoke-other-sessions', {}, { cookie: here })).status).toBe(200);
+        expect(await feed()).toBeUndefined();
+      } finally {
+        await t.client.pool.query(`
+          drop trigger test_no_mark on calendar_feeds;
+          drop trigger test_no_record on audit_log;
+          drop function test_no_writes();`);
+      }
     });
 
     it('never lets the address stand in the way of signing sessions out', async () => {

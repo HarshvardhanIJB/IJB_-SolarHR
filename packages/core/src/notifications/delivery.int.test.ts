@@ -469,6 +469,106 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     expect((await byId(id)).lastError).toMatch(/^Not confirmed as sent\./);
   });
 
+  /** A test message that gets through: what ends a pause that does not end by itself. */
+  const goodTest = async () => {
+    await as('hradmin', (s) => sendTestMessage(s, { channel: 'email', setup: 'ready' }));
+    const [test] = await db
+      .select()
+      .from(notificationDeliveries)
+      .where(
+        and(
+          eq(notificationDeliveries.eventKey, TEST_EVENT_KEY),
+          eq(notificationDeliveries.status, 'queued'),
+        ),
+      );
+    expect(await deliver(test!.id)).toBe('sent');
+  };
+
+  it('tells the administrators of a later pause, after an outage’s pause has run out', async () => {
+    const [first, second, third, fourth, fifth] = await mailTo(
+      'hrexec',
+      'director',
+      'payroll',
+      'manager',
+      'interviewer',
+    );
+    const before = await told('core.notifications.channel_paused');
+    fake('email', new DeliveryError('The mail server could not be reached.', 'temporary'));
+    await deliver(first!);
+    expect(await deliver(second!)).toBe('waiting');
+    expect(await told('core.notifications.channel_paused')).toBe(before + 1);
+    // The outage's pause runs out, and ordinary messages get through again.
+    await db.update(notificationChannelStates).set({ resumeAfter: new Date(Date.now() - 1) });
+    fake('email');
+    expect(await deliver(third!)).toBe('sent');
+    expect((await states())[0]).toMatchObject({ pausedAt: null, reason: null });
+
+    fake('email', new DeliveryError('The gateway did not accept the request (401).', 'channel'));
+    await deliver(fourth!);
+    expect(await deliver(fifth!)).toBe('waiting');
+    expect(await told('core.notifications.channel_paused')).toBe(before + 2);
+  });
+
+  it('never sends what a person has stopped, whatever the channel then does', async () => {
+    fake('email', new DeliveryError('The gateway did not accept the request (401).', 'channel'));
+    const [stuck, second] = await mailTo('hrexec', 'director');
+    await deliver(stuck!);
+    await as('hradmin', (s) => stopDelivery(s, stuck!));
+    expect((await states())[0]!.suspectDeliveryId).toBeNull();
+    // The second failure is now the first witness, and nothing brings the stopped one back.
+    expect(await deliver(second!)).toBe('retry');
+    expect(await byId(stuck!)).toMatchObject({ status: 'failed', lastError: STOPPED_REASON });
+  });
+
+  it('keeps a delivery stopped while it was being sent, unless it did go', async () => {
+    const [first, second] = await mailTo('hrexec', 'director');
+    const stopping = (id: string, failure?: DeliveryError) =>
+      registerChannelSender({
+        channel: 'email',
+        async send() {
+          await as('hradmin', (s) => stopDelivery(s, id));
+          if (failure) throw failure;
+          return { providerMessageId: 'went' };
+        },
+      });
+    stopping(first!, new DeliveryError('The mail server could not be reached.', 'temporary'));
+    expect(await deliver(first!)).toBe('failed');
+    // Under way when it was stopped, so it may have gone; it is not queued or retried.
+    expect((await byId(first!)).status).toBe('failed');
+    expect((await byId(first!)).lastError).toMatch(/stopped by an administrator/);
+    stopping(second!);
+    expect(await deliver(second!)).toBe('sent');
+    expect(await byId(second!)).toMatchObject({ status: 'sent', lastError: null });
+  });
+
+  it('gives a message held in a pause its ordinary tries when the server later stumbles', async () => {
+    picky([t.email('hrexec'), t.email('director')], refusal());
+    const [first, second] = await mailTo('hrexec', 'director');
+    await deliver(first!);
+    await deliver(second!);
+    await goodTest();
+    fake(
+      'email',
+      new DeliveryError('The mail server asked to try again later (451).', 'temporary'),
+    );
+    expect(await deliver(first!)).toBe('retry');
+    fake('email');
+    expect(await deliver(first!)).toBe('sent');
+  });
+
+  it('pauses, for a while, when two people’s messages get no answer', async () => {
+    fake(
+      'email',
+      new DeliveryError('Not confirmed: the gateway did not answer in time.', 'timeout'),
+    );
+    const [first, second] = await mailTo('hrexec', 'director');
+    expect(await deliver(first!)).toBe('retry');
+    expect(await deliver(second!)).toBe('retry');
+    expect((await paused())[0]!.resumeAfter!.getTime()).toBeGreaterThan(Date.now());
+    // Held while paused: the one further try is made after it.
+    expect(await deliver(first!)).toBe('waiting');
+  });
+
   const paus = async (days: number) => {
     await send('hrexec');
     const { orgId } = await rowOf('email');

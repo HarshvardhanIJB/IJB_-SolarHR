@@ -11,6 +11,7 @@ import {
   sessions,
   twoFactors,
   users,
+  calendarFeeds,
   verifications,
   type Database,
 } from '@solarhr/db';
@@ -135,9 +136,25 @@ export function createAuth(options: CreateAuthOptions) {
   const endFeed = async (userId: string, by: FeedEndedBy, request?: Request) => {
     try {
       await endCalendarFeed(db, self(userId, request), userId, by);
+      return true;
     } catch (error) {
       const name = (error as Error).name;
       console.error(`[auth] calendar address not ended: user=${userId} error=${name}`);
+      return false;
+    }
+  };
+  /**
+   * Neither the record nor the mark could be written: the row itself is removed, which needs
+   * neither. If that fails too the database is refusing writes, and nothing else works either.
+   */
+  const dropFeed = async (userId: string) => {
+    try {
+      await db
+        .delete(calendarFeeds)
+        .where(and(eq(calendarFeeds.orgId, orgId), eq(calendarFeeds.userId, userId)));
+    } catch (error) {
+      const name = (error as Error).name;
+      console.error(`[auth] calendar address not removed: user=${userId} error=${name}`);
     }
   };
   const recordSignOut = async (userId: string, by: FeedEndedBy, request?: Request) => {
@@ -148,9 +165,11 @@ export function createAuth(options: CreateAuthOptions) {
         entityId: userId,
         metadata: { by },
       });
+      return true;
     } catch (error) {
       const name = (error as Error).name;
       console.error(`[auth] sign-out not recorded: user=${userId} error=${name}`);
+      return false;
     }
   };
   /** The person acting on their own login, for the audit. */
@@ -318,8 +337,11 @@ export function createAuth(options: CreateAuthOptions) {
         signingOut.delete(ctx.request!);
         // A record of its own, apart from the feed's row: the feed's lookup refuses an address
         // made before it, so nothing depends on ending the feed succeeding.
-        if (asked.record) await recordSignOut(asked.userId, asked.by, ctx.request);
-        await endFeed(asked.userId, asked.by, ctx.request);
+        // A reset is recorded before its sessions go; the other acts are recorded here.
+        const recorded =
+          !asked.record || (await recordSignOut(asked.userId, asked.by, ctx.request));
+        const ended = await endFeed(asked.userId, asked.by, ctx.request);
+        if (!recorded && !ended) await dropFeed(asked.userId);
       }),
     },
     databaseHooks: {
