@@ -27,7 +27,7 @@ import {
   proposeOvertimeDefault,
   proposeOvertimeRules,
 } from '@solarhr/core';
-import { settingMonths } from '@solarhr/module-period-close';
+import { settingMonthsByCompany } from '@solarhr/module-period-close';
 import { authedProcedure, permissionProcedure, router } from '../trpc';
 
 /*
@@ -80,16 +80,14 @@ export const company = router({
     get: permissionProcedure(p['core.entity.manage']).query(({ ctx }) =>
       ctx.scope(async (s) => {
         const setting = await getOvertimeRules(s);
-        const months = setting.since ? await settingMonths(s, setting.since) : null;
-        return {
-          ...setting,
-          applies: months
-            ? {
-                ...months,
-                previous: await overtimeRulesOn(s.tx, s.actor.orgId, months.previousFrom),
-              }
-            : null,
-        };
+        const months = setting.since ? await settingMonthsByCompany(s, setting.since) : [];
+        const applies = [];
+        for (const m of months)
+          applies.push({
+            ...m,
+            previous: await overtimeRulesOn(s.tx, s.actor.orgId, m.previousFrom),
+          });
+        return { ...setting, applies };
       }),
     ),
     propose: permissionProcedure(p['core.entity.manage'])

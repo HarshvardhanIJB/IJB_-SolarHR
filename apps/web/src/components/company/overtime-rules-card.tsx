@@ -51,21 +51,25 @@ export function OvertimeRulesCard() {
   }
   const data = setting.data;
   if (!data) return <Skeleton className="h-40" />;
-  const { rateMultipleHundredths, ...current } = data.current;
+  const values = data.current;
+  const { rateMultipleHundredths, ...current } = values;
   const form = draft ?? { ...current, rate: String(rateMultipleHundredths / 100) };
   const hundredths = Math.round(Number(form.rate) * 100);
   const rateValid = hundredths >= 200 && hundredths <= 500;
   // Beside a value the latest change altered: from which month, and what applied until then.
-  const applies = data.applies;
   type Values = NonNullable<typeof setting.data>['current'];
   const since = (name: keyof Values, value: (rules: Values) => string) =>
-    applies && applies.previous[name] !== data.current[name]
-      ? ` ${t('appliesFrom', {
-          month: month(applies.to),
-          until: month(applies.previousTo),
-          value: value(applies.previous),
-        })}`
-      : '';
+    data.applies
+      .filter((a) => a.previous[name] !== values[name])
+      .map(
+        (a) =>
+          ` ${a.company ? `${a.company}: ` : ''}${t('appliesFrom', {
+            month: month(a.to),
+            until: month(a.previousTo),
+            value: value(a.previous),
+          })}`,
+      )
+      .join('');
   const yesNo = (name: Switch) => (
     <Field
       label={t(name)}

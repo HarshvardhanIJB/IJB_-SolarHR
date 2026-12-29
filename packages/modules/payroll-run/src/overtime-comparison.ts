@@ -189,11 +189,17 @@ export async function runOvertimeComparisons(
   if (input.runIds.length === 0) return { rows: [], notCompared: [] };
   const runs = await s.list(runsResource, {
     where: inArray(payrollRuns.id, [...input.runIds]),
+    orderBy: [asc(payrollRuns.createdAt)],
     limit: 50,
   });
   const found = await rowsOf(s, runs);
+  // As on the screen: the latest run that worked a person out answers for them.
+  const latest = latestByRun(
+    found.rows,
+    runs.map((r) => r.id),
+  );
   return {
-    rows: found.rows.map(({ runId: _runId, ...r }) => r),
+    rows: latest.map(({ runId: _runId, ...r }) => r),
     notCompared: await namesById(s, found.notCompared),
   };
 }

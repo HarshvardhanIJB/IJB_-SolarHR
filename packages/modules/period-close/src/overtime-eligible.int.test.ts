@@ -4,6 +4,7 @@ import {
   approvalRequests,
   attendanceDailyRecords,
   attendanceDutyRequests,
+  attendanceHolidayClaims,
   companyChangeRequests,
   periodCloseOvertime,
   periodClosePeriods,
@@ -603,6 +604,8 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   });
 
   it('reads a closed month’s register as the close kept it, not from today’s records', async () => {
+    // Someone who decided nothing in it verifies it first.
+    await verify(await t.actor('admin'), NOW);
     const open = eq(periodClosePeriods.id, periodId);
     const [before] = await t.client.db.select().from(periodClosePeriods).where(open);
     await as(hr, async (s) => {
@@ -627,10 +630,66 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       .where(eq(attendanceDailyRecords.personId, fx.persons.asha));
     const later = await as(hr, (s) => closedOvertimeRegister(s, { periodId }, { now: NOW }));
     expect(later.lines).toEqual(kept.lines);
+    expect(later.verification).toMatchObject({ stale: false });
+    // A rest day given after the close shows on the closed month, and is no change to what was
+    // verified.
+    await as(hr, (s) =>
+      giveRestDay(
+        s,
+        { personId: fx.persons.asha, workedOn: '2026-10-18', takenOn: '2026-11-03' },
+        { now: NOW },
+      ),
+    );
+    const rested = await as(hr, (s) => closedOvertimeRegister(s, { periodId }, { now: NOW }));
+    expect(
+      rested.lines.find((l) => l.personId === fx.persons.asha && l.date === '2026-10-18'),
+    ).toMatchObject({ restDayTakenOn: '2026-11-03', restDayDueBy: null });
+    expect(rested.verification).toMatchObject({ stale: false });
     await t.client.db
       .update(periodClosePeriods)
       .set({ status: before!.status, currentVersion: before!.currentVersion })
       .where(open);
+  });
+
+  it('waits for the earlier month whose holiday work counts against this one', async () => {
+    const held = async () =>
+      (await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }))).checks.find(
+        (c) => c.key === 'earlier_period_open',
+      )?.count ?? 0;
+    // The week of 20 September ends on the first day of this month: Sunday and five days before it.
+    for (const day of ['20', '21', '22', '23', '24', '25'])
+      await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, `2026-09-${day}`, '09:00', '18:00');
+    await as(hr, (s) =>
+      recomputeForPeople(
+        s,
+        { personIds: [fx.persons.asha], from: '2026-09-20', to: '2026-09-25' },
+        { now: NOW },
+      ),
+    );
+    await t.client.db.insert(attendanceDutyRequests).values({
+      orgId: t.orgId,
+      personId: fx.persons.asha,
+      workDate: '2026-09-20',
+      kind: 'off_day',
+      plannedMinutes: 480,
+      reason: 'Grid connection.',
+      status: 'approved',
+      consentAt: at('2026-09-18', '09:00'),
+      decidedAt: at('2026-09-18', '12:00'),
+    });
+    expect(await held()).toBe(0);
+    // Paid as holiday work in a month still open: what it pays is not yet known.
+    await t.client.db.insert(attendanceHolidayClaims).values({
+      orgId: t.orgId,
+      personId: fx.persons.asha,
+      workDate: '2026-09-20',
+      dayKind: 'weekly_off',
+      workedMinutes: 480,
+      outcome: 'extra_pay',
+      status: 'approved',
+      decidedAt: at('2026-09-22', '10:00'),
+    });
+    expect(await held()).toBe(1);
   });
 
   it('fails loudly on a stored choice it cannot read, never taking it as off', async () => {

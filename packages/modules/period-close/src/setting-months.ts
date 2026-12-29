@@ -1,5 +1,5 @@
 import { eq } from '@solarhr/db/orm';
-import { periodCloseSettings } from '@solarhr/db';
+import { legalEntities, periodCloseSettings } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { toCycle } from './periods';
 import { periodContaining, type CycleSettings } from './pure';
@@ -25,6 +25,35 @@ export async function periodStartOn(
   return periodContaining(await cycleOf(t, legalEntityId), date)?.from ?? date;
 }
 
+export interface SettingMonths {
+  from: string;
+  to: string;
+  previousFrom: string;
+  previousTo: string;
+}
+
+/**
+ * The same for each company with a cycle of its own: one entry with no name where they all agree.
+ */
+export async function settingMonthsByCompany(
+  t: ScopedSession,
+  approvedOn: string,
+): Promise<(SettingMonths & { company: string | null })[]> {
+  const companies = await t.tx
+    .selectDistinct({ id: legalEntities.id, name: legalEntities.name })
+    .from(periodCloseSettings)
+    .innerJoin(legalEntities, eq(legalEntities.id, periodCloseSettings.legalEntityId))
+    .where(eq(periodCloseSettings.orgId, t.actor.orgId))
+    .orderBy(legalEntities.name);
+  const found: (SettingMonths & { company: string })[] = [];
+  for (const { id, name } of companies) {
+    const months = await settingMonths(t, approvedOn, id);
+    if (months) found.push({ ...months, company: name });
+  }
+  const distinct = new Set(found.map(({ company: _company, ...m }) => JSON.stringify(m)));
+  return distinct.size === 1 ? [{ ...found[0]!, company: null }] : found;
+}
+
 /**
  * The months a setting approved on a day changes between: the first period starting on or after it,
  * and the period before, the last the previous choices apply to. Null without a cycle.
@@ -32,8 +61,9 @@ export async function periodStartOn(
 export async function settingMonths(
   t: ScopedSession,
   approvedOn: string,
-): Promise<{ from: string; to: string; previousFrom: string; previousTo: string } | null> {
-  const cycle = await cycleOf(t);
+  legalEntityId?: string,
+): Promise<SettingMonths | null> {
+  const cycle = await cycleOf(t, legalEntityId);
   const holding = periodContaining(cycle, approvedOn);
   if (!holding) return null;
   const first =

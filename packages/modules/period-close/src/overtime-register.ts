@@ -252,13 +252,16 @@ export interface RegisterVerification {
 /**
  * A period's lines: the ones kept when it closed, never rebuilt from today's records or people; for
  * a period still open (or closed before registers were kept), worked out from the records.
+ *
+ * `kept` is what a verification is measured against. `shown` is what is read: the same, but with
+ * each rest day as it stands now, since one is normally given after its month has closed.
  */
 async function linesOf(
   t: ScopedSession,
   period: PeriodRow,
   today: string,
   at: Date,
-): Promise<OvertimeRegisterEntry[]> {
+): Promise<{ kept: OvertimeRegisterEntry[]; shown: OvertimeRegisterEntry[] }> {
   if (period.status === 'closed') {
     const [snapshot] = await t.tx
       .select({ register: periodCloseSnapshots.overtimeRegister })
@@ -270,9 +273,43 @@ async function linesOf(
           eq(periodCloseSnapshots.version, period.currentVersion),
         ),
       );
-    if (snapshot?.register) return snapshot.register;
+    const kept = snapshot?.register;
+    if (kept) return { kept, shown: await withRestDaysNow(t, kept, at) };
   }
-  return registerEntries(t, period, today, at);
+  const entries = await registerEntries(t, period, today, at);
+  return { kept: entries, shown: entries };
+}
+
+/** The same lines with the rest day of each as it is today: given (and when), or still due. */
+async function withRestDaysNow(
+  t: ScopedSession,
+  entries: readonly OvertimeRegisterEntry[],
+  at: Date,
+): Promise<OvertimeRegisterEntry[]> {
+  const ids = [...new Set(entries.map((e) => e.personId))];
+  if (ids.length === 0) return [];
+  const given = await t.tx
+    .select()
+    .from(attendanceRestDays)
+    .where(
+      and(
+        eq(attendanceRestDays.orgId, t.actor.orgId),
+        inArray(attendanceRestDays.personId, ids),
+        isNull(attendanceRestDays.cancelledAt),
+      ),
+    );
+  const owed = await restDaysOwedTo(t, ids, { now: at });
+  return entries.map((e) => {
+    const mine = (x: { personId: string; workedOn: string }) =>
+      x.personId === e.personId && x.workedOn === e.date;
+    const takenOn = given.find(mine)?.takenOn ?? null;
+    return {
+      ...e,
+      restDayTakenOn: takenOn,
+      // A date kept at close stays the date it was due by.
+      restDayDueBy: takenOn ? null : (e.restDayDueBy ?? owed.find(mine)?.dueBy ?? null),
+    };
+  });
 }
 
 async function verificationOf(
@@ -414,7 +451,7 @@ export async function overtimeRegister(
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
   const period = await periodRow(s, input.periodId);
-  const entries = await linesOf(t, period, await orgDate(s, at), at);
+  const { kept, shown } = await linesOf(t, period, await orgDate(s, at), at);
   const visible = new Set(
     (
       await s.tx
@@ -426,16 +463,16 @@ export async function overtimeRegister(
   const rules = await overtimeRulesOn(t.tx, s.actor.orgId, period.fromDate);
   // The statutory count is for HR. Anyone else reads the hours counted for pay, and rest days.
   const hr = can(s, p['period.overtime.verify']);
-  const readable = entries
+  const readable = shown
     .filter((e) => visible.has(e.personId))
     .filter((e) => hr || e.overtimeMinutes > 0 || e.rejected || e.restDayDueBy || e.restDayTakenOn)
     .map((e) => (hr ? e : { ...e, statutoryMinutes: null, basis: null }));
   return {
     lines: await named(t, readable),
-    verification: await verificationOf(t, period.id, entries),
-    canVerify: period.status !== 'closed' && (await whyNotVerify(s, entries, period.id)) === null,
+    verification: await verificationOf(t, period.id, kept),
+    canVerify: period.status !== 'closed' && (await whyNotVerify(s, kept, period.id)) === null,
     required: rules.registerRequired,
-    hash: registerHash(entries),
+    hash: registerHash(kept),
   };
 }
 
@@ -453,10 +490,10 @@ export async function closedOvertimeRegister(
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
   const period = await periodRow(s, input.periodId);
-  const entries = await linesOf(t, period, await orgDate(s, at), at);
+  const { kept, shown } = await linesOf(t, period, await orgDate(s, at), at);
   return {
-    lines: await named(t, entries),
-    verification: await verificationOf(t, period.id, entries),
+    lines: await named(t, shown),
+    verification: await verificationOf(t, period.id, kept),
   };
 }
 
