@@ -103,11 +103,11 @@ export async function axeBothThemes(page: Page, name: string, options: { network
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
-    .toBe('rgb(0, 0, 0)');
+    .toBe('rgb(13, 17, 23)');
   await ready(page, options);
   await expectNoAxeViolations(page, `${name} dark`);
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
   await expect
     .poll(() => page.evaluate(() => getComputedStyle(document.body).backgroundColor))
-    .not.toBe('rgb(0, 0, 0)');
+    .not.toBe('rgb(13, 17, 23)');
 }

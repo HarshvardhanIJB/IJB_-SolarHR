@@ -80,7 +80,9 @@ test.describe('the main story', () => {
       await page.goto('/candidate');
       await page.getByTestId('entry-link').click();
       await expect(page.getByTestId('onboarding-overview')).toBeVisible();
-      await expect(page.getByTestId('progress-percent')).toHaveText('0%');
+      const overview = page.getByTestId('onboarding-overview');
+      await expect(overview.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
+      await expect(overview.getByText(/^0 of [1-9]\d* done$/)).toBeVisible();
       await page.getByTestId('continue').click();
       await expect(page.getByTestId('step-title')).toHaveText('About you');
     });
