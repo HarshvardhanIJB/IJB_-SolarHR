@@ -269,7 +269,7 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       count: 0,
       link: { kind: 'person', section: 'pay' },
     });
-    // Included by HR, or in the run since before such people were listed: said either way.
+    // In the run with nobody having decided to include them: a draft from before they were listed.
     const why = await leftOutOnPurpose(
       s,
       run,

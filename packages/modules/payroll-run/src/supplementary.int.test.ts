@@ -206,32 +206,46 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     expect(await named('left_unpaid')).toEqual([bala, dev, head].sort());
     await as(preparer, (s) => includePerson(s, { runId: first, personId: dev }));
     expect(await named('left_unpaid')).toEqual([bala, head].sort());
-    expect(await named('left_out_paid')).toEqual([dev]);
+    // Included by HR is HR's decision: nothing warns about it.
+    expect(await named('left_out_paid')).toBeUndefined();
+    // Asha would be paid by it; HR takes her out by hand.
+    await as(preparer, (s) =>
+      excludePerson(s, { runId: first, personId: asha, reason: 'Bank details to be confirmed.' }),
+    );
     await finish(first);
 
     // A full August is a twelfth of the year's pay, less provident fund on the ₹15,000 ceiling
     // (₹1,800) and professional tax (₹200): Dev ₹6,00,000 a year, Asha ₹7,20,000.
-    const totals = async (personId: string) =>
-      (await as(preparer, (s) => getPersonSheet(s, { runId: first, personId }))).totals;
-    expect(await totals(dev)).toMatchObject({ gross: '5000000', net: '4800000' });
-    expect(await totals(asha)).toMatchObject({ gross: '6000000', net: '5800000' });
-    expect((await as(preparer, (s) => getRun(s, { runId: first }))).totals).toMatchObject({
-      gross: '11000000',
-      net: '10600000',
-    });
+    const totals = async (runId: string, personId: string) =>
+      (await as(preparer, (s) => getPersonSheet(s, { runId, personId }))).totals;
+    const runTotals = async (runId: string) =>
+      (await as(preparer, (s) => getRun(s, { runId }))).totals;
+    expect(await totals(first, dev)).toMatchObject({ gross: '5000000', net: '4800000' });
+    expect(await runTotals(first)).toMatchObject({ gross: '5000000', net: '4800000' });
 
     // Once locked the checks are gone from the screen: the payroll home still says who is owed.
     const owed = await as(preparer, (s) => monthsStillUnpaid(s, { now: clock }));
     expect(owed.map((m) => [m.periodFrom, m.runId, m.people.map((x) => x.id).sort()])).toEqual([
-      ['2026-08-01', first, [bala, head].sort()],
+      ['2026-08-01', first, [asha, bala, head].sort()],
     ]);
+
+    // Taken out of a supplementary run is left out of the month: the next run does not pay her by
+    // itself.
     const second = await open('supplementary', 'August, again');
     expect(await states(second)).toEqual(
       [
+        [asha, 'excluded'],
         [bala, 'excluded'],
         [head, 'excluded'],
       ].sort(),
     );
+    expect((await rows(second)).find((r) => r.personId === asha)!.reason).toMatch(
+      /^Left out of a supplementary run by .+: Bank details to be confirmed\.$/,
+    );
+    await as(preparer, (s) => includePerson(s, { runId: second, personId: asha }));
+    await finish(second);
+    expect(await totals(second, asha)).toMatchObject({ gross: '6000000', net: '5800000' });
+    expect(await runTotals(second)).toMatchObject({ gross: '6000000', net: '5800000' });
   }, 900_000);
 
   it('pays someone already paid the difference as days worked, and nobody left out with it', async () => {
@@ -319,5 +333,15 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     );
     const view = await as(preparer, (s) => getRun(s, { runId: run }));
     expect(view.stale.map((x) => x.reason)).toContain('supplementary_rule_changed');
+    // Such a draft had taken in whoever was left out, with nobody deciding it: it is named.
+    const { bala } = team.fx.persons;
+    await db().execute(
+      sql`update payroll_run_people set state = 'included', reason = null
+           where run_id = ${run}::uuid and person_id = ${bala}::uuid`,
+    );
+    const warned = (await as(preparer, (s) => runChecks(s, { runId: run }))).checks.find(
+      (c) => c.key === 'left_out_paid',
+    );
+    expect(warned?.items.map((i) => i.personId)).toEqual([bala]);
   }, 900_000);
 });

@@ -54,9 +54,9 @@ export async function monthPaidBy(
 }
 
 /**
- * Who of these people a decision keeps out of the month, with the words to show: HR left them out of
- * the month's regular run by hand (nothing else leaves anyone out of a regular run), or their
- * absence case has an approved choice to leave the month out.
+ * Who of these people a decision keeps out of the month, with the words to show: the latest thing HR
+ * did by hand with them, in any regular or supplementary run of the month (a cancelled one too), was
+ * to leave them out; or their absence case has an approved choice to leave the month out.
  */
 export async function leftOutOnPurpose(
   s: ScopedSession,
@@ -77,45 +77,11 @@ export async function leftOutOnPurpose(
         eq(absencePayChoices.choice, 'leave_out'),
       ),
     );
-  const byHand = await s.tx
-    .select({
-      rowId: payrollRunPeople.id,
-      personId: payrollRunPeople.personId,
-      reason: payrollRunPeople.reason,
-    })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(
-      and(
-        eq(payrollRunPeople.orgId, s.actor.orgId),
-        inArray(payrollRunPeople.personId, [...personIds]),
-        eq(payrollRuns.kind, 'regular'),
-        eq(payrollRuns.legalEntityId, run.legalEntityId),
-        eq(payrollRuns.periodFrom, run.periodFrom),
-        ne(payrollRuns.status, 'cancelled'),
-        eq(payrollRunPeople.state, 'excluded'),
-      ),
-    );
-  // Who left each row out is on the audit trail; the latest, where it was done more than once.
-  const events = byHand.length
-    ? await s.tx
-        .select({ rowId: auditLog.entityId, userId: auditLog.actorUserId })
-        .from(auditLog)
-        .where(
-          and(
-            eq(auditLog.orgId, s.actor.orgId),
-            eq(auditLog.entityType, AUDIT.person),
-            inArray(
-              auditLog.entityId,
-              byHand.map((r) => r.rowId),
-            ),
-            eq(auditLog.action, 'payroll.run.person_excluded'),
-          ),
-        )
-        .orderBy(asc(auditLog.seq))
-    : [];
-  const actor = new Map(events.map((e) => [e.rowId, e.userId]));
-  const names = await userNames(s, [...choices.map((c) => c.decidedBy), ...actor.values()]);
+  const byHand = await lastByHand(s, run, personIds);
+  const names = await userNames(s, [
+    ...choices.map((c) => c.decidedBy),
+    ...[...byHand.values()].map((d) => d.userId),
+  ]);
   const by = (userId: string | null | undefined) => {
     const name = userId ? names.get(userId) : undefined;
     return name ? ` by ${name}` : '';
@@ -123,8 +89,71 @@ export async function leftOutOnPurpose(
   for (const c of choices)
     out.set(c.personId, `Left out for their absence, approved${by(c.decidedBy)}: ${c.reason}`);
   // HR's own leave-out says more than the choice it may have followed.
-  for (const r of byHand)
-    out.set(r.personId, `Left out of the regular run${by(actor.get(r.rowId))}: ${r.reason}`);
+  for (const [personId, d] of byHand) {
+    if (!d.leftOut) continue;
+    const from = d.kind === 'regular' ? 'the regular run' : 'a supplementary run';
+    out.set(personId, `Left out of ${from}${by(d.userId)}${d.reason ? `: ${d.reason}` : ''}`);
+  }
+  return out;
+}
+
+/**
+ * The latest leave-out or include HR did by hand for each of these people in the month. Only a
+ * person writes these on the audit trail: a row a run lists as left out by itself has none.
+ */
+async function lastByHand(
+  s: ScopedSession,
+  run: Pick<RunRow, 'legalEntityId' | 'periodFrom'>,
+  personIds: readonly string[],
+) {
+  const rows = await s.tx
+    .select({
+      rowId: payrollRunPeople.id,
+      personId: payrollRunPeople.personId,
+      reason: payrollRunPeople.reason,
+      kind: payrollRuns.kind,
+    })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(payrollRunPeople.personId, [...personIds]),
+        // A removal from a row that pays one-offs only says nothing about the month.
+        eq(payrollRunPeople.mode, 'full'),
+        inArray(payrollRuns.kind, ['regular', 'supplementary']),
+        eq(payrollRuns.legalEntityId, run.legalEntityId),
+        eq(payrollRuns.periodFrom, run.periodFrom),
+      ),
+    );
+  const out = new Map<
+    string,
+    { leftOut: boolean; userId: string | null; reason: string | null; kind: string }
+  >();
+  if (rows.length === 0) return out;
+  const byId = new Map(rows.map((r) => [r.rowId, r]));
+  const events = await s.tx
+    .select({ rowId: auditLog.entityId, action: auditLog.action, userId: auditLog.actorUserId })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.orgId, s.actor.orgId),
+        eq(auditLog.entityType, AUDIT.person),
+        inArray(auditLog.entityId, [...byId.keys()]),
+        inArray(auditLog.action, ['payroll.run.person_excluded', 'payroll.run.person_included']),
+      ),
+    )
+    .orderBy(asc(auditLog.seq));
+  // In the order they happened, so the last one for a person stands.
+  for (const e of events) {
+    const row = byId.get(e.rowId)!;
+    out.set(row.personId, {
+      leftOut: e.action === 'payroll.run.person_excluded',
+      userId: e.userId,
+      reason: row.reason,
+      kind: row.kind,
+    });
+  }
   return out;
 }
 
