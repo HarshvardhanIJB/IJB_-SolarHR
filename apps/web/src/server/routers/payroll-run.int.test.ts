@@ -50,6 +50,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'payrollRun.runs.get': (c) => c.payrollRun.runs.get({ runId: ID }),
   'payrollRun.runs.create': (c) =>
     c.payrollRun.runs.create({ payGroupId: ID, kind: 'regular', month: '2026-08' }),
+  'payrollRun.runs.stillUnpaid': (c) => c.payrollRun.runs.stillUnpaid(),
   'payrollRun.runs.forPeriod': (c) => c.payrollRun.runs.forPeriod({ periodId: ID }),
   'payrollRun.runs.cancel': (c) => c.payrollRun.runs.cancel({ runId: ID }),
   'payrollRun.runs.compute': (c) => c.payrollRun.runs.compute({ runId: ID }),
@@ -109,6 +110,7 @@ const hrExecutiveMay = new Set([
   'payrollRun.groups.entities',
   'payrollRun.runs.list',
   'payrollRun.runs.get',
+  'payrollRun.runs.stillUnpaid',
   'payrollRun.runs.forPeriod',
   'payrollRun.runs.checks',
   'payrollRun.runs.people',

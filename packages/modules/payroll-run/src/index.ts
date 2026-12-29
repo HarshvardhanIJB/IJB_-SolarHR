@@ -35,11 +35,13 @@ export {
   getRun,
   includePerson,
   listRuns,
+  monthsStillUnpaid,
   payGroupMembers,
   payGroupsOfPeople,
   runsForPeriod,
   type CreateRunInput,
   type RunDetail,
+  type UnpaidMonth,
   type RunRow,
   type RunView,
 } from './runs';
@@ -116,6 +118,7 @@ export {
   type TaxProjection,
 } from './projection';
 export type { DeclarationReader } from './gather';
+export { lastPayGroups } from './gather';
 export {
   openingPaySource,
   registerOpeningPaySource,

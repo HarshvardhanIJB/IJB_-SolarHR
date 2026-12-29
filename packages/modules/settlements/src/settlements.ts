@@ -3,7 +3,6 @@ import {
   approvalRequests,
   employmentDetails,
   employments,
-  payrollPayGroups,
   payrollRunPeople,
   payrollRuns,
   people,
@@ -27,7 +26,6 @@ import {
 import { employmentFactsList, gradePolicyFor } from '@solarhr/module-compensation';
 import { endEmployment, reopenEmployment } from '@solarhr/module-org';
 import {
-  payGroupsOfPeople,
   monthCanBeRun,
   ISSUE_WORDS,
   owedAfterAbsence,
@@ -42,7 +40,7 @@ import {
 } from '@solarhr/payroll';
 import { RECOVERY_ENTITY } from '@solarhr/module-assets';
 import { assertRulesVerified } from '@solarhr/module-rules';
-import { daysInMonth, isBusinessDate, parseDate, RulesError } from '@solarhr/rules';
+import { isBusinessDate, RulesError } from '@solarhr/rules';
 import { refuseBlocked, settlementBlocks, type SettlementBlock } from './gates';
 import { lateAssetRecoveries } from './late';
 import { recoveryAccount } from './receipts';
@@ -75,6 +73,7 @@ import {
   deadlineOf,
   gatherFacts,
   hasAssetClearance,
+  payGroupForLeaving,
   type AssetRecoveryRef,
   attendedNotice,
 } from './facts';
@@ -326,30 +325,11 @@ export async function openSettlement(
     .select({ type: employmentDetails.employmentType })
     .from(employmentDetails)
     .where(eq(employmentDetails.employmentId, input.employmentId));
-  // The group that pays this person the leaving month, by the rule a run uses; a person no group
-  // takes in is left with the entity's first, and the settlement then says what is wrong.
-  const month = input.lastWorkingDay.slice(0, 7);
-  const last = parseDate(input.lastWorkingDay);
-  const theirs = (
-    await payGroupsOfPeople(trustedSession(s), {
-      legalEntityId: facts.legalEntityId,
-      periodFrom: `${month}-01`,
-      periodTo: `${month}-${String(daysInMonth(last.year, last.month)).padStart(2, '0')}`,
-      personIds: [input.personId],
-    })
-  ).get(input.personId)?.[0];
-  const [group] = await s.tx
-    .select({ id: payrollPayGroups.id })
-    .from(payrollPayGroups)
-    .where(
-      and(
-        eq(payrollPayGroups.orgId, s.actor.orgId),
-        eq(payrollPayGroups.legalEntityId, facts.legalEntityId),
-        eq(payrollPayGroups.active, true),
-      ),
-    )
-    .orderBy(asc(payrollPayGroups.code))
-    .limit(1);
+  const payGroupId = await payGroupForLeaving(s, {
+    personId: input.personId,
+    legalEntityId: facts.legalEntityId,
+    lastWorkingDay: input.lastWorkingDay,
+  });
   let due: { dueOn: string; rule: string } | null = null;
   try {
     due = await deadlineOf(s, book, {
@@ -372,7 +352,7 @@ export async function openSettlement(
     employmentId: input.employmentId,
     legalEntityId: facts.legalEntityId,
     departmentId: facts.departmentId,
-    payGroupId: theirs ?? group?.id ?? null,
+    payGroupId,
     personUserId: person?.userId ?? null,
     reason: input.reason,
     lastWorkingDay: input.lastWorkingDay,
@@ -490,6 +470,17 @@ async function computeRow(
 ): Promise<SettlementRow> {
   if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
   const book = await rulesBook(s);
+  // Opened when no pay group would take the person: asked again, so a group put right is picked up.
+  if (!row.payGroupId) {
+    const payGroupId = await payGroupForLeaving(s, row);
+    if (payGroupId) {
+      await trustedSession(s)
+        .tx.update(settlements)
+        .set({ payGroupId })
+        .where(eq(settlements.id, row.id));
+      row = { ...row, payGroupId };
+    }
+  }
   let gathered;
   // In a savepoint (review 5): a database error inside the gather (the claim guard refusing, say)
   // aborts only the savepoint, so the failure is still recorded and the claims released below.

@@ -22,6 +22,7 @@ import {
   listPayGroups,
   listRunPeople,
   listRuns,
+  monthsStillUnpaid,
   lockRun,
   markReviewed,
   payrollRunNow,
@@ -158,6 +159,9 @@ const runs = router({
         ),
       ),
     ),
+  stillUnpaid: runRead.query(({ ctx }) =>
+    ctx.scope((s) => monthsStillUnpaid(s, { now: serverNow() })),
+  ),
   forPeriod: runRead
     .input(z.object({ periodId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => runsForPeriod(s, input))),

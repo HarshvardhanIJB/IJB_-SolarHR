@@ -26,9 +26,11 @@ import {
   listRunPeople,
   lockRun,
   markReviewed,
+  monthsStillUnpaid,
   paidDaysFor,
   queueCompute,
   requestAdjustment,
+  runChecks,
   runComputeSweep,
   sendForVerification,
   verifyRun,
@@ -140,8 +142,21 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     expect(listed.find((r) => r.personId === bala)!.reason).toBe(
       'Left out of the regular run: Unpaid on purpose for the test.',
     );
+    // Whoever verifies or approves is told whom the month still owes and this run leaves out.
+    const named = async () =>
+      (await as(preparer, (s) => runChecks(s, { runId: first }))).checks
+        .find((c) => c.key === 'left_unpaid')
+        ?.items.map((i) => i.personId)
+        .sort();
+    expect(await named()).toEqual([bala, dev].sort());
     await as(preparer, (s) => includePerson(s, { runId: first, personId: dev }));
+    expect(await named()).toEqual([bala]);
     await finish(first);
+    // Once locked the checks are gone from the screen: the payroll home still says who is owed.
+    const owed = await as(preparer, (s) => monthsStillUnpaid(s, { now: clock }));
+    expect(owed.map((m) => [m.periodFrom, m.runId, m.people.map((x) => x.id)])).toEqual([
+      ['2026-08-01', first, [bala]],
+    ]);
     const paid = await rows(first);
     expect(Number(paid.find((r) => r.personId === dev)!.net)).toBeGreaterThan(0);
     expect(paid.find((r) => r.personId === bala)).toMatchObject({ state: 'excluded', net: null });

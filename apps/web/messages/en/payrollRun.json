@@ -12,6 +12,12 @@
     "open": "Open a run",
     "emptyTitle": "No pay runs yet",
     "emptyText": "Open the first run for a pay group once its attendance period is closed.",
+    "stillUnpaid": {
+      "title": "Left out and not paid",
+      "text": "A locked run left these people out of the month and no run has paid them since. Pay each by a supplementary run of that month, including them in it.",
+      "month": "{month} · {group}",
+      "openRun": "Open the run"
+    },
     "noGroupTitle": "No pay group yet",
     "noGroupText": "A pay group says who is paid together and when. Make one first.",
     "makeGroup": "Make a pay group",
@@ -289,6 +295,18 @@
       "month_already_paid": {
         "title": "Already in another locked run of this month",
         "text": "Another locked run of this month holds pay for these people, paid or held. Leave them out of this run, or the month is paid twice. If held pay was chosen for one of them here, take that off first."
+      },
+      "nobody": {
+        "title": "Nobody is in this run",
+        "text": "Everyone is left out, so there is nothing to send, lock or pay. Include someone on the People tab, or cancel the run."
+      },
+      "left_unpaid": {
+        "title": "Still unpaid for this month and left out of this run",
+        "text": "No run has paid these people the month, and this one does not either. Include on the People tab whoever should be paid by it."
+      },
+      "held_by_other_run": {
+        "title": "Claims and recoveries held by another run",
+        "text": "Another run that is not yet locked holds these, so this run leaves them out. Finish or cancel that run, then calculate again."
       },
       "absence_owed": {
         "title": "After an absence: months still unpaid",
@@ -809,6 +827,7 @@
     "monthNotLocked": "The month has no locked run to add to.",
     "notDraft": "The run has moved on and can no longer be changed.",
     "notSupplementary": "Only a supplementary run takes this.",
+    "nobodyInRun": "Nobody is in this run: everyone is left out. Include someone, or cancel the run.",
     "computing": "The run is being calculated. Wait for it to finish.",
     "notComputed": "Calculate the run first.",
     "blockingChecks": "Something still stops this run. Fix the checks first.",

@@ -13,6 +13,7 @@ import {
   paidTheMonth,
   registerPayrollInputSource,
   registerRunPaidHook,
+  UNLOCKED_RUN_STATUSES,
   type PayrollInputItem,
   type RunMoveEvent,
 } from '@solarhr/module-payroll-run';
@@ -40,9 +41,33 @@ export function registerExpensePayrollSource(): void {
   registerPayrollInputSource({
     key: PAYROLL_SOURCE_KEY,
     label: PAYROLL_SOURCE_LABEL,
+    async heldElsewhere(s, { run, personIds }) {
+      const t = trustedSession(s);
+      const held = await t.tx
+        .select({
+          personId: expenseClaims.personId,
+          runId: expensePayrollLinks.runId,
+          serial: expenseClaims.serial,
+        })
+        .from(expensePayrollLinks)
+        .innerJoin(expenseClaims, eq(expenseClaims.id, expensePayrollLinks.claimId))
+        .innerJoin(payrollRuns, eq(payrollRuns.id, expensePayrollLinks.runId))
+        .where(
+          and(
+            eq(expensePayrollLinks.orgId, t.actor.orgId),
+            ne(expensePayrollLinks.runId, run.id),
+            inArray(payrollRuns.status, [...UNLOCKED_RUN_STATUSES]),
+            eq(expenseClaims.status, 'approved'),
+            eq(expenseClaims.legalEntityId, run.legalEntityId),
+            inArray(expenseClaims.personId, personIds),
+          ),
+        );
+      return held.map(({ serial, ...h }) => ({ ...h, what: `Expense claim ${serial}` }));
+    },
     async load(s, { run, people }) {
       const out = new Map<string, PayrollInputItem[]>();
-      if (run.kind === 'off_cycle' || people.length === 0) return out;
+      // Asked with nobody left in the run too: that is when this run's links must go.
+      if (run.kind === 'off_cycle') return out;
       const t = trustedSession(s);
       const orgId = t.actor.orgId;
       const [state] = await t.tx
@@ -161,6 +186,20 @@ export function registerExpensePayrollSource(): void {
         ),
       );
     for (const { claim, state } of carried) {
+      // Left out of the run (or gone from it): no money went to them, so the claim is let go and
+      // the next run offers it.
+      if (state !== 'included' && state !== 'held') {
+        await t.tx
+          .delete(expensePayrollLinks)
+          .where(
+            and(
+              eq(expensePayrollLinks.orgId, orgId),
+              eq(expensePayrollLinks.claimId, claim.id),
+              eq(expensePayrollLinks.runId, event.runId),
+            ),
+          );
+        continue;
+      }
       if (state === 'held') {
         await recordEvent(t, claim, {
           action: 'pay_held',

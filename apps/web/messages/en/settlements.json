@@ -138,7 +138,7 @@
     "other": "Something outside the settlement is still open."
   },
   "problem": {
-    "NO_PAY_GROUP": "No pay group pays this legal entity.",
+    "NO_PAY_GROUP": "No pay group would pay this person in the leaving month.",
     "EMPLOYMENT_NOT_ENDED": "The employment does not end on the last working day.",
     "NOT_EMPLOYED_IN_PERIOD": "The person is not paid by the pay group in the leaving month.",
     "NO_PAY_ASSIGNMENT": "There is no approved pay for the person.",

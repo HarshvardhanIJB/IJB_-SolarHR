@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, ne, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, ne, sql } from '@solarhr/db/orm';
 import {
   legalEntities,
   payrollPayGroups,
@@ -38,8 +38,10 @@ import { notThroughPayroll } from './former-checks';
 import { payrollRunPermissions as p } from './permissions';
 import { runPeopleResource, runsResource } from './resources';
 import {
+  addMonths,
   isDate,
   isPayMonth,
+  monthOf,
   payDateFor,
   payDateRuleOf,
   payPeriodOf,
@@ -687,6 +689,97 @@ export async function listRuns(
   return toViews(s, rows);
 }
 
+export interface UnpaidMonth {
+  /** First day of the pay month. */
+  periodFrom: string;
+  /** The latest run that left them out. */
+  runId: string;
+  groupName: string;
+  people: { id: string; name: string }[];
+}
+
+/**
+ * Who a locked run left out of a month that no run has paid them since. The checks of a run go once
+ * it is locked, so this is where a month still owed stays in sight. The last twelve months, newest
+ * first. Needs `payroll.run.read`; no figure is returned.
+ */
+export async function monthsStillUnpaid(
+  s: ScopedSession,
+  options: { now?: Date } = {},
+): Promise<UnpaidMonth[]> {
+  require_(s, p['payroll.run.read']);
+  const since = `${addMonths(monthOf(await today(s, options.now)), -12)}-01`;
+  const runs = await s.list(runsResource, {
+    where: and(
+      inArray(payrollRuns.status, ['locked', 'paid']),
+      ne(payrollRuns.kind, 'off_cycle'),
+      gte(payrollRuns.periodFrom, since),
+    ),
+    orderBy: [desc(payrollRuns.periodFrom), desc(payrollRuns.lockedAt)],
+    limit: 500,
+  });
+  if (runs.length === 0) return [];
+  const rows = await s.tx
+    .select({
+      runId: payrollRunPeople.runId,
+      personId: payrollRunPeople.personId,
+      state: payrollRunPeople.state,
+    })
+    .from(payrollRunPeople)
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(
+          payrollRunPeople.runId,
+          runs.map((r) => r.id),
+        ),
+        eq(payrollRunPeople.mode, 'full'),
+      ),
+    );
+  const byRun = new Map(runs.map((r) => [r.id, r]));
+  const monthKey = (runId: string, personId: string) => {
+    const run = byRun.get(runId)!;
+    return `${run.legalEntityId}:${run.periodFrom}:${personId}`;
+  };
+  const paid = new Set(
+    rows.filter((r) => r.state !== 'excluded').map((r) => monthKey(r.runId, r.personId)),
+  );
+  const seen = new Set<string>();
+  const owed: { run: RunRow; personIds: string[] }[] = [];
+  for (const run of runs) {
+    const personIds = rows
+      .filter((r) => r.runId === run.id && r.state === 'excluded')
+      .filter((r) => {
+        const key = monthKey(r.runId, r.personId);
+        if (paid.has(key) || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .map((r) => r.personId);
+    if (personIds.length > 0) owed.push({ run, personIds });
+  }
+  const views = new Map(
+    (
+      await toViews(
+        s,
+        owed.map((o) => o.run),
+      )
+    ).map((v) => [v.id, v]),
+  );
+  const names = await namesOf(
+    s,
+    owed.flatMap((o) => o.personIds),
+  );
+  return owed.map((o) => ({
+    periodFrom: o.run.periodFrom,
+    runId: o.run.id,
+    groupName: views.get(o.run.id)?.groupName ?? '',
+    people: o.personIds
+      .map((id) => ({ id, name: names.get(id) ?? '' }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  }));
+}
+
 export interface RunDetail extends RunView {
   /** Why the stored results no longer match the facts (draft runs only). */
   stale: { reason: StaleFinding['reason']; people: { id: string; name: string }[] }[];
@@ -836,7 +929,8 @@ export async function payGroupsOfPeople(
         eq(payrollPayGroups.active, true),
       ),
     )
-    .orderBy(payrollPayGroups.id);
+    // By code, so that where two groups take someone the first is the same one every time.
+    .orderBy(payrollPayGroups.code);
   for (const group of groups) {
     if (!(await settingsOn(s, group.id, input.periodTo))) continue;
     const members = await loadMembers(s, {

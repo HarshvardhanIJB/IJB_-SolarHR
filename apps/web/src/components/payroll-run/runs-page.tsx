@@ -31,6 +31,7 @@ import {
   STATUS_TONE,
   useDayLabel,
   useErrorText,
+  useMonthLabel,
   useRunAccess,
   useRunTitle,
   type RunListItem,
@@ -88,6 +89,7 @@ export function RunsPage() {
         }
       />
       <PayrollSectionNav />
+      <StillUnpaid />
       {runs.isLoading && <Skeleton className="h-64" rounded="card" />}
       {runs.isError && <LoadError query={runs} title={errorText(runs.error)} />}
       {runs.data && (
@@ -128,6 +130,42 @@ export function RunsPage() {
         <NewRunDialog preset={preset} onClose={() => setOpening(false)} />
       )}
     </Page>
+  );
+}
+
+/** Months a locked run left someone out of and nothing has paid since: shown only when there is one. */
+function StillUnpaid() {
+  const t = useTranslations('payrollRun.runs.stillUnpaid');
+  const errorText = useErrorText();
+  const month = useMonthLabel();
+  const unpaid = trpc.payrollRun.runs.stillUnpaid.useQuery(undefined, { retry: false });
+  if (unpaid.isError) return <LoadError query={unpaid} title={errorText(unpaid.error)} />;
+  if (!unpaid.data || unpaid.data.length === 0) return null;
+  return (
+    <section aria-labelledby="still-unpaid-heading" className="mb-4">
+      <Card padding="md" data-testid="still-unpaid">
+        <h2 id="still-unpaid-heading" className="text-headline">
+          {t('title')}
+        </h2>
+        <p className="text-callout text-text-2">{t('text')}</p>
+        <ul className="mt-3 divide-y divide-border">
+          {unpaid.data.map((m) => (
+            <li key={m.runId} className="flex flex-wrap items-center gap-x-3 py-2 text-callout">
+              <span className="font-medium">
+                {t('month', { month: month(m.periodFrom, true), group: m.groupName })}
+              </span>
+              <span className="min-w-0 text-text-2">{m.people.map((p) => p.name).join(', ')}</span>
+              <Link
+                href={`/staff/payroll/runs/${m.runId}?tab=people`}
+                className="ml-auto text-accent-ink hover:underline"
+              >
+                {t('openRun')}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </section>
   );
 }
 

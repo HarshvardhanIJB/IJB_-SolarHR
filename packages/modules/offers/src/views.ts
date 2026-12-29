@@ -406,6 +406,12 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
     ...(extension ? [extension.id] : []),
   ]);
   const versionNo = new Map(versions.map((v) => [v.id, v.versionNo]));
+  // Which of the versions' own requests the viewer may be given the reference of.
+  const openable = new Set<string>();
+  for (const v of versions) {
+    const request = approvals.get(`${OFFER_APPROVAL}:${v.id}`);
+    if (request && (await mayOpenRequest(s, request.id))) openable.add(request.id);
+  }
 
   const versionViews: VersionView[] = versions.map((v) => {
     const approval = approvals.get(`${OFFER_APPROVAL}:${v.id}`);
@@ -438,7 +444,7 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       createdByName: v.createdBy ? (names.get(v.createdBy) ?? null) : null,
       annualPay: PAY_MASK,
       currentPay: v.currentPayEnc ? PAY_MASK : null,
-      approvalRequestId: approval?.id ?? null,
+      approvalRequestId: approval && openable.has(approval.id) ? approval.id : null,
       approvalStatus: approval?.status ?? null,
     };
   });

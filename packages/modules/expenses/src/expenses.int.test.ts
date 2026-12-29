@@ -7,6 +7,7 @@ import {
   expenseClaimEvents,
   expenseClaims,
   expensePayments,
+  expensePayrollLinks,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -28,7 +29,9 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import {
+  cancelRun,
   createRun,
+  runChecks,
   markReviewed,
   getVariance,
   excludePerson,
@@ -1278,7 +1281,53 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
 
   // ---------------------------------------------------------------------------------------------
   describe('a claim of someone the regular run left out', () => {
-    it('is paid by the supplementary run that pays them the month', async () => {
+    /** The runs holding this claim among their links. */
+    const holders = async (claimId: string) =>
+      (
+        await db()
+          .select({ runId: expensePayrollLinks.runId })
+          .from(expensePayrollLinks)
+          .where(eq(expensePayrollLinks.claimId, claimId))
+      ).map((l) => l.runId);
+    const open = async (kind: 'regular' | 'supplementary', label?: string) =>
+      (
+        await as(preparer, (s) =>
+          createRun(
+            s,
+            {
+              payGroupId: team.payGroupId,
+              kind,
+              month: '2026-09',
+              ...(label ? { label } : {}),
+            },
+            { now: clock },
+          ),
+        )
+      ).id;
+    const leaveOut = (runId: string, personId: string) =>
+      as(preparer, (s) =>
+        excludePerson(s, { runId, personId, reason: 'Left out of this run for the test.' }),
+      );
+    const compute = async (runId: string) => {
+      await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
+      expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+    };
+    const send = (runId: string) => as(preparer, (s) => sendForVerification(s, { runId }));
+    const payComputed = async (runId: string, reference: string) => {
+      await send(runId);
+      const variance = await as(runVerifier, (s) => getVariance(s, { runId }));
+      const flagged = variance.people.filter((x) => x.flagged).map((x) => x.personId);
+      if (flagged.length > 0)
+        await as(runVerifier, (s) => markReviewed(s, { runId, personIds: flagged }));
+      await as(runVerifier, (s) => verifyRun(s, { runId }));
+      await as(runApprover, (s) => approveRun(s, { runId }));
+      await as(preparer, (s) => lockRun(s, { runId }));
+      await as(runVerifier, (s) =>
+        recordPayment(s, { runId, paidOn: '2026-09-28', bankReference: reference }, { now: clock }),
+      );
+    };
+
+    it('stays approved when they are left out again after a compute, and is paid by the run that pays them', async () => {
       const { id } = await fileClaim(chetan, 'Cab to the site office', [
         bill({ billDate: '2026-09-23', vendor: 'Demo Cabs', amountPaise: 85_000n }),
       ]);
@@ -1286,61 +1335,55 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       await decide(lead, 'expenses.claim', id);
       await as(payer, (s) => chooseRoute(s, id, 'salary'));
       await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
-      const personId = team.fx.persons.chetan;
+      const { chetan: personId, bala } = team.fx.persons;
 
-      const payRun = async (kind: 'regular' | 'supplementary') => {
-        const run = await as(preparer, (s) =>
-          createRun(
-            s,
-            {
-              payGroupId: team.payGroupId,
-              kind,
-              month: '2026-09',
-              ...(kind === 'supplementary' ? { label: 'Left out of September' } : {}),
-            },
-            { now: clock },
-          ),
-        );
-        if (kind === 'regular')
-          await as(preparer, (s) =>
-            excludePerson(s, {
-              runId: run.id,
-              personId,
-              reason: 'Left out of this run for the test.',
-            }),
-          );
-        else await includeListed(db(), preparer, run.id, [personId]);
-        await as(preparer, (s) => queueCompute(s, { runId: run.id }, { now: clock }));
-        expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
-        await as(preparer, (s) => sendForVerification(s, { runId: run.id }));
-        const variance = await as(runVerifier, (s) => getVariance(s, { runId: run.id }));
-        const flagged = variance.people.filter((x) => x.flagged).map((x) => x.personId);
-        if (flagged.length > 0)
-          await as(runVerifier, (s) => markReviewed(s, { runId: run.id, personIds: flagged }));
-        await as(runVerifier, (s) => verifyRun(s, { runId: run.id }));
-        await as(runApprover, (s) => approveRun(s, { runId: run.id }));
-        await as(preparer, (s) => lockRun(s, { runId: run.id }));
-        await as(runVerifier, (s) =>
-          recordPayment(
-            s,
-            { runId: run.id, paidOn: '2026-09-28', bankReference: `UTR-EXP-${kind}` },
-            { now: clock },
-          ),
-        );
-        return run.id;
-      };
-
-      await payRun('regular');
+      const regular = await open('regular');
+      await leaveOut(regular, personId);
+      await leaveOut(regular, bala);
+      await compute(regular);
+      await payComputed(regular, 'UTR-EXP-regular');
       expect(await claimRow(id)).toMatchObject({ status: 'approved', paidPaise: null });
-      const supplementary = await payRun('supplementary');
+
+      // Included and computed, so the run holds the claim; then left out again. Bala keeps the
+      // run from being empty, so it can still be locked and paid.
+      const first = await open('supplementary', 'Left out of September');
+      await includeListed(db(), preparer, first, [personId, bala]);
+      await compute(first);
+      expect(await holders(id)).toEqual([first]);
+      // While that run holds the claim, another of the month says so.
+      const other = await open('supplementary', 'Another look at September');
+      await includeListed(db(), preparer, other, [personId]);
+      const held = (await as(preparer, (s) => runChecks(s, { runId: other }))).checks.find(
+        (c) => c.key === 'held_by_other_run',
+      );
+      expect(held?.items).toContainEqual(
+        expect.objectContaining({
+          personId,
+          detail: expect.stringContaining('held by the supplementary run of September 2026'),
+        }),
+      );
+      await as(preparer, (s) => cancelRun(s, { runId: other }));
+      await leaveOut(first, personId);
+      await compute(first);
+      expect(await holders(id)).toEqual([]);
+      await payComputed(first, 'UTR-EXP-first');
+      expect(await claimRow(id)).toMatchObject({ status: 'approved', paidPaise: null });
+
+      // A run with nobody in it goes nowhere.
+      const second = await open('supplementary', 'Left out of September, again');
+      await compute(second);
+      await expect(send(second)).rejects.toMatchObject({
+        code: 'errors.payrollRun.blockingChecks',
+      });
+      await includeListed(db(), preparer, second, [personId]);
+      await compute(second);
+      await payComputed(second, 'UTR-EXP-second');
       expect(await claimRow(id)).toMatchObject({ status: 'paid', paidPaise: 85_000n });
       const payments = await db()
         .select()
         .from(expensePayments)
         .where(eq(expensePayments.claimId, id));
-      expect(payments.map((x) => [x.payrollRunId, x.amountPaise])).toEqual([
-        [supplementary, 85_000n],
-      ]);
+      expect(payments.map((x) => [x.payrollRunId, x.amountPaise])).toEqual([[second, 85_000n]]);
     }, 600_000);
   });
 });

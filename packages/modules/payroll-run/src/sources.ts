@@ -82,6 +82,18 @@ export async function paidTheMonth(
  */
 export type PayrollSourcePurpose = 'compute' | 'read';
 
+/** Something a source would give a person of a run but for another run holding it. */
+export interface HeldElsewhere {
+  personId: string;
+  /** The run that holds it. */
+  runId: string;
+  /** What is held, in words: "Expense claim EXP-00016". */
+  what: string;
+}
+
+/** The statuses of a run that is not yet final: what it holds no other run takes. */
+export const UNLOCKED_RUN_STATUSES = ['draft', 'verifying', 'approving', 'approved'] as const;
+
 export interface PayrollInputSource {
   /** Stable key, lowercase letters, digits and `_`. Part of every item's line code. */
   key: string;
@@ -100,6 +112,14 @@ export interface PayrollInputSource {
       purpose: PayrollSourcePurpose;
     },
   ): Promise<ReadonlyMap<string, readonly PayrollInputItem[]>>;
+  /**
+   * What other unfinished runs hold for these people, asked by the run's checks so that a claim or a
+   * recovery is never left out without a word. Reads only. For a source that holds its items.
+   */
+  heldElsewhere?(
+    s: ScopedSession,
+    input: { run: PayrollSourceRun; personIds: string[] },
+  ): Promise<HeldElsewhere[]>;
 }
 
 const sources = new Map<string, PayrollInputSource>();

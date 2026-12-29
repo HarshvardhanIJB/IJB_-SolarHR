@@ -95,6 +95,7 @@ import {
   startSettlement,
   verifySettlement,
 } from './index';
+import { payGroupForLeaving } from './facts';
 import {
   addBank,
   as,
@@ -307,7 +308,13 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(
       await refusal(as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }))),
     ).toMatch(/errors\.settlements\.stale/);
-    await as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));
+    // As if opened when no group would take him: the next computation asks again.
+    await db()
+      .update(settlements)
+      .set({ payGroupId: null })
+      .where(eq(settlements.id, settlementId));
+    const again = await as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));
+    expect(again.payGroupId).toBe(st.team.payGroupId);
     const fresh = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
     expect(fresh.stale).toEqual([]);
     const { result } = await as(st, st.preparer, (s) =>
@@ -1449,6 +1456,34 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
         as(st, employee, (s) => wageHistory(s, { from: '2026-08-01', to: '2026-09-01' })),
       ),
     ).toMatch(/AccessDenied|accessDenied|errors\.core/i);
+  });
+
+  // Last: the group it adds would take everyone a second time.
+  it('takes the group that last paid them where several would, and none where none would', async () => {
+    await as(st, st.team.hr, (s) =>
+      createPayGroup(s, {
+        legalEntityId: st.team.fx.entityId,
+        code: 'AAA-ALL',
+        name: 'Everyone, a second time',
+        settings: {
+          effectiveFrom: '2026-04-01',
+          payDate: { kind: 'last_day' },
+          attendanceRule: 'period_ending_in_month',
+        },
+      }),
+    );
+    const ask = (lastWorkingDay: string) =>
+      as(st, st.preparer, (s) =>
+        payGroupForLeaving(s, {
+          personId: st.team.fx.persons.lead,
+          legalEntityId: st.team.fx.entityId,
+          lastWorkingDay,
+        }),
+      );
+    // AAA-ALL comes first by its code; the team's group paid August.
+    expect(await ask('2026-09-18')).toBe(st.team.payGroupId);
+    // Before any group's settings begin, none would take them.
+    expect(await ask('2026-03-18')).toBeNull();
   });
 });
 

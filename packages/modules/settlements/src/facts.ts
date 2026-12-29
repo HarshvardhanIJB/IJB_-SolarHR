@@ -26,6 +26,7 @@ import {
   heldPayOf,
   owedAfterAbsence,
   paidMonthsFrom,
+  lastPayGroups,
   payGroupsOfPeople,
   previewPersonPay,
   wageHistory,
@@ -868,6 +869,34 @@ export async function deadlineOf(
 }
 
 /**
+ * The pay group whose run would take this person in the leaving month, by the rule a run uses. Where
+ * several would, the one that last paid them. Null where none would: the settlement then says there
+ * is no pay group, and asks again at its next computation.
+ */
+export async function payGroupForLeaving(
+  s: ScopedSession,
+  input: { personId: string; legalEntityId: string; lastWorkingDay: string },
+): Promise<string | null> {
+  const month = input.lastWorkingDay.slice(0, 7);
+  const last = parseDate(input.lastWorkingDay);
+  const t = trustedSession(s);
+  const matches =
+    (
+      await payGroupsOfPeople(t, {
+        legalEntityId: input.legalEntityId,
+        periodFrom: `${month}-01`,
+        periodTo: `${month}-${String(daysInMonth(last.year, last.month)).padStart(2, '0')}`,
+        personIds: [input.personId],
+      })
+    ).get(input.personId) ?? [];
+  if (matches.length < 2) return matches[0] ?? null;
+  const paidBy = (
+    await lastPayGroups(t, { legalEntityId: input.legalEntityId, personIds: [input.personId] })
+  ).get(input.personId);
+  return paidBy && matches.includes(paidBy) ? paidBy : matches[0]!;
+}
+
+/**
  * What a notice shortfall of so many days would cost this person, worked by the settlement's own
  * calculation and formula, before any settlement exists: what an approver is shown. Null when it
  * cannot be worked out yet (no pay group, or no pay to work from). The caller checks its own right
@@ -879,14 +908,7 @@ export async function noticeAmount(
 ): Promise<bigint | null> {
   // The person's own pay group, as that month's run would take them.
   const month = input.lastWorkingDay.slice(0, 7);
-  const last = parseDate(input.lastWorkingDay);
-  const groups = await payGroupsOfPeople(trustedSession(s), {
-    legalEntityId: input.legalEntityId,
-    periodFrom: `${month}-01`,
-    periodTo: `${month}-${String(daysInMonth(last.year, last.month)).padStart(2, '0')}`,
-    personIds: [input.personId],
-  });
-  const groupId = groups.get(input.personId)?.[0];
+  const groupId = await payGroupForLeaving(s, input);
   if (!groupId) return null;
   let preview: PersonPayPreview;
   try {

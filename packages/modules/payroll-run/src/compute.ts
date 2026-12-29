@@ -122,6 +122,28 @@ async function event(
 }
 export { event as writeRunEvent };
 
+/** Who a locked run of the pay group has already paid the run's month in full. */
+export async function paidInFull(
+  s: ScopedSession,
+  run: Pick<RunRow, 'payGroupId' | 'periodFrom'>,
+): Promise<Set<string>> {
+  const rows = await s.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        eq(payrollRuns.payGroupId, run.payGroupId),
+        eq(payrollRuns.periodFrom, run.periodFrom),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        eq(payrollRunPeople.mode, 'full'),
+        sql`${payrollRunPeople.state} <> 'excluded'`,
+      ),
+    );
+  return new Set(rows.map((r) => r.personId));
+}
+
 /** Adds the people the pay group pays for this period who are not yet in the run (new joiners, late additions). */
 export async function syncRunPeople(s: ScopedSession, run: RunRow): Promise<number> {
   if (run.kind === 'off_cycle') return 0;
@@ -131,24 +153,7 @@ export async function syncRunPeople(s: ScopedSession, run: RunRow): Promise<numb
     .from(payrollRunPeople)
     .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
   const haveIds = new Set(have.map((h) => h.personId));
-  let paidBefore = new Set<string>();
-  if (run.kind === 'supplementary') {
-    const rows = await s.tx
-      .select({ personId: payrollRunPeople.personId })
-      .from(payrollRunPeople)
-      .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-      .where(
-        and(
-          eq(payrollRunPeople.orgId, s.actor.orgId),
-          eq(payrollRuns.payGroupId, run.payGroupId),
-          eq(payrollRuns.periodFrom, run.periodFrom),
-          inArray(payrollRuns.status, ['locked', 'paid']),
-          eq(payrollRunPeople.mode, 'full'),
-          sql`${payrollRunPeople.state} <> 'excluded'`,
-        ),
-      );
-    paidBefore = new Set(rows.map((r) => r.personId));
-  }
+  const paidBefore = run.kind === 'supplementary' ? await paidInFull(s, run) : new Set<string>();
   const fresh = members.filter((m) => !haveIds.has(m.personId) && !paidBefore.has(m.personId));
   if (fresh.length === 0) return 0;
   if (run.kind === 'supplementary') await listAsLeftOut(s, run, fresh);

@@ -1,6 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, asc, eq } from '@solarhr/db/orm';
-import { approvalRequests, travelPayments, travelSettlements, travelTrips } from '@solarhr/db';
+import {
+  approvalRequests,
+  travelPayments,
+  travelPayrollLinks,
+  travelSettlements,
+  travelTrips,
+} from '@solarhr/db';
 import { approveRequest, withScope, type Actor, type ScopedSession } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -14,6 +20,7 @@ import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import {
   approveRun,
+  cancelRun,
   createRun,
   excludePerson,
   getVariance,
@@ -21,6 +28,7 @@ import {
   markReviewed,
   queueCompute,
   recordPayment,
+  runChecks,
   runComputeSweep,
   runPeopleLocked,
   sendForVerification,
@@ -93,36 +101,27 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
       .where(and(eq(travelPayments.tripId, tripId), eq(travelPayments.kind, 'payroll')))
       .orderBy(asc(travelPayments.paidOn));
 
-  /**
-   * A run of the month through every stage to paid, and what it says about asha. A regular run may
-   * leave her out; a supplementary run then includes her.
-   */
-  const payMonth = async (
-    month: string,
-    paidOn: string,
-    run_: 'regular' | 'without asha' | 'supplementary for asha' = 'regular',
-  ) => {
-    const supplementary = run_ === 'supplementary for asha';
-    const run = await as(preparer, (s) =>
-      createRun(s, {
-        payGroupId: team.payGroupId,
-        kind: supplementary ? 'supplementary' : 'regular',
-        month,
-        ...(supplementary ? { label: 'Left out of the month' } : {}),
-      }),
-    );
-    const runId = run.id;
-    if (supplementary) await includeListed(db(), preparer, runId, [team.fx.persons.asha]);
-    if (run_ === 'without asha')
+  const openRun = async (month: string, label?: string) =>
+    (
       await as(preparer, (s) =>
-        excludePerson(s, {
-          runId,
-          personId: team.fx.persons.asha,
-          reason: 'Left out of this run for the test.',
+        createRun(s, {
+          payGroupId: team.payGroupId,
+          kind: label ? 'supplementary' : 'regular',
+          month,
+          ...(label ? { label } : {}),
         }),
-      );
+      )
+    ).id;
+  const compute = async (runId: string) => {
     await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
     expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+  };
+  const leaveOut = (runId: string, personId: string) =>
+    as(preparer, (s) =>
+      excludePerson(s, { runId, personId, reason: 'Left out of this run for the test.' }),
+    );
+  /** A computed run through every stage to paid, and what it says about asha. */
+  const finish = async (runId: string, paidOn: string) => {
     await as(preparer, (s) => sendForVerification(s, { runId }));
     const variance = await as(runVerifier, (s) => getVariance(s, { runId }));
     const flagged = variance.available
@@ -136,12 +135,31 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     await as(runVerifier, (s) =>
       recordPayment(
         s,
-        { runId, paidOn, bankReference: `UTR-${month}${supplementary ? '-S' : ''}` },
+        { runId, paidOn, bankReference: `UTR-${runId.slice(0, 8)}` },
         { now: clock },
       ),
     );
     const people = await as(preparer, (s) => runPeopleLocked(s, { runId }));
     return people.find((p) => p.personId === team.fx.persons.asha)!;
+  };
+  /**
+   * The month paid: by its regular run, or with asha left out of that and paid by a supplementary
+   * run.
+   */
+  const payMonth = async (
+    month: string,
+    paidOn: string,
+    how: 'regular' | 'left out' = 'regular',
+  ) => {
+    const regular = await openRun(month);
+    if (how === 'left out') await leaveOut(regular, team.fx.persons.asha);
+    await compute(regular);
+    const row = await finish(regular, paidOn);
+    if (how === 'regular') return row;
+    const supplementary = await openRun(month, 'Left out of the month');
+    await includeListed(db(), preparer, supplementary, [team.fx.persons.asha]);
+    await compute(supplementary);
+    return finish(supplementary, paidOn);
   };
 
   /** An advance, the trip cancelled after it was paid, nothing spent: all of it is owed back by salary. */
@@ -256,7 +274,8 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     }
     await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
     clock = at('2026-09-30');
-    const september = await payMonth('2026-09', '2026-09-30');
+    // Asha is paid September by a supplementary run: it takes the carried amount as a regular one would.
+    const september = await payMonth('2026-09', '2026-09-30', 'left out');
     const code = `src.travel.${itemCode(tripId)}`;
     // Still owed by salary, so the carried-owed check lets payroll take it; travel offered nothing for the
     // same money, and the deduction is counted although no run of the trip's entity made it.
@@ -317,8 +336,9 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
       now: clock,
     });
     clock = at('2026-11-30');
-    const november = await payMonth('2026-11', '2026-11-30');
-    // The run asked travel before taking the carried line: neither taken nor carried on.
+    const november = await payMonth('2026-11', '2026-11-30', 'left out');
+    // The supplementary run asked travel before taking the carried line: neither taken nor carried
+    // on, and travel stops counting on payroll for it.
     expect(november.lines.filter((l) => l.code.endsWith(code))).toEqual([]);
     expect(november.carryForwards.filter((c) => c.code === code)).toEqual([]);
     expect((await settlement()).payrollCarriedPaise).toBe(0n);
@@ -331,6 +351,7 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
   it('takes it in the supplementary run that pays a month the regular run left the person out of', async () => {
     // ₹5,000 to come back, far below the cap, so the run that pays December takes all of it.
     const owed = 500_000n;
+    const { asha: her, bala } = team.fx.persons;
     clock = at('2026-12-01');
     tripId = await owedBack('A third visit that was called off', '2026-12-14', '2026-12-16', owed);
     clock = at('2026-12-28');
@@ -341,10 +362,45 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
       now: clock,
     });
     clock = at('2026-12-31');
-    await payMonth('2026-12', '2026-12-31', 'without asha');
+    const regular = await openRun('2026-12');
+    await leaveOut(regular, her);
+    await leaveOut(regular, bala);
+    await compute(regular);
+    await finish(regular, '2026-12-31');
     expect(await recovered()).toEqual([]);
-    const asha_ = await payMonth('2026-12', '2026-12-31', 'supplementary for asha');
-    const line = asha_.lines.find((l) => l.code === `recovery.src.travel.${itemCode(tripId)}`)!;
+
+    const links = () =>
+      db().select().from(travelPayrollLinks).where(eq(travelPayrollLinks.tripId, tripId));
+    const first = await openRun('2026-12', 'Left out of December');
+    await includeListed(db(), preparer, first, [her, bala]);
+    await compute(first);
+    expect(await links()).toHaveLength(1);
+    // While that run holds the trip, another of the month says so.
+    const other = await openRun('2026-12', 'Another look at December');
+    await includeListed(db(), preparer, other, [her]);
+    const held = (await as(preparer, (s) => runChecks(s, { runId: other }))).checks.find(
+      (c) => c.key === 'held_by_other_run',
+    );
+    expect(held?.items).toEqual([
+      expect.objectContaining({
+        personId: her,
+        detail: expect.stringContaining('held by the supplementary run of December 2026'),
+      }),
+    ]);
+    await as(preparer, (s) => cancelRun(s, { runId: other }));
+
+    // Left out again after the compute: the trip is let go. Bala keeps the run from being empty.
+    await leaveOut(first, her);
+    await compute(first);
+    expect(await links()).toEqual([]);
+    await finish(first, '2026-12-31');
+    expect(await recovered()).toEqual([]);
+
+    const second = await openRun('2026-12', 'Left out of December, again');
+    await includeListed(db(), preparer, second, [her]);
+    await compute(second);
+    const row = await finish(second, '2026-12-31');
+    const line = row.lines.find((l) => l.code === `recovery.src.travel.${itemCode(tripId)}`)!;
     expect(line.amount).toBe(owed.toString());
     expect((await recovered()).map((p) => p.amountPaise)).toEqual([owed]);
   }, 300_000);

@@ -1,5 +1,6 @@
-import { and, eq, inArray, isNull, lt, ne } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull, lt, ne, notInArray } from '@solarhr/db/orm';
 import {
+  payrollRunPeople,
   payrollRuns,
   travelPayments,
   travelPayrollLinks,
@@ -15,6 +16,7 @@ import {
   registerPayrollInputSource,
   registerRunPaidHook,
   runPeopleLocked,
+  UNLOCKED_RUN_STATUSES,
   type LockedPerson,
   type PayrollInputItem,
 } from '@solarhr/module-payroll-run';
@@ -61,9 +63,33 @@ export function registerTravelPayrollSource(): void {
   registerPayrollInputSource({
     key: PAYROLL_SOURCE_KEY,
     label: PAYROLL_SOURCE_LABEL,
+    async heldElsewhere(s, { run, personIds }) {
+      const t = trustedSession(s);
+      const held = await t.tx
+        .select({
+          personId: travelPayrollLinks.personId,
+          runId: travelPayrollLinks.runId,
+          serial: travelTrips.serial,
+        })
+        .from(travelPayrollLinks)
+        .innerJoin(travelTrips, eq(travelTrips.id, travelPayrollLinks.tripId))
+        .innerJoin(payrollRuns, eq(payrollRuns.id, travelPayrollLinks.runId))
+        .where(
+          and(
+            eq(travelPayrollLinks.orgId, t.actor.orgId),
+            ne(travelPayrollLinks.runId, run.id),
+            eq(travelPayrollLinks.done, false),
+            inArray(payrollRuns.status, [...UNLOCKED_RUN_STATUSES]),
+            eq(travelTrips.legalEntityId, run.legalEntityId),
+            inArray(travelPayrollLinks.personId, personIds),
+          ),
+        );
+      return held.map(({ serial, ...h }) => ({ ...h, what: recoveryLabel(serial) }));
+    },
     async load(s, { run, people, purpose }) {
       const out = new Map<string, PayrollInputItem[]>();
-      if (run.kind === 'off_cycle' || people.length === 0) return out;
+      // Asked with nobody left in the run too: that is when this run's links must go.
+      if (run.kind === 'off_cycle') return out;
       const t = trustedSession(s);
       const orgId = t.actor.orgId;
       const [state] = await t.tx
@@ -191,6 +217,7 @@ export function registerTravelPayrollSource(): void {
 
   registerRunPaidHook(async (s, event) => {
     await countPaidRun(trustedSession(s), event.runId, event.payDate);
+    await letGoOfLeftOut(trustedSession(s), event.runId);
   });
 
   // What a paid run carried is taken again only while it is still owed through salary: not once it was
@@ -203,6 +230,28 @@ export function registerTravelPayrollSource(): void {
     const trips = await carriedTrips(s, codes);
     return new Map(trips.map((c) => [c.code, recoveryLabel(c.serial)]));
   });
+}
+
+/**
+ * A trip linked to someone this paid run left out: nothing was taken from them, so the link goes and
+ * a later run takes the trip. A held person's link stays for the run that releases the pay.
+ */
+async function letGoOfLeftOut(t: ScopedSession, runId: string): Promise<void> {
+  const rows = await t.tx
+    .select({ personId: payrollRunPeople.personId })
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.runId, runId), ne(payrollRunPeople.state, 'excluded')));
+  const paidOrHeld = rows.map((r) => r.personId);
+  await t.tx
+    .delete(travelPayrollLinks)
+    .where(
+      and(
+        eq(travelPayrollLinks.orgId, t.actor.orgId),
+        eq(travelPayrollLinks.runId, runId),
+        eq(travelPayrollLinks.done, false),
+        notInArray(travelPayrollLinks.personId, paidOrHeld),
+      ),
+    );
 }
 
 const recoveryLabel = (serial: string | null) => `Travel advance recovery ${serial ?? ''}`.trim();
@@ -278,11 +327,12 @@ export async function countPaidRun(
       if (row) paid.push({ runId: heldRunId, row });
     }
     if (person.state === 'included') paid.push({ runId, row: person });
-    // A regular run takes up what was carried: what it neither took nor carried on, payroll has let go.
+    // A run that pays a month takes up what was carried: what it neither took nor carried on, payroll
+    // has let go. A supplementary run does so for the people it pays the month to.
     if (
-      run?.kind === 'regular' &&
+      run?.kind !== 'off_cycle' &&
       person.state === 'included' &&
-      person.mode !== 'release' &&
+      person.mode === 'full' &&
       !person.releasedFrom &&
       !person.afterExit
     ) {

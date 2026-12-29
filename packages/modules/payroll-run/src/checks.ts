@@ -5,6 +5,7 @@ import {
   payrollAdjustments,
   payrollHolds,
   payrollRunPeople,
+  payrollRuns,
   people,
   personDetails,
   rulePacks,
@@ -16,7 +17,7 @@ import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
 import { COUNTRY, SEAL } from './constants';
-import { afterExitBasis, currentFingerprint, paidElsewhere } from './compute';
+import { afterExitBasis, currentFingerprint, paidElsewhere, paidInFull } from './compute';
 import { delegated, namesOf, require_, today } from './context';
 import {
   attendancePeriodOf,
@@ -31,6 +32,7 @@ import { policyBook } from './policy';
 import { payrollRunPermissions as p } from './permissions';
 import { paysRelease } from './release-check';
 import { runsResource } from './resources';
+import { listPayrollInputSources, type HeldElsewhere } from './sources';
 import { monthOf, staleFindings, type Fingerprint } from './pure';
 
 /*
@@ -73,7 +75,13 @@ export type CheckKey =
   // Another locked run of the month has already paid them.
   | 'month_already_paid'
   // After an absence: months of it nothing has paid yet.
-  | 'absence_owed';
+  | 'absence_owed'
+  // Everyone is left out: there is nothing to send, lock or pay.
+  | 'nobody'
+  // A supplementary run leaves out someone the month still owes.
+  | 'left_unpaid'
+  // A claim or a recovery of someone here is held by another unfinished run.
+  | 'held_by_other_run';
 
 export type CheckLink =
   | { kind: 'attendance_period'; periodId: string }
@@ -82,6 +90,8 @@ export type CheckLink =
   | { kind: 'holds' }
   | { kind: 'opening_pay' }
   | { kind: 'compute' }
+  /** The other run that holds something of each person, by person id. */
+  | { kind: 'run'; runs: Record<string, string> }
   /** Each person's absence case, by person id. */
   | { kind: 'absence'; cases: Record<string, string> };
 
@@ -154,6 +164,53 @@ async function taxYearOn(s: ScopedSession, date: string) {
   }
 }
 
+/** What the input sources say other unfinished runs hold for these people, with each run named. */
+async function heldByOtherRuns(
+  s: ScopedSession,
+  run: typeof payrollRuns.$inferSelect,
+  personIds: string[],
+): Promise<(HeldElsewhere & { holder: string })[]> {
+  if (personIds.length === 0) return [];
+  const asked = {
+    id: run.id,
+    kind: run.kind as 'regular' | 'supplementary' | 'off_cycle',
+    legalEntityId: run.legalEntityId,
+    periodFrom: run.periodFrom,
+    periodTo: run.periodTo,
+    payDate: run.payDate,
+  };
+  const found: HeldElsewhere[] = [];
+  for (const source of listPayrollInputSources())
+    found.push(...((await source.heldElsewhere?.(s, { run: asked, personIds })) ?? []));
+  if (found.length === 0) return [];
+  const others = await s.tx
+    .select()
+    .from(payrollRuns)
+    .where(
+      and(
+        eq(payrollRuns.orgId, s.actor.orgId),
+        inArray(
+          payrollRuns.id,
+          found.map((h) => h.runId),
+        ),
+      ),
+    );
+  const month = new Intl.DateTimeFormat('en-IN', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  const words = new Map(
+    others.map((o) => [
+      o.id,
+      `the ${o.kind === 'regular' ? 'regular' : 'supplementary'} run of ${month.format(
+        new Date(`${o.periodFrom}T00:00:00Z`),
+      )}${o.label ? ` (${o.label})` : ''}`,
+    ]),
+  );
+  return found.map((h) => ({ ...h, holder: words.get(h.runId) ?? 'another run' }));
+}
+
 /** The checks of a run. Needs `payroll.run.read`; no figure is returned. */
 export async function runChecks(s: ScopedSession, input: { runId: string }): Promise<RunChecks> {
   require_(s, p['payroll.run.read']);
@@ -182,6 +239,44 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       items: twice.map((id) => item(id, names)),
       count: 0,
       link: { kind: 'person', section: 'pay' },
+    });
+  }
+
+  if (rows.every((r) => r.state === 'excluded'))
+    out({
+      key: 'nobody',
+      severity: draft ? 'blocking' : 'info',
+      items: [],
+      count: 1,
+      link: { kind: 'compute' },
+    });
+
+  // Nobody is paid by being listed: whoever verifies or approves is told who the month still owes.
+  if (run.kind === 'supplementary') {
+    const listed = rows.filter((r) => r.state === 'excluded' && r.mode === 'full');
+    const paid = listed.length ? await paidInFull(s, run) : new Set<string>();
+    out({
+      key: 'left_unpaid',
+      severity: 'warning',
+      items: listed.filter((r) => !paid.has(r.personId)).map((r) => item(r.personId, names)),
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
+  }
+
+  // A claim or a recovery another unfinished run holds is left out of this one without a word.
+  if (run.kind !== 'off_cycle' && run.status !== 'locked' && run.status !== 'paid') {
+    const held = await heldByOtherRuns(
+      s,
+      run,
+      live.filter((r) => r.mode === 'full' && !r.afterExit).map((r) => r.personId),
+    );
+    out({
+      key: 'held_by_other_run',
+      severity: 'warning',
+      items: held.map((h) => item(h.personId, names, `${h.what}: held by ${h.holder}`)),
+      count: 0,
+      link: { kind: 'run', runs: Object.fromEntries(held.map((h) => [h.personId, h.runId])) },
     });
   }
 
