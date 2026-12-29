@@ -23,7 +23,18 @@
   "stalled": "Messages have waited more than ten minutes. Check that the background service has the same settings and is running.",
   "sendTest": "Send a test message to myself",
   "testQueued": "Test message queued. Its result appears here within a few minutes.",
-  "recent": "Latest results",
+  "recent": "Latest results for {channel}",
+  "columns": {
+    "result": "Result",
+    "person": "Person",
+    "to": "Sent to",
+    "reason": "Reason",
+    "when": "When",
+    "message": "Message",
+    "channel": "Channel",
+    "templateId": "Template id",
+    "actions": "Actions"
+  },
   "noneYet": "Nothing sent yet.",
   "result": {
     "sent": "Sent",

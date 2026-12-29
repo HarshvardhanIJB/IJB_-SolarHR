@@ -93,7 +93,7 @@ export function CalendarFeedSection() {
                 <Button variant="secondary" onClick={() => setAsking('renew')}>
                   {t('renew')}
                 </Button>
-                <Button variant="secondary" onClick={() => setAsking('off')}>
+                <Button variant="destructive-quiet" onClick={() => setAsking('off')}>
                   {t('turnOff')}
                 </Button>
               </>

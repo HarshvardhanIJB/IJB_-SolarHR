@@ -4,8 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   Dialog,
   DialogContent,
   Field,
@@ -14,6 +12,12 @@ import {
   PageHeader,
   SectionHeader,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   toast,
 } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
@@ -76,14 +80,17 @@ export function MessageDeliveryPage() {
     );
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <CompanySectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<CompanySectionNav inHeader />}
+      />
       {overview.isError && (
         <LoadError query={{ refetch: overview.refetch }} title={t('loadFailed')} />
       )}
       {overview.isLoading && <Skeleton className="h-40" />}
       {data && (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-8">
           {data.channels.map((c) => (
             <ChannelCard
               key={c.channel}
@@ -121,59 +128,72 @@ function ChannelCard({
     (a, b) => new Date(b.at).getTime() - new Date(a.at).getTime(),
   );
   return (
-    <Card as="section" data-testid={`channel-${overview.channel}`}>
-      <CardHeader
-        title={name}
+    <section
+      data-testid={`channel-${overview.channel}`}
+      aria-labelledby={`channel-${overview.channel}-heading`}
+      className="border-b border-border pb-8"
+    >
+      <SectionHeader
+        title={<span id={`channel-${overview.channel}-heading`}>{name}</span>}
+        description={t(`setupBody.${setup}`, { channel: name, days: waitDays })}
         action={
           <Badge tone={setup === 'ready' ? 'positive' : setup === 'demo' ? 'neutral' : 'warning'}>
             {t(`setup.${setup}`)}
           </Badge>
         }
       />
-      <p className="text-body text-text-2">
-        {t(`setupBody.${setup}`, { channel: name, days: waitDays })}
-      </p>
-      <p className="mt-1 text-callout text-text-2">{t('waiting', { count: overview.waiting })}</p>
-      {setup === 'ready' && overview.stalled > 0 && (
-        <Banner tone="warning" title={t('stalled')} className="mt-3" />
-      )}
-      <div className="mt-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-callout text-text-2">{t('waiting', { count: overview.waiting })}</p>
         <Button variant="secondary" disabled={setup !== 'ready'} loading={sending} onClick={onTest}>
           {t('sendTest')}
         </Button>
       </div>
-      <h3 className="mt-6 mb-2 text-callout font-medium">{t('recent')}</h3>
+      {setup === 'ready' && overview.stalled > 0 && (
+        <Banner tone="warning" title={t('stalled')} className="mb-3" />
+      )}
       {lines.length === 0 ? (
         <p className="text-callout text-text-2">{t('noneYet')}</p>
       ) : (
-        <ul className="divide-y divide-border">
-          {lines.map((line) => (
-            <li key={line.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3">
-              <Badge
-                tone={
-                  line.result === 'sent'
-                    ? 'positive'
-                    : line.result === 'failed'
-                      ? 'negative'
-                      : 'neutral'
-                }
-              >
-                {t(`result.${line.result}`)}
-              </Badge>
-              <div className="min-w-0 flex-1 basis-48">
-                <p className="text-body">
-                  {line.person} <span className="num text-text-2">{line.to}</span>
-                </p>
-                {line.reason && <p className="text-callout text-text-2">{line.reason}</p>}
-              </div>
-              <span className="num text-callout text-text-2">
-                {format.dateTime(new Date(line.at), { dateStyle: 'medium', timeStyle: 'short' })}
-              </span>
-            </li>
-          ))}
-        </ul>
+        <Table label={t('recent', { channel: name })}>
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('columns.result')}</TableHeaderCell>
+              <TableHeaderCell>{t('columns.person')}</TableHeaderCell>
+              <TableHeaderCell>{t('columns.to')}</TableHeaderCell>
+              <TableHeaderCell>{t('columns.reason')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('columns.when')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {lines.map((line) => (
+              <TableRow key={line.id}>
+                <TableCell>
+                  <Badge
+                    tone={
+                      line.result === 'sent'
+                        ? 'positive'
+                        : line.result === 'failed'
+                          ? 'negative'
+                          : 'neutral'
+                    }
+                  >
+                    {t(`result.${line.result}`)}
+                  </Badge>
+                </TableCell>
+                <TableCell header>{line.person}</TableCell>
+                <TableCell className="num">{line.to}</TableCell>
+                <TableCell className="min-w-[200px] whitespace-normal text-text-2">
+                  {line.reason}
+                </TableCell>
+                <TableCell align="right">
+                  {format.dateTime(new Date(line.at), { dateStyle: 'medium', timeStyle: 'short' })}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
-    </Card>
+    </section>
   );
 }
 
@@ -219,68 +239,78 @@ function Templates({ data }: { data: Overview }) {
         title={<span id="templates-heading">{t('templates.title')}</span>}
         description={t('templates.body')}
       />
-      <Card padding="none">
-        <ul className="divide-y divide-border">
+      <Table label={t('templates.title')}>
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>{t('columns.message')}</TableHeaderCell>
+            <TableHeaderCell>{t('columns.channel')}</TableHeaderCell>
+            <TableHeaderCell>{t('columns.templateId')}</TableHeaderCell>
+            <TableHeaderCell align="right">
+              <span className="sr-only">{t('columns.actions')}</span>
+            </TableHeaderCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
           {data.events.flatMap((e) =>
             e.channels.map((channel) => {
               const current = data.templates.find(
                 (row) => row.eventKey === e.key && row.channel === channel,
               );
               return (
-                <li
-                  key={`${e.key}:${channel}`}
-                  data-testid={`template-${e.key}-${channel}`}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 sm:px-5"
-                >
-                  <div className="min-w-0 flex-1 basis-48">
-                    <p className="text-body">{e.title}</p>
-                    <p className="text-callout text-text-2">
-                      {t(`channels.${channel}`)}
-                      {' · '}
-                      {current ? (
-                        <span className="num">{current.templateId}</span>
-                      ) : (
-                        t('templates.none')
+                <TableRow key={`${e.key}:${channel}`} data-testid={`template-${e.key}-${channel}`}>
+                  <TableCell header className="min-w-[200px] whitespace-normal">
+                    {e.title}
+                  </TableCell>
+                  <TableCell>{t(`channels.${channel}`)}</TableCell>
+                  <TableCell>
+                    {current ? (
+                      <span className="num">{current.templateId}</span>
+                    ) : (
+                      <span className="text-text-2">{t('templates.none')}</span>
+                    )}
+                  </TableCell>
+                  <TableCell align="right">
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setEditing({
+                            eventKey: e.key,
+                            channel,
+                            templateId: current?.templateId ?? '',
+                            variables: current?.variables.join(', ') ?? '',
+                          })
+                        }
+                      >
+                        {current ? t('templates.change') : t('templates.set')}
+                      </Button>
+                      {current && (
+                        <Button
+                          size="sm"
+                          variant="destructive-quiet"
+                          onClick={() =>
+                            remove.mutate(
+                              { eventKey: e.key, channel },
+                              {
+                                onSuccess: () => done(t('templates.removed')),
+                                onError: (err) =>
+                                  toast({ title: errorText(err), tone: 'negative' }),
+                              },
+                            )
+                          }
+                        >
+                          {t('templates.remove')}
+                        </Button>
                       )}
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() =>
-                      setEditing({
-                        eventKey: e.key,
-                        channel,
-                        templateId: current?.templateId ?? '',
-                        variables: current?.variables.join(', ') ?? '',
-                      })
-                    }
-                  >
-                    {current ? t('templates.change') : t('templates.set')}
-                  </Button>
-                  {current && (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() =>
-                        remove.mutate(
-                          { eventKey: e.key, channel },
-                          {
-                            onSuccess: () => done(t('templates.removed')),
-                            onError: (err) => toast({ title: errorText(err), tone: 'negative' }),
-                          },
-                        )
-                      }
-                    >
-                      {t('templates.remove')}
-                    </Button>
-                  )}
-                </li>
+                    </div>
+                  </TableCell>
+                </TableRow>
               );
             }),
           )}
-        </ul>
-      </Card>
+        </TableBody>
+      </Table>
       <Dialog open={editing !== null} onOpenChange={(open) => !open && setEditing(null)}>
         {editing && (
           <DialogContent

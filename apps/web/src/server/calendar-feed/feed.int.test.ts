@@ -191,7 +191,7 @@ describe.skipIf(!gate.available)('calendar feed (database)', () => {
     );
     expect(scheduled.done).toBe(true);
     const title = await t.client.pool.query<{ title: string }>(
-      `select title from job_openings where slug = $1`,
+      `select public_title as title from job_openings where slug = $1`,
       [SLUG],
     );
     openingTitle = title.rows[0]!.title;
