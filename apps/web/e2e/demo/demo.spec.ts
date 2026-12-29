@@ -7,6 +7,7 @@ import {
   settle,
   test,
   type Page,
+  sidebarLink,
 } from '../auth/fixtures';
 import { typeCode } from '../auth/flows';
 import {
@@ -143,7 +144,7 @@ test('suggestions: left from any screen, read and exported by an admin, marked a
   expect((await page.request.get('/api/demo/suggestions/export')).status()).toBe(403);
   await page.context().clearCookies({ name: /session/ });
   await signInAs(page, 'hradmin');
-  await page.getByRole('link', { name: 'Demo suggestions' }).first().click();
+  await (await sidebarLink(page, 'Demo suggestions')).click();
   await expect(page).toHaveURL(/\/staff\/settings\/suggestions$/);
   const rows = page.getByRole('row');
   await expect(rows.filter({ hasText: note })).toContainText('/staff/leave');

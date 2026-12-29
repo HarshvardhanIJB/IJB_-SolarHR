@@ -8,7 +8,7 @@ import {
   signOutStaff,
   typeCode,
 } from './flows';
-import { expect, test, alertOf } from './fixtures';
+import { expect, test, alertOf, sidebarLink } from './fixtures';
 import { totpCode } from './totp';
 
 test('staff: sign in, enrol two-step verification, sign out, sign in with a code, revoke another session', async ({
@@ -67,7 +67,7 @@ test('staff: sign in, enrol two-step verification, sign out, sign in with a code
   await expect(page.getByText('You are signed in on this device only.')).toBeVisible();
 
   // The landing greets by name.
-  await page.getByRole('link', { name: 'Home' }).first().click();
+  await (await sidebarLink(page, 'Home')).click();
   await expect(
     page.getByRole('heading', { name: `Hello, ${staff.name.split(' ')[0]}` }),
   ).toBeVisible();

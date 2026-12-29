@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { closeTestDb } from './db';
 import { rowsEntered } from '../shared/rows';
@@ -19,6 +19,24 @@ export async function hydrated(page: Page) {
 }
 
 const hydratedAreas = /^\/(staff|candidate)(\/|$)/;
+
+/**
+ * A link in the staff sidebar, with its section opened first. Only the section that holds the
+ * current page starts open (docs/DESIGN.md), so a link in another section is not reachable until its
+ * heading is pressed. Returns the link, ready to click.
+ */
+export async function sidebarLink(page: Page, name: string | RegExp): Promise<Locator> {
+  const list = page.locator('[data-nav-list]');
+  const hidden = list.getByRole('link', { name, includeHidden: true }).first();
+  await hidden.waitFor({ state: 'attached' });
+  const section = list.locator('ul[id^="sh-nav-"]').filter({ has: hidden });
+  const heading = list.locator(`button[aria-controls="${await section.getAttribute('id')}"]`);
+  if ((await heading.count()) > 0 && (await heading.getAttribute('aria-expanded')) === 'false')
+    await heading.click();
+  const link = list.getByRole('link', { name }).first();
+  await expect(link).toBeVisible();
+  return link;
+}
 
 export const test = base.extend({
   // API calls made with the `request` fixture need their own client address too: without one the
