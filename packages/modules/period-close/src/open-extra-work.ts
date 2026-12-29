@@ -79,7 +79,6 @@ export async function extraWorkOutside(t: ScopedSession, input: Upto): Promise<E
   const orgId = t.actor.orgId;
   const work = await extraWork(t, input);
   const pending = [...new Set(work.filter((w) => w.status !== 'approved').map((w) => w.date))];
-  if (work.length === 0) return { months: [], pending };
   const cycle = (
     await t.tx
       .select()
@@ -125,6 +124,19 @@ export async function extraWorkOutside(t: ScopedSession, input: Upto): Promise<E
     months.set(month.from, found);
     return found;
   };
+  // The months after the one read are owed whether or not anything has been asked for yet: a request
+  // raised or approved after the settlement is then paid too. One with nothing to pay drops off.
+  const readMonth = read ? periodContaining(cycle, read) : null;
+  if (readMonth) {
+    const classes = await overtimeClassesOn(t.tx, orgId, [input.personId], input.upTo);
+    if (classes.get(input.personId)?.overtimeClass === 'eligible')
+      for (
+        let month = periodContaining(cycle, addDays(readMonth.to, 1));
+        month && month.from <= input.upTo;
+        month = periodContaining(cycle, addDays(month.to, 1))
+      )
+        monthFor(month);
+  }
   for (const item of work) {
     const own = monthOfDay(item.date);
     const found = monthFor(own);

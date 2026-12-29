@@ -187,12 +187,15 @@ export function registerOvertimeOwedPayroll(): void {
           ne(payrollRunPeople.mode, 'release'),
         ),
       );
-    const rows = await priced(
-      t,
-      leavers.map((x) => x.personId),
-      event.legalEntityId,
-      event.payDate,
-    );
+    // Only what the run paid money for: a month priced at nothing stays owed.
+    const rows = (
+      await priced(
+        t,
+        leavers.map((x) => x.personId),
+        event.legalEntityId,
+        event.payDate,
+      )
+    ).filter((r) => r.money.overtime + r.money.holiday > 0n);
     if (rows.length === 0) return;
     await t.tx
       .update(settlementOvertimeOwed)
