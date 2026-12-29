@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { SeededTestDatabase } from '@solarhr/core/testing';
 import { seedCompensationForTest } from '@solarhr/module-compensation/testing';
 import { seedPeriodCloseForTest } from '@solarhr/module-period-close/testing';
@@ -270,6 +271,21 @@ export async function closeAttendancePeriod(
   return periodId;
 }
 
+/** Ten digits that are a team's own: stories with different prefixes share no PAN or account. */
+const teamDigits = (prefix: string): string =>
+  BigInt(`0x${createHash('sha256').update(prefix).digest('hex').slice(0, 12)}`)
+    .toString()
+    .padStart(10, '0')
+    .slice(-10);
+
+/** An invented PAN of the right shape: two letters and three of the digits come from the prefix. */
+export function teamPan(prefix: string, n: number): string {
+  const hash = createHash('sha256').update(prefix).digest();
+  const letter = (i: number) => String.fromCharCode(65 + (hash[i]! % 26));
+  const digits = String((hash.readUInt16BE(2) % 900) + 100);
+  return `ZZ${letter(0)}P${letter(1)}${digits}${n % 10}${letter(4)}`;
+}
+
 /**
  * A PAN and a bank account (both pending approval, which counts as present) for the team, except the
  * bank account of the people named: they are the gap the checks must show.
@@ -281,17 +297,14 @@ export async function addTeamKyc(
 ): Promise<void> {
   const db = t.client.db;
   let n = 0;
+  const own = teamDigits(options.prefix);
   for (const key of TEAM_KEYS) {
     n += 1;
     const personId = team.fx.persons[key];
-    const stamp = options.prefix
-      .replace(/[^A-Z]/g, '')
-      .padEnd(1, 'X')
-      .slice(0, 1);
     await as(db, team.hr, (s) =>
       proposeIdentifier(s, personId, {
         kind: 'pan',
-        value: `ZZZP${stamp}${String(7000 + n).padStart(4, '0')}Q`,
+        value: teamPan(options.prefix, n),
         effectiveFrom: '2026-01-01',
       }),
     );
@@ -302,7 +315,7 @@ export async function addTeamKyc(
         bankName: 'Demo Bank',
         ifsc: 'DEMO0000001',
         accountType: 'savings',
-        accountNumber: `5000${options.prefix.length}${String(900000 + n)}${String(n).padStart(2, '0')}`,
+        accountNumber: `50${own}${String(n).padStart(2, '0')}`,
         effectiveFrom: '2026-01-01',
       }),
     );

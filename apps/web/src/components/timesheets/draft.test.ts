@@ -14,4 +14,18 @@ describe('the week as the grid holds it', () => {
     } as unknown as WeekView;
     expect(toInput(toDraft(week))?.entries).toEqual([{ ...line, minutes: 90 }]);
   });
+
+  it('shows both notes where the two say different things, so saving it back keeps both', () => {
+    const line = { date: '2026-08-27', projectCode: 'SITE-ALPHA', taskId: null };
+    const week = {
+      entries: [
+        { ...line, minutes: 60, note: 'Survey', leftOut: false },
+        { ...line, minutes: 30, note: 'Extra hour on the roof', leftOut: true },
+      ],
+      breaks: [],
+    } as unknown as WeekView;
+    expect(toInput(toDraft(week))?.entries).toEqual([
+      { ...line, minutes: 90, note: 'Survey; Extra hour on the roof' },
+    ]);
+  });
 });

@@ -51,9 +51,11 @@ export function JobTab({ personId, profile }: { personId: string; profile: Profi
       <Card>
         <CardHeader
           title={t('title')}
+          // On a phone the two buttons go under the heading, which they would otherwise cover.
+          className="flex-col sm:flex-row"
           action={
             canEdit ? (
-              <span className="flex gap-2">
+              <span className="flex flex-wrap gap-2">
                 {!s.employeeCode && (
                   <Button
                     size="sm"

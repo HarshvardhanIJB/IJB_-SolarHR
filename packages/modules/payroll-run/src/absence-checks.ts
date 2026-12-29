@@ -17,7 +17,13 @@ import { lossOfPay, unrecordedDays } from '@solarhr/module-leave';
 import { payableDays } from '@solarhr/module-period-close';
 import { delegated, today } from './context';
 import { monthsPaidBefore } from './opening-facts';
-import { attendancePeriodOf, payGroupOfPerson, type RunPersonRow, type RunRow } from './gather';
+import {
+  attendancePeriodOf,
+  closedToLastDay,
+  payGroupOfPerson,
+  type RunPersonRow,
+  type RunRow,
+} from './gather';
 import { addDays } from '@solarhr/rules';
 import { monthOf, payPeriodOf } from './pure';
 
@@ -183,6 +189,12 @@ export interface OwedMonth {
   state: OwedState;
   /** Paid days the close record of the month's attendance period gives them (0 when not known). */
   days: number;
+  /**
+   * The dates those days are counted over: the attendance period, within the employment. Where the
+   * cycle is not the calendar month they are not the pay month's, so a payslip counts others.
+   */
+  from: string;
+  to: string;
   /** Passed days of that period with no attendance record. */
   unknown: number;
   /** Which pay run covers them cannot be told: no pay group of the case's company takes them. */
@@ -192,7 +204,8 @@ export interface OwedMonth {
 /**
  * The months of an absence nothing has paid yet. A month is released only when a locked run holds a
  * full row for the person, or when its attendance period is closed and the close record gives them
- * no paid day at all. How many days are paid is the close record's figure, never counted here; what
+ * no paid day at all. How many days are paid is the close record's figure, up to the last working
+ * day (`closedToLastDay`), never counted here; what
  * HR chose, and who left the person out of a run, do not enter into it. The span runs from the month
  * of the last attended day to the month the case closed (today's for an open one). The month the
  * employment ends in is the final settlement's once there is one, and until then is named like any
@@ -297,6 +310,8 @@ export async function owedOfCases(
             month,
             state,
             days: (record.paidDaysMilli ?? 0) / 1000,
+            from,
+            to: job.to && job.to < record.to ? job.to : record.to,
             unknown,
             noRun: record.runLocked === null,
           });
@@ -370,7 +385,7 @@ async function serviceOf(
 async function monthRecord(
   s: ScopedSession,
   of: { personId: string; legalEntityId: string | null },
-  job: Pick<Service, 'liveId' | 'ids'>,
+  job: Pick<Service, 'liveId' | 'ids' | 'to'>,
   month: string,
 ): Promise<{
   from: string;
@@ -431,11 +446,19 @@ async function monthRecord(
     : [];
   let paidDaysMilli: number | null = null;
   if (period?.status === 'closed') {
-    const record = await payableDays(delegated(s, ['period.snapshot.read']), {
-      periodId: period.id,
-      personIds: [of.personId],
-    });
-    paidDaysMilli = record.people[0]?.milli.paidDays ?? null;
+    // Up to the last working day, as the run that pays the month reads it: a record closed before
+    // the end was recorded still counts the days after it.
+    const record = await closedToLastDay(
+      s,
+      await payableDays(delegated(s, ['period.snapshot.read']), {
+        periodId: period.id,
+        personIds: [of.personId],
+      }),
+      new Map([[of.personId, job.to]]),
+    );
+    // A record that starts after this job ended is a later job's: it says nothing of this one.
+    const mine = record.people.find((p) => !job.to || p.employedFrom <= job.to);
+    paidDaysMilli = mine?.milli.paidDays ?? null;
   }
   return {
     from: period?.from ?? calendar.from,

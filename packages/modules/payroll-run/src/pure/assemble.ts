@@ -14,6 +14,7 @@ import {
   type TaxMonthRecord,
 } from '@solarhr/payroll';
 import type { Scope } from '@solarhr/rules';
+import { SALARY_DAYS_WORKED } from '../constants';
 import type { DeclaredTax } from '../declarations';
 import { addMonths, halfYearStart, monthOf, monthsBetween } from './calendar';
 import { milliToText, textToMilli } from './days';
@@ -275,6 +276,18 @@ export function withoutSalary(input: EmployeeInput): EmployeeInput {
     },
   };
 }
+
+/** The one-off that pays salary for days worked: `gather.ts` numbers its lines `adj.<key>.<n>`. */
+const DAYS_WORKED = `adj.${SALARY_DAYS_WORKED.key}.`;
+
+export const paysDaysWorked = (input: Pick<EmployeeInput, 'oneOffEarnings'>): boolean =>
+  input.oneOffEarnings.some((e) => e.code.startsWith(DAYS_WORKED));
+
+/** A row's input without that one-off: what the row paid less what this gives is what it paid for it. */
+export const withoutDaysWorked = (input: EmployeeInput): EmployeeInput => ({
+  ...input,
+  oneOffEarnings: input.oneOffEarnings.filter((e) => !e.code.startsWith(DAYS_WORKED)),
+});
 
 export function assembleInput(args: AssembleArgs): { input: EmployeeInput; notes: AssemblyNotes } {
   const { period } = args;

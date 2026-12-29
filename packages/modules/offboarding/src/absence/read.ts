@@ -59,8 +59,10 @@ export interface OwedMonthView {
   month: string;
   /** Its run not yet locked; locked without them with days to pay; or what is due is not known. */
   state: OwedState;
-  /** Paid days by the month's close record. */
+  /** Paid days by the month's close record, and the dates they are counted over. */
   days: number;
+  from: string;
+  to: string;
   /** Days with no attendance record. */
   unknown: number;
   /** Which pay run covers them cannot be told. */
@@ -71,6 +73,8 @@ const owedView = (o: OwedMonth): OwedMonthView => ({
   month: o.month.slice(0, 7),
   state: o.state,
   days: o.days,
+  from: o.from,
+  to: o.to,
   unknown: o.unknown,
   noRun: o.noRun,
 });

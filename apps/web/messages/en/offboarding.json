@@ -561,7 +561,7 @@
     "absentFrom": "Absent since {date}",
     "notices": "{sent} of {planned} notices served",
     "owed": "Not yet paid: {months}",
-    "owedDays": "{month}: {days} paid days, left out of the locked run",
+    "owedDays": "{month}: {days} paid days from {from} to {to}, left out of the locked run",
     "owedNotRun": "{month}: its pay run has still to be locked",
     "owedNoRun": "{month}: not known, no pay run can be named for them",
     "owedNoRecord": "{month}: not known, the closed attendance has no figure",

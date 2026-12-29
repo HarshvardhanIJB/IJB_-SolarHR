@@ -7,7 +7,7 @@ import {
   type Actor,
   type ScopedSession,
 } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { createSurvey, publishSurvey, submitSurvey } from '@solarhr/module-engagement';
 import { createCrew } from '@solarhr/module-engagement/testing';
 import { createOrgStaff } from '../org/db';
@@ -19,9 +19,9 @@ import { ENGAGE_IDS_FILE, LANES, SUFFIX, prefixOf, surveyTitle, type Ids, type L
  * teardown so no other package's screens or pictures meet it.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeEngagementDb(): Promise<void> {

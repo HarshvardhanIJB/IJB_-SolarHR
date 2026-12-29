@@ -67,6 +67,7 @@ import { payrollRunPermissions as p } from './permissions';
 import { lockRunRow, paysRelease } from './release-check';
 import {
   assembleInput,
+  endedMark,
   isRecurringSource,
   fullMonthInput,
   monthOf,
@@ -311,6 +312,68 @@ async function progress(db: Database, orgId: string, runId: string, done: number
 }
 
 /**
+ * Held by a compute for as long as its transaction lives: a run left `running` with this lock free
+ * belongs to a worker that died.
+ */
+export const computeLock = (runId: string) =>
+  sql`hashtextextended(${`payroll.compute:${runId}`}, 0)`;
+
+/** How long a claimed run is left alone: a claim takes the lock only once its compute has begun. */
+export const COMPUTE_ABANDONED_AFTER_MINUTES = 10;
+
+/**
+ * Takes back runs a dead worker left `running`. The first time, the run goes back in the queue. A
+ * compute left a second time is as likely as not what kills the worker: it is marked failed, so HR
+ * can try again or cancel, and the worker is not taken down for ever.
+ */
+async function requeueAbandoned(db: Database): Promise<void> {
+  const old = sql`${payrollRuns.updatedAt} < now() - make_interval(mins => ${COMPUTE_ABANDONED_AFTER_MINUTES})`;
+  const left = await db
+    .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
+    .from(payrollRuns)
+    .where(and(eq(payrollRuns.computeState, 'running'), eq(payrollRuns.status, 'draft'), old));
+  for (const run of left) {
+    await withScope(db, systemActor(run.orgId), async (t) => {
+      const free = await t.tx.execute<{ free: boolean }>(
+        sql`select pg_try_advisory_xact_lock(${computeLock(run.id)}) as free`,
+      );
+      if (!free.rows[0]?.free) return;
+      // Counted since the calculation was last asked for: HR asking again starts afresh.
+      const earlier = await t.tx.execute<{ n: number }>(sql`
+        select count(*)::int as n from payroll_run_events
+         where run_id = ${run.id}::uuid and action = 'compute_requeued'
+           and at > coalesce((select max(at) from payroll_run_events
+                               where run_id = ${run.id}::uuid and action = 'compute_queued'),
+                             '-infinity')`);
+      const again = (earlier.rows[0]?.n ?? 0) === 0;
+      const next = again ? 'queued' : 'failed';
+      const back = await t.tx
+        .update(payrollRuns)
+        .set({
+          computeState: next,
+          computeDone: 0,
+          computeError: again ? null : 'errors.payrollRun.computeStopped',
+        })
+        // The age again: another sweep may have taken it back and claimed it since the read, and
+        // its compute may not hold the lock yet.
+        .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'running'), old))
+        .returning({ id: payrollRuns.id });
+      if (back.length === 0) return;
+      if (again) await event(t, run.id, 'compute_requeued');
+      await t.audit({
+        action: again ? 'payroll.run.compute_requeued' : 'payroll.run.compute_failed',
+        entityType: AUDIT.run,
+        entityId: run.id,
+        before: { computeState: 'running' },
+        after: again
+          ? { computeState: next }
+          : { computeState: next, code: 'errors.payrollRun.computeStopped' },
+      });
+    });
+  }
+}
+
+/**
  * Computes a queued run (the job). The run must already be claimed (`computeState = 'running'`).
  * Works under the session of the person who asked, with only the extra grants each read needs.
  */
@@ -328,6 +391,7 @@ export async function runCompute(
     const actor = await loadActor(db, { orgId: input.orgId, userId: row.computedBy });
     return await withScope(db, actor, async (s) => {
       require_(s, p['payroll.run.prepare']);
+      await s.tx.execute(sql`select pg_advisory_xact_lock(${computeLock(input.runId)})`);
       const run = await loadRun(s, input.runId);
       if (run.status !== 'draft') throw new Error('errors.payrollRun.notDraft');
       const summary = await computeInTransaction(s, run, {
@@ -358,6 +422,7 @@ export async function runComputeSweep(
   db: Database,
   options: { now?: Date } = {},
 ): Promise<{ computed: number; failed: number }> {
+  await requeueAbandoned(db);
   const queued = await db
     .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
     .from(payrollRuns)
@@ -484,15 +549,7 @@ export async function buildRows(
     }
     const comp = await compensationOf(s, run, member.employmentId);
     const mine = earlier.get(row.personId) ?? [];
-    const paySignature = keyedHash(orgId, {
-      comp: {
-        scope: comp.scope,
-        salary: comp.salary,
-        statutory: comp.statutory,
-        problems: comp.problems,
-      },
-      member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
-    });
+    const paySignature = paySignatureOf(orgId, comp, member, recordedTo(env, row));
     const extra: OneOffs = oneOffs.get(row.personId) ?? {
       earnings: [],
       deductions: [],
@@ -526,9 +583,7 @@ export async function buildRows(
           .salary
       : comp.salary;
     const tf =
-      run.kind === 'off_cycle' || mode === 'one_off'
-        ? null
-        : await timeFactsOf(env, run, row.personId);
+      run.kind === 'off_cycle' || mode === 'one_off' ? null : await timeFactsOf(s, env, member);
     const before = standing ? await openingMonthsOf(s, standing) : [];
     const tax = await taxFactsOf(s, env, member, run, {
       ifWithheld: 'default',
@@ -662,6 +717,33 @@ async function declarationMarks(
   const { start, label } = env.taxYear;
   if (!source || label === null || personIds.length === 0) return {};
   return Object.fromEntries(await source.signatures(s, { personIds, taxYear: { start, label } }));
+}
+
+/** The end of the attendance a row reads: none for a one-off row, which reads no attendance. */
+const recordedTo = (env: RunEnv, row: { mode: string }): string | null =>
+  row.mode === 'one_off' ? null : (env.attendance.period?.toDate ?? null);
+
+/** What a person's pay is worked out from, as a keyed hash: the same for a compute and a later look. */
+export function paySignatureOf(
+  orgId: string,
+  comp: Awaited<ReturnType<typeof compensationOf>>,
+  member: Pick<Member, 'joiningDate' | 'exitDate' | 'dateOfBirth'>,
+  attendanceTo: string | null,
+): string {
+  return keyedHash(orgId, {
+    comp: {
+      scope: comp.scope,
+      salary: comp.salary,
+      statutory: comp.statutory,
+      problems: comp.problems,
+    },
+    member: {
+      j: member.joiningDate,
+      x: member.exitDate,
+      b: member.dateOfBirth,
+      ...endedMark(member.exitDate, attendanceTo),
+    },
+  });
 }
 
 export async function fingerprintOf(
@@ -954,15 +1036,7 @@ export async function currentFingerprint(s: ScopedSession, run: RunRow): Promise
       input: null,
       extras: null,
       problems: [],
-      paySignature: keyedHash(orgId, {
-        comp: {
-          scope: comp.scope,
-          salary: comp.salary,
-          statutory: comp.statutory,
-          problems: comp.problems,
-        },
-        member: { j: member.joiningDate, x: member.exitDate, b: member.dateOfBirth },
-      }),
+      paySignature: paySignatureOf(orgId, comp, member, recordedTo(env, row)),
       sourceSignature: keyedHash(orgId, (oneOffs.get(row.personId) ?? { sources: [] }).sources),
     });
   }
