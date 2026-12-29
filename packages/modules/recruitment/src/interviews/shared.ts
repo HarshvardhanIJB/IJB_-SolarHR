@@ -163,6 +163,9 @@ export const portalLink = () => `${getEnv().APP_URL.replace(/\/$/, '')}/candidat
 
 export type CandidateNotice = 'sent' | 'no_template' | 'no_address' | 'refused';
 
+/** A calendar file to go with an e-mail. */
+export type CalendarFile = { filename: string; content: string };
+
 /** What happened to a message to the candidate, and for a refusal the error's code (never the text). */
 export interface CandidateMessage {
   notice: CandidateNotice;
@@ -179,6 +182,7 @@ export async function messageCandidateWithReason(
   application: Pick<ApplicationRow, 'id' | 'email' | 'phone'>,
   templateKey: string,
   extra: MergeValues,
+  calendar?: CalendarFile,
 ): Promise<CandidateMessage> {
   const key = application.email ? templateKey : `${templateKey}_sms`;
   if (!application.email && !application.phone) return { notice: 'no_address', reason: null };
@@ -200,6 +204,7 @@ export async function messageCandidateWithReason(
         new ScopedSession(inner, s.actor, getFieldCipher()),
         { applicationId: application.id, templateId: template.id },
         extra,
+        calendar,
       ),
     );
     return { notice: 'sent', reason: null };
@@ -248,6 +253,7 @@ export async function notifyQuietly(
   recipients: string[],
   vars: Record<string, string>,
   path: string,
+  calendar?: CalendarFile,
 ): Promise<void> {
   const to = [...new Set(recipients)].filter((id) => id !== s.actor.userId);
   // Whoever made the change already knows; a person is never told about their own action.
@@ -259,6 +265,7 @@ export async function notifyQuietly(
         recipients: to,
         vars,
         link: { path },
+        ...(calendar ? { calendar } : {}),
       }),
     );
   } catch (error) {

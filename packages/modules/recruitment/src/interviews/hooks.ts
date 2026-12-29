@@ -8,7 +8,7 @@ import {
 } from '@solarhr/db';
 import { registerStageChangeHook, type StageChange } from '../pipeline/hooks';
 import { interviewEvents } from './events';
-import { interviewPath } from './service';
+import { interviewPath, inviteAttachment, staffInvite } from './service';
 import { notifyQuietly } from './shared';
 import { describeInstant } from './time';
 import type { ScopedSession } from '@solarhr/core';
@@ -81,6 +81,9 @@ async function cancelOpenInterviews(s: ScopedSession, change: StageChange): Prom
         openingTitle: app?.title ?? '',
       },
       interviewPath(row.id),
+      inviteAttachment(
+        await staffInvite(s, { ...row, status: 'cancelled', sequence: row.sequence + 1 }),
+      ),
     );
   }
 }

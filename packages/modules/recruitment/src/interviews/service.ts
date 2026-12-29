@@ -36,6 +36,7 @@ import { findConflicts, type BusyEntry } from './conflicts';
 import { interviewEvents } from './events';
 import { buildInvite } from './ics';
 import {
+  type ApplicationContext,
   INTERVIEW_MESSAGE_KEYS,
   loadApplicationFor,
   loadApplicationUnscoped,
@@ -1013,6 +1014,7 @@ export async function scheduleInterview(
       openingTitle: ctx.openingTitle,
     },
     interviewPath(id),
+    inviteAttachment(await staffInvite(s, row!)),
   );
   const told = input.notifyCandidate
     ? await messageCandidateWithReason(
@@ -1020,6 +1022,7 @@ export async function scheduleInterview(
         ctx.application,
         INTERVIEW_MESSAGE_KEYS.scheduled,
         candidateValues(row!),
+        await candidateAttachment(s, ctx, row!),
       )
     : null;
   return {
@@ -1156,14 +1159,24 @@ export async function rescheduleInterview(
     openingTitle: ctx.openingTitle,
   };
   const stay = panelIds.filter((id) => !added.includes(id));
-  await notifyQuietly(s, interviewEvents.rescheduled, stay, vars, interviewPath(current.id));
-  await notifyQuietly(s, interviewEvents.scheduled, added, vars, interviewPath(current.id));
+  const invite = inviteAttachment(await staffInvite(s, row!));
+  await notifyQuietly(
+    s,
+    interviewEvents.rescheduled,
+    stay,
+    vars,
+    interviewPath(current.id),
+    invite,
+  );
+  await notifyQuietly(s, interviewEvents.scheduled, added, vars, interviewPath(current.id), invite);
   await notifyQuietly(
     s,
     interviewEvents.cancelled,
     removed,
     { ...vars, when: whenText(current.startsAt, current.timeZone) },
     interviewPath(current.id),
+    // Taken off the panel: the same entry, withdrawn from their calendar.
+    inviteAttachment(await staffInvite(s, { ...row!, status: 'cancelled' })),
   );
   const told = input.notifyCandidate
     ? await messageCandidateWithReason(
@@ -1171,6 +1184,7 @@ export async function rescheduleInterview(
         ctx.application,
         INTERVIEW_MESSAGE_KEYS.rescheduled,
         candidateValues(row!),
+        await candidateAttachment(s, ctx, row!),
       )
     : null;
   return {
@@ -1232,6 +1246,7 @@ export async function cancelInterview(
       openingTitle: ctx.openingTitle,
     },
     interviewPath(current.id),
+    inviteAttachment(await staffInvite(s, row!)),
   );
   const told = input.notifyCandidate
     ? await messageCandidateWithReason(
@@ -1239,6 +1254,7 @@ export async function cancelInterview(
         ctx.application,
         INTERVIEW_MESSAGE_KEYS.cancelled,
         candidateValues(current),
+        await candidateAttachment(s, ctx, row!),
       )
     : null;
   return { candidateNotice: told?.notice ?? 'off', candidateReason: told?.reason ?? null };
@@ -1483,9 +1499,8 @@ export interface InviteFile {
   ics: string;
 }
 
-/** The invite for a panel member or HR: lists the panel as attendees. */
-export async function getStaffInvite(s: ScopedSession, interviewId: string): Promise<InviteFile> {
-  const { row } = await loadInterviewFor(s, interviewId);
+/** The panel's invite as it stands on this transaction: what a member can also download. */
+export async function staffInvite(s: ScopedSession, row: InterviewRow): Promise<InviteFile> {
   const orgId = s.actor.orgId;
   const ctx = await loadApplicationUnscoped(s.tx, orgId, row.applicationId);
   const panel = await s.tx
@@ -1512,7 +1527,57 @@ export async function getStaffInvite(s: ScopedSession, interviewId: string): Pro
   return { fileName: `interview-${row.id.slice(0, 8)}.ics`, ics };
 }
 
-/** The invite for the candidate: the candidate is the attendee and the panel is not listed. */
+/** The invite for a panel member or HR: lists the panel as attendees. */
+export async function getStaffInvite(s: ScopedSession, interviewId: string): Promise<InviteFile> {
+  const { row } = await loadInterviewFor(s, interviewId);
+  return staffInvite(s, row);
+}
+
+/** The candidate's own invite: they are the attendee and the panel is not listed. */
+async function candidateInvite(
+  ex: Executor,
+  orgId: string,
+  row: InterviewRow,
+  candidate: { name: string; email: string | null; openingTitle: string },
+): Promise<InviteFile> {
+  const [org] = await ex.select({ name: orgs.name }).from(orgs).where(eq(orgs.id, orgId));
+  const organizer = await organiserOf(ex, orgId, row);
+  const ics = buildInvite({
+    uid: row.uid,
+    sequence: row.sequence,
+    status: row.status as InterviewStatus,
+    startsAt: row.startsAt,
+    endsAt: row.endsAt,
+    timeZone: row.timeZone,
+    title: `Interview for ${candidate.openingTitle} at ${org?.name ?? 'the company'}`,
+    details: [`Round: ${row.roundName}`, `Mode: ${MODE_TEXT[row.mode as InterviewMode]}`],
+    location: row.location,
+    videoLink: row.videoLink,
+    organizer,
+    attendees: [{ name: candidate.name, email: candidate.email }],
+    now: new Date(),
+  });
+  return { fileName: `interview-${row.id.slice(0, 8)}.ics`, ics };
+}
+
+/** An invite as the attachment of a message. */
+export const inviteAttachment = (file: InviteFile) => ({
+  filename: file.fileName,
+  content: file.ics,
+});
+
+/** The candidate's own invite, to go with the message that tells them. */
+async function candidateAttachment(s: ScopedSession, ctx: ApplicationContext, row: InterviewRow) {
+  return inviteAttachment(
+    await candidateInvite(s.tx, s.actor.orgId, row, {
+      name: ctx.application.fullName,
+      email: ctx.application.email,
+      openingTitle: ctx.openingTitle,
+    }),
+  );
+}
+
+/** The invite for the candidate, downloaded from their own account. */
 export async function getCandidateInvite(
   db: Database,
   actor: Actor,
@@ -1538,25 +1603,11 @@ export async function getCandidateInvite(
         ),
       );
     if (!found) throw new NotFoundError();
-    const row = found.i;
-    const [org] = await s.tx.select({ name: orgs.name }).from(orgs).where(eq(orgs.id, actor.orgId));
-    const organizer = await organiserOf(s.tx, actor.orgId, row);
-    const ics = buildInvite({
-      uid: row.uid,
-      sequence: row.sequence,
-      status: row.status as InterviewStatus,
-      startsAt: row.startsAt,
-      endsAt: row.endsAt,
-      timeZone: row.timeZone,
-      title: `Interview for ${found.title} at ${org?.name ?? 'the company'}`,
-      details: [`Round: ${row.roundName}`, `Mode: ${MODE_TEXT[row.mode as InterviewMode]}`],
-      location: row.location,
-      videoLink: row.videoLink,
-      organizer,
-      attendees: [{ name: found.name, email: found.email }],
-      now: new Date(),
+    return candidateInvite(s.tx, actor.orgId, found.i, {
+      name: found.name,
+      email: found.email,
+      openingTitle: found.title,
     });
-    return { fileName: `interview-${row.id.slice(0, 8)}.ics`, ics };
   });
 }
 

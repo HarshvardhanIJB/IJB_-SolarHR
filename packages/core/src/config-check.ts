@@ -1,4 +1,5 @@
-import { crossChecks, envSchema, mergeEnvSource } from './env';
+import { channelVariables, crossChecks, envSchema, mergeEnvSource } from './env';
+import { mailTransportFactory, type MailTransportFactory } from './notifications/config';
 
 /*
  * Fail fast, and say why. A deployment with a missing or malformed variable used to start, show as
@@ -54,6 +55,20 @@ const EXPECTED: Record<string, string> = {
   BACKUP_S3_FORCE_PATH_STYLE: 'true or false',
   PG_BIN_DIR: 'a folder, e.g. /usr/lib/postgresql/17/bin',
   QUIET_WHEN_IDLE: 'true or false',
+  SMTP_HOST: 'the mail server’s name (give SMTP_HOST, USER, PASSWORD and FROM together or none)',
+  SMTP_PORT: 'a port number, 1 to 65535',
+  SMTP_USER: 'the mail account’s name (give all four SMTP values or none)',
+  SMTP_PASSWORD: 'the mail account’s password (give all four SMTP values or none)',
+  SMTP_FROM: 'the sending e-mail address (give all four SMTP values or none)',
+  SMS_GATEWAY_URL: 'the SMS gateway’s https://… address (with SMS_GATEWAY_AUTH_VALUE, or neither)',
+  SMS_GATEWAY_AUTH_HEADER: 'a header name: letters, digits and hyphens',
+  SMS_GATEWAY_AUTH_VALUE: 'the SMS gateway’s key (with SMS_GATEWAY_URL, or neither)',
+  SMS_GATEWAY_BODY: 'json or form',
+  WHATSAPP_GATEWAY_URL:
+    'the WhatsApp gateway’s https://… address (with WHATSAPP_GATEWAY_AUTH_VALUE, or neither)',
+  WHATSAPP_GATEWAY_AUTH_HEADER: 'a header name: letters, digits and hyphens',
+  WHATSAPP_GATEWAY_AUTH_VALUE: 'the WhatsApp gateway’s key (with WHATSAPP_GATEWAY_URL, or neither)',
+  WHATSAPP_GATEWAY_BODY: 'json, form or whatsapp-template',
 };
 
 const generic = (name: string) => EXPECTED[name] ?? 'see .env.deploy.example';
@@ -168,17 +183,40 @@ export function formatConfigProblems(problems: ConfigProblem[], who: string): st
 
 export type ExternalChannelName = 'email' | 'sms' | 'whatsapp';
 
+/** A real site: production, and not a demo (whose messages stay in an in-memory outbox). */
+const isRealSite = (merged: Record<string, string>) =>
+  merged['NODE_ENV'] === 'production' && merged['DEMO_MODE'] !== 'true';
+
 /**
- * The message channels this deployment cannot send on, by name. No provider is integrated yet, so
- * in production (outside demo mode, whose messages stay in an in-memory outbox) that is all of them.
- * When a provider package lands, its variables decide here.
+ * The message channels this deployment cannot send on, by name: those whose variables are not set,
+ * and e-mail also while this version has no mail library.
  */
 export function missingChannels(
   source: Record<string, string | undefined> = process.env,
+  factory: MailTransportFactory = mailTransportFactory,
 ): ExternalChannelName[] {
   const merged = mergeEnvSource(source);
-  if (merged['NODE_ENV'] !== 'production' || merged['DEMO_MODE'] === 'true') return [];
-  return ['email', 'sms', 'whatsapp'];
+  if (!isRealSite(merged)) return [];
+  const [email, sms, whatsapp] = channelVariables.map((group) =>
+    group.every((name) => merged[name] !== undefined),
+  );
+  return [
+    ...(email && factory ? [] : (['email'] as const)),
+    ...(sms ? [] : (['sms'] as const)),
+    ...(whatsapp ? [] : (['whatsapp'] as const)),
+  ];
+}
+
+/**
+ * The channels a message written by hand cannot go on. A real SMS or WhatsApp gateway takes only
+ * registered templates, so on a real site such a message has e-mail or nothing.
+ */
+export function channelsRefusingFreeText(
+  source: Record<string, string | undefined> = process.env,
+  factory: MailTransportFactory = mailTransportFactory,
+): ExternalChannelName[] {
+  if (!isRealSite(mergeEnvSource(source))) return [];
+  return [...new Set([...missingChannels(source, factory), 'sms', 'whatsapp'] as const)];
 }
 
 /** One line naming the missing channels and what that means, or null when none is missing. */
@@ -188,7 +226,7 @@ export function missingChannelsLine(
 ): string | null {
   const missing = missingChannels(source);
   if (missing.length === 0) return null;
-  return `[${who}] not set up on this site: ${missing.join(', ')} (no provider). Staff sign in with password and authenticator app; phone codes are refused in words; messages on these channels are not sent (they are marked failed, never "sent").`;
+  return `[${who}] not set up on this site: ${missing.join(', ')}. Staff sign in with password and authenticator app; phone codes are refused in words; messages on these channels wait three days and are then marked not sent, never "sent".`;
 }
 
 /** Prints the block and exits with status 1 when the configuration is wrong; returns when it is fine. */

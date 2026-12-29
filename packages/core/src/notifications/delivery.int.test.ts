@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
 import {
   accessChanges,
   auditLog,
@@ -360,16 +360,33 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     });
 
     it('is deleted when the login is disabled, and stays dead when it is enabled again', async () => {
-      const { token } = await issue('payroll');
+      const { token } = await issue('employee');
+      const other = (await issue('director')).token;
+      // Disabled the way the application does it: in a scoped transaction, under row security. An
+      // ordinary login: a guarded one needs a change approved by a second person.
       const status = (value: 'active' | 'disabled') =>
+        system(async (s) => {
+          const role = await s.tx.execute<{ role: string }>(sql`select current_user as role`);
+          expect(role.rows[0]!.role).toBe('solarhr_app');
+          await s.tx
+            .update(users)
+            .set({ status: value })
+            .where(eq(users.id, t.userId('employee')));
+        });
+      const rowsOf = (who: string) =>
         db
-          .update(users)
-          .set({ status: value })
-          .where(eq(users.id, t.userId('payroll')));
+          .select()
+          .from(calendarFeeds)
+          .where(eq(calendarFeeds.userId, t.userId(who)));
+      await status('active');
+      expect(await rowsOf('employee')).toHaveLength(1);
       await status('disabled');
+      expect(await rowsOf('employee')).toEqual([]);
       expect(await find(token)).toBeNull();
       await status('active');
       expect(await find(token)).toBeNull();
+      // The trigger does that one thing: nobody else's address is touched.
+      expect(await find(other)).not.toBeNull();
     });
   });
 });

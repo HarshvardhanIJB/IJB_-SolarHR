@@ -14,12 +14,13 @@ import {
 } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import {
+  addDeliveryCalendar,
   assertNoSensitiveText,
   ConflictError,
   DELIVERY_MAX_ATTEMPTS,
   getEnv,
   hasPermission,
-  missingChannels,
+  channelsRefusingFreeText,
   NotFoundError,
   ValidationError,
 } from '@solarhr/core';
@@ -377,13 +378,15 @@ export async function sendMessage(
   s: ScopedSession,
   raw: MessageTargetInput,
   extra: MergeValues = {},
+  /** A calendar file that goes with the message when it is an e-mail. */
+  calendar?: { filename: string; content: string },
 ): Promise<SentMessage> {
   const x = await prepare(s, raw, extra);
   if (x.recipient.consentWithdrawn)
     throw new ConflictError('errors.pipeline.message.consentWithdrawn');
   if (!x.destination) throw new ValidationError('errors.pipeline.message.noAddress');
   // A real site with no provider for this channel: say so instead of queueing what cannot be sent.
-  if (missingChannels().includes(x.channel))
+  if (channelsRefusingFreeText().includes(x.channel))
     throw new ConflictError('errors.pipeline.message.channelNotSetUp');
   if (x.missing.length > 0) throw new ValidationError('errors.pipeline.message.missingField');
   if (x.channel === 'sms' && x.body.length > MESSAGE_LIMITS.sms) {
@@ -407,6 +410,7 @@ export async function sendMessage(
       maxAttempts: DELIVERY_MAX_ATTEMPTS,
     })
     .returning({ id: notificationDeliveries.id });
+  if (calendar && x.channel === 'email') await addDeliveryCalendar(s, delivery!.id, calendar);
   const [message] = await s.tx
     .insert(candidateMessages)
     .values({

@@ -201,6 +201,20 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
   return { inApp: inAppRows.length, queued: deliveryRows.length };
 }
 
+/** Attaches a calendar file to an e-mail a module put in the outbox itself. */
+export async function addDeliveryCalendar(
+  s: ScopedSession,
+  deliveryId: string,
+  calendar: { filename: string; content: string },
+): Promise<void> {
+  await s.tx.insert(notificationDeliveryExtras).values({
+    orgId: s.actor.orgId,
+    deliveryId,
+    calendarFilename: calendar.filename,
+    calendar: calendar.content,
+  });
+}
+
 function requireUser(s: ScopedSession): string {
   if (!s.actor.userId) throw new AccessDeniedError();
   return s.actor.userId;

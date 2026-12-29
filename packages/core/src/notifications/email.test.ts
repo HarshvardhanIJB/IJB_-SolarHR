@@ -76,6 +76,14 @@ describe('e-mail composition', () => {
   });
 });
 
+describe('calendar attachment', () => {
+  it.each(['REQUEST', 'CANCEL'])('announces the file’s own method, %s', (method) => {
+    const content = `BEGIN:VCALENDAR\r\nMETHOD:${method}\r\nEND:VCALENDAR\r\n`;
+    const mail = buildMail(config.from, message({ calendar: { filename: 'a.ics', content } }));
+    expect(mail.attachments[0]!.contentType).toContain(`method=${method}`);
+  });
+});
+
 describe('SMTP failures', () => {
   it.each([
     [{ responseCode: 550, command: 'RCPT TO' }, true],

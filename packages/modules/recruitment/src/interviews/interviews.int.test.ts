@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { storeDocument } from '@solarhr/core/documents';
 import { createTestObjectStore, type TestObjectStore } from '@solarhr/core/testing/storage';
 import { approveRequest, businessDate, withScope, type Actor } from '@solarhr/core';
@@ -1216,5 +1216,50 @@ describe.skipIf(!gate.available)('interviews, scorecards, screening and checks (
     );
     expect(result.candidateNotice).toBe('refused');
     expect(result.candidateReason).toBe('errors.pipeline.message.consentWithdrawn');
+  });
+
+  it('sends the invitation with a calendar file, and withdraws it with the cancellation', async () => {
+    await apply('esha', 'Esha Demo-Applicant');
+    const made = await schedule('hradmin', 'esha', { date: day(12) });
+    expect(made).toMatchObject({ done: true, candidateNotice: 'sent' });
+    const id = (made as { id: string }).id;
+    const files = () =>
+      q<{ destination: string; calendar: string }>(
+        `select d.destination, x.calendar from notification_delivery_extras x
+           join notification_deliveries d on d.id = x.delivery_id
+          where x.calendar like '%' || $1 || '%'`,
+        [`${id}@interviews.solarhr`],
+      );
+    const invited = await files();
+    const candidate = invited.find((f) => f.destination === 'esha@example.test')!;
+    expect(candidate.calendar).toContain('METHOD:REQUEST');
+    expect(candidate.calendar).toContain('SUMMARY:Interview for');
+    // The panel is not listed to the candidate.
+    expect(candidate.calendar).not.toContain(t.email('interviewer'));
+    for (const who of ['interviewer', 'employee']) {
+      const file = invited.find((f) => f.destination === t.email(who))!;
+      expect(file.calendar, who).toContain('METHOD:REQUEST');
+      expect(file.calendar, who).toContain('SUMMARY:Interview: Esha');
+    }
+
+    await as('hradmin', (s) => cancelInterview(s, { interviewId: id, reason: 'Panel away' }));
+    const withdrawn = (await files()).filter((f) => f.calendar.includes('METHOD:CANCEL'));
+    expect(withdrawn.map((f) => f.destination).sort()).toEqual(
+      ['esha@example.test', t.email('employee'), t.email('interviewer')].sort(),
+    );
+  });
+
+  it('tells HR when a real site has no e-mail to reach the candidate with', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      const made = await schedule('hradmin', 'esha', { date: day(14) });
+      expect(made).toMatchObject({
+        done: true,
+        candidateNotice: 'refused',
+        candidateReason: 'errors.pipeline.message.channelNotSetUp',
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

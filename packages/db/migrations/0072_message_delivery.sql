@@ -1,0 +1,55 @@
+CREATE TABLE "calendar_feeds" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"user_id" uuid NOT NULL,
+	"token_hash" text NOT NULL,
+	"issued_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "calendar_feeds_user_uq" UNIQUE("org_id","user_id"),
+	CONSTRAINT "calendar_feeds_token_uq" UNIQUE("token_hash")
+);
+--> statement-breakpoint
+ALTER TABLE "calendar_feeds" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "notification_channel_templates" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"event_key" text NOT NULL,
+	"channel" "notification_channel" NOT NULL,
+	"template_id" text NOT NULL,
+	"variables" jsonb NOT NULL,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "notification_channel_templates_uq" UNIQUE("org_id","event_key","channel"),
+	CONSTRAINT "notification_channel_templates_channel_ck" CHECK ("notification_channel_templates"."channel" in ('sms', 'whatsapp'))
+);
+--> statement-breakpoint
+ALTER TABLE "notification_channel_templates" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "notification_delivery_extras" (
+	"delivery_id" uuid PRIMARY KEY NOT NULL,
+	"org_id" uuid NOT NULL,
+	"template_id" text,
+	"template_values" jsonb,
+	"calendar_filename" text,
+	"calendar" text
+);
+--> statement-breakpoint
+ALTER TABLE "notification_delivery_extras" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "calendar_feeds" ADD CONSTRAINT "calendar_feeds_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "calendar_feeds" ADD CONSTRAINT "calendar_feeds_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "notification_channel_templates" ADD CONSTRAINT "notification_channel_templates_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "notification_delivery_extras" ADD CONSTRAINT "notification_delivery_extras_delivery_id_notification_deliveries_id_fk" FOREIGN KEY ("delivery_id") REFERENCES "public"."notification_deliveries"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "notification_delivery_extras" ADD CONSTRAINT "notification_delivery_extras_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "calendar_feeds" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("calendar_feeds"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("calendar_feeds"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "notification_channel_templates" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_channel_templates"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_channel_templates"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "notification_delivery_extras" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_delivery_extras"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_delivery_extras"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+-- A login that is disabled loses its calendar address for good, by whatever path it was disabled.
+CREATE FUNCTION calendar_feed_dies_with_login() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM calendar_feeds WHERE org_id = NEW.org_id AND user_id = NEW.id;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER calendar_feeds_die_with_login AFTER UPDATE OF status ON users
+FOR EACH ROW WHEN (NEW.status = 'disabled') EXECUTE FUNCTION calendar_feed_dies_with_login();

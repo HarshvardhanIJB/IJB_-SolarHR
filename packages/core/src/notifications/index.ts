@@ -79,6 +79,7 @@ export {
 } from './guard';
 export { lookupMessage, registerMessages, renderTemplate, resolveText } from './messages';
 export {
+  addDeliveryCalendar,
   DELIVERY_MAX_ATTEMPTS,
   getNotificationPreferences,
   listNotifications,

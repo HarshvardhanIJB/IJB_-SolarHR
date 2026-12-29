@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { checkConfig, formatConfigProblems } from './config-check';
+import {
+  channelsRefusingFreeText,
+  checkConfig,
+  formatConfigProblems,
+  missingChannels,
+  missingChannelsLine,
+} from './config-check';
 
 const KEY = 'tCS9NvKXLackOtyct/Ub87zatJyR6D/tda3YuWIF6U0=';
 const good = {
@@ -117,5 +123,40 @@ describe('configuration check', () => {
     expect(block).toContain('SolarHR worker cannot start: configuration problem');
     expect(block).toContain("set them on this service's Variables tab and deploy the change");
     expect(block).not.toMatch(/\bat .*\(.*:\d+:\d+\)/); // no stack trace
+  });
+});
+
+describe('message channels of a real site', () => {
+  const smtp = {
+    SMTP_HOST: 'mail.example.test',
+    SMTP_USER: 'mailer@example.com',
+    SMTP_PASSWORD: 'invented-password',
+    SMTP_FROM: 'hr@example.com',
+  };
+  const sms = {
+    SMS_GATEWAY_URL: 'https://sms.example.test/send',
+    SMS_GATEWAY_AUTH_VALUE: 'invented-key',
+  };
+  const library = () => ({ send: async () => ({ messageId: 'x' }) });
+
+  it('refuses e-mail until it is set up', () => {
+    expect(missingChannels(good, library)).toEqual(['email', 'sms', 'whatsapp']);
+    expect(channelsRefusingFreeText(good, library)).toContain('email');
+    // Settings alone are not enough while this version has no mail library.
+    expect(missingChannels({ ...good, ...smtp }, null)).toContain('email');
+    expect(missingChannelsLine('web app', good)).toContain('email, sms, whatsapp');
+  });
+
+  it('lets e-mail through once it is set up, and never free text on a gateway', () => {
+    const source = { ...good, ...smtp, ...sms };
+    expect(missingChannels(source, library)).toEqual(['whatsapp']);
+    expect(channelsRefusingFreeText(source, library)).toEqual(['whatsapp', 'sms']);
+  });
+
+  it('has nothing missing away from a real site', () => {
+    for (const source of [{ NODE_ENV: 'development' }, { ...good, DEMO_MODE: 'true' }]) {
+      expect(missingChannels(source)).toEqual([]);
+      expect(channelsRefusingFreeText(source)).toEqual([]);
+    }
   });
 });

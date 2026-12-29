@@ -59,7 +59,10 @@ export function buildMail(from: string, message: OutgoingMessage): MailMessage {
       ? [
           {
             filename: toHeaderText(message.calendar.filename, 100).replace(/["\\/]/g, '_'),
-            contentType: 'text/calendar; charset=utf-8; method=PUBLISH',
+            // An invitation says REQUEST or CANCEL; the header must say the same as the file.
+            contentType: `text/calendar; charset=utf-8; method=${
+              /^METHOD:([A-Z]+)\r?$/m.exec(message.calendar.content)?.[1] ?? 'PUBLISH'
+            }`,
             content: message.calendar.content,
           },
         ]
