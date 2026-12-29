@@ -610,7 +610,7 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     const audited = await db
       .select()
       .from(auditLog)
-      .where(eq(auditLog.action, 'notifications.delivery.stop'));
+      .where(and(eq(auditLog.action, 'notifications.delivery.stop'), eq(auditLog.entityId, id)));
     expect(audited).toHaveLength(1);
   });
 

@@ -4,6 +4,7 @@ CREATE TABLE "calendar_feeds" (
 	"user_id" uuid NOT NULL,
 	"token_hash" text NOT NULL,
 	"issued_at" timestamp with time zone NOT NULL,
+	"issued_db_at" timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 	"ended_at" timestamp with time zone,
 	"ended_by" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
