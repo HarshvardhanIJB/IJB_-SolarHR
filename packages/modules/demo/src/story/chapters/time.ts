@@ -53,7 +53,7 @@ import {
 import { addDays, addMonths, businessDateOf, eachDay, hashOf, lastDayOf, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
 import { monthIndex, periodPlan, PUNCH_KEY, timeline, type Timeline } from '../timeline';
-import { awayOn, STOPPED_COMING } from './absence';
+import { awayOn, CAME_BACK, CAME_BACK_MONTH, daysAway, STOPPED_COMING } from './absence';
 import { CAST } from '../cast';
 import { simplePdf } from '@solarhr/module-joining';
 import { JOINER_NAMES, realTimeStore } from './joiners';
@@ -711,6 +711,24 @@ async function absenceToLossOfPay(
   }
 }
 
+/**
+ * The week of the person who stopped coming and came back (the absence chapter). Left as they are
+ * on a site that had already run the month and punched them.
+ */
+async function weekAway(
+  ctx: StoryContext,
+  team: readonly { personId: string; fullName: string }[],
+  month: string,
+  holidays: Set<string>,
+): Promise<{ personId: string; dates: string[] } | null> {
+  const who = team.find((t) => t.fullName === CAME_BACK);
+  if (!who) return null;
+  const dates = daysAway(month, (d) => isWorkingDay(d, holidays));
+  const punched = await punchedDays(ctx, [who.personId], dates[0]!);
+  if (dates.some((d) => punched.has(`${who.personId}:${d}`))) return null;
+  return { personId: who.personId, dates };
+}
+
 /** Days covered by leave that is approved or still waiting (no punches are made on them). */
 async function leaveDays(ctx: StoryContext, from: string, to: string): Promise<Set<string>> {
   const rows = await ctx.db
@@ -1252,8 +1270,9 @@ async function closePeriod(
 
 export const timeChapter: Chapter = {
   key: 'time',
-  // To be set from GitHub's printed count: overtime classes, extra work and registers added.
-  statementBudget: 29_000,
+  // A deliberate guess: overtime classes, extra work and registers, and the week of loss of pay. To be
+  // set from GitHub's printed count.
+  statementBudget: 29_500,
   dependsOn: ['people', 'exits'],
   order: [
     'day codes saved',
@@ -1324,6 +1343,8 @@ export const timeChapter: Chapter = {
             'absent',
           );
       }
+      const week = index === CAME_BACK_MONTH ? await weekAway(ctx, team, month, holidays) : null;
+      for (const date of week?.dates ?? []) special.days.set(`${week!.personId}:${date}`, 'absent');
       // The person who stops coming (the absence chapter): no punch from then on.
       const gone = team.find((t) => t.fullName === STOPPED_COMING);
       if (gone)
@@ -1426,6 +1447,11 @@ export const timeChapter: Chapter = {
           }),
         );
       await corrections(ctx, tally, correctionPlans, month, holidays, places);
+      // Before the month closes, so its pay run takes the days like any other loss of pay.
+      for (const date of week?.dates ?? [])
+        await part(tally, `the loss of pay of ${date}`, () =>
+          absenceToLossOfPay(ctx, tally, { personId: week!.personId, date }),
+        );
       if (missed) {
         await part(tally, `the loss of pay of ${month}`, () =>
           absenceToLossOfPay(ctx, tally, missed),

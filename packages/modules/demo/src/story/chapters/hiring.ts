@@ -2,6 +2,7 @@ import { businessDate, loadActor, sendBackRequest } from '@solarhr/core';
 import { salaryBandFor } from '@solarhr/module-compensation';
 import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
+import { simplePdf } from '@solarhr/module-joining';
 import { and, eq, like } from '@solarhr/db/orm';
 import {
   applicationPipeline,
@@ -37,6 +38,7 @@ import {
   recordCost,
   recordReferenceOutcome,
   RESUME_OWNER_TYPE,
+  createTrackingLink,
   scheduleInterview,
   submitApplication,
   submitRequisition,
@@ -59,6 +61,7 @@ import {
 import { getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
 import { addDays, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
+import { realTimeStore } from './joiners';
 import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 /*
@@ -271,9 +274,44 @@ async function designOpening(ctx: StoryContext, tally: Tally): Promise<string | 
       }),
     );
     await ctx.as(HR, (s) => publishOpening(s, openingId!));
+    // Links are added while an opening is open: this is the first one an owner opens.
+    await ctx.as(HR, (s) =>
+      createTrackingLink(s, {
+        openingId: openingId!,
+        sourceTypeKey: 'job_board',
+        label: 'Job board listing',
+      }),
+    );
     tally.add('openings published');
   }
   return openingId;
+}
+
+/** The resume HR received and filed with the application: invented. */
+async function resumeOf(ctx: StoryContext, name: string): Promise<string> {
+  const bytes = Buffer.from(
+    simplePdf(`Demo resume: ${name}`, [
+      `Resume of ${name}.`,
+      'Invented for the SolarHR demo. It belongs to no real person.',
+    ]),
+  );
+  return ctx.as(HR, async (s) => {
+    const { document } = await storeDocument(
+      s,
+      {
+        source: 'upload',
+        typeKey: 'resume',
+        ownerEntityType: RESUME_OWNER_TYPE,
+        ownerEntityId: s.actor.userId!,
+        title: 'Resume',
+        fileName: 'resume.pdf',
+        mediaType: 'application/pdf',
+        bytes,
+      },
+      { store: realTimeStore() },
+    );
+    return document.id;
+  });
 }
 
 async function enter(ctx: StoryContext, tally: Tally, openingId: string, person: Applicant) {
@@ -283,9 +321,11 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
   }
   const referrer = person.referrer ? await personByName(ctx, person.referrer) : null;
   const referrerPersonId = referrer?.personId ?? null;
+  const resumeDocumentId = await resumeOf(ctx, person.name);
   const application = await ctx.as(HR, (s) =>
     enterApplication(s, {
       openingId,
+      resumeDocumentId,
       fullName: person.name,
       phone: person.phone,
       email: `${person.name.split(' ')[0]!.toLowerCase()}.candidate@example.test`,
@@ -805,8 +845,9 @@ async function hiringCosts(ctx: StoryContext, tally: Tally) {
 
 export const hiringChapter: Chapter = {
   key: 'hiring',
-  // 2167 counted with the second round of an offer (sent back, reworded, sent again).
-  statementBudget: 2390,
+  // A deliberate guess with a resume for each applicant and a tracking link (2282 counted before
+  // them), to be set from GitHub's printed count.
+  statementBudget: 2700,
   dependsOn: ['people'],
   order: [
     'candidates added',

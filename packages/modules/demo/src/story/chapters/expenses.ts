@@ -16,6 +16,7 @@ import {
   sendClaimBack,
   submitClaim,
   type BillInput,
+  type PositionInput,
   stampPng,
 } from '@solarhr/module-expenses';
 import { addDays, addMonths } from '../clock';
@@ -371,6 +372,21 @@ const CLAIMS: ClaimPlan[] = [
  * every release, and the same file on two bills is a bill claimed twice. The one such bill the story
  * means to show is in `bill-photos.ts`.
  */
+/** Invented places in and around Pune where a receipt was photographed. */
+const PLACES = [
+  { lat: 18.5204, lng: 73.8567 },
+  { lat: 18.5912, lng: 73.7389 },
+  { lat: 18.5074, lng: 73.8077 },
+  { lat: 18.5642, lng: 73.9143 },
+];
+
+/** Where the receipt was uploaded from, as a phone would say it. */
+const placeOf = (seed: number): PositionInput => ({
+  state: 'recorded',
+  ...PLACES[seed % PLACES.length]!,
+  accuracyM: 12 + (seed % 5) * 4,
+});
+
 async function attach(ctx: StoryContext, who: string, billId: string, seed: number, own: string) {
   const bytes = stampPng(receiptPng(seed), own);
   const ticket = await ctx.as(who, (s) =>
@@ -386,7 +402,9 @@ async function attach(ctx: StoryContext, who: string, billId: string, seed: numb
     body: new Uint8Array(bytes),
   });
   if (!response.ok) throw new Error(`receipt upload refused by the storage (${response.status})`);
-  storedUpload(await ctx.as(who, (s) => completeBillUpload(s, billId, ticket.intentId)));
+  storedUpload(
+    await ctx.as(who, (s) => completeBillUpload(s, billId, ticket.intentId, {}, placeOf(seed))),
+  );
 }
 
 async function verifyAll(ctx: StoryContext, claimId: string, verifier: string, at: Date) {
