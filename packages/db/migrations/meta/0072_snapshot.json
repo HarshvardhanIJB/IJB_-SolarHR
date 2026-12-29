@@ -1,5 +1,5 @@
 {
-  "id": "7f5d03d4-f535-4ff4-a46f-982ba17812b8",
+  "id": "4bea5f6b-1252-492e-a22d-cf86d9133eef",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -4730,6 +4730,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "ended_at": {
+          "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ended_by": {
+          "name": "ended_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4802,6 +4814,83 @@
           ],
           "using": "\"calendar_feeds\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
           "withCheck": "\"calendar_feeds\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.notification_channel_pauses": {
+      "name": "notification_channel_pauses",
+      "schema": "",
+      "columns": {
+        "org_id": {
+          "name": "org_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel": {
+          "name": "channel",
+          "type": "notification_channel",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paused_at": {
+          "name": "paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resume_after": {
+          "name": "resume_after",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "notification_channel_pauses_org_id_orgs_id_fk": {
+          "name": "notification_channel_pauses_org_id_orgs_id_fk",
+          "tableFrom": "notification_channel_pauses",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "notification_channel_pauses_org_id_channel_pk": {
+          "name": "notification_channel_pauses_org_id_channel_pk",
+          "columns": [
+            "org_id",
+            "channel"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "org_isolation": {
+          "name": "org_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "solarhr_app"
+          ],
+          "using": "\"notification_channel_pauses\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid",
+          "withCheck": "\"notification_channel_pauses\".\"org_id\" = nullif(current_setting('app.org_id', true), '')::uuid"
         }
       },
       "checkConstraints": {},
@@ -4940,14 +5029,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "template_id": {
-          "name": "template_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "template_values": {
-          "name": "template_values",
+        "template_vars": {
+          "name": "template_vars",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
@@ -4963,6 +5046,19 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "sending_since": {
+          "name": "sending_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unconfirmed": {
+          "name": "unconfirmed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {},

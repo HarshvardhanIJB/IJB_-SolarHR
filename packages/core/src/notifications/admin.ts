@@ -44,6 +44,8 @@ const CANDIDATE_MESSAGE_EVENT = 'recruitment.candidate.message';
 /** How far back the counts of failures look. */
 const COUNT_DAYS = 7;
 const FILTERED_LIMIT = 50;
+/** A message still waiting after this long on a channel that is set up points at the worker. */
+const STALLED_MINUTES = 10;
 
 export type GatewayChannel = 'sms' | 'whatsapp';
 

@@ -459,7 +459,7 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
       }),
     );
     await send('hrexec');
-    await as('hrexec', (s) => issueCalendarFeed(s));
+    await as('interviewer', (s) => issueCalendarFeed(s));
     await db
       .insert(notificationChannelPauses)
       .values({ orgId: t.orgId, channel: 'whatsapp', reason: 'x', pausedAt: new Date() });

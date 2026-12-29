@@ -5,6 +5,7 @@
 - Administrators with `notifications.template.manage` see who was messaged, part of the address or number, and why one failed, not what it was about; messages of confidential cases are left out.
 - With SMTP set (once a mail library is added), a new account's invitation link is e-mailed to the person instead of shown to the administrator.
 
+**Sign-in files touched (for the third review):** `packages/core/src/auth/{auth,provision}.ts`, `auth/admin/{shared,changes,invitations}.ts`; tests `auth/auth.int.test.ts`, `auth/admin/access-admin.int.test.ts`.
 **Shared table changed (approved):** migration 0072 adds a trigger on `users`: disabling a login ends its calendar address (marks it, so the person can be told), nothing else.
 **Change in behaviour (accepted):** a real site with no settings keeps messages waiting 3 days (count shown on the screen), then marks them not sent; before, they failed within minutes.
 **Exists:** SMTP composition and failure rules (**no mail library yet, so no e-mail leaves**), generic HTTPS SMS/WhatsApp sender, template ids per message, screen Settings › Company › Message delivery (pause, failures by reason, send again), calendar feed on the Security page, tables `notification_channel_templates`, `notification_delivery_extras`, `notification_channel_pauses`, `calendar_feeds`.

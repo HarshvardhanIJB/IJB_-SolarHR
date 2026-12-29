@@ -278,42 +278,6 @@ describe.skipIf(!gate.available)('auth (database)', () => {
     expect(json(entry)).not.toContain(newPassword);
   });
 
-  it('ends a calendar address when a person signs other devices out or resets the password', async () => {
-    const userId = t.userId('hrexec');
-    const feed = async () =>
-      (await t.client.db.select().from(calendarFeeds).where(eq(calendarFeeds.userId, userId)))[0]!;
-    await t.client.db
-      .insert(calendarFeeds)
-      .values({ orgId: t.orgId, userId, tokenHash: 'a'.repeat(64), issuedAt: new Date() });
-    const credentials = { email: t.email('hrexec'), password: TEST_PASSWORD };
-    const here = await call('/sign-in/email', credentials);
-    await call('/sign-in/email', credentials);
-    // Signing in ends nothing.
-    expect((await feed()).endedAt).toBeNull();
-    expect((await call('/revoke-other-sessions', {}, { cookie: here.cookie })).status).toBe(200);
-    expect((await feed()).endedBy).toBe('other_devices');
-
-    await t.client.db
-      .update(calendarFeeds)
-      .set({ endedAt: null, endedBy: null })
-      .where(eq(calendarFeeds.userId, userId));
-    const [user] = await t.client.db.select().from(users).where(eq(users.id, userId));
-    const phone = user!.phoneNumber!;
-    await call('/phone-number/request-password-reset', { phoneNumber: phone });
-    const reset = await call('/phone-number/reset-password', {
-      phoneNumber: phone,
-      otp: sender.latestCode(phone)!,
-      newPassword: 'hrexec-new-password-789',
-    });
-    expect(reset.status).toBe(200);
-    expect((await feed()).endedBy).toBe('password_reset');
-    const ended = await t.client.db
-      .select()
-      .from(auditLog)
-      .where(and(eq(auditLog.action, 'calendar.feed.off'), eq(auditLog.entityId, userId)));
-    expect(ended).toHaveLength(2);
-  });
-
   it('lets a new employee set the first password with the phone code, then sign in', async () => {
     const phone = '+919000000601';
     const email = 'first.password@demo.solarhr.test';
@@ -597,5 +561,42 @@ describe.skipIf(!gate.available)('auth (database)', () => {
         cipher: getFieldCipher(),
       }),
     ).toThrow(/development OTP sender/);
+  });
+
+  it('ends a calendar address when a person signs other devices out or resets the password', async () => {
+    // The last test of the file, on the employee's login: it changes their password.
+    const userId = t.userId('employee');
+    const feed = async () =>
+      (await t.client.db.select().from(calendarFeeds).where(eq(calendarFeeds.userId, userId)))[0]!;
+    await t.client.db
+      .insert(calendarFeeds)
+      .values({ orgId: t.orgId, userId, tokenHash: 'a'.repeat(64), issuedAt: new Date() });
+    const credentials = { email: t.email('employee'), password: TEST_PASSWORD };
+    const here = await call('/sign-in/email', credentials);
+    await call('/sign-in/email', credentials);
+    // Signing in ends nothing.
+    expect((await feed()).endedAt).toBeNull();
+    expect((await call('/revoke-other-sessions', {}, { cookie: here.cookie })).status).toBe(200);
+    expect((await feed()).endedBy).toBe('other_devices');
+
+    await t.client.db
+      .update(calendarFeeds)
+      .set({ endedAt: null, endedBy: null })
+      .where(eq(calendarFeeds.userId, userId));
+    const [user] = await t.client.db.select().from(users).where(eq(users.id, userId));
+    const phone = user!.phoneNumber!;
+    await call('/phone-number/request-password-reset', { phoneNumber: phone });
+    const reset = await call('/phone-number/reset-password', {
+      phoneNumber: phone,
+      otp: sender.latestCode(phone)!,
+      newPassword: 'employee-new-password-789',
+    });
+    expect(reset.status).toBe(200);
+    expect((await feed()).endedBy).toBe('password_reset');
+    const ended = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.action, 'calendar.feed.off'), eq(auditLog.entityId, userId)));
+    expect(ended).toHaveLength(2);
   });
 });
