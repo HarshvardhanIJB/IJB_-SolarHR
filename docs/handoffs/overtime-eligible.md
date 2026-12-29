@@ -33,8 +33,9 @@ A choice applies from the first pay period that starts on or after the day it is
 - **Consent:** asking is consent. A manager's proposal counts only once the worker accepts; refusal is recorded and has no consequence.
 - **Rest days:** owed for each approved weekly off worked, due by the end of the second month after; HR records the day given.
 - **Register:** HR verifies it, never someone in it or who approved anything in it. If it changes afterwards (a late device log, a recomputed day, a rest day given) it says who verified it, when, and that it has changed; it is verified again the same way. The export says the same.
+- **Proposals not answered:** listed at the month close, hold nothing, and lapse with it; both people are told.
 - **Daily and weekly hours:** 8 and 48 are where overtime begins, not ceilings. The approver sees them; nothing is refused for crossing them.
-- **Leaving:** a settlement waits while approved overtime sits in an unclosed month, and names the month.
+- **Leaving:** a settlement waits while approved overtime sits in an unclosed month (the month of the day, and where a statutory figure binds, the month its week's extra falls in) and while a request is still waiting for a decision. A week that ends after the last working day is paid with the leaving month.
 
 ## Statutory values (none signed off)
 
@@ -53,6 +54,8 @@ The 144-hour proviso sits under the sub-rule for dock, mine and construction wor
 3. Is FORM XV or a state form the register?
 
 ## Judgement calls
+
+- **One case not covered:** a month already closed before an exit is recorded, with the last working day on its last day and a week running into the next month: that week's extra is not picked up.
 
 - A proposal nobody has answered does not block the close.
 - The quarterly figure counts overtime worked plus what is approved ahead, each in full.
