@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { withScope, type Actor } from '@solarhr/core';
+import { approveRequest, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
   createSeededTestDatabase,
@@ -10,17 +10,25 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
+import { approvalRequests } from '@solarhr/db';
+import { eq } from '@solarhr/db/orm';
 import { setPayrollRunClockOverride } from './clock';
+import { SALARY_DAYS_WORKED } from './constants';
 import {
+  addOneOffPeople,
   approveRun,
   createRun,
   excludePerson,
+  getPersonSheet,
   getVariance,
   includePerson,
+  listAdjustmentTypes,
   listRunPeople,
   lockRun,
   markReviewed,
+  paidDaysFor,
   queueCompute,
+  requestAdjustment,
   runComputeSweep,
   sendForVerification,
   verifyRun,
@@ -140,5 +148,50 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
 
     const second = await open('supplementary', 'August, again');
     expect((await rows(second)).map((r) => [r.personId, r.state])).toEqual([[bala, 'excluded']]);
+  }, 900_000);
+
+  it('pays someone already paid the difference as days worked, and nobody left out with it', async () => {
+    const { asha, bala } = team.fx.persons;
+    const run = await open('supplementary', 'August, days worked and not paid');
+    // The regular run paid Asha, so she is added by hand; Bala is owed the month and listed.
+    expect((await rows(run)).map((r) => r.personId)).not.toContain(asha);
+    expect(await as(preparer, (s) => addOneOffPeople(s, { runId: run, personIds: [asha] }))).toBe(
+      1,
+    );
+    const type = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
+      (x) => x.key === SALARY_DAYS_WORKED.key,
+    )!;
+    // Beside the entry, the days the locked run already paid.
+    expect(
+      Number(await as(preparer, (s) => paidDaysFor(s, { runId: run, personId: asha }))),
+    ).toBeGreaterThan(0);
+    const entered = await as(preparer, (s) =>
+      requestAdjustment(s, {
+        runId: run,
+        personId: asha,
+        typeId: type.id,
+        amount: '200000',
+        reason: 'Days worked in August and not paid.',
+      }),
+    );
+    const [request] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, entered.id));
+    await as(team.reviewer, (s) =>
+      approveRequest(s, request!.id, { comment: null }, { now: clock }),
+    );
+    await finish(run);
+    // ₹2,000 and nothing of the salary a second time.
+    const sheet = await as(preparer, (s) => getPersonSheet(s, { runId: run, personId: asha }));
+    expect(sheet.totals.gross).toBe('200000');
+    const after = await rows(run);
+    expect(after.filter((r) => r.state !== 'excluded').map((r) => r.personId)).toEqual([asha]);
+    expect(after.find((r) => r.personId === bala)).toMatchObject({ state: 'excluded', net: null });
+
+    // Bala is still owed the month and Asha is not listed for it.
+    const next = await rows(await open('supplementary', 'August, after the difference'));
+    expect(next).toContainEqual(expect.objectContaining({ personId: bala, state: 'excluded' }));
+    expect(next.map((r) => r.personId)).not.toContain(asha);
   }, 900_000);
 });
