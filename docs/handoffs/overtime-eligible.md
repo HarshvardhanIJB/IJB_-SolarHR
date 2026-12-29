@@ -45,15 +45,20 @@ A choice applies from the first pay period that starts on or after the day it is
 - **Weekly offs and holidays:** where the company pays the larger, holiday-work pay comes off only the overtime its own week's days off added.
 - **A rejected month** is paid by neither count and says so in the register, the comparison and the export. Only a person reverses it: a change that alters what it would pay sends it back to be decided.
 - **A closed month's register** is as the close kept it, except rest days, which show as they stand today.
-- **Periods closed out of order:** a month holds its close while holiday work of an earlier open month counts against its overtime.
+- **Periods closed out of order:** where holiday work is netted against overtime (a statutory figure binds and the company pays the larger), a month holds its close while holiday work of an earlier open month counts against it.
 
 ## Leaving (new: HR chooses; nothing waits by itself)
 
-- While the leaving month is open, or a request undecided, the settlement says so and cannot be sent until HR picks **Close the month first** or **Settle now**.
+- While the leaving month is open (with approved work, or only a week's extra running into it), or a request or a proposal is undecided, the settlement says so and cannot be sent until HR picks **Close the month first** or **Settle now**.
 - **Settle now:** the settlement goes on without that month's extra work, says so on the screen and on its statement (hours, days, month), and records it as **owed**.
 - Extra work in an attendance month after the one the settlement reads (the days after the 25th) is recorded as owed without asking. On `main` no run pays it.
 - **Owed work** is listed on every month's close until paid. Once its month is closed, payroll adds the person to a supplementary run as a former employee; that run pays it, once. The leaving month's own run leaves it out.
 - A week that ends after the last working day is paid with the leaving month.
+- **Undecided work** is recorded as owed by its month with no hours: approved afterwards it is paid after exit, and a month that closes with nothing to pay owes nothing.
+- **A payment after exit that is held** counts as paid once its run locks: the release pays that same result.
+- **Taken on again:** the new job's pay is never touched. What was owed cannot be paid as to a former employee; the month's close lists it as "rehired" until HR settles it by an adjustment, after checking what their pay already included (a rehire in the same attendance month is paid that month's hours whole). It stays listed: nothing marks it settled.
+- **No wage to price it** (the floor binds and the pay has no statutory wage): the settlement does not go ahead until the pay structure is put right.
+- Recording, replacing, removing and paying what is owed are each audited (person and month, no amount).
 - **Settling now does not by itself pay anyone sooner.** A settlement is paid by the leaving month's pay run, and a run computes only once its attendance month has closed (as on `main`). See question 5.
 - After a death nothing is paid after exit through payroll: the owed work stays listed, to be paid to whoever is entitled outside it.
 
