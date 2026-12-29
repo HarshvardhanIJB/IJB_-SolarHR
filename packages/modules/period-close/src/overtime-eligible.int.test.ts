@@ -8,6 +8,7 @@ import {
   periodCloseOvertime,
   periodClosePeriods,
   personOvertimeClasses,
+  ruleRevisions,
   ruleVersions,
 } from '@solarhr/db';
 import {
@@ -83,6 +84,8 @@ const NOW = at('2026-10-28', '10:00');
 const SUNDAY = '2026-10-11';
 // Worked long, so that the late request HR passes has overtime behind it.
 const LONG = '2026-10-08';
+// Also worked long: more than the minutes approved for it.
+const CAPPED = '2026-10-19';
 
 describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   let t: SeededTestDatabase;
@@ -206,7 +209,7 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     for (const key of ['asha', 'bala', 'chetan'] as const)
       for (const date of workingDays(TEST_PERIOD.from, TEST_PERIOD.to)) {
         if (key === 'chetan' && date < '2026-10-12') continue;
-        const out = key === 'asha' && date === LONG ? '20:00' : '18:00';
+        const out = key === 'asha' && (date === LONG || date === CAPPED) ? '20:00' : '18:00';
         await addWorkedDay(t.client.db, t.orgId, fx.persons[key], date, '09:00', out);
       }
     await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, SUNDAY, '09:00', '18:00');
@@ -275,18 +278,10 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   });
 
   it('counts no more than the minutes approved, as approved', async () => {
-    const asked = await ask('2026-10-19', at('2026-10-18', '09:00'), 31);
+    const asked = await ask(CAPPED, at('2026-10-18', '09:00'), 31);
     await approve(lead, asked.id, at('2026-10-18', '18:00'));
-    await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, '2026-10-19', '18:30', '20:00');
-    await as(hr, (s) =>
-      recomputeForPeople(
-        s,
-        { personIds: [fx.persons.asha], from: '2026-10-19', to: '2026-10-19' },
-        { now: NOW },
-      ),
-    );
     const view = await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
-    expect(view.lines.find((l) => l.date === '2026-10-19')).toMatchObject({
+    expect(view.lines.find((l) => l.date === CAPPED)).toMatchObject({
       statutoryMinutes: 31,
     });
   });
@@ -417,6 +412,11 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
           .where(
             and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.packKey, 'attendance_policy')),
           );
+        // The triggers that would say the rules changed are off: said here, so no cached book serves.
+        await tx
+          .update(ruleRevisions)
+          .set({ revision: sql`${ruleRevisions.revision} + 1` })
+          .where(eq(ruleRevisions.orgId, t.orgId));
       });
     await endPolicy('2026-10-26');
     await expect(give('2026-10-27')).rejects.toThrow('errors.attendance.restDayNotWorkedOut');
@@ -530,6 +530,30 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     expect((await row(second.id)).status).toBe('pending');
   });
 
+  it('keeps whoever decided a month’s overtime figures from verifying its register', async () => {
+    await as(hr, (s) => computePeriodOvertime(s, { periodId }, { now: NOW }));
+    const [row] = await t.client.db
+      .select({ id: periodCloseOvertime.id })
+      .from(periodCloseOvertime)
+      .where(
+        and(
+          eq(periodCloseOvertime.periodId, periodId),
+          eq(periodCloseOvertime.personId, fx.persons.asha),
+          eq(periodCloseOvertime.status, 'pending'),
+        ),
+      );
+    const [request] = await t.client.db
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, row!.id));
+    const admin = await t.actor('admin');
+    await as(admin, (s) =>
+      reassignApproval(s, { requestId: request!.id, toUserId: other.userId! }),
+    );
+    await as(other, (s) => approveRequest(s, request!.id, { comment: null }, { now: NOW }));
+    await expect(verify(other, NOW)).rejects.toThrow('errors.periodClose.registerApprover');
+  });
+
   it('reads a closed month’s register as the close kept it, not from today’s records', async () => {
     const open = eq(periodClosePeriods.id, periodId);
     const [before] = await t.client.db.select().from(periodClosePeriods).where(open);
@@ -559,30 +583,6 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       .update(periodClosePeriods)
       .set({ status: before!.status, currentVersion: before!.currentVersion })
       .where(open);
-  });
-
-  it('keeps whoever decided a month’s overtime figures from verifying its register', async () => {
-    await as(hr, (s) => computePeriodOvertime(s, { periodId }, { now: NOW }));
-    const [row] = await t.client.db
-      .select({ id: periodCloseOvertime.id })
-      .from(periodCloseOvertime)
-      .where(
-        and(
-          eq(periodCloseOvertime.periodId, periodId),
-          eq(periodCloseOvertime.personId, fx.persons.asha),
-          eq(periodCloseOvertime.status, 'pending'),
-        ),
-      );
-    const [request] = await t.client.db
-      .select({ id: approvalRequests.id })
-      .from(approvalRequests)
-      .where(eq(approvalRequests.entityId, row!.id));
-    const admin = await t.actor('admin');
-    await as(admin, (s) =>
-      reassignApproval(s, { requestId: request!.id, toUserId: other.userId! }),
-    );
-    await as(other, (s) => approveRequest(s, request!.id, { comment: null }, { now: NOW }));
-    await expect(verify(other, NOW)).rejects.toThrow('errors.periodClose.registerApprover');
   });
 
   it('fails loudly on a stored choice it cannot read, never taking it as off', async () => {

@@ -212,6 +212,9 @@ export async function buildSnapshotFigures(
         inArray(periodCloseOvertime.personId, ids),
       ),
     );
+  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate, {
+    periodTo: period.toDate,
+  });
   const eligible = ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
   const statutory =
     eligible.length > 0
@@ -247,9 +250,6 @@ export async function buildSnapshotFigures(
     );
     return { ...figures, carried: { ...figures.carried, claims: paid.length } };
   };
-  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate, {
-    periodTo: period.toDate,
-  });
   const working = await workingDayFlags(t, state);
   // Worked out from the records themselves, so that what the law gives does not depend on anyone
   // having asked for the company's count, or on its approval.
