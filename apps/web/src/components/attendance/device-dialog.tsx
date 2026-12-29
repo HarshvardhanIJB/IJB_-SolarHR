@@ -102,8 +102,9 @@ export function DeviceDialog({
     value: number | null,
     onChange: (next: number | null) => void,
     none?: string,
+    hint?: string,
   ) => (
-    <Field label={label}>
+    <Field label={label} {...(hint ? { hint } : {})}>
       <Select
         aria-label={label}
         value={value === null ? NONE : String(value)}
@@ -290,6 +291,7 @@ export function DeviceDialog({
               def.directionColumn,
               (v) => change({ directionColumn: v }),
               t('noColumn'),
+              t('directionHint'),
             )}
             <Field label={t('directionRule')}>
               <Select

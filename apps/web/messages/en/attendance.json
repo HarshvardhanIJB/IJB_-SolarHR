@@ -859,6 +859,7 @@
       "dateFormat": "Date written as",
       "directionColumn": "Column of in or out",
       "noColumn": "The file does not say",
+      "directionHint": "Choose “The file does not say” if the device records every read the same way.",
       "inValues": "Values that mean in",
       "outValues": "Values that mean out",
       "valuesHint": "Separate several with commas.",

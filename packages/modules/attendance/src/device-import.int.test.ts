@@ -624,7 +624,7 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
   const release = (actor: Actor, confirmationId: string) =>
     as(actor, (s) => releaseRejectedReads(s, { deviceId, confirmationId }));
   /** Saves the device again with one thing about how its file is read changed. */
-  const configure = (change: { directionRule?: 'file'; userColumn?: number }) =>
+  const configure = (change: { directionRule?: 'file' | 'alternate'; userColumn?: number }) =>
     as(kavita, async (s) => {
       const [d] = await listDevices(s);
       await saveDevice(s, {
@@ -1028,7 +1028,8 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
   });
 
   it('keeps a departure beside the person’s own arrival, and lists what it drops', async () => {
-    await configure({ directionRule: 'file' });
+    // The rule a new device starts with: the file's own direction still counts here.
+    await configure({ directionRule: 'alternate' });
     await webPunch(sameer, '2026-11-11', '17:58');
     // The file says this one went out: not the same event as the arrival three minutes before.
     const out = await look(kavita, [read('2', '2026-11-11 18:01:00', '1')]);

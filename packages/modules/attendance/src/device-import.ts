@@ -543,8 +543,9 @@ async function resolve(
     }
     const list = listOf(c.personId!);
     const ms = c.at.getTime();
-    // The same event tapped twice: not when the file says this one went the other way.
-    const otherWay = (e: Entry) => byFile && c.direction !== null && e.direction !== c.direction;
+    // The same event tapped twice: not when the file says this one went the other way, whichever
+    // rule names the directions (a departure dropped here is never offered again).
+    const otherWay = (e: Entry) => c.direction !== null && e.direction !== c.direction;
     if (list.some((e) => e.own && Math.abs(e.ms - ms) <= near && !otherWay(e))) {
       c.outcome = 'near';
       continue;
