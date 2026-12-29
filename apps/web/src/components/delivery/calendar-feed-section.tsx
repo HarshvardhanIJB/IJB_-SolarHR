@@ -27,7 +27,11 @@ export function CalendarFeedSection() {
   const [url, setUrl] = useState<string | null>(null);
   const [asking, setAsking] = useState<'renew' | 'off' | null>(null);
 
-  const failed = () => toast({ title: t('failed'), tone: 'negative' });
+  const failed = (error: { message: string }) =>
+    toast({
+      title: error.message === 'errors.calendar.notOffered' ? t('notOffered') : t('failed'),
+      tone: 'negative',
+    });
   const make = () =>
     newAddress.mutate(undefined, {
       onSuccess: (made) => {
@@ -56,6 +60,10 @@ export function CalendarFeedSection() {
     }
   };
   const since = status.data?.issuedAt;
+  // A company that does not offer calendar addresses has no section here at all. Nothing is shown
+  // until the answer is in, so it never appears and then goes.
+  const notOffered = status.error?.message === 'errors.calendar.notOffered';
+  if (status.isLoading || notOffered) return null;
 
   return (
     <section aria-labelledby="calendar-feed-heading" className="mb-10">

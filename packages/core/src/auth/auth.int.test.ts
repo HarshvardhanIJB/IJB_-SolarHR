@@ -7,6 +7,7 @@ import {
   accounts,
   auditLog,
   calendarFeeds,
+  calendarFeedSettings,
   roleAssignments,
   sessions,
   users,
@@ -613,6 +614,13 @@ describe.skipIf(!gate.available)('auth (database)', () => {
       password = next;
       return reset;
     };
+
+    beforeAll(async () => {
+      // Calendar addresses are off unless the company turns them on.
+      await t.client.db
+        .insert(calendarFeedSettings)
+        .values({ orgId: t.orgId, offered: true, changedBy: t.userId('admin') });
+    });
 
     it('ends when another device is signed out, and not when nothing was', async () => {
       await turnOn();

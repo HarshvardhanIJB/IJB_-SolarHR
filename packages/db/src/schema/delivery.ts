@@ -98,6 +98,23 @@ export const notificationChannelStates = pgTable(
 );
 
 /**
+ * Whether the company offers calendar addresses at all. No row: it does not. An address opens
+ * without sign-in, so this is off until an administrator turns it on.
+ */
+export const calendarFeedSettings = pgTable(
+  'calendar_feed_settings',
+  {
+    orgId: uuid('org_id')
+      .primaryKey()
+      .references(() => orgs.id),
+    offered: boolean('offered').notNull().default(false),
+    changedBy: uuid('changed_by').notNull(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [orgIsolation(t.orgId)],
+);
+
+/**
  * A person's calendar subscription. The address holds a random token; only its hash is stored.
  * No row: the feed is off. `ended_at` set: something that ended the person's sessions stopped the
  * address, and the row stays so that they can be told when and by what.

@@ -18,6 +18,9 @@ export {
   type WaitingLine,
 } from './admin';
 export {
+  CALENDAR_ADDRESSES_PERMISSION,
+  calendarAddressesOffered,
+  setCalendarAddressesOffered,
   CALENDAR_TOKEN,
   calendarFeedIssued,
   calendarFeedStatus,

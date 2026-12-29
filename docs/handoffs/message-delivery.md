@@ -1,7 +1,7 @@
 # Message delivery and calendar feeds (INT-03)
 
-**Who can read what (needs the owner's word before landing):**
-- A person's calendar address opens, with no sign-in and no site password, their approved leave dates, holidays, interview role titles and booked training. Anyone holding the address can read it.
+**Who can read what:** nothing new without sign-in unless a company turns it on. The setting "personal calendar addresses" is **off by default**, changed only with `core.org.manage` (the narrower settings permission; only `admin` holds it), audited; off ends every address (one audit entry each) and on revives none.
+- When on, a person's calendar address opens, with no sign-in and no site password, their approved leave dates, holidays, interview role titles and booked training. Anyone holding the address can read it.
 - Administrators with `notifications.template.manage` see who was messaged, part of the address or number, why one failed, and **for waiting ones what kind of notice it is** (never its text); messages of confidential cases are left out.
 - With SMTP set (once a mail library is added), a new account's invitation link is e-mailed to the person instead of shown to the administrator.
 

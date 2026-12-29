@@ -4,8 +4,9 @@ import { newSession } from './session';
 
 /*
  * The main flow of message delivery and the calendar feed: an administrator sees that no channel is
- * set up and registers, then removes, an SMS template; the same person turns their calendar feed on,
- * reads it without any sign-in, and turns it off. Invented data only.
+ * set up and registers, then removes, an SMS template; calendar addresses are off until they turn
+ * them on for the company, after which they turn their own feed on, read it without any sign-in,
+ * and turning the company's switch off stops it. Invented data only.
  */
 
 test.afterAll(async () => {
@@ -39,6 +40,17 @@ test('message delivery settings and a personal calendar feed', async ({
   await expect(testRow).toContainText('No template registered');
   await expectNoAxeViolations(page, 'message delivery');
 
+  // Off by default: the Security page has no calendar section.
+  await page.goto('/staff/account/security');
+  await expect(page.getByRole('heading', { name: 'Security', exact: false }).first()).toBeVisible();
+  await expect(page.getByTestId('calendar-feed-state')).toHaveCount(0);
+
+  await page.goto('/staff/settings/messages');
+  const addresses = page.getByTestId('calendar-addresses');
+  await expect(addresses).toContainText('opens without sign-in');
+  await addresses.getByRole('button', { name: 'Turn on' }).click();
+  await expect(addresses.getByRole('button', { name: 'Turn off' })).toBeVisible();
+
   await page.goto('/staff/account/security');
   const state = page.getByTestId('calendar-feed-state');
   await expect(state).toHaveText('The feed is off.');
@@ -51,9 +63,11 @@ test('message delivery settings and a personal calendar feed', async ({
   expect(feed.status()).toBe(200);
   expect(await feed.text()).toContain('BEGIN:VCALENDAR');
 
-  await page.getByRole('button', { name: 'Turn off' }).click();
+  // The company's switch, turned off again, stops the address at once.
+  await page.goto('/staff/settings/messages');
+  await addresses.getByRole('button', { name: 'Turn off' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Turn off' }).click();
-  await expect(state).toHaveText('The feed is off.');
+  await expect(addresses.getByRole('button', { name: 'Turn on' })).toBeVisible();
   expect((await request.get(path)).status()).toBe(404);
 
   await context.close();

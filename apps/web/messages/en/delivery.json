@@ -96,6 +96,18 @@
     "templateId": "A template id has only letters, numbers and . _ : -",
     "unknownVariable": "Use only the names listed."
   },
+  "addresses": {
+    "title": "Personal calendar addresses",
+    "meaning": "Turning this on gives each person who asks an address that opens without sign-in, showing the person’s leave dates, holidays, interview roles and training.",
+    "on": "On",
+    "off": "Off",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "offTitle": "Turn calendar addresses off?",
+    "offBody": "Every address in use stops at once. Turning this on again brings none of them back.",
+    "cancel": "Cancel",
+    "saved": "Saved."
+  },
   "feed": {
     "title": "My calendar feed",
     "body": "Add your approved leave, company holidays, interviews you are on and training you are booked on to your own calendar app.",
@@ -112,9 +124,11 @@
       "password_reset": "Your calendar address was ended on {date}, because your password was changed.",
       "password_set": "Your calendar address was ended on {date}, because your password was set with an invitation.",
       "other_devices": "Your calendar address was ended on {date}, because you signed out another device.",
-      "exit": "Your calendar address was ended on {date}, because your employment ended."
+      "exit": "Your calendar address was ended on {date}, because your employment ended.",
+      "switched_off": "Your calendar address was ended on {date}, because your company switched calendar addresses off."
     },
     "turnOnAgain": "Turn on again",
+    "notOffered": "Calendar addresses are not offered by your company.",
     "on": "The feed is on since {date}.",
     "turnOn": "Turn on",
     "renew": "Make a new address",

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+  CALENDAR_ADDRESSES_PERMISSION,
+  calendarAddressesOffered,
   channelSetup,
   externalChannels,
   failedDeliveries,
@@ -16,6 +18,7 @@ import {
   resendDelivery,
   saveChannelTemplate,
   sendTestMessage,
+  setCalendarAddressesOffered,
   stopDelivery,
   setNotificationPreference,
   SETUP_WAIT_DAYS,
@@ -40,8 +43,13 @@ const delivery = router({
       channels: await messageDeliveryOverview(s),
       templates: await listChannelTemplates(s),
       events: templatableEvents(),
+      calendarAddressesOffered: await calendarAddressesOffered(s),
     })),
   ),
+  /** Whether calendar addresses exist at all: its own, narrower permission. */
+  setCalendarAddresses: permissionProcedure(CALENDAR_ADDRESSES_PERMISSION)
+    .input(z.object({ offered: z.boolean() }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => setCalendarAddressesOffered(s, input.offered))),
   failed: administrator
     .input(z.object({ channel: z.enum(externalChannels), reason: z.string().max(400) }))
     .query(({ ctx, input }) => ctx.scope((s) => failedDeliveries(s, input))),
