@@ -4,6 +4,8 @@ import {
   approvalAssignments,
   approvalRequests,
   attendanceDailyRecords,
+  employments,
+  payrollRunPeople,
   attendanceDutyRequests,
   auditLog,
   companyChangeRequests,
@@ -28,8 +30,13 @@ import {
   getPersonSheet,
   getVariance,
   lockRun,
+  listAdjustmentTypes,
   markReviewed,
   overtimeComparisons,
+  previewPersonPay,
+  registerFormerPaymentCheck,
+  requestAdjustment,
+  runChecks,
   queueCompute,
   recordPayment,
   releasableHolds,
@@ -173,6 +180,32 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       .update(companyChangeRequests)
       .set({ status: 'approved', decidedAt: new Date(), decidedBy: t.userId('hradmin') })
       .where(eq(companyChangeRequests.id, chosen!.id));
+  };
+  const findingOf = async (personId: string) =>
+    (await as(st, st.preparer, (s) => settlementFindings(s, [personId]))).get(personId);
+  /**
+   * An approved settlement as though its figures were these. Test data only: they do not change in
+   * the product. Returns how to put the real ones back.
+   */
+  const withTotals = async (id: string, totals: { payable: bigint; recoverable: bigint }) => {
+    const [kept] = await t.client.db
+      .select({ resultEnc: settlements.resultEnc })
+      .from(settlements)
+      .where(eq(settlements.id, id));
+    const result = await as(st, st.preparer, (s) =>
+      unsealJson<SettlementResult>(s, SEAL.result, kept!.resultEnc!),
+    );
+    const put = (resultEnc: string) =>
+      t.client.db.transaction(async (tx) => {
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx.update(settlements).set({ resultEnc }).where(eq(settlements.id, id));
+      });
+    await put(
+      await as(st, st.preparer, (s) =>
+        sealJson(s, SEAL.result, { ...result, totals: { ...result.totals, ...totals } }),
+      ),
+    );
+    return () => put(kept!.resultEnc!);
   };
   const agree = async (who: Leaver) => {
     const id = ids[who];
@@ -364,37 +397,13 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     await floor(false);
   });
 
-  it('lets owed work past a settlement that no run has anything of to pay', async () => {
-    const findings = async () =>
-      (await as(st, st.preparer, (s) => settlementFindings(s, [ashaId]))).get(ashaId)?.reason;
-    const [kept] = await t.client.db
-      .select({ resultEnc: settlements.resultEnc })
-      .from(settlements)
-      .where(eq(settlements.id, ids.asha));
-    // With something to pay, its month's run pays it first.
-    expect(await findings()).toBe('settlement_unpaid');
-    const result = await as(st, st.preparer, (s) =>
-      unsealJson<SettlementResult>(s, SEAL.result, kept!.resultEnc!),
-    );
-    const put = async (resultEnc: string) =>
-      t.client.db.transaction(async (tx) => {
-        // Test data only: an approved settlement's figures do not change in the product.
-        await tx.execute(sql`set local session_replication_role = replica`);
-        await tx.update(settlements).set({ resultEnc }).where(eq(settlements.id, ids.asha));
-      });
-    // Nothing payable, and the same with money due from the person.
-    for (const recoverable of [0n, 500_000n]) {
-      await put(
-        await as(st, st.preparer, (s) =>
-          sealJson(s, SEAL.result, {
-            ...result,
-            totals: { ...result.totals, payable: 0n, recoverable },
-          }),
-        ),
-      );
-      expect(await findings()).toBeUndefined();
-    }
-    await put(kept!.resultEnc!);
+  it('keeps the block where money is due and all that is owed is an empty month', async () => {
+    // Asha owes money and has a month on record with nothing approved in it: nothing lifts.
+    const restore = await withTotals(ids.asha, { payable: 0n, recoverable: 500_000n });
+    const found = await findingOf(ashaId);
+    expect(found?.reason).toBe('settlement_unpaid');
+    expect(found?.only).toBeUndefined();
+    await restore();
   });
 
   it('holds the close until the owed overtime is worked out', async () => {
@@ -464,8 +473,42 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       );
     // Both days, the one approved after the settlement too.
     expect(kept!.minutes).toBe(240);
-    // The rejected one's month closed with nothing to pay: only the other is listed.
+    // The rejected one's month closed with nothing to pay: the empty row is gone, and only the
+    // other is listed.
+    expect(await owed('asha')).toEqual([]);
+    expect(await audited(ids.asha)).toEqual(['recorded', 'removed']);
     expect(await listed(st.periods.sep, at('2026-09-28'))).toBe(1);
+    // With the month closed, what is owed prices above nothing: a settlement with nothing left for
+    // a run to pay lets that line past, and says whether money is due.
+    for (const recoverable of [0n, 500_000n]) {
+      const restore = await withTotals(ids.chetan, { payable: 0n, recoverable });
+      expect(await findingOf(chetanId)).toMatchObject({
+        reason: 'settlement_unpaid',
+        only: ['overtime_owed'],
+        moneyDue: recoverable > 0n,
+      });
+      await restore();
+    }
+    // An end date corrected after approval: the month is still left out, by the job and not the date.
+    const [settlement] = await t.client.db
+      .select({ employmentId: settlements.employmentId })
+      .from(settlements)
+      .where(eq(settlements.id, ids.chetan));
+    const ends = (endDate: string) =>
+      t.client.db
+        .update(employments)
+        .set({ endDate })
+        .where(eq(employments.id, settlement!.employmentId));
+    await ends('2026-09-17');
+    const preview = await as(st, st.preparer, (s) =>
+      previewPersonPay(s, {
+        payGroupId: st.team.payGroupId,
+        month: '2026-09',
+        personId: chetanId,
+      }),
+    );
+    expect(preview.input!.oneOffEarnings.filter((e) => e.code.startsWith('ot.'))).toEqual([]);
+    await ends('2026-09-18');
     await addBank(st, 'dev', 7, 31);
     const run = await as(st, st.preparer, (s) =>
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-09' }),
@@ -520,6 +563,22 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
         )
       ).id;
     const after = await supplementary('Owed on leaving');
+    // As though Chetan's settlement had nothing to pay and money due: owed work only, and said so.
+    const lift = registerFormerPaymentCheck(
+      'test-owed-only',
+      async () =>
+        new Map([
+          [
+            chetanId,
+            {
+              reason: 'settlement_unpaid' as const,
+              told: true,
+              only: ['overtime_owed'],
+              moneyDue: true,
+            },
+          ],
+        ]),
+    );
     await as(st, st.preparer, (s) =>
       addFormerEmployees(s, { runId: after, personIds: [chetanId] }),
     );
@@ -529,6 +588,11 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       requestHold(s, { runId: after, personId: chetanId, reason: 'Bank details being checked.' }),
     );
     await decide(st, st.approver, 'payroll.hold', hold.id);
+    const checks = await as(st, st.preparer, (s) => runChecks(s, { runId: after }));
+    expect(checks.checks.find((c) => c.key === 'after_exit_money_due')).toMatchObject({
+      severity: 'warning',
+      items: [expect.objectContaining({ personId: chetanId })],
+    });
     await toLocked(after, now);
     expect(await linesOf(after)).toEqual(['Overtime, owed on leaving']);
     // Held, not paid yet: but the money is this run's, and no other run takes it.
@@ -547,9 +611,29 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     await as(st, st.preparer, (s) =>
       addFormerEmployees(s, { runId: again, personIds: [chetanId] }),
     );
+    // Anything else for them on top of the owed work is refused with the settlement's reason.
+    const [award] = (await as(st, st.preparer, (s) => listAdjustmentTypes(s))).filter(
+      (x) => x.key === 'spot_award',
+    );
+    const extra = await as(st, st.preparer, (s) =>
+      requestAdjustment(s, {
+        runId: again,
+        personId: chetanId,
+        typeId: award!.id,
+        amount: '3000000',
+        reason: 'A one-off that must not pass.',
+      }),
+    );
+    await decide(st, st.approver, 'payroll.adjustment', extra.id);
     await as(st, st.preparer, (s) => queueCompute(s, { runId: again }, { now }));
     expect((await runComputeSweep(t.client.db, { now })).failed).toBe(0);
+    const [blocked] = await t.client.db
+      .select({ issues: payrollRunPeople.issueCodes })
+      .from(payrollRunPeople)
+      .where(and(eq(payrollRunPeople.runId, again), eq(payrollRunPeople.personId, chetanId)));
+    expect(blocked!.issues).toContain('SETTLEMENT_UNPAID');
     expect(await linesOf(again)).toEqual([]);
+    lift();
     expect(await owed('chetan')).toMatchObject([{ paidRunId: after }]);
     expect(await listed(st.periods.oct, now)).toBe(0);
     expect(await audited(ids.chetan)).toEqual(['recorded', 'paid']);

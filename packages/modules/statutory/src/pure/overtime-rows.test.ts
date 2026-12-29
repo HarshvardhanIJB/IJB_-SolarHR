@@ -72,6 +72,12 @@ describe('the overtime register rows', () => {
       lines: [{ ...line('2026-10-05', 120, 120), paidAfterExit: true }],
     });
     expect(row).toMatchObject({ paid_as: PAID_AFTER_EXIT, amount: 0n });
+    // Where a run did pay for them (taken on again), the label is not put beside the amount.
+    const [paidNow] = overtimeRegisterRows({
+      ...person,
+      lines: [{ ...line('2026-10-05', 120, 120), paidAfterExit: true }],
+    });
+    expect(paidNow).toMatchObject({ paid_as: 'Overtime' });
   });
 
   it('keep someone paid with no day in the register, and say so', () => {
