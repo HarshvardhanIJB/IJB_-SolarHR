@@ -611,8 +611,8 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   });
 
   it('reads a closed month’s register as the close kept it, not from today’s records', async () => {
-    // Someone who decided nothing in it verifies it first.
-    await verify(await t.actor('admin'), NOW);
+    // Someone who decided nothing in it verifies it first, after every verification above.
+    await verify(await t.actor('admin'), at('2026-10-28', '12:00'));
     const open = eq(periodClosePeriods.id, periodId);
     const [before] = await t.client.db.select().from(periodClosePeriods).where(open);
     await as(hr, async (s) => {
