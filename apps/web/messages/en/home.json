@@ -82,6 +82,7 @@
       "help-settings": "Help categories",
       "confidential": "In confidence",
       "committees": "Committees",
+      "automation": "Automation",
       "my-review": "My review",
       "my-feedback": "Feedback",
       "one-on-ones": "1:1 notes",
@@ -342,6 +343,7 @@
     "review_release": "Release the results of {detail}",
     "review_acknowledge": "Read and acknowledge your review for {detail}",
     "goal_overdue": "{count, plural, one {# of your goals is past its due date} other {# of your goals are past their due date}}",
+    "automation_task": "{count, plural, one {# task is yours to do} other {# tasks are yours to do}}",
     "help_waiting": "{count, plural, one {# help case is waiting for your answer} other {# help cases are waiting for your answer}}",
     "help_breaching": "{count, plural, one {# help case is past its target time} other {# help cases are past their target time}}",
     "help_unassigned": "{count, plural, one {# help case has no owner} other {# help cases have no owner}}",
@@ -602,6 +604,7 @@
       "rules": "Rules",
       "templates": "Templates",
       "petty_cash": "Petty cash",
+      "automation": "Automation",
       "expenses": "Expenses",
       "assets": "Assets",
       "movements": "Moves",
@@ -863,6 +866,10 @@
       "people_profile_change": {
         "name": "Record change",
         "needs": "{count, plural, one {# record change} other {# record changes}} to decide"
+      },
+      "automation_rule_version": {
+        "name": "Automation rule",
+        "needs": "{count, plural, one {# automation rule} other {# automation rules}} to decide"
       },
       "helpdesk_committee_change": {
         "name": "Committee change",

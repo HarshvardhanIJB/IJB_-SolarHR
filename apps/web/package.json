@@ -28,6 +28,7 @@
     "@solarhr/module-expenses": "workspace:*",
     "@solarhr/module-home": "workspace:*",
     "@solarhr/module-joining": "workspace:*",
+    "@solarhr/module-automation": "workspace:*",
     "@solarhr/module-backup": "workspace:*",
     "@solarhr/module-incentives": "workspace:*",
     "@solarhr/module-learning": "workspace:*",

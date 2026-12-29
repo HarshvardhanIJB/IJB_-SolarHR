@@ -7,6 +7,7 @@ import { expenseWork } from '@solarhr/module-expenses';
 import { settlementWork } from '@solarhr/module-settlements';
 import { exitWork } from '@solarhr/module-offboarding';
 import { confidentialWork, helpdeskWork } from '@solarhr/module-helpdesk';
+import { myTaskColumns } from '@solarhr/module-automation';
 import { performanceWork } from '@solarhr/module-performance';
 import {
   balancesFor,
@@ -45,6 +46,7 @@ import {
   payrollRows,
   performanceRows,
   helpdeskRows,
+  automationTaskRows,
   probationRows,
   taskRows,
   verificationRows,
@@ -474,7 +476,8 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
   const person = await ownPersonOrNull(s);
   const [name] = s.actor.userId
     ? await s.tx
-        .select({ name: users.name })
+        // The open rule tasks come with the name: the home sends no statement for them.
+        .select({ name: users.name, ...myTaskColumns(s.actor.orgId, s.actor.userId, day.today) })
         .from(users)
         .where(and(eq(users.orgId, s.actor.orgId), eq(users.id, s.actor.userId)))
     : [];
@@ -526,6 +529,13 @@ export async function loadHome(s: ScopedSession, options: { now?: Date } = {}): 
     ...(exits ?? []),
     ...(performance ?? []),
     ...(help ?? []),
+    ...(name
+      ? automationTaskRows({
+          open: name.tasksOpen,
+          overdue: name.tasksOverdue,
+          nextDue: name.tasksNextDue,
+        })
+      : []),
   ];
   return {
     today: day.today,
