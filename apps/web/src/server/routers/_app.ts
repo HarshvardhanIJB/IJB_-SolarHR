@@ -32,6 +32,7 @@ import { interviews } from './interviews';
 import { leave } from './leave';
 import { backupRouter } from './backup';
 import { calendarFeed } from './calendar-feed';
+import { calendarSync } from './calendar-sync';
 import { incentivesRouter } from './incentives';
 import { loansRouter } from './loans';
 import { taxDeclarationsRouter } from './tax-declarations';
@@ -86,6 +87,7 @@ export const appRouter = router({
   approvals,
   notifications,
   calendarFeed,
+  calendarSync,
   documents,
   templates,
   signing,

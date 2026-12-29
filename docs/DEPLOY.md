@@ -629,3 +629,42 @@ How delivery behaves (**Settings › Company › Message delivery** shows each c
 calendar apps can type neither. The host's request log records the address: treat those logs as private.
 Whatever signs a person's other devices out (a password reset, "sign out other devices", a change to their
 access, leaving) ends the address as well; they turn it on again for a new one.
+
+## Staff calendars in Microsoft 365 (Teams)
+
+A real site can write each person's approved leave, interviews and training into their own Microsoft 365
+calendar. It writes nothing until an administrator turns it on (**Settings › Company › Staff calendars**) and
+the three variables below are set on **both** `web` and `worker`. A demo site never calls Microsoft.
+
+| Variable | What it is |
+| --- | --- |
+| `MICROSOFT_TENANT_ID` | the company's directory (tenant) id |
+| `MICROSOFT_CLIENT_ID` | the application (client) id of the app registration |
+| `MICROSOFT_CLIENT_SECRET` | a client secret of that app registration (certificates are not supported yet) |
+
+**Set-up, by the company's Microsoft 365 administrator.** Nothing below has been tried against a real tenant.
+
+1. In the Microsoft Entra admin center, register an application (single tenant, no redirect address) and make a
+   client secret. Note when it expires: writing stops that day until a new one is set.
+2. **Do not** give the app the Graph permission `Calendars.ReadWrite` under "API permissions". A permission
+   granted there reaches every mailbox, and Exchange's limit below cannot take it back.
+3. Make a mail-enabled security group (or Microsoft 365 group) of the staff whose calendars may be written.
+   Only direct members count; members of a group inside it do not.
+4. In Exchange Online PowerShell (role group "Organization Management"), limit the app with **Role Based Access
+   Control for Applications**. The ids are those of the app under **Enterprise applications**, not under App
+   registrations:
+
+   ```powershell
+   New-ServicePrincipal -AppId <application id> -ObjectId <enterprise application object id> -DisplayName "SolarHR calendars"
+   $group = Get-Group "<the group>"
+   New-ManagementScope -Name "SolarHR staff calendars" -RecipientRestrictionFilter "MemberOfGroup -eq '$($group.DistinguishedName)'"
+   New-ManagementRoleAssignment -App <application id> -Role "Application Calendars.ReadWrite" -CustomResourceScope "SolarHR staff calendars"
+   Test-ServicePrincipalAuthorization -Identity <application id> -Resource <a member's address>
+   ```
+
+   A change takes 30 minutes to 2 hours to apply.
+5. Set the three variables, restart both services, then press **Check with my mailbox** on the screen (your own
+   mailbox must be in the group and your sign-in address must be your Microsoft 365 address).
+
+The app calls only `login.microsoftonline.com` and `graph.microsoft.com`. A person's mailbox is their SolarHR
+sign-in e-mail address. Every entry is marked private and carries no reminder, attendee or description.

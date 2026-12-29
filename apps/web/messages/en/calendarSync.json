@@ -1,0 +1,75 @@
+{
+  "title": "Staff calendars",
+  "subtitle": "Leave, interviews and training in people’s Microsoft 365 (Teams) calendar.",
+  "loadFailed": "This could not be loaded.",
+  "setup": {
+    "ready": "Set up",
+    "not_set_up": "Not set up",
+    "demo": "Demo site",
+    "stand_in": "Test stand-in"
+  },
+  "setupBody": {
+    "ready": "Entries are written to Microsoft 365.",
+    "not_set_up": "The Microsoft app is not set up. Entries wait. The person who runs the site sets it up; see the deployment guide.",
+    "demo": "Nothing leaves a demo site. What is counted below was never sent to Microsoft.",
+    "stand_in": "This is not a live site. What is counted below was never sent to Microsoft."
+  },
+  "company": {
+    "title": "What is written",
+    "body": "Each person gets only their own: approved leave, shown to colleagues as out of office with no reason or leave type; interviews they take, with the role only; training they are booked on.",
+    "on": "Writing to staff calendars is on.",
+    "off": "Writing to staff calendars is off.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "onTitle": "Write to staff calendars?",
+    "onBody": "Approved leave will show as out of office to colleagues who look at a person’s free time in Outlook or Teams. Each person can turn their own off.",
+    "offTitle": "Stop writing to staff calendars?",
+    "offBody": "Entries still to come that SolarHR wrote will be taken out of people’s calendars.",
+    "holidays": "Also write company holidays",
+    "holidaysHint": "The holidays of each person’s place of work, shown as free time.",
+    "saved": "Saved."
+  },
+  "connection": {
+    "title": "Connection",
+    "check": "Check with my mailbox",
+    "checkHint": "Writes a test entry to your own calendar and takes it out again.",
+    "checking": "Checking. The result appears here within a few minutes.",
+    "passed": "Last check passed: {date}.",
+    "failed": "Last check failed: {date}. {reason}",
+    "never": "No check has been made yet.",
+    "paused": "Writing is paused",
+    "pausedBody": "{reason} Put it right, then check the connection: if the check passes, writing starts again."
+  },
+  "entries": {
+    "title": "Entries",
+    "written": "{count, plural, one {# entry written} other {# entries written}}",
+    "waiting": "Waiting",
+    "failed": "Failed",
+    "none": "Nothing waiting and nothing failed.",
+    "reason": "Reason",
+    "count": "Entries"
+  },
+  "people": {
+    "title": "Mailboxes that could not be used",
+    "name": "Person",
+    "problem": "What is wrong",
+    "mailbox": "No mailbox at their work e-mail address",
+    "denied": "Microsoft refused access to their mailbox",
+    "retry": "Try again",
+    "retried": "Put back in the queue."
+  },
+  "own": {
+    "title": "My work calendar",
+    "body": "SolarHR writes your approved leave, the interviews you take and your training into your Microsoft 365 (Teams) calendar. Colleagues who look at your free time see leave as out of office.",
+    "label": "Write my entries to my calendar",
+    "offNote": "Entries still to come are taken out of your calendar.",
+    "mailbox": "No mailbox was found at your work e-mail address, so nothing is written. Tell an administrator.",
+    "denied": "Microsoft refused access to your mailbox, so nothing is written. Tell an administrator."
+  },
+  "errors": {
+    "notSetUp": "The Microsoft app is not set up yet.",
+    "checkLimit": "You have checked several times. Try again in an hour.",
+    "off": "Writing to staff calendars is off.",
+    "generic": "That did not work. Try again."
+  }
+}

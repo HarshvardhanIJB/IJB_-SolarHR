@@ -73,6 +73,11 @@ const EXPECTED: Record<string, string> = {
   WHATSAPP_GATEWAY_SUCCESS:
     'what an accepting reply looks like: id:<place>, equals:<place>=<value> or text:<word>',
   WHATSAPP_GATEWAY_BODY: 'json, form or whatsapp-template',
+  MICROSOFT_TENANT_ID:
+    'the Microsoft 365 directory (tenant) id or domain (give all three MICROSOFT_* values or none)',
+  MICROSOFT_CLIENT_ID: 'the Microsoft app’s client id (give all three MICROSOFT_* values or none)',
+  MICROSOFT_CLIENT_SECRET:
+    'the Microsoft app’s client secret (give all three MICROSOFT_* values or none)',
 };
 
 const generic = (name: string) => EXPECTED[name] ?? 'see .env.deploy.example';

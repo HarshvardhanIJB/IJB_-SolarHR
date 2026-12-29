@@ -90,12 +90,8 @@ export const messagesExpiringNotice = defineNotificationEvent({
   },
 });
 
-/** Tells everyone who looks after message delivery, on the caller's transaction. */
-export async function tellAdministrators(
-  s: ScopedSession,
-  event: NotificationEvent<'channel'>,
-  channel: ExternalChannel,
-): Promise<void> {
+/** Everyone who looks after what leaves the system: the logins to tell when it stops. */
+export async function deliveryAdministrators(s: ScopedSession): Promise<string[]> {
   const orgId = s.actor.orgId;
   const [org] = await s.tx.select({ timezone: orgs.timezone }).from(orgs).where(eq(orgs.id, orgId));
   const today = businessDate(org!.timezone);
@@ -114,9 +110,18 @@ export async function tellAdministrators(
         sql`${rolePermissions.permission} in ('notifications.template.manage', 'notifications.*', '*')`,
       ),
     );
+  return holders.map((h) => h.id);
+}
+
+/** Tells everyone who looks after message delivery, on the caller's transaction. */
+export async function tellAdministrators(
+  s: ScopedSession,
+  event: NotificationEvent<'channel'>,
+  channel: ExternalChannel,
+): Promise<void> {
   await notify(s, {
     event,
-    recipients: holders.map((h) => h.id),
+    recipients: await deliveryAdministrators(s),
     vars: { channel: externalChannelLabels[channel] },
     link: { path: '/staff/settings/messages' },
   });

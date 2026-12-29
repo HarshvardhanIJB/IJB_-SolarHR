@@ -91,6 +91,12 @@ const items = [
     exact: true,
     needs: 'notifications.template.manage',
   },
+  {
+    id: 'calendars',
+    href: '/staff/settings/calendars',
+    exact: true,
+    needs: 'notifications.template.manage',
+  },
 ] as const;
 
 /** Links between the company set-up screens, only those the person may open: one row, or `side` for the column beside a record. */

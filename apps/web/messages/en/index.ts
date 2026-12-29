@@ -8,6 +8,7 @@ import assets from './assets.json';
 import attendance from './attendance.json';
 import benefits from './benefits.json';
 import auth from './auth.json';
+import calendarSync from './calendarSync.json';
 import company from './company.json';
 import compensation from './compensation.json';
 import delivery from './delivery.json';
@@ -67,6 +68,7 @@ const en = {
   company,
   compensation,
   delivery,
+  calendarSync,
   demo,
   documents,
   engagement,

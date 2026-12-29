@@ -10,6 +10,7 @@ import {
   deliverNotification,
   dispatchQueuedDeliveries,
   runSlaSweep,
+  type CalendarWriter,
 } from '@solarhr/core';
 import {
   closeRemovableFileOwners,
@@ -23,6 +24,7 @@ import { runExtractionSweep, type ResumeExtractor } from '@solarhr/module-recrui
 import { registerLateCloseItems } from '@solarhr/module-statutory';
 import { registerAssetAndMovementJobs } from './assets-movements-jobs';
 import { registerAttendanceJobs } from './attendance-jobs';
+import { registerCalendarJobs } from './calendar-jobs';
 import { registerBackupJobs } from './backup-jobs';
 import { registerGoLiveJobs } from './go-live-jobs';
 import { registerOffersJobs } from './offers-jobs';
@@ -133,7 +135,13 @@ export interface JobDeps {
     helpdeskSweep?: string;
     timesheetReminders?: string;
     vaultExports?: string;
+    calendarSync?: string;
   } | null;
+  /**
+   * Writes to people's Microsoft 365 calendars. Null or missing: entries are queued and wait (a
+   * real site with no Microsoft app). A demo is given the stand-in, which sends nothing.
+   */
+  calendarWriter?: CalendarWriter | null;
   /**
    * Headless-browser PDF renderer. Without one, template PDFs are not rendered by this worker
    * (the queue is not registered).
@@ -395,6 +403,12 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   await registerHelpdeskJobs(boss, { db: deps.db, now, schedules });
   await registerReportsJobs(boss, { db: deps.db, now, renderer: deps.renderer, schedules });
   await registerVaultJobs(boss, { db: deps.db, now, schedules });
+  await registerCalendarJobs(boss, {
+    db: deps.db,
+    now,
+    writer: deps.calendarWriter ?? null,
+    schedules,
+  });
 
   if (schedules) {
     await boss.schedule(SLA_SWEEP_QUEUE, schedules.slaSweep);

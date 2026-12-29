@@ -266,7 +266,7 @@ export default defineConfig({
     // own users, nothing from the other org projects. The phone run follows, as both propose the same change.
     {
       name: 'org-company',
-      testMatch: /org\/(company-screens|message-delivery)\.spec\.ts/,
+      testMatch: /org\/(company-screens|message-delivery|staff-calendars)\.spec\.ts/,
       dependencies: ['org-setup'],
       use: {
         ...devices['Desktop Chrome'],
@@ -277,7 +277,7 @@ export default defineConfig({
     },
     {
       name: 'org-company-phone',
-      testMatch: /org\/(company-screens|message-delivery)\.spec\.ts/,
+      testMatch: /org\/(company-screens|message-delivery|staff-calendars)\.spec\.ts/,
       dependencies: ['org-company'],
       use: {
         ...devices['Desktop Chrome'],

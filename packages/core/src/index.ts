@@ -67,6 +67,7 @@ export * from './approvals/index';
 
 // Notifications (CORE-07)
 export * from './notifications/index';
+export * from './calendar/index';
 export * from './reference/index';
 export * from './setup/index';
 

@@ -19,6 +19,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { authClient } from '../../lib/auth-client';
 import { trpc } from '../../trpc/client';
 import { parseUserAgent } from '../../lib/device';
+import { OwnCalendarSection } from '../calendar-sync/own-calendar-section';
 import { CalendarFeedSection } from '../delivery/calendar-feed-section';
 
 interface SessionRow {
@@ -148,6 +149,8 @@ export function SecurityPage() {
           )}
         </Card>
       </section>
+
+      <OwnCalendarSection />
 
       <CalendarFeedSection />
 

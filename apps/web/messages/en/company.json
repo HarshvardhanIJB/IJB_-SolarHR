@@ -6,7 +6,8 @@
     "documentTypes": "Document types",
     "limits": "Limits in approval routes",
     "overtime": "Overtime",
-    "messages": "Message delivery"
+    "messages": "Message delivery",
+    "calendars": "Staff calendars"
   },
   "common": {
     "cancel": "Cancel",

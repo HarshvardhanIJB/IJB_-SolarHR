@@ -127,6 +127,18 @@ export const envSchema = z.object({
   WHATSAPP_GATEWAY_AUTH_VALUE: z.string().min(1).optional(),
   WHATSAPP_GATEWAY_BODY: z.enum(['json', 'form', 'whatsapp-template']).default('json'),
   WHATSAPP_GATEWAY_SUCCESS: z.string().regex(SUCCESS_RULE).optional(),
+  /**
+   * The Microsoft app that writes people's own items into their Microsoft 365 calendar: give all
+   * three, or none. Never stored, logged or shown.
+   */
+  MICROSOFT_TENANT_ID: z
+    .string()
+    .max(253)
+    // The directory's id, or one of its domain names: one path segment of the sign-in address.
+    .regex(/^[A-Za-z0-9]+([.-][A-Za-z0-9]+)*$/)
+    .optional(),
+  MICROSOFT_CLIENT_ID: z.string().min(1).optional(),
+  MICROSOFT_CLIENT_SECRET: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -156,7 +168,7 @@ export function crossChecks(env: Env): { name: string; message: string }[] {
       problems.push({ name, message: 'required when another BACKUP_S3_* value is set' });
     }
   }
-  for (const group of channelVariables) {
+  for (const group of [...channelVariables, calendarVariables]) {
     const set = group.filter((name) => env[name] !== undefined);
     if (set.length === 0 || set.length === group.length) continue;
     for (const name of group.filter((n) => env[n] === undefined)) {
@@ -165,6 +177,13 @@ export function crossChecks(env: Env): { name: string; message: string }[] {
   }
   return problems;
 }
+
+/** The Microsoft calendar app's variables, given together or not at all. */
+export const calendarVariables = [
+  'MICROSOFT_TENANT_ID',
+  'MICROSOFT_CLIENT_ID',
+  'MICROSOFT_CLIENT_SECRET',
+] as const;
 
 /** Per channel, the variables that are given together or not at all. */
 export const channelVariables = [

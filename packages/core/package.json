@@ -17,6 +17,7 @@
     "./reference": "./src/reference/index.ts",
     "./reference-data": "./src/seed/reference.ts",
     "./testing/storage": "./src/storage/testing.ts",
+    "./testing/graph": "./src/calendar/fake-graph.ts",
     "./testing/pdf": "./src/pdf/test-utils.ts"
   },
   "scripts": {

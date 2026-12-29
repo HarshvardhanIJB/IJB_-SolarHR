@@ -1,6 +1,8 @@
 import type { Env } from '@solarhr/core';
 import {
   assertDemoDatabase,
+  calendarSetup,
+  calendarWriterFrom,
   createDevOutboxSender,
   registerChannelSender,
   registerConfiguredSenders,
@@ -107,7 +109,11 @@ export async function startRuntime(options: RuntimeOptions): Promise<RuntimeHand
     // Bill photos are read only with a key, and only while the company has switched it on (checked
     // for each read). A demo site sends nothing outside.
     const bills = readerConfigFrom(process.env);
+    // Microsoft 365 calendars: written only with all three variables set; a demo never calls out.
+    const calendarWriter = calendarWriterFrom(env);
+    console.info(`[worker] staff calendars: ${calendarSetup(env)}`);
     await registerJobs(boss, {
+      calendarWriter,
       billReader: bills.apiKey && !env.DEMO_MODE ? createClaudeBillReader(bills) : null,
       billReadPollMs: 3_000,
       db: client.db,

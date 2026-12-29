@@ -91,6 +91,8 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'calendarFeed.newAddress': 'own',
   'calendarFeed.status': 'own',
   'calendarFeed.turnOff': 'own',
+  'calendarSync.mine': 'own',
+  'calendarSync.setMine': 'own',
   'careers.consent': 'public',
   'careers.get': 'public',
   'careers.list': 'public',
