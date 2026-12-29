@@ -1516,10 +1516,19 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       .select({ id: employments.id })
       .from(employments)
       .where(eq(employments.continuedByEmploymentId, job));
-    await db()
-      .update(employments)
-      .set({ continuedByEmploymentId: null })
-      .where(eq(employments.id, earlier!.id));
+    // A closed employment row is guarded: the invented state is written with the guard off.
+    const connection = await t.client.pool.connect();
+    try {
+      await connection.query('begin');
+      await connection.query('set local session_replication_role = replica');
+      await connection.query(
+        'update employments set continued_by_employment_id = null where id = $1',
+        [earlier!.id],
+      );
+      await connection.query('commit');
+    } finally {
+      connection.release();
+    }
     expect(await groupsOf()).toEqual([staff.id, team]);
     expect(await groupsOf(job)).toEqual([team]);
     expect(await groupsOf(earlier!.id)).toEqual([staff.id, team]);
@@ -1536,8 +1545,8 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       );
     // AAA-ALL comes first by its code; the team's group paid August.
     expect(await ask('2026-09-18')).toBe(team);
-    // Before any group's settings begin, none would take them.
-    expect(await ask('2026-03-18')).toBeNull();
+    // Before any group's settings begin (the team's, from 1 January 2026), none would take them.
+    expect(await ask('2025-12-18')).toBeNull();
   });
 });
 

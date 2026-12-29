@@ -293,37 +293,6 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     expect(next.map((r) => r.personId)).not.toContain(asha);
   }, 900_000);
 
-  it('says which pay group paid someone, rather than paying them twice', async () => {
-    const { asha, bala } = team.fx.persons;
-    const other = await as(team.hr, (s) =>
-      createPayGroup(s, {
-        legalEntityId: team.fx.entityId,
-        code: 'WSU-OTHER',
-        name: 'WSU second payroll',
-        settings: {
-          effectiveFrom: '2026-01-01',
-          payDate: { kind: 'last_day' },
-          attendanceRule: 'period_ending_in_month',
-        },
-      }),
-    );
-    const run = await as(preparer, (s) =>
-      createRun(s, {
-        payGroupId: other.id,
-        kind: 'supplementary',
-        month: '2026-08',
-        label: 'The second group',
-      }),
-    );
-    const listed = await rows(run.id);
-    expect(listed.find((r) => r.personId === asha)).toMatchObject({
-      state: 'excluded',
-      reason: 'Paid by WSU monthly payroll for this month',
-    });
-    expect(listed.find((r) => r.personId === bala)!.reason).toMatch(/^Left out of the regular run/);
-    expect(listed.filter((r) => r.state !== 'excluded')).toEqual([]);
-  }, 900_000);
-
   it('finds a draft calculated before the rule out of date', async () => {
     const run = await open('supplementary', 'August, drafted before');
     await compute(run);
@@ -343,5 +312,51 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
       (c) => c.key === 'left_out_paid',
     );
     expect(warned?.items.map((i) => i.personId)).toEqual([bala]);
+  }, 900_000);
+
+  // Last: its second group's run pays Bala August.
+  it('says which pay group paid someone, rather than paying them twice', async () => {
+    const { asha, bala, chetan, dev } = team.fx.persons;
+    // A second group for the technicians. Its own August run pays Bala, whom the first left out.
+    const other = await as(team.hr, (s) =>
+      createPayGroup(s, {
+        legalEntityId: team.fx.entityId,
+        code: 'WSU-OTHER',
+        name: 'WSU second payroll',
+        settings: {
+          effectiveFrom: '2026-01-01',
+          payDate: { kind: 'last_day' },
+          attendanceRule: 'period_ending_in_month',
+          narrowing: { gradeCodes: ['L7'] },
+        },
+      }),
+    );
+    const openOther = async (kind: 'regular' | 'supplementary', label?: string) =>
+      (
+        await as(preparer, (s) =>
+          createRun(s, {
+            payGroupId: other.id,
+            kind,
+            month: '2026-08',
+            ...(label ? { label } : {}),
+          }),
+        )
+      ).id;
+    const regular = await openOther('regular');
+    for (const personId of [asha, chetan, dev])
+      await as(preparer, (s) =>
+        excludePerson(s, { runId: regular, personId, reason: 'Paid by the first group.' }),
+      );
+    await finish(regular);
+
+    const listed = await rows(await openOther('supplementary', 'The second group'));
+    for (const personId of [asha, chetan, dev])
+      expect(listed.find((r) => r.personId === personId)).toMatchObject({
+        state: 'excluded',
+        reason: 'Paid by WSU monthly payroll for this month',
+      });
+    // Bala, paid by this group's own run, is not listed at all.
+    expect(listed.map((r) => r.personId)).not.toContain(bala);
+    expect(listed.filter((r) => r.state !== 'excluded')).toEqual([]);
   }, 900_000);
 });

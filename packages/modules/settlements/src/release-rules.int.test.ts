@@ -249,6 +249,8 @@ describe.skipIf(!gate.available)(
       // A row the database would refuse, made in this throwaway database with the constraint off: Dev's
       // one-off row left out while it carries the August release, before the run is computed.
       const runId = await octoberRun();
+      // Someone else is in it too: a run with nobody left in it is refused before this.
+      await prep((s) => addOneOffPeople(s, { runId, personIds: [k.person('bala')] }));
       const august = (
         await k.t.client.pool.query<{ id: string }>(
           `select p.id from payroll_run_people p join payroll_holds h

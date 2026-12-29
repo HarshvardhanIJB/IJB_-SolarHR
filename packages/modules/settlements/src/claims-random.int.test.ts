@@ -15,6 +15,7 @@ import { databaseTestGate } from '@solarhr/core/testing';
 import { decide } from '@solarhr/module-payroll-outputs/testing';
 import {
   addOneOffPeople,
+  cancelRun,
   createRun,
   excludePerson,
   includePerson,
@@ -485,6 +486,24 @@ async function runStory(
     await includeListed(db, k.st.preparer, run.id);
     return run.id;
   };
+  /** Whether a locked run has paid this person January in full. */
+  const paidTheMonthAlready = async (personId: string) => {
+    const [found] = await db
+      .select({ id: payrollRunPeople.id })
+      .from(payrollRunPeople)
+      .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+      .where(
+        and(
+          eq(payrollRunPeople.personId, personId),
+          eq(payrollRuns.payGroupId, k.st.team.payGroupId),
+          eq(payrollRuns.periodFrom, '2027-01-01'),
+          inArray(payrollRuns.status, ['locked', 'paid']),
+          eq(payrollRunPeople.mode, 'full'),
+          ne(payrollRunPeople.state, 'excluded'),
+        ),
+      );
+    return found !== undefined;
+  };
   const signature = async () =>
     JSON.stringify([
       (await db.select().from(bonusRunPeople).where(eq(bonusRunPeople.runId, k.bonusRunId))).map(
@@ -607,7 +626,16 @@ async function runStory(
       }
       if (u.action === 'supplementary_run') {
         const runId = await supplementary();
-        await attempt(() => prep((x) => addOneOffPeople(x, { runId, personIds: [u.personId] })));
+        // Listed there as left out: HR includes them, unless a locked run has paid them the month
+        // (then they are added to the next run). Else HR adds them for one-off payments.
+        const [row] = await db
+          .select({ state: payrollRunPeople.state })
+          .from(payrollRunPeople)
+          .where(and(eq(payrollRunPeople.runId, runId), eq(payrollRunPeople.personId, u.personId)));
+        if (row?.state !== 'excluded')
+          await attempt(() => prep((x) => addOneOffPeople(x, { runId, personIds: [u.personId] })));
+        else if (!(await paidTheMonthAlready(u.personId)))
+          await attempt(() => prep((x) => includePerson(x, { runId, personId: u.personId })));
       }
       // pay_month_run, settlement_run_locked and claims: the runs below carry them.
     }
@@ -675,6 +703,21 @@ async function runStory(
           'leave out the paid',
         );
       }
+      // A run with nobody in it can go no further: HR cancels it, as the check says.
+      const [now] = await db
+        .select({ status: payrollRuns.status })
+        .from(payrollRuns)
+        .where(eq(payrollRuns.id, run.id));
+      const left = await db
+        .select({ state: payrollRunPeople.state })
+        .from(payrollRunPeople)
+        .where(eq(payrollRunPeople.runId, run.id));
+      if (
+        run.kind === 'supplementary' &&
+        now!.status === 'draft' &&
+        left.every((r) => r.state === 'excluded')
+      )
+        await attempt(() => prep((x) => cancelRun(x, { runId: run.id })), 'cancel the empty');
     }
     // A refused lock is followed by what its message says (review 7): the run goes back, and when
     // it refused `releaseHeldPay` the held pay is chosen for release in that same run; every other
