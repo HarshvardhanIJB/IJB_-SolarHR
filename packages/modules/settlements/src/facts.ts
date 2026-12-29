@@ -13,7 +13,7 @@ import {
 import { DomainError, type ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { dailyRecords, holidaysFor, restDaysOwedTo } from '@solarhr/module-attendance';
-import { openExtraWorkMonths } from '@solarhr/module-period-close';
+import { openExtraWorkMonths, pendingExtraWork } from '@solarhr/module-period-close';
 import {
   balancesFor,
   lossOfPay,
@@ -497,14 +497,13 @@ export async function gatherFacts(
         policyVersionIds: [],
       };
   problems.push(...preview.problems);
-  // Overtime reaches a settlement only through a closed month. Approved extra work in a month still
-  // open would be left out without a word: it is said, with the month, and the settlement waits.
-  for (const month of await openExtraWorkMonths(d, {
-    personId: row.personId,
-    legalEntityId: row.legalEntityId,
-    upTo: lwd,
-  }))
+  // Overtime reaches a settlement only through a closed month. Extra work in a month still open, or
+  // still waiting for a decision, would be left out without a word: said, and the settlement waits.
+  const extra = { personId: row.personId, legalEntityId: row.legalEntityId, upTo: lwd };
+  for (const month of await openExtraWorkMonths(d, extra))
     problems.push(`OVERTIME_MONTH_OPEN:${month.from}:${month.to}`);
+  for (const date of await pendingExtraWork(d, extra))
+    problems.push(`OVERTIME_REQUEST_PENDING:${date}`);
   // Rest days owed for weekly offs worked are shown here and never paid.
   const rest = await restDaysOwedTo(d, [row.personId]);
   if (rest.length > 0) warnings.push(`REST_DAYS_OWED:${rest.map((r) => r.workedOn).join(',')}`);

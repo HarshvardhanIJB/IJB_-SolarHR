@@ -120,7 +120,14 @@ export async function registerEntries(
   const eligible = ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
   const statutory =
     eligible.length > 0
-      ? await statutoryPeriod(t, await policyBook(t), period, eligible, records)
+      ? await statutoryPeriod(
+          t,
+          await policyBook(t),
+          period,
+          eligible,
+          records,
+          new Map(periodPeople.map((x) => [x.personId, x.employedTo])),
+        )
       : null;
   const counted = await t.tx
     .select({ personId: periodCloseOvertime.personId, days: periodCloseOvertime.days })
@@ -171,9 +178,10 @@ export async function registerEntries(
     for (const day of work?.days ?? [])
       byStatute.set(day.date, { minutes: day.minutes, basis: 'daily' });
     for (const week of work?.weeks ?? []) {
-      if (week.topUpMinutes === 0 || week.to > period.toDate || week.to < period.fromDate) continue;
-      const own = byStatute.get(week.to)?.minutes ?? 0;
-      byStatute.set(week.to, { minutes: own + week.topUpMinutes, basis: 'weekly' });
+      const day = week.paidOn;
+      if (week.topUpMinutes === 0 || day > period.toDate || day < period.fromDate) continue;
+      const own = byStatute.get(day)?.minutes ?? 0;
+      byStatute.set(day, { minutes: own + week.topUpMinutes, basis: 'weekly' });
     }
     const company = new Map<string, number>();
     for (const row of counted.filter((r) => r.personId === personId))

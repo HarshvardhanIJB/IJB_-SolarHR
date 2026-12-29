@@ -1,7 +1,13 @@
 import type { PayrollPolicy } from '@solarhr/payroll';
 import { statutoryBook } from '@solarhr/rules/packs';
 import { describe, expect, it } from 'vitest';
-import { compareOvertime, priceExtras, type ExtrasInput } from './extras';
+import {
+  comparisonStanding,
+  compareOvertime,
+  overtimeWageMissing,
+  priceExtras,
+  type ExtrasInput,
+} from './extras';
 
 /*
  * Overtime on a payslip, for invented wages of ₹26,000 a month in Maharashtra, whose Shops Act
@@ -124,5 +130,23 @@ describe('overtime on the payslip', () => {
       statutory: { ...input.statutory, weeklyOffMoney: 'both' },
     });
     expect(both.find((x) => x.earning.code === 'ot.overtime')?.earning.amount).toBe(floor);
+  });
+});
+
+describe('someone the statutory figure cannot be worked out for', () => {
+  it('cannot be paid where the floor binds, and can where it does not', () => {
+    const none = { ...base, codeWage: 0n };
+    expect(overtimeWageMissing({ ...none, statutory: floored })).toBe(true);
+    expect(overtimeWageMissing({ ...none, statutory: figures })).toBe(false);
+    expect(overtimeWageMissing({ ...base, statutory: floored })).toBe(false);
+    expect(overtimeWageMissing({ ...none, statutory: { ...floored, minutes: 0 } })).toBe(false);
+  });
+
+  it('is named as not compared, never left out without a word', () => {
+    const row = { eligible: true, compared: false, statutoryMinutes: 120, overtimeMinutes: 0 };
+    expect(comparisonStanding(row)).toBe('not_compared');
+    expect(comparisonStanding({ ...row, compared: true })).toBe('compared');
+    expect(comparisonStanding({ ...row, statutoryMinutes: 0 })).toBeNull();
+    expect(comparisonStanding({ ...row, eligible: false })).toBeNull();
   });
 });

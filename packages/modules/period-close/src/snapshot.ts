@@ -221,7 +221,14 @@ export async function buildSnapshotFigures(
   const eligible = ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
   const statutory =
     eligible.length > 0
-      ? await statutoryPeriod(t, await policyBook(t), period, eligible, state.records)
+      ? await statutoryPeriod(
+          t,
+          await policyBook(t),
+          period,
+          eligible,
+          state.records,
+          new Map(state.people.map((x) => [x.personId, x.employedTo])),
+        )
       : null;
   const overtimeOf = new Map(overtime.map((o) => [o.personId, o]));
   const carried = await carriedElsewhere(t, period.id, ids);

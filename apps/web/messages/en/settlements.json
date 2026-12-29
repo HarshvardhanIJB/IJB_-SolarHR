@@ -159,7 +159,9 @@
     "LEFT_OUT_NOT_RUN": "An earlier month of the absence has not had its pay run locked yet. Lock it, then compute again.",
     "LEFT_OUT_UNKNOWN": "What is due for an earlier month of the absence cannot be told: days have no attendance record, or the closed attendance has no figure. Put the record right, or where attendance is closed pay the month by a supplementary run, then compute again.",
     "other": "A fact the settlement needs is missing.",
-    "OVERTIME_MONTH_OPEN": "Approved overtime in the month {from} to {to} is not closed yet, so it is not in these figures. Close that month, then compute again."
+    "OVERTIME_MONTH_OPEN": "Approved overtime in the month {from} to {to} is not closed yet, so it is not in these figures. Close that month, then compute again.",
+    "OVERTIME_REQUEST_PENDING": "Extra work asked for {date} is still waiting for a decision. Decide it, close that month, then compute again.",
+    "OVERTIME_WAGE_UNKNOWN": "The company pays at least the statutory overtime figure, and the wage it is worked from cannot be worked out from this pay. Ask payroll to check the pay structure."
   },
   "actions": {
     "recompute": "Compute again",

@@ -192,6 +192,8 @@ function Notices({ view }: { view: SettlementView }) {
     const [name, from, to] = code.split(':');
     if (name === 'OVERTIME_MONTH_OPEN')
       return tp('OVERTIME_MONTH_OPEN', { from: day(from!), to: day(to!) });
+    if (name === 'OVERTIME_REQUEST_PENDING')
+      return tp('OVERTIME_REQUEST_PENDING', { date: day(from!) });
     return tp.has(code as never) ? tp(code as never) : tp('other');
   };
   const warningText = (code: string) => {

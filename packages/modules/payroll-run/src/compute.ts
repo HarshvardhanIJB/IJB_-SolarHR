@@ -72,6 +72,7 @@ import {
   fullMonthInput,
   monthOf,
   compareOvertime,
+  overtimeWageMissing,
   priceExtras,
   salaryKeyOf,
   sumRun,
@@ -791,6 +792,12 @@ async function computeInTransaction(
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
     };
+    if (overtimeWageMissing(extrasInput)) {
+      // Blocked and named, like any other missing fact: not paid at the company figure unsaid.
+      b.input = null;
+      b.problems.push('OVERTIME_WAGE_UNKNOWN');
+      continue;
+    }
     const priced = priceExtras(extrasInput);
     const comparison = compareOvertime(extrasInput, priced);
     if (comparison) b.extras.overtimeComparison = comparison;

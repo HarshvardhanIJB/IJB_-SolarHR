@@ -381,7 +381,8 @@
       "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
       "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
       "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR",
-      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid: a run of the month they left pays it. Leave this person out of this run, or cancel the run; any bonus this run held then shows under Not yet paid on its bonus run, for the settlement to take when it is reopened"
+      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid: a run of the month they left pays it. Leave this person out of this run, or cancel the run; any bonus this run held then shows under Not yet paid on its bonus run, for the settlement to take when it is reopened",
+      "OVERTIME_WAGE_UNKNOWN": "Statutory overtime cannot be worked out: the wage it is paid on is missing from this pay structure"
     }
   },
   "people": {

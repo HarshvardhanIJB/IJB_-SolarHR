@@ -1,0 +1,42 @@
+import { describe, expect, it } from 'vitest';
+import { NOT_IN_REGISTER, overtimeRegisterRows, type OvertimePaidPerson } from './overtime-rows';
+
+const line = (date: string, minutes: number, statutoryMinutes: number) => ({
+  date,
+  normalMinutes: 480,
+  overtimeMinutes: minutes,
+  statutoryMinutes,
+  basis: 'daily',
+  approvedByNames: ['Invented Approver'],
+  consentAt: null,
+  restDayDueBy: null,
+  restDayTakenOn: null,
+  verifiedBy: 'Invented Verifier, 2026-10-28',
+});
+const person: OvertimePaidPerson = {
+  employeeCode: 'E1',
+  name: 'Invented Person',
+  paid: 100_001n,
+  paidAs: 'Overtime',
+  compared: { holiday: 100_000n, covered: 0n, statutory: 120_000n },
+  lines: [line('2026-10-05', 120, 120), line('2026-10-06', 60, 60)],
+};
+const sum = (rows: ReturnType<typeof overtimeRegisterRows>, column: string) =>
+  rows.reduce((total, row) => total + (row[column] as bigint), 0n);
+
+describe('the overtime register rows', () => {
+  it('add up to what the pay run paid, to the paisa', () => {
+    const rows = overtimeRegisterRows(person);
+    expect(sum(rows, 'amount')).toBe(100_001n);
+    expect(sum(rows, 'statutory_amount')).toBe(120_000n);
+    // Holiday pay for other hours is shown and not taken off.
+    expect(sum(rows, 'holiday_amount')).toBe(100_000n);
+    expect(sum(rows, 'difference')).toBe(19_999n);
+  });
+
+  it('keep someone paid with no day in the register, and say so', () => {
+    const [row] = overtimeRegisterRows({ ...person, lines: [] });
+    expect(row).toMatchObject({ amount: 100_001n, verified_by: NOT_IN_REGISTER });
+    expect(overtimeRegisterRows({ ...person, lines: [], paid: 0n })).toEqual([]);
+  });
+});

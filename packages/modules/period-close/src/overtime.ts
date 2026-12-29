@@ -188,6 +188,7 @@ async function workOutOvertime(
     period,
     ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible'),
     records,
+    new Map(targets.map((x) => [x.personId, x.employedTo])),
   );
 
   for (const person of targets) {

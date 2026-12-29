@@ -211,7 +211,7 @@ export async function buildRegister(
   const data = await registerData(s, input);
   const table = layoutTable(
     template.definition,
-    `${entity.legalName} · ${monthLabel(input.month)}`,
+    [entity.legalName, monthLabel(input.month), ...(data.note ? [data.note] : [])].join(' · '),
     data.rows,
     data.dayColumns,
   );

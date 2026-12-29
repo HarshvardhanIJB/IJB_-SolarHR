@@ -59,6 +59,7 @@ import {
   payDateRuleOf,
   payPeriodOf,
   paysDaysWorked,
+  overtimeWageMissing,
   priceExtras,
   rebuildHistory,
 } from './pure';
@@ -317,7 +318,7 @@ export async function previewPersonPay(
     const first = computeEmployee(env.book, fullMonthInput(built), {
       taxCalculator: salaryTaxCalculator,
     });
-    const priced = priceExtras({
+    const extrasInput = {
       book: env.book,
       scope: built.scope,
       payDate,
@@ -330,7 +331,9 @@ export async function previewPersonPay(
       weeklyOffClaims: tf.weeklyOffClaims,
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
-    });
+    };
+    if (overtimeWageMissing(extrasInput)) return empty(['OVERTIME_WAGE_UNKNOWN'], member);
+    const priced = priceExtras(extrasInput);
     built = {
       ...built,
       oneOffEarnings: [...built.oneOffEarnings, ...priced.map((x) => x.earning)],

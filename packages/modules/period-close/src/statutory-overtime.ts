@@ -42,6 +42,8 @@ export async function statutoryPeriod(
   period: { fromDate: string; toDate: string },
   eligibleIds: readonly string[],
   records: ReadonlyMap<string, readonly DailyRecord[]>,
+  /** The last working day of those who are leaving. */
+  lastDays: ReadonlyMap<string, string | null> = new Map(),
 ): Promise<StatutoryPeriod | null> {
   if (eligibleIds.length === 0) return null;
   const rules = readStatutoryRules(book, period.toDate);
@@ -79,8 +81,15 @@ export async function statutoryPeriod(
         weeklyOff: r.dayType === 'weekly_off',
       };
     });
-    const result = statutoryMinutes(days, { from: period.fromDate, to: period.toDate }, rules);
-    const weekly = result.weeks.some((w) => w.topUpMinutes > 0 && w.to <= period.toDate);
+    const result = statutoryMinutes(
+      days,
+      { from: period.fromDate, to: period.toDate },
+      rules,
+      lastDays.get(personId) ?? null,
+    );
+    const weekly = result.weeks.some(
+      (w) => w.topUpMinutes > 0 && w.paidOn >= period.fromDate && w.paidOn <= period.toDate,
+    );
     people.set(personId, {
       days,
       result,

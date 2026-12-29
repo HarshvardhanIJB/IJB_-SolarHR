@@ -5,6 +5,7 @@ import { fromJson } from '@solarhr/payroll';
 import { AUDIT, SEAL } from './constants';
 import { require_, unseal } from './context';
 import type { RowExtras } from './gather';
+import { comparisonStanding } from './pure/extras';
 import { payrollRunPermissions as p } from './permissions';
 import { runsResource } from './resources';
 
@@ -31,11 +32,17 @@ export interface OvertimeComparisonRow {
   difference: string;
 }
 
+interface Found {
+  rows: (Omit<OvertimeComparisonRow, 'personName'> & { runId: string })[];
+  /** Eligible people a run worked out with overtime and has no comparison for. */
+  notCompared: string[];
+}
+
 async function rowsOf(
   s: ScopedSession,
   runs: readonly { id: string; status: string }[],
-): Promise<(Omit<OvertimeComparisonRow, 'personName'> & { runId: string })[]> {
-  if (runs.length === 0) return [];
+): Promise<Found> {
+  if (runs.length === 0) return { rows: [], notCompared: [] };
   const rows = await s.tx
     .select({
       runId: payrollRunPeople.runId,
@@ -55,15 +62,21 @@ async function rowsOf(
       ),
     )
     .orderBy(asc(payrollRunPeople.personId));
-  const out: (Omit<OvertimeComparisonRow, 'personName'> & { runId: string })[] = [];
+  const out: Found = { rows: [], notCompared: [] };
   for (const row of rows) {
     if (!row.extrasEnc) continue;
-    const found = fromJson<RowExtras>(
-      await unseal(s, SEAL.extras, row.extrasEnc),
-    ).overtimeComparison;
+    const extras = fromJson<RowExtras>(await unseal(s, SEAL.extras, row.extrasEnc));
+    const found = extras.overtimeComparison;
+    const standing = comparisonStanding({
+      eligible: Boolean(extras.time.overtimeStatutory),
+      compared: Boolean(found),
+      statutoryMinutes: extras.time.overtimeStatutory?.minutes ?? 0,
+      overtimeMinutes: extras.time.overtimeMinutes,
+    });
+    if (standing === 'not_compared') out.notCompared.push(row.personId);
     if (!found) continue;
     const status = runs.find((r) => r.id === row.runId)!.status;
-    out.push({
+    out.rows.push({
       runId: row.runId,
       personId: row.personId,
       final: status === 'locked' || status === 'paid',
@@ -77,6 +90,9 @@ async function rowsOf(
       difference: found.differencePaise.toString(),
     });
   }
+  // Compared by one of the runs is compared.
+  const compared = new Set(out.rows.map((r) => r.personId));
+  out.notCompared = [...new Set(out.notCompared.filter((id) => !compared.has(id)))];
   return out;
 }
 
@@ -106,14 +122,24 @@ async function named(
     .sort((a, b) => a.personName.localeCompare(b.personName));
 }
 
+async function namesById(s: ScopedSession, ids: readonly string[]): Promise<string[]> {
+  if (ids.length === 0) return [];
+  const rows = await s.tx
+    .select({ name: people.fullName })
+    .from(people)
+    .where(and(eq(people.orgId, s.actor.orgId), inArray(people.id, [...ids])))
+    .orderBy(asc(people.fullName));
+  return rows.map((r) => r.name);
+}
+
 /**
- * The comparison for the runs that pay one attendance period, one line a person. Needs
- * `payroll.run.read` and `payroll.result.read`; the read is audited.
+ * The comparison for the runs that pay one attendance period, one line a person, and who could not be
+ * compared. Needs `payroll.run.read` and `payroll.result.read`; the read is audited.
  */
 export async function overtimeComparisons(
   s: ScopedSession,
   input: { periodId: string },
-): Promise<OvertimeComparisonRow[]> {
+): Promise<{ rows: OvertimeComparisonRow[]; notCompared: string[] }> {
   require_(s, p['payroll.run.read']);
   require_(s, p['payroll.result.read']);
   const runs = await s.list(runsResource, {
@@ -125,32 +151,40 @@ export async function overtimeComparisons(
     limit: 50,
   });
   const found = await rowsOf(s, runs);
-  if (found.length === 0) return [];
+  if (found.rows.length === 0 && found.notCompared.length === 0)
+    return { rows: [], notCompared: [] };
   await s.audit({
     action: 'payroll.result.read_overtime_comparison',
     entityType: AUDIT.run,
-    entityId: found[0]!.runId,
-    metadata: { periodId: input.periodId, people: found.length },
+    entityId: runs[0]!.id,
+    metadata: { periodId: input.periodId, people: found.rows.length },
   });
   // The latest run that worked a person out answers for them.
-  const latest = new Map(found.map((r) => [r.personId, r]));
-  return named(
-    s,
-    [...latest.values()].map(({ runId: _runId, ...r }) => r),
-  );
+  const latest = new Map(found.rows.map((r) => [r.personId, r]));
+  return {
+    rows: await named(
+      s,
+      [...latest.values()].map(({ runId: _runId, ...r }) => r),
+    ),
+    notCompared: await namesById(s, found.notCompared),
+  };
 }
 
 /** The comparison of named runs, for the statutory overtime register. The same rights. */
 export async function runOvertimeComparisons(
   s: ScopedSession,
   input: { runIds: readonly string[] },
-): Promise<Omit<OvertimeComparisonRow, 'personName'>[]> {
+): Promise<{ rows: Omit<OvertimeComparisonRow, 'personName'>[]; notCompared: string[] }> {
   require_(s, p['payroll.run.read']);
   require_(s, p['payroll.result.read']);
-  if (input.runIds.length === 0) return [];
+  if (input.runIds.length === 0) return { rows: [], notCompared: [] };
   const runs = await s.list(runsResource, {
     where: inArray(payrollRuns.id, [...input.runIds]),
     limit: 50,
   });
-  return (await rowsOf(s, runs)).map(({ runId: _runId, ...r }) => r);
+  const found = await rowsOf(s, runs);
+  return {
+    rows: found.rows.map(({ runId: _runId, ...r }) => r),
+    notCompared: await namesById(s, found.notCompared),
+  };
 }

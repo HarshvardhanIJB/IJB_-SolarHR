@@ -242,6 +242,28 @@ export interface OvertimeComparison {
   differencePaise: bigint;
 }
 
+/**
+ * The company pays at least the statutory figure, the person has statutory hours, and there is no
+ * wage to work it from: their pay cannot be worked out, and saying nothing would underpay.
+ */
+export function overtimeWageMissing(input: ExtrasInput): boolean {
+  const figures = input.statutory;
+  return Boolean(figures?.statutoryFloor && figures.minutes > 0 && (input.codeWage ?? 0n) <= 0n);
+}
+
+/** Whether a run's row has a comparison, should have one, or has nothing to compare. */
+export function comparisonStanding(row: {
+  eligible: boolean;
+  compared: boolean;
+  statutoryMinutes: number;
+  overtimeMinutes: number;
+}): 'compared' | 'not_compared' | null {
+  if (row.compared) return 'compared';
+  return row.eligible && (row.statutoryMinutes > 0 || row.overtimeMinutes > 0)
+    ? 'not_compared'
+    : null;
+}
+
 /** The comparison for a priced person; null for anyone with no statutory figures or no wage. */
 export function compareOvertime(
   input: ExtrasInput,

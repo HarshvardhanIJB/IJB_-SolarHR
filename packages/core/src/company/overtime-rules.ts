@@ -69,7 +69,10 @@ export type OvertimeRulesProposal = z.input<typeof overtimeRulesSchema>;
 const settingsOf = (orgId: string) =>
   and(eq(companyChangeRequests.orgId, orgId), eq(companyChangeRequests.subject, 'setting'));
 
-/** The choices in force on a date: the latest approved ones, else the defaults. */
+/**
+ * The choices in force on a date: the latest approved ones, else the defaults. Only where nothing was
+ * chosen: a stored choice that cannot be read is an error, never taken as "off".
+ */
 export async function overtimeRulesOn(
   ex: Executor,
   orgId: string,
@@ -84,10 +87,12 @@ export async function overtimeRulesOn(
     .where(and(settingsOf(orgId), eq(companyChangeRequests.status, 'approved')))
     .orderBy(desc(companyChangeRequests.decidedAt), desc(companyChangeRequests.id));
   const change = changes.find(
-    (c) => c.payload['overtimeRules'] && c.effectiveOn !== null && c.effectiveOn <= date,
+    (c) =>
+      c.payload['overtimeRules'] !== undefined && c.effectiveOn !== null && c.effectiveOn <= date,
   );
-  const parsed = overtimeRulesValueSchema.safeParse(change?.payload['overtimeRules']);
-  return parsed.success ? parsed.data : DEFAULT_OVERTIME_RULES;
+  return change
+    ? overtimeRulesValueSchema.parse(change.payload['overtimeRules'])
+    : DEFAULT_OVERTIME_RULES;
 }
 
 const mayChange = (s: ScopedSession) =>

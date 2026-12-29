@@ -47,9 +47,6 @@ export interface RestDayGiven {
   takenOn: string;
 }
 
-/** How far back weekly offs worked are looked at. */
-const LOOK_BACK_DAYS = 366;
-
 async function figuresOn(t: ScopedSession, date: string) {
   const resolution = (await policyBook(t)).resolve('worker_protection', {
     date,
@@ -74,11 +71,13 @@ function endOfMonthAfter(date: string, months: number): string {
     .slice(0, 10);
 }
 
-/** Rest days still owed to the people a condition picks, worked since `from`, oldest first. */
+/**
+ * Rest days still owed to the people a condition picks, oldest first. However long ago the weekly off
+ * was worked: one not given stays owed.
+ */
 async function owedWhere(
   t: ScopedSession,
   condition: SQL | undefined,
-  from: string,
   today: string,
 ): Promise<RestDayOwed[]> {
   const orgId = t.actor.orgId;
@@ -106,7 +105,6 @@ async function owedWhere(
         eq(attendanceDutyRequests.kind, 'off_day'),
         inArray(attendanceDailyRecords.dayType, ['weekly_off', 'holiday']),
         gt(attendanceDailyRecords.workedMinutes, 0),
-        gte(attendanceDutyRequests.workDate, from),
         lte(attendanceDutyRequests.workDate, today),
         condition,
       ),
@@ -128,7 +126,7 @@ async function owedWhere(
         )
     ).map((r) => `${r.personId}|${r.workedOn}`),
   );
-  const counting = await countingDutyRequests(t, ids, from, today);
+  const counting = await countingDutyRequests(t, ids, worked[0]!.date, today);
   const { followingMonths } = await figuresOn(t, today);
   const eligibleOn = new Map<string, Set<string>>();
   const holidayEarnsOn = new Map<string, boolean>();
@@ -171,12 +169,7 @@ export async function restDaysOwedTo(
 ): Promise<RestDayOwed[]> {
   if (personIds.length === 0) return [];
   const today = todayOf(options.now ?? clockNow());
-  return owedWhere(
-    t,
-    inArray(attendanceDutyRequests.personId, [...personIds]),
-    addDays(today, -LOOK_BACK_DAYS),
-    today,
-  );
+  return owedWhere(t, inArray(attendanceDutyRequests.personId, [...personIds]), today);
 }
 
 /**
@@ -189,7 +182,6 @@ export async function restDays(
 ): Promise<{ owed: RestDayOwed[]; given: RestDayGiven[] }> {
   const inScope = await personCondition(s, p['attendance.holiday_work.read']);
   const today = todayOf(options.now ?? clockNow());
-  const from = addDays(today, -LOOK_BACK_DAYS);
   const given = await s.tx
     .select({
       id: attendanceRestDays.id,
@@ -209,7 +201,7 @@ export async function restDays(
       ),
     )
     .orderBy(asc(attendanceRestDays.takenOn), asc(people.fullName));
-  return { owed: await owedWhere(trustedSession(s), inScope, from, today), given };
+  return { owed: await owedWhere(trustedSession(s), inScope, today), given };
 }
 
 export const restDaySchema = z.object({

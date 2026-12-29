@@ -64,6 +64,8 @@ export interface StatutoryWeek {
   weeklyMinutes: number;
   /** What the weekly basis adds over the daily one, belonging where the week ends. */
   topUpMinutes: number;
+  /** The day the top-up belongs to: the week's last, or a leaver's last working day before it. */
+  paidOn: string;
   basis: 'daily' | 'weekly';
   /** Worked past the weekly hours, approved or not. */
   pastWeeklyHours: boolean;
@@ -84,6 +86,7 @@ function minutesOf(
   days: readonly StatutoryWorkDay[],
   period: { from: string; to: string },
   rule: StatutoryHours,
+  lastDay: string | null,
 ): Omit<StatutoryMinutes, 'offDayMinutes'> {
   const weeks = new Map<string, StatutoryWorkDay[]>();
   for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
@@ -114,7 +117,9 @@ function minutesOf(
       approved,
     );
     const topUp = Math.max(0, weekly - daily);
-    if (inPeriod(to)) out.minutes += topUp;
+    // Someone who leaves before the week ends is not there when it does: paid with their last month.
+    const paidOn = lastDay !== null && lastDay >= from && lastDay < to ? lastDay : to;
+    if (inPeriod(paidOn)) out.minutes += topUp;
     out.weeks.push({
       from,
       to,
@@ -122,6 +127,7 @@ function minutesOf(
       dailyMinutes: daily,
       weeklyMinutes: weekly,
       topUpMinutes: topUp,
+      paidOn,
       basis: topUp > 0 ? 'weekly' : 'daily',
       pastWeeklyHours: worked > rule.weeklyMinutes,
     });
@@ -131,18 +137,21 @@ function minutesOf(
 
 /**
  * The statutory overtime of a period. `days` holds every day worked in the weeks that touch the
- * period, so including days before it starts and after it ends.
+ * period, so including days before it starts and after it ends. `lastDay` is a leaver's last working
+ * day.
  */
 export function statutoryMinutes(
   days: readonly StatutoryWorkDay[],
   period: { from: string; to: string },
   rule: StatutoryHours,
+  lastDay: string | null = null,
 ): StatutoryMinutes {
-  const all = minutesOf(days, period, rule);
+  const all = minutesOf(days, period, rule, lastDay);
   const without = minutesOf(
     days.map((d) => (d.weeklyOff ? { ...d, workedMinutes: 0, approvedMinutes: 0 } : d)),
     period,
     rule,
+    lastDay,
   );
   return { ...all, offDayMinutes: Math.max(0, all.minutes - without.minutes) };
 }

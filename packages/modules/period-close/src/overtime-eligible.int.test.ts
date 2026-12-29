@@ -11,6 +11,7 @@ import {
 import {
   approveRequest,
   DEFAULT_OVERTIME_RULES,
+  overtimeRulesOn,
   withScope,
   type Actor,
   type OvertimeRules,
@@ -25,6 +26,7 @@ import {
   countingDutyRequests,
   dutyRequestFacts,
   giveRestDay,
+  restDaysOwedTo,
   proposeDuty,
   recomputeForPeople,
   requestDuty,
@@ -36,6 +38,8 @@ import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   closedOvertimeRegister,
+  openExtraWorkMonths,
+  pendingExtraWork,
   overtimeRegister,
   periodsFor,
   preCloseChecks,
@@ -320,6 +324,11 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       return checks.checks.find((c) => c.key === 'rest_day_overdue')?.count ?? 0;
     };
     expect(await overdue()).toBe(0);
+    // Still owed more than a year on: nothing not given drops off.
+    const muchLater = await as(hr, (s) =>
+      restDaysOwedTo(trustedSession(s), [fx.persons.asha], { now: at('2027-11-15', '10:00') }),
+    );
+    expect(muchLater.map((o) => o.workedOn)).toContain(SUNDAY);
     await choose({ registerRequired: true, restDayBinds: true });
     expect(await overdue()).toBe(1);
     // A day already worked is not one that can be given.
@@ -354,6 +363,31 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     expect(await waiting()).toBe(0);
   });
 
+  it('has a settlement wait for the month the last week ends in, and for requests waiting', async () => {
+    const input = { personId: fx.persons.asha, legalEntityId: fx.entityId, upTo: '2026-10-28' };
+    const ahead = async () => as(hr, (s) => openExtraWorkMonths(trustedSession(s), input));
+    await choose({ registerRequired: true, statutoryFloor: true });
+    // Approved for Sunday the 25th, the last day of the month: its week ends in the next one.
+    await t.client.db.insert(attendanceDutyRequests).values({
+      orgId: t.orgId,
+      personId: fx.persons.asha,
+      workDate: '2026-10-25',
+      kind: 'off_day',
+      plannedMinutes: 480,
+      reason: 'Grid connection.',
+      status: 'approved',
+      consentAt: at('2026-10-20', '09:00'),
+      decidedAt: at('2026-10-20', '12:00'),
+    });
+    const open = eq(periodClosePeriods.id, periodId);
+    const [before] = await t.client.db.select().from(periodClosePeriods).where(open);
+    await t.client.db.update(periodClosePeriods).set({ status: 'closed' }).where(open);
+    expect(await ahead()).toEqual([{ from: '2026-10-26', to: '2026-11-25' }]);
+    await t.client.db.update(periodClosePeriods).set({ status: before!.status }).where(open);
+    await ask('2026-10-27', at('2026-10-26', '09:00'));
+    expect(await as(hr, (s) => pendingExtraWork(trustedSession(s), input))).toEqual(['2026-10-27']);
+  });
+
   it('shows the quarterly figure, and refuses past it only where the company has made it bind', async () => {
     // 144 hours approved for days still to come.
     for (let d = 2; d <= 7; d += 1)
@@ -381,5 +415,25 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       'errors.attendance.dutyOverQuarter',
     );
     expect((await row(second.id)).status).toBe('pending');
+  });
+
+  it('fails loudly on a stored choice it cannot read, never taking it as off', async () => {
+    const [chosen] = await t.client.db
+      .insert(companyChangeRequests)
+      .values({
+        orgId: t.orgId,
+        subject: 'setting',
+        kind: 'update',
+        label: 'Overtime rules',
+        payload: { overtimeRules: { statutoryFloor: 'yes' } },
+        effectiveOn: '2027-06-01',
+        createdBy: (await t.actor('admin')).userId,
+      })
+      .returning({ id: companyChangeRequests.id });
+    await t.client.db
+      .update(companyChangeRequests)
+      .set({ status: 'approved', decidedAt: new Date(), decidedBy: hr.userId })
+      .where(eq(companyChangeRequests.id, chosen!.id));
+    await expect(overtimeRulesOn(t.client.db, t.orgId, '2027-07-01')).rejects.toThrow();
   });
 });

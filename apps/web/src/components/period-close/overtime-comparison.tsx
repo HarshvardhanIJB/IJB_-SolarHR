@@ -18,13 +18,22 @@ export function OvertimeComparison({ periodId }: { periodId: string }) {
   const list = trpc.payrollRun.overtimeComparison.useQuery({ periodId }, { retry: false });
   // A failed refresh is said above what is already loaded, which stays.
   const error = list.isError && <LoadError query={list} title={errorText(list.error)} />;
-  if (!list.data || list.data.length === 0) return <>{error}</>;
+  const data = list.data;
+  if (!data || (data.rows.length === 0 && data.notCompared.length === 0)) return <>{error}</>;
   return (
     <Card className="mt-6">
       {error}
       <CardHeader title={t('title')} subtitle={t('note')} />
+      {data.notCompared.length > 0 && (
+        <p className="mb-2 text-callout text-text-2" data-testid="not-compared">
+          {t('notCompared', {
+            count: data.notCompared.length,
+            names: data.notCompared.join(', '),
+          })}
+        </p>
+      )}
       <ul className="flex flex-col divide-y divide-border" data-testid="overtime-comparison">
-        {list.data.map((row) => (
+        {data.rows.map((row) => (
           <li key={row.personId} className="flex flex-col gap-1 py-3">
             <span className="text-body">{row.personName}</span>
             <span className="text-callout text-text-2">

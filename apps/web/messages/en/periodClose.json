@@ -503,6 +503,7 @@
     "wouldPay": "To be paid {amount} for {hours}.",
     "holiday": "Holiday-work pay for weekly offs: {amount}.",
     "statutory": "Statutory rule: {amount} for {hours}.",
-    "difference": "Difference {amount}."
+    "difference": "Difference {amount}.",
+    "notCompared": "{count, plural, one {# person} other {# people}} not compared: {names}."
   }
 }

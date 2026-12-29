@@ -29,4 +29,20 @@ describe('statutory overtime minutes', () => {
     expect(result.minutes).toBe(0);
     expect(result.weeks[0]).toMatchObject({ pastWeeklyHours: true, workedMinutes: 3000 });
   });
+
+  it('pays a leaver’s weekly top-up with their last month, though the week ends after it', () => {
+    // The period ends on Friday the 23rd and so does the job; the week runs to Saturday. Sunday of
+    // eight hours approved and five days of nine: 53 hours, five over 48, all of it the top-up.
+    const days = ['18', '19', '20', '21', '22', '23'].map((d, i) => ({
+      date: `2026-10-${d}`,
+      workedMinutes: i === 0 ? 480 : 540,
+      approvedMinutes: i === 0 ? 480 : 0,
+      weeklyOff: i === 0,
+    }));
+    const period = { from: '2026-09-26', to: '2026-10-23' };
+    expect(statutoryMinutes(days, period, RULE).minutes).toBe(0);
+    const leaver = statutoryMinutes(days, period, RULE, '2026-10-23');
+    expect(leaver.minutes).toBe(300);
+    expect(leaver.weeks[0]).toMatchObject({ topUpMinutes: 300, paidOn: '2026-10-23' });
+  });
 });
