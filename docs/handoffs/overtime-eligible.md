@@ -11,7 +11,7 @@ With everything off, these still differ from `main` for an eligible person; all 
 
 - The quarterly flag HR sees counts statutory hours against the lower of the central and the state figure.
 - The close keeps their statutory figures and the month's overtime register.
-- A settlement waits while approved extra work sits in an unclosed month, or a request is undecided.
+- A settlement whose figures do not hold approved extra work, or with a request undecided, cannot be sent until HR chooses: wait, or settle now and owe it (see Leaving).
 - A request records consent, and HR sees weeks past 48 hours marked on the unapproved list.
 
 Branch `claude/overtime-eligible`, migration 0068. **Pay: the owner approves before it lands.** The law supplies the default figures and the comparison; HR decides what binds.
@@ -42,7 +42,20 @@ A choice applies from the first pay period that starts on or after the day it is
 - **Register:** HR verifies it, never someone in it or who approved anything in it. If it changes afterwards (a late device log, a recomputed day, a rest day given) it says who verified it, when, and that it has changed; it is verified again the same way. The export says the same.
 - **Proposals not answered:** listed at the month close, hold nothing, and lapse with it; both people are told.
 - **Daily and weekly hours:** 8 and 48 are where overtime begins, not ceilings. The approver sees them; nothing is refused for crossing them.
-- **Leaving:** a settlement waits while approved overtime sits in an unclosed month (the month of the day, and where a statutory figure binds, the month its week's extra falls in) and while a request is still waiting for a decision. A week that ends after the last working day is paid with the leaving month.
+- **Weekly offs and holidays:** where the company pays the larger, holiday-work pay comes off only the overtime its own week's days off added.
+- **A rejected month** is paid by neither count and says so in the register, the comparison and the export. Only a person reverses it: a change that alters what it would pay sends it back to be decided.
+- **A closed month's register** is as the close kept it, except rest days, which show as they stand today.
+- **Periods closed out of order:** a month holds its close while holiday work of an earlier open month counts against its overtime.
+
+## Leaving (new: HR chooses; nothing waits by itself)
+
+- While the leaving month is open, or a request undecided, the settlement says so and cannot be sent until HR picks **Close the month first** or **Settle now**.
+- **Settle now:** the settlement goes on without that month's extra work, says so on the screen and on its statement (hours, days, month), and records it as **owed**.
+- Extra work in an attendance month after the one the settlement reads (the days after the 25th) is recorded as owed without asking. On `main` no run pays it.
+- **Owed work** is listed on every month's close until paid. Once its month is closed, payroll adds the person to a supplementary run as a former employee; that run pays it, once. The leaving month's own run leaves it out.
+- A week that ends after the last working day is paid with the leaving month.
+- **Settling now does not by itself pay anyone sooner.** A settlement is paid by the leaving month's pay run, and a run computes only once its attendance month has closed (as on `main`). See question 5.
+- After a death nothing is paid after exit through payroll: the owed work stays listed, to be paid to whoever is entitled outside it.
 
 ## Statutory values (none signed off)
 
@@ -60,9 +73,11 @@ The 144-hour proviso sits under the sub-rule for dock, mine and construction wor
 2. Company policy says unapproved hours earn nothing. Weeks past 48 with such hours are marked on the unapproved list.
 3. Is FORM XV or a state form the register?
 4. Work on a public holiday follows the weekly-off choice (the larger of holiday pay and overtime, or both). Is that right for holidays?
+5. **Final wages are due within two working days** of removal, dismissal, retrenchment or resignation: Code on Wages, 2019, s.17(2) (read in the [PDUNASS copy](https://pdunass.epfo.gov.in/wp-content/uploads/pdunass-documents/research/e-resources/labour-codes/code-on-wages-2019.pdf); s.17(3) lets the appropriate government set another limit). The leaving month's run cannot compute before that month closes, so a mid-month leaver's settlement is normally paid later than that. How should final wages be paid on time?
 
 ## Judgement calls
 
+- Where a week straddles two periods and the earlier one paid the company's figure, not the statutory one, its holiday pay is not fully set against the later top-up: the employee is paid more, never less.
 - **One case not covered:** a month already closed before an exit is recorded, with the last working day on its last day and a week running into the next month: that week's extra is not picked up.
 
 - A proposal nobody has answered does not block the close.
