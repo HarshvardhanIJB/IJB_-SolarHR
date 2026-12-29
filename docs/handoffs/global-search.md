@@ -10,5 +10,7 @@
 **Who can find what:** nothing a list or record screen would not show. Narrower: confidential matters are never searched; only documents on a person's record (not letters, payslips, policies, company files).
 **Never matched:** pay, Aadhaar, PAN, bank, phone, personal e-mail, reasons, messages, file contents. Approval titles are matched as written.
 **Typed text is not logged by the app:** it goes in the POST body, not the address, and neither requests nor queries are logged.
-**Weak:** leave and correction results open the list, not the one request. A candidate with no board position (very old data) is not found. Being a POST, a search tells a sleeping worker that work may be queued (at most every 5 s). No index: names are scanned, fine at this size.
+**Shared change (`server/trpc.ts`):** a procedure may declare `writesNothing` in its meta; neither wake-up then signals the worker. Only `search.query` does. The once-a-minute inbox read still counts as ordinary activity, like opening a page.
+**Weak:** leave and correction results open the list, not the one request. A candidate with no board position (very old data) is not found. No index: names are scanned, fine at this size.
+**Set-up:** this worktree was first set up with `pnpm install --frozen-lockfile`, which may have fetched from the registry; from then on `--offline`. Lockfile unchanged.
 **Not checked here:** the browser tests (GitHub runs them) and how it looks, light or dark.

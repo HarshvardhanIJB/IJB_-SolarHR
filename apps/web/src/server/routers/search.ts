@@ -168,9 +168,10 @@ export const search = router({
   /**
    * What the palette shows as the person types. A read, sent as a mutation so that it goes by POST:
    * what somebody types (or pastes) is then not part of the request address, and stays out of access
-   * logs.
+   * logs. It writes nothing, and says so, to leave a sleeping worker asleep.
    */
   query: authedProcedure
+    .meta({ writesNothing: true })
     .input(z.object({ q: z.string().max(100) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => globalSearch(s, input.q))),
 });

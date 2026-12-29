@@ -44,6 +44,12 @@ const production = () => getEnv().NODE_ENV === 'production';
  */
 export interface ProcedureMeta {
   permissions?: readonly string[];
+  /**
+   * A read that is sent as a mutation only so that it goes by POST (global search: typed words stay
+   * out of the request address). It wakes no worker: nobody has queued anything. Never set it on a
+   * procedure that writes.
+   */
+  writesNothing?: boolean;
 }
 
 const t = initTRPC
@@ -109,8 +115,8 @@ const domainErrors = t.middleware(async ({ next }) => {
 export const router = t.router;
 export const createCallerFactory = t.createCallerFactory;
 /** A change made without signing in (a careers application) may queue work: tell a quiet worker. */
-const signalOnPublicChange = t.middleware(({ type, next }) => {
-  if (type === 'mutation') signalWorker('queued');
+const signalOnPublicChange = t.middleware(({ type, meta, next }) => {
+  if (type === 'mutation' && !meta?.writesNothing) signalWorker('queued');
   return next();
 });
 
@@ -137,11 +143,11 @@ export async function mfaEnrolmentMissing(
  * Signed-in users only. Loads the actor (roles, scopes) and enforces TOTP enrolment for staff when
  * the org requires it. Adds `ctx.actor`, `ctx.db` and `ctx.scope(work)` (a withScope shortcut).
  */
-export const authedProcedure = publicProcedure.use(async ({ ctx, next, type }) => {
+export const authedProcedure = publicProcedure.use(async ({ ctx, next, type, meta }) => {
   const session = await ctx.getSessionUser();
   if (!session) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'errors.auth.signedOut' });
   // Quiet-when-idle deployments: tell the worker someone is here (a change may have queued work).
-  signalWorker(type === 'mutation' ? 'queued' : 'activity');
+  if (!meta?.writesNothing) signalWorker(type === 'mutation' ? 'queued' : 'activity');
   const db = ctx.getDb();
   // Unknown, disabled or other-org users are treated as signed out.
   const actor: Actor = await loadActor(db, {
