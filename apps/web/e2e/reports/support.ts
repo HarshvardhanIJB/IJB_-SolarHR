@@ -75,6 +75,25 @@ export async function removeReportData(): Promise<void> {
   );
 }
 
+/** Removes what an earlier try of the builder test saved under these names. */
+export async function removeBuilt(names: { report: string; board: string }): Promise<void> {
+  const { pool } = database();
+  const org = await orgId();
+  await pool.query(
+    `delete from report_schedules where org_id = $1 and report_id in
+       (select id from saved_reports where org_id = $1 and name = $2)`,
+    [org, names.report],
+  );
+  await pool.query(`delete from report_dashboards where org_id = $1 and name = $2`, [
+    org,
+    names.board,
+  ]);
+  await pool.query(`delete from saved_reports where org_id = $1 and name = $2`, [
+    org,
+    names.report,
+  ]);
+}
+
 /** The team (the newest member joined a month ago), and its lead linked to the lead's login. */
 export async function makeTeam(leadUserId: string): Promise<void> {
   const { db } = database();

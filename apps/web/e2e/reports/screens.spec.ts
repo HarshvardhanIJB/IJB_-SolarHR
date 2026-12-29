@@ -3,7 +3,7 @@ import type { Locator } from '@playwright/test';
 import ExcelJS from 'exceljs';
 import { expect, expectNoAxeViolations, setTheme, settle, test, type Page } from '../auth/fixtures';
 import { HR_STATE, LEAD_STATE, PREFIX } from './env';
-import { closeReportsDb, makeFiles } from './support';
+import { closeReportsDb, makeFiles, removeBuilt } from './support';
 
 /*
  * Two dashboards and two reports, each with a download, at the project's width (1440 and 360): words
@@ -160,9 +160,18 @@ test.describe('HR', () => {
 
 /*
  * The report builder (WP-61a): HR builds a report, shares and schedules it; the manager opens the
- * same report and gets the team only; a dashboard tile shows its count. Each width has its own names.
+ * same report and gets the team only; a dashboard tile shows its count. Each width has its own
+ * names, in brackets so that one width's name is never part of the other's.
  */
-const builtName = () => `Team by department ${test.info().project.name}`;
+const builtName = () => `Team by department (${test.info().project.name})`;
+const boardName = () => `Board (${test.info().project.name})`;
+
+/**
+ * The built report's rows, at either width. A sweep names them because it waits for the rows that
+ * are in the page to fade in, and passes at once while there are none yet.
+ */
+const builtRows = (page: Page) =>
+  page.getByTestId('builder-table').locator('li, tbody tr').filter({ visible: true });
 
 test.describe('HR builds a report', () => {
   test.use({ storageState: HR_STATE });
@@ -170,6 +179,8 @@ test.describe('HR builds a report', () => {
   test('saves, shares, downloads and schedules it, and puts it on a dashboard', async ({
     page,
   }) => {
+    // A second try starts clean: two reports of one name would hide what failed the first.
+    await removeBuilt({ report: builtName(), board: boardName() });
     await page.goto('/staff/reports');
     await page.getByTestId('new-report').click();
     await expect(page.getByTestId('builder-count')).toBeVisible();
@@ -177,7 +188,7 @@ test.describe('HR builds a report', () => {
     await page.getByRole('option', { name: 'Department', exact: true }).click();
     await page.getByTestId('builder-preview').click();
     await expect(page.getByTestId('builder-table')).toBeVisible();
-    await sound(page, 'report builder');
+    await sound(page, 'report builder', builtRows(page));
     await page.getByRole('combobox', { name: 'Group by' }).click();
     await page.getByRole('option', { name: 'Department', exact: true }).click();
     await page.getByTestId('builder-name').fill(builtName());
@@ -196,17 +207,17 @@ test.describe('HR builds a report', () => {
 
     await page.getByTestId('schedule-add').click();
     await expect(page.getByTestId('schedule-list')).toContainText('Every Monday at 09:00');
-    await sound(page, 'saved report');
+    await sound(page, 'saved report', builtRows(page));
 
     await page.goto('/staff/reports/boards');
-    await page.getByTestId('board-name').fill(`Board ${test.info().project.name}`);
+    await page.getByTestId('board-name').fill(boardName());
     await page.getByTestId('board-create').click();
     await page.getByTestId('add-tile').click();
     await page.getByRole('combobox', { name: 'Saved report' }).click();
     await page.getByRole('option', { name: builtName() }).click();
     await page.getByTestId('tile-save').click();
     await expect(page.getByTestId('tile-number')).toHaveText(/^\d[\d,]*$/);
-    await sound(page, 'dashboard of my own');
+    await sound(page, 'dashboard of my own', page.getByTestId('tile-number'));
   });
 });
 
