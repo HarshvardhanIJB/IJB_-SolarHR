@@ -143,6 +143,7 @@ export function ProbationTrackerPage() {
             searchPlaceholder={t('search')}
             exportFileName="probation"
             selectable={false}
+            rowHref={(r) => JOINING_PATHS.probationRecord(r.employmentId)}
             onRowOpen={(r) => router.push(JOINING_PATHS.probationRecord(r.employmentId))}
             renderMobileRow={(r) => (
               <span className="flex items-center gap-3">

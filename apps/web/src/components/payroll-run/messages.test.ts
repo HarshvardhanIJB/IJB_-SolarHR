@@ -110,7 +110,8 @@ describe('payroll run messages', () => {
         /'(sent_for_verification|verified|approved|sent_back|locked|paid)'/g,
       ),
     ].map((m) => m[1]!);
-    for (const key of new Set([...events, 'created', 'compute_queued', 'computed', 'cancelled']))
+    const written = ['created', 'compute_queued', 'compute_requeued', 'computed', 'cancelled'];
+    for (const key of new Set([...events, ...written]))
       expect((en.run.history as Record<string, string>)[key], key).toBeTruthy();
   });
 

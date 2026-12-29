@@ -8,7 +8,8 @@ import {
   type Actor,
 } from '@solarhr/core';
 import { and, desc, eq } from '@solarhr/db/orm';
-import { approvalRequests, createDb, roles, users } from '@solarhr/db';
+import { approvalRequests, roles, users } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   approveCycle,
   computeCycleNow,
@@ -31,9 +32,9 @@ import { IDS_FILE, PREFIX, STORY, SUFFIX } from './env';
  * September 2026) are over on any day the tests run, so no clock is pinned and no "today" is asserted.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeIncentivesDb(): Promise<void> {

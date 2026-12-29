@@ -272,6 +272,68 @@ async function progress(db: Database, orgId: string, runId: string, done: number
 }
 
 /**
+ * Held by a compute for as long as its transaction lives: a run left `running` with this lock free
+ * belongs to a worker that died.
+ */
+export const computeLock = (runId: string) =>
+  sql`hashtextextended(${`payroll.compute:${runId}`}, 0)`;
+
+/** How long a claimed run is left alone: a claim takes the lock only once its compute has begun. */
+export const COMPUTE_ABANDONED_AFTER_MINUTES = 10;
+
+/**
+ * Takes back runs a dead worker left `running`. The first time, the run goes back in the queue. A
+ * compute left a second time is as likely as not what kills the worker: it is marked failed, so HR
+ * can try again or cancel, and the worker is not taken down for ever.
+ */
+async function requeueAbandoned(db: Database): Promise<void> {
+  const old = sql`${payrollRuns.updatedAt} < now() - make_interval(mins => ${COMPUTE_ABANDONED_AFTER_MINUTES})`;
+  const left = await db
+    .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
+    .from(payrollRuns)
+    .where(and(eq(payrollRuns.computeState, 'running'), eq(payrollRuns.status, 'draft'), old));
+  for (const run of left) {
+    await withScope(db, systemActor(run.orgId), async (t) => {
+      const free = await t.tx.execute<{ free: boolean }>(
+        sql`select pg_try_advisory_xact_lock(${computeLock(run.id)}) as free`,
+      );
+      if (!free.rows[0]?.free) return;
+      // Counted since the calculation was last asked for: HR asking again starts afresh.
+      const earlier = await t.tx.execute<{ n: number }>(sql`
+        select count(*)::int as n from payroll_run_events
+         where run_id = ${run.id}::uuid and action = 'compute_requeued'
+           and at > coalesce((select max(at) from payroll_run_events
+                               where run_id = ${run.id}::uuid and action = 'compute_queued'),
+                             '-infinity')`);
+      const again = (earlier.rows[0]?.n ?? 0) === 0;
+      const next = again ? 'queued' : 'failed';
+      const back = await t.tx
+        .update(payrollRuns)
+        .set({
+          computeState: next,
+          computeDone: 0,
+          computeError: again ? null : 'errors.payrollRun.computeStopped',
+        })
+        // The age again: another sweep may have taken it back and claimed it since the read, and
+        // its compute may not hold the lock yet.
+        .where(and(eq(payrollRuns.id, run.id), eq(payrollRuns.computeState, 'running'), old))
+        .returning({ id: payrollRuns.id });
+      if (back.length === 0) return;
+      if (again) await event(t, run.id, 'compute_requeued');
+      await t.audit({
+        action: again ? 'payroll.run.compute_requeued' : 'payroll.run.compute_failed',
+        entityType: AUDIT.run,
+        entityId: run.id,
+        before: { computeState: 'running' },
+        after: again
+          ? { computeState: next }
+          : { computeState: next, code: 'errors.payrollRun.computeStopped' },
+      });
+    });
+  }
+}
+
+/**
  * Computes a queued run (the job). The run must already be claimed (`computeState = 'running'`).
  * Works under the session of the person who asked, with only the extra grants each read needs.
  */
@@ -289,6 +351,7 @@ export async function runCompute(
     const actor = await loadActor(db, { orgId: input.orgId, userId: row.computedBy });
     return await withScope(db, actor, async (s) => {
       require_(s, p['payroll.run.prepare']);
+      await s.tx.execute(sql`select pg_advisory_xact_lock(${computeLock(input.runId)})`);
       const run = await loadRun(s, input.runId);
       if (run.status !== 'draft') throw new Error('errors.payrollRun.notDraft');
       const summary = await computeInTransaction(s, run, {
@@ -319,6 +382,7 @@ export async function runComputeSweep(
   db: Database,
   options: { now?: Date } = {},
 ): Promise<{ computed: number; failed: number }> {
+  await requeueAbandoned(db);
   const queued = await db
     .select({ id: payrollRuns.id, orgId: payrollRuns.orgId })
     .from(payrollRuns)

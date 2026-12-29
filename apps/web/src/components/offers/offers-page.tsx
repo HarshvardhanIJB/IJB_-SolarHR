@@ -135,6 +135,7 @@ export function OffersPage() {
             searchPlaceholder={t('search')}
             exportFileName="offers"
             selectable={false}
+            rowHref={(r) => OFFER_PATHS.workspace(r.applicationId)}
             onRowOpen={(r) => router.push(OFFER_PATHS.workspace(r.applicationId))}
             renderMobileRow={(r) => (
               <span className="flex items-center gap-3">

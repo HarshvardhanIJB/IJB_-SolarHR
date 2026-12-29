@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { findOrgIdBySlug, getEnv } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import { MARK, SUFFIX } from './env';
 
 /*
@@ -11,8 +11,8 @@ import { MARK, SUFFIX } from './env';
  * test, with their checks) and removes them again.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
-const database = () => (client ??= createDb(getEnv().DATABASE_URL, { max: 3 }));
+let client: ReturnType<typeof createTestClient> | undefined;
+const database = () => (client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 }));
 export async function closeGoLiveDb(): Promise<void> {
   await client?.close();
   client = undefined;

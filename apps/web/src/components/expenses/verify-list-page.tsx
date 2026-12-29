@@ -112,6 +112,7 @@ export function VerifyListPage() {
             getRowId={(r) => r.id}
             label={t('title')}
             selectable={false}
+            rowHref={(r) => `/staff/expenses/verify/${r.id}`}
             onRowOpen={(r) => router.push(`/staff/expenses/verify/${r.id}`)}
             empty={
               <EmptyState
