@@ -327,7 +327,8 @@
       "wage": "One row per person: days paid, gross wages, each deduction, net wages.",
       "attendance": "One row per person with a mark for every day, and the totals.",
       "deductions": "Every deduction and recovery taken from wages, with its particulars.",
-      "leave": "Opening balance, earned and taken this year, closing balance by leave type."
+      "leave": "Opening balance, earned and taken this year, closing balance by leave type.",
+      "overtime": "Per person and day: hours counted and by the statute, pay, approval, consent, rest day and verification."
     },
     "excel": "Excel",
     "pdf": "PDF",
@@ -435,7 +436,8 @@
         "wage": "Register of wages",
         "attendance": "Attendance register",
         "deductions": "Deductions and advances register",
-        "leave": "Leave register"
+        "leave": "Leave register",
+        "overtime": "Register of overtime"
       },
       "dialogTitle": "New version of {name}"
     },
