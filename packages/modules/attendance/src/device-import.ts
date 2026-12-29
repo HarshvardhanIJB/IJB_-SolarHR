@@ -479,21 +479,23 @@ async function resolve(
     if (c.personId === importer) c.outcome = 'own';
     else if (!inScope.has(c.personId!)) c.outcome = 'outsideAccess';
   }
-  const open = candidates.filter((c) => !c.outcome);
-  if (open.length === 0) return { problems: [], punched: new Set() };
-  const people = [...new Set(open.map((c) => c.personId!))];
-  const dates = open.map((c) => c.deviceDate).sort();
+  // The importer's own reads get their day too: it is kept with them, so that a rejected one
+  // marks its day.
+  const dated = candidates.filter((c) => !c.outcome || c.outcome === 'own');
+  if (dated.length === 0) return { problems: [], punched: new Set() };
+  const people = [...new Set(dated.map((c) => c.personId!))];
+  const dates = dated.map((c) => c.deviceDate).sort();
   const from = addDays(dates[0]!, -2);
   const to = addDays(dates.at(-1)!, 2);
   const trusted = trustedSession(s);
   const timeZone = await orgTimeZone(s);
   const directory = await loadDirectory(trusted, people, addDays(from, -1), addDays(to, 1));
-  for (const c of open) {
+  for (const c of dated) {
     const day = owningDayIn(directory, timeZone, c.personId!, c.at);
     c.workDate = day.date;
-    if (!day.seated) c.outcome = 'noEmployment';
+    if (!day.seated && !c.outcome) c.outcome = 'noEmployment';
   }
-  const seated = open.filter((c) => !c.outcome);
+  const seated = dated.filter((c) => !c.outcome);
   const closed = await closedDays(
     trusted,
     seated.map((c) => ({ personId: c.personId!, date: c.workDate! })),

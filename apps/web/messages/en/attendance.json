@@ -104,7 +104,10 @@
     "deviceResubmit": "These reads were released when the request was sent back. Import the file or run the waiting reads again.",
     "deviceAge": "The number of days is between 1 and 3650.",
     "deviceLookFirst": "Look at what would go in before you approve.",
-    "deviceChanged": "Something changed since you looked, so it is not approved. Check what would go in now."
+    "deviceChanged": "Something changed since you looked, so it is not approved. Check what would go in now.",
+    "deviceRuleSame": "That is already how it is set.",
+    "deviceReleaseBy": "Only whoever rejected these reads, or an HR administrator, can release them.",
+    "deviceReleaseOwn": "You sent these reads, or one of them is your own, so someone else releases them."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -944,7 +947,7 @@
       "sent": "{count, plural, one {# read sent to a second person.} other {# reads sent to a second person.}}",
       "nearPunch": "{count, plural, one {# read is the same event as a web or phone punch and is not counted again.} other {# reads are the same events as web or phone punches and are not counted again.}}",
       "pending": "{count, plural, one {# read is already waiting for a second person.} other {# reads are already waiting for a second person.}}",
-      "touchedDays": "{count, plural, one {# day has punches or a decision of its own, so a second person confirms what is added to it.} other {# days have punches or a decision of their own, so a second person confirms what is added to them.}}",
+      "touchedDays": "{count, plural, one {# day already has punches or a decision, so these reads wait for a second person. That is the rule, not a fault.} other {# days already have punches or a decision, so these reads wait for a second person. That is the rule, not a fault.}}",
       "ownReads": "{count, plural, one {# read is your own, so someone else confirms it.} other {# reads are your own, so someone else confirms them.}}",
       "worseTitle": "{count, plural, one {# day would get worse} other {# days would get worse}}",
       "worseDay": "{name}, {date}: {before} becomes {after}",
