@@ -54,7 +54,10 @@ export interface CalendarWriter {
   readonly name: 'graph' | 'stand_in';
   /** Creates or updates one entry. */
   put(input: PutInput): Promise<{ eventId: string }>;
-  /** Removes one entry. One already gone, or a mailbox already gone, is done. */
+  /**
+   * Removes one entry, and any other carrying its mark. One already gone is done; a mailbox that
+   * is not there is a `mailbox` failure, for the caller to judge.
+   */
   remove(input: { mailbox: string; itemId: string; eventId: string | null }): Promise<void>;
   /**
    * Writes a test entry into one mailbox and takes it out again. `leftover` is the entry's id when

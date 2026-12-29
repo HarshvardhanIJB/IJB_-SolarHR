@@ -9,12 +9,15 @@ import type { CalendarSetup } from './config';
 import { calendarPauseInForce, clearCalendarProblems } from './sync';
 
 /*
- * The switches for writing to Microsoft 365 calendars. The company's are an administrator's (the
- * same people as message delivery, organisation-wide); each person has their own. An administrator
- * sees counts and whose mailbox could not be used, never anybody's entries.
+ * The switches for writing to Microsoft 365 calendars, each person's own and the company's. The
+ * company's are changed only with `core.org.manage`, organisation-wide; the screen, the check and
+ * trying again are for the people who look after message delivery. They see counts and whose
+ * mailbox could not be used, never anybody's entries.
  */
 
 export const calendarSyncPermission = notificationPermissions['notifications.template.manage'];
+/** The company's switches decide who can see what: the narrower settings permission. */
+export const calendarSwitchPermission = 'core.org.manage';
 
 const manage = (s: ScopedSession) => requireOrgWide(s.actor, calendarSyncPermission);
 
@@ -39,7 +42,8 @@ export async function calendarSyncOverview(s: ScopedSession, now: Date = new Dat
     ne(calendarSyncItems.kind, 'check'),
   );
   const reason = sql<string>`case
-    when ${calendarSyncItems.state} = 'pending' and ${calendarSyncPeople.problem} is not null
+    when ${calendarSyncItems.state} = 'pending' and ${calendarSyncItems.wanted} is not null
+      and ${calendarSyncPeople.problem} is not null
       then ${PERSON_HELD}
     else coalesce(${calendarSyncItems.lastError}, ${NOT_TRIED}) end`;
   const groups = await s.tx
@@ -94,7 +98,7 @@ export async function saveCalendarSyncSettings(
   s: ScopedSession,
   input: { enabled: boolean; holidays: boolean },
 ): Promise<void> {
-  manage(s);
+  requireOrgWide(s.actor, calendarSwitchPermission);
   const before = await settingsRow(s);
   const values = { ...input, updatedBy: s.actor.userId };
   await s.tx

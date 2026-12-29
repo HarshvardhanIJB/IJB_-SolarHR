@@ -270,26 +270,20 @@ export function createGraphCalendarWriter(
   }
 
   async function remove(input: { mailbox: string; itemId: string; eventId: string | null }) {
+    /** False when there is no entry by that id. */
     const drop = async (eventId: string) => {
       const reply = await graph(
         'DELETE',
         `${eventsPath(input.mailbox)}/${encodeURIComponent(eventId)}`,
       );
-      // Gone already, or the mailbox is: there is nothing left to take out.
-      if (reply.status !== 204 && reply.status !== 200 && reply.status !== 404) {
-        throw failure(reply);
-      }
+      if (reply.status === 204 || reply.status === 200) return true;
+      if (reply.status === 404 && !NO_MAILBOX.has(errorCode(reply) ?? '')) return false;
+      throw failure(reply);
     };
-    try {
-      if (input.eventId && !input.eventId.startsWith(STAND_IN_EVENT)) {
-        await drop(input.eventId);
-        return;
-      }
-      for (const eventId of await findOwn(input.mailbox, input.itemId)) await drop(eventId);
-    } catch (error) {
-      if (error instanceof CalendarError && error.kind === 'mailbox') return;
-      throw error;
-    }
+    const known = input.eventId?.startsWith(STAND_IN_EVENT) ? null : input.eventId;
+    if (known && (await drop(known))) return;
+    // Not there by that id: a replacement whose create was never answered may still be.
+    for (const eventId of await findOwn(input.mailbox, input.itemId)) await drop(eventId);
   }
 
   async function put(input: PutInput): Promise<{ eventId: string }> {
@@ -298,7 +292,9 @@ export function createGraphCalendarWriter(
     // Before creating again, look for what an earlier try may have left.
     if (known || input.mayExist) {
       const [existing, ...extra] = await findOwn(input.mailbox, input.itemId);
-      for (const eventId of extra) await remove({ ...input, eventId });
+      for (const eventId of extra) {
+        await graph('DELETE', `${eventsPath(input.mailbox)}/${encodeURIComponent(eventId)}`);
+      }
       if (existing && (await update(input.mailbox, existing, input.event))) {
         return { eventId: existing };
       }

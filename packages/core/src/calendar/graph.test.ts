@@ -92,13 +92,13 @@ describe('what is sent to Microsoft', () => {
     expect(fake.events()).toHaveLength(1);
   });
 
-  it('removes an entry, and one already gone is done', async () => {
+  it('removes an entry, one already gone is done, and says when the mailbox is gone', async () => {
     const { eventId } = await writer.put(input());
     await writer.remove({ mailbox: MAILBOX, itemId: ITEM, eventId });
     expect(fake.events()).toEqual([]);
     await writer.remove({ mailbox: MAILBOX, itemId: ITEM, eventId });
-    // A mailbox that is gone has nothing left in it.
-    await writer.remove({ mailbox: 'left.demo@example.com', itemId: ITEM, eventId });
+    const gone = writer.remove({ mailbox: 'left.demo@example.com', itemId: ITEM, eventId });
+    expect((await failureOf(gone)).kind).toBe('mailbox');
   });
 
   it('writes again an entry the person deleted, once', async () => {
@@ -108,6 +108,16 @@ describe('what is sent to Microsoft', () => {
     expect(again.eventId).not.toBe(eventId);
     expect(fake.events()).toHaveLength(1);
     expect(fake.events()[0]!.transactionId).not.toBe(`${ITEM}-0`);
+  });
+
+  it('takes out a replacement it was never told of', async () => {
+    const { eventId } = await writer.put(input());
+    fake.drop(eventId);
+    fake.fail({ on: 'POST', status: 201, dropReply: true, times: 1 });
+    await failureOf(writer.put(input({ eventId })));
+    expect(fake.events()).toHaveLength(1);
+    await writer.remove({ mailbox: MAILBOX, itemId: ITEM, eventId });
+    expect(fake.events()).toEqual([]);
   });
 
   it.each(['same', 'conflict'] as const)(

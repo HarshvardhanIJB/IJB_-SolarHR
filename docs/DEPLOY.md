@@ -635,7 +635,7 @@ leaving) ends their address as well.
 ## Staff calendars in Microsoft 365 (Teams)
 
 A real site can write each person's approved leave, interviews and training into their own Microsoft 365
-calendar. It writes nothing until an administrator turns it on (**Settings › Company › Staff calendars**) and
+calendar. It writes nothing until a system administrator turns it on (**Settings › Company › Staff calendars**) and
 the three variables below are set on **both** `web` and `worker`. A demo site never calls Microsoft.
 
 | Variable | What it is |

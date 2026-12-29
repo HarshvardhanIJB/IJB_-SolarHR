@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   calendarSetup,
+  calendarSwitchPermission,
   calendarSyncOverview,
   calendarSyncPermission,
   getEnv,
@@ -29,7 +30,8 @@ export const calendarSync = router({
       ...(await calendarSyncOverview(s)),
     })),
   ),
-  save: administrator
+  /** The company's switches: the narrower permission, as for calendar addresses. */
+  save: permissionProcedure(calendarSwitchPermission)
     .input(z.object({ enabled: z.boolean(), holidays: z.boolean() }))
     .mutation(({ ctx, input }) => ctx.scope((s) => saveCalendarSyncSettings(s, input))),
   /** Checks the caller's own mailbox. It takes no input, so no other can be named. */

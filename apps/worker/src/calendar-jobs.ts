@@ -1,5 +1,10 @@
 import type { PgBoss } from 'pg-boss';
-import { runCalendarSync, type CalendarSources, type CalendarWriter } from '@solarhr/core';
+import {
+  errorLabel,
+  runCalendarSync,
+  type CalendarSources,
+  type CalendarWriter,
+} from '@solarhr/core';
 import type { Database } from '@solarhr/db';
 import { holidaysOfPerson, listLeaveRequests } from '@solarhr/module-leave';
 import { listMyInterviews } from '@solarhr/module-recruitment';
@@ -34,6 +39,9 @@ export async function registerCalendarJobs(
       writer: deps.writer,
       sources: calendarSources,
       now: deps.now,
+    }).catch((error: unknown) => {
+      console.error(`[worker] calendar run failed: ${errorLabel(error)}`);
+      throw error;
     });
     if (result.written || result.removed || result.failed || result.skipped) {
       console.info(

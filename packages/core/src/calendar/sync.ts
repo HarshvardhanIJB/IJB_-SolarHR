@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  gt,
   gte,
   inArray,
   isNotNull,
@@ -67,6 +68,7 @@ const PER_RUN = 300;
 export const CHECK_TITLE = 'SolarHR connection check';
 
 const UNEXPECTED = 'Something went wrong writing this entry.';
+export const WORKER_NOT_SET_UP = 'The background service has no Microsoft app set up.';
 
 type Item = typeof calendarSyncItems.$inferSelect;
 type Settings = typeof calendarSyncSettings.$inferSelect;
@@ -218,6 +220,14 @@ export async function clearCalendarProblems(
   return cleared.length;
 }
 
+/** What can be logged of an error: its kind and code, never its words, which may hold data. */
+export function errorLabel(error: unknown): string {
+  if (!(error instanceof Error)) return 'unknown';
+  const { code, cause } = error as { code?: unknown; cause?: { code?: unknown } };
+  const found = [code, cause?.code].find((c) => typeof c === 'string');
+  return typeof found === 'string' ? `${error.name} ${found}` : error.name;
+}
+
 /* ── plan ─────────────────────────────────────────────────────────────────────────────────── */
 
 /** Who could have something to write or take out, found cheaply before anything is read in full. */
@@ -341,6 +351,24 @@ async function planPerson(
         sources: input.sources,
       });
       leftOut = found.leftOut;
+      if (settings.holidays && person && !found.items.some((i) => i.kind === 'holiday')) {
+        // A real state (no seat on the day, or no calendar published), but written holidays are
+        // about to be taken out: it should leave a trace.
+        const [held] = await s.tx
+          .select({ id: calendarSyncItems.id })
+          .from(calendarSyncItems)
+          .where(
+            and(
+              eq(calendarSyncItems.orgId, orgId),
+              eq(calendarSyncItems.userId, userId),
+              eq(calendarSyncItems.kind, 'holiday'),
+              eq(calendarSyncItems.state, 'written'),
+              gt(calendarSyncItems.endsAt, now),
+            ),
+          )
+          .limit(1);
+        if (held) console.warn(`[calendar] no holidays found: user=${userId}`);
+      }
       for (const item of found.items) {
         wanted.set(`${item.kind}:${item.sourceId}`, { item, ...calendarEvent(item, timeZone) });
       }
@@ -501,20 +529,38 @@ async function settle(
   const [row] = await s.tx.select().from(calendarSyncItems).where(itemIs(sent)).for('update');
   if (!row) return 'waiting';
   const removal = sent.wanted === null;
+  const [user] = await s.tx
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.orgId, row.orgId), eq(users.id, row.userId)));
+  /** False for an entry left at an address the person no longer signs in with. */
+  const current = user !== undefined && workMailbox(user.email) === row.mailbox;
+  const [person] = await s.tx
+    .select()
+    .from(calendarSyncPeople)
+    .where(personIs(row.orgId, row.userId));
   const set = (values: Partial<typeof calendarSyncItems.$inferInsert>) =>
     s.tx
       .update(calendarSyncItems)
       .set({ claimedAt: null, updatedAt: now, ...values })
       .where(itemIs(row));
 
+  // A mailbox that is gone (a leaver's) has nothing left in it. One the person no longer signs in
+  // with may only have been renamed: that entry is not shown as taken out.
+  const gone = removal && current && !('eventId' in outcome) && outcome.error.kind === 'mailbox';
+  if (gone) outcome = { eventId: null };
+
   if ('eventId' in outcome) {
     // Something got through: nothing is suspected, and an outage's pause that has run out is over.
-    await changeSettings(s, {
-      suspectUserId: null,
-      ...(calendarPauseInForce(settings, now)
-        ? {}
-        : { pausedAt: null, reason: null, resumeAfter: null }),
-    });
+    // A mailbox found gone is not Microsoft accepting anything.
+    if (!gone)
+      await changeSettings(s, {
+        suspectUserId: null,
+        lastSuccessAt: now,
+        ...(calendarPauseInForce(settings, now)
+          ? {}
+          : { pausedAt: null, reason: null, resumeAfter: null }),
+      });
     const done = { attempts: 0, nextAttemptAt: null, lastError: null, maybeCreated: false };
     if (removal) {
       if (row.kind === 'check') {
@@ -539,10 +585,7 @@ async function settle(
       sentHash: sent.wantedHash,
       state: row.wantedHash === sent.wantedHash ? 'written' : 'pending',
     });
-    const [person] = await s.tx
-      .select({ noticedAt: calendarSyncPeople.noticedAt })
-      .from(calendarSyncPeople)
-      .where(personIs(row.orgId, row.userId));
+    if (person?.heldAt) await setPerson(s, row.userId, { heldAt: null });
     if (!person?.noticedAt) {
       await setPerson(s, row.userId, { noticedAt: now });
       await notify(s, {
@@ -564,10 +607,15 @@ async function settle(
   await set({
     attempts,
     state: final ? 'failed' : 'pending',
-    lastError: error.message,
+    lastError:
+      removal && !current
+        ? `Not taken out of the calendar at an earlier address. ${error.message}`
+        : error.message,
     nextAttemptAt: final ? null : new Date(now.getTime() + waitMs),
     maybeCreated: sent.maybeCreated || error.maybeCreated,
   });
+  // Trouble at an old address says nothing of the person's mailbox now, or of our set-up.
+  if (!current) return final ? 'failed' : 'waiting';
   if (mine) {
     await setPerson(s, row.userId, {
       problem: error.kind as Problem,
@@ -578,13 +626,21 @@ async function settle(
   if (error.kind === 'throttled') {
     await setPerson(s, row.userId, { notBefore: new Date(now.getTime() + waitMs) });
   }
-  if (error.kind === 'denied' || error.kind === 'auth' || error.kind === 'temporary') {
+  // Refused in a pause, and refused again after something has got through: theirs alone.
+  const theirs =
+    error.kind === 'denied' &&
+    person?.heldAt &&
+    settings.lastSuccessAt &&
+    settings.lastSuccessAt > person.heldAt;
+  if (!theirs && ['denied', 'auth', 'temporary'].includes(error.kind)) {
     const witness = settings.suspectUserId;
     if (witness && witness !== row.userId) {
       await pause(s, settings, error, now);
       // It was the set-up, not the two mailboxes: they wait with everyone else.
       if (error.kind === 'denied') {
         await clearCalendarProblems(s, { only: 'denied', userIds: [witness, row.userId] });
+        await setPerson(s, witness, { heldAt: now });
+        await setPerson(s, row.userId, { heldAt: now });
       }
       return 'waiting';
     }
@@ -626,7 +682,8 @@ async function sendDue(
           isNull(calendarSyncItems.claimedAt),
           lte(calendarSyncItems.claimedAt, new Date(now().getTime() - CLAIM_MS)),
         ),
-        isNull(calendarSyncPeople.problem),
+        // A person's problem holds what would be written, never what should be taken out.
+        or(isNull(calendarSyncItems.wanted), isNull(calendarSyncPeople.problem)),
         or(isNull(calendarSyncPeople.notBefore), lte(calendarSyncPeople.notBefore, now())),
       ),
     )
@@ -636,13 +693,17 @@ async function sendDue(
 
   const stopped = new Set<string>();
   for (const { item } of due) {
-    if (stopped.has(item.userId)) continue;
+    // By mailbox: trouble at an address left behind does not hold the one in use.
+    const at = `${item.userId}:${item.mailbox}`;
+    if (stopped.has(at)) continue;
     if (await paused()) return;
     // Marked before anything leaves: a create cut short is then looked for, not repeated.
     const [claimed] = await db
       .update(calendarSyncItems)
       .set({
         claimedAt: now(),
+        // From here on what Microsoft holds is not known until it says yes.
+        sentHash: null,
         ...(item.wanted && !item.eventId ? { maybeCreated: true } : {}),
       })
       .where(
@@ -674,9 +735,7 @@ async function sendDue(
       }
     } catch (error) {
       if (!(error instanceof CalendarError)) {
-        console.warn(
-          `[calendar] write failed: item=${item.id} error=${error instanceof Error ? error.name : 'unknown'}`,
-        );
+        console.warn(`[calendar] write failed: item=${item.id} error=${errorLabel(error)}`);
       }
       outcome = {
         error:
@@ -690,7 +749,9 @@ async function sendDue(
     if (done === 'removed') result.removed += 1;
     if (done === 'failed') result.failed += 1;
     // One person's trouble is tried once a run.
-    if ('error' in outcome && outcome.error.kind !== 'rejected') stopped.add(item.userId);
+    if (done !== 'removed' && 'error' in outcome && outcome.error.kind !== 'rejected') {
+      stopped.add(at);
+    }
   }
 }
 
@@ -700,7 +761,7 @@ async function sendDue(
 async function runCheck(
   db: Database,
   settings: Settings,
-  writer: CalendarWriter,
+  writer: CalendarWriter | null,
   timeZone: string,
   now: Date,
 ): Promise<void> {
@@ -718,6 +779,7 @@ async function runCheck(
       await changeSettings(s, { checkedAt: now, checkError: error?.message ?? null });
       if (!error) {
         await changeSettings(s, {
+          lastSuccessAt: now,
           pausedAt: null,
           reason: null,
           resumeAfter: null,
@@ -729,6 +791,11 @@ async function runCheck(
         await pause(s, held, error, now);
       }
     });
+  if (!writer) {
+    // The web service has the settings and this one does not.
+    await answer(new CalendarError(WORKER_NOT_SET_UP, 'rejected'));
+    return;
+  }
   if (!mailbox) {
     await answer(new CalendarError('Your login has no work e-mail address.', 'mailbox'));
     return;
@@ -812,12 +879,11 @@ export async function runCalendarSync(
       } catch (error) {
         // Nothing of theirs is changed; the next run tries again. No message: it may hold data.
         result.skipped += 1;
-        console.warn(
-          `[calendar] not worked out: user=${userId} error=${error instanceof Error ? error.name : 'unknown'}`,
-        );
+        console.warn(`[calendar] not worked out: user=${userId} error=${errorLabel(error)}`);
       }
     }
     const { writer } = input;
+    await runCheck(db, settings, writer, timeZone, now());
     if (!writer) continue;
     if (writer.name === 'graph') {
       // What a stand-in "wrote" never reached Microsoft.
@@ -831,7 +897,6 @@ export async function runCalendarSync(
           ),
         );
     }
-    await runCheck(db, settings, writer, timeZone, now());
     await sendDue(db, orgId, writer, now, input.limit ?? PER_RUN, result);
   }
   return result;

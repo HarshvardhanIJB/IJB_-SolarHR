@@ -30,6 +30,7 @@ import {
   runCalendarSync,
   saveCalendarSyncSettings,
   setMyCalendarSync,
+  WORKER_NOT_SET_UP,
   withScope,
   type CalendarWriter,
   type ScopedSession,
@@ -105,7 +106,7 @@ describe.skipIf(!gate.available)('staff calendars in Microsoft 365 (database)', 
       now: () => new Date(Date.now() + clock),
     });
   const turn = (enabled: boolean, holidays = false) =>
-    as('hradmin', (s) => saveCalendarSyncSettings(s, { enabled, holidays }));
+    as('admin', (s) => saveCalendarSyncSettings(s, { enabled, holidays }));
   const items = () => db.select().from(calendarSyncItems);
   const settings = async () => (await db.select().from(calendarSyncSettings))[0]!;
   const subjects = () =>
@@ -515,6 +516,61 @@ describe.skipIf(!gate.available)('staff calendars in Microsoft 365 (database)', 
     expect(await noticesOf('hradmin', 'core.calendar.sync_paused')).toBe(1);
   });
 
+  it('leaves two people outside the group to themselves once a check has passed', async () => {
+    await turn(true);
+    fake.refused.add(mailbox('employee'));
+    fake.refused.add(mailbox('interviewer'));
+    await sync();
+    expect((await settings()).pausedAt).not.toBeNull();
+    later(1);
+    await as('hradmin', (s) => requestCalendarCheck(s, 'ready', new Date(Date.now() + clock)));
+    await sync();
+    expect((await settings()).pausedAt).toBeNull();
+    const view = await as('hradmin', (s) => calendarSyncOverview(s));
+    expect(view.people.map((p) => p.problem)).toEqual(['denied', 'denied']);
+  });
+
+  it('keeps writing after a change of address, and does not call old entries taken out', async () => {
+    await turn(true);
+    await sync();
+    const old = mailbox('employee');
+    const fresh = `renamed.${old}`;
+    const mine = eq(users.id, t.userId('employee'));
+    await db.update(users).set({ email: fresh }).where(mine);
+    fake.mailboxes.add(fresh);
+    fake.mailboxes.delete(old);
+    try {
+      await sync();
+      // The new address is written at once, whatever the old one answers.
+      expect(fake.events().filter((e) => e.mailbox === fresh)).toHaveLength(3);
+      // One entry of the old address is tried in each run.
+      await sync();
+      await sync();
+      const earlier = (await items()).filter((r) => r.mailbox === old);
+      expect(earlier.map((r) => r.state)).toEqual(Array(3).fill('failed'));
+      expect(earlier[0]!.lastError).toContain('earlier address');
+      expect((await settings()).pausedAt).toBeNull();
+      expect((await db.select().from(calendarSyncPeople)).filter((p) => p.problem)).toEqual([]);
+    } finally {
+      await db.update(users).set({ email: old }).where(mine);
+      fake.mailboxes.add(old);
+      fake.mailboxes.delete(fresh);
+    }
+  });
+
+  it('writes again what a removal with a lost reply took out, when it is wanted again', async () => {
+    await turn(true);
+    await sync();
+    await turn(false);
+    fake.fail({ on: 'DELETE', status: 204, dropReply: true, times: 1 });
+    await sync();
+    await turn(true);
+    later(5);
+    await sync();
+    expect(fake.events()).toHaveLength(4);
+    expect((await items()).every((r) => r.state === 'written')).toBe(true);
+  });
+
   it('pauses on a refused sign-in, and never logs, stores or shows a secret', async () => {
     await turn(true);
     fake.fail({ on: 'token', status: 401 });
@@ -545,6 +601,10 @@ describe.skipIf(!gate.available)('staff calendars in Microsoft 365 (database)', 
     await expect(as('hradmin', (s) => requestCalendarCheck(s, 'not_set_up'))).rejects.toThrow(
       ConflictError,
     );
+    // The web service thinks it is set up and the worker is not: the check is answered.
+    await as('hradmin', (s) => requestCalendarCheck(s, 'ready'));
+    await sync(null);
+    expect((await settings()).checkError).toBe(WORKER_NOT_SET_UP);
   });
 
   it('sends nothing through a stand-in, and a real writer then writes what it had not', async () => {
@@ -607,6 +667,10 @@ describe.skipIf(!gate.available)('staff calendars in Microsoft 365 (database)', 
         await expect(as(who, work)).rejects.toThrow(AccessDeniedError);
       }
     }
+    // The HR administrator looks after the screen but does not decide who can see what.
+    await expect(
+      as('hradmin', (s) => saveCalendarSyncSettings(s, { enabled: true, holidays: false })),
+    ).rejects.toThrow(AccessDeniedError);
     expect(await db.select().from(calendarSyncSettings)).toEqual([]);
     await as('hradmin', (s) => requestCalendarCheck(s, 'ready'));
     expect((await settings()).checkRequestedBy).toBe(t.userId('hradmin'));

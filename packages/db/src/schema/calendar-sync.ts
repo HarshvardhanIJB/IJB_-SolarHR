@@ -51,6 +51,8 @@ export const calendarSyncSettings = pgTable(
     resumeAfter: at('resume_after'),
     /** The first of the two people it takes to pause. */
     suspectUserId: uuid('suspect_user_id'),
+    /** When Microsoft last accepted anything, a check included. */
+    lastSuccessAt: at('last_success_at'),
     checkRequestedAt: at('check_requested_at'),
     checkRequestedBy: uuid('check_requested_by').references(() => users.id),
     checkedAt: at('checked_at'),
@@ -79,6 +81,8 @@ export const calendarSyncPeople = pgTable(
     problemMailbox: text('problem_mailbox'),
     /** Microsoft asked to wait until then. */
     notBefore: at('not_before'),
+    /** When a refusal of this person was part of a pause: refused again after that is theirs. */
+    heldAt: at('held_at'),
     ...timestamps(),
   },
   (t) => [

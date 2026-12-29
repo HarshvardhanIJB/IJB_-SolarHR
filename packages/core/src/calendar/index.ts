@@ -17,6 +17,7 @@ export {
 } from './items';
 export {
   calendarSyncOverview,
+  calendarSwitchPermission,
   calendarSyncPermission,
   myCalendarSync,
   NOT_TRIED,
@@ -26,7 +27,13 @@ export {
   saveCalendarSyncSettings,
   setMyCalendarSync,
 } from './settings';
-export { CHECK_TITLE, runCalendarSync, type CalendarSyncResult } from './sync';
+export {
+  CHECK_TITLE,
+  errorLabel,
+  runCalendarSync,
+  WORKER_NOT_SET_UP,
+  type CalendarSyncResult,
+} from './sync';
 export {
   CalendarError,
   createStandInCalendarWriter,

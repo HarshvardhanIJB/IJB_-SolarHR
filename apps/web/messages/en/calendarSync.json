@@ -27,7 +27,8 @@
     "offBody": "Entries still to come that SolarHR wrote will be taken out of people’s calendars.",
     "holidays": "Also write company holidays",
     "holidaysHint": "The holidays of each person’s place of work, shown as free time.",
-    "saved": "Saved."
+    "saved": "Saved.",
+    "adminOnly": "Only a system administrator can change this."
   },
   "connection": {
     "title": "Connection",
@@ -50,7 +51,8 @@
     "count": "Entries"
   },
   "people": {
-    "title": "Mailboxes that could not be used",
+    "title": "Trying again",
+    "retryHint": "What failed is not tried again by itself. Put the cause right first.",
     "name": "Person",
     "problem": "What is wrong",
     "mailbox": "No mailbox at their work e-mail address",

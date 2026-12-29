@@ -25,7 +25,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { CompanySectionNav, NoAccess, forbidden } from '../company/shared';
-import type { RouterOutputs } from '../org/hooks';
+import { useCan, type RouterOutputs } from '../org/hooks';
 
 type Overview = RouterOutputs['calendarSync']['overview'];
 
@@ -72,7 +72,7 @@ export function StaffCalendarsPage() {
           <Company data={data} />
           <Connection data={data} />
           <Entries data={data} />
-          {data.people.length > 0 && <People data={data} />}
+          {(data.people.length > 0 || data.failed.length > 0) && <People data={data} />}
         </div>
       )}
     </Page>
@@ -97,6 +97,7 @@ function Company({ data }: { data: Overview }) {
   const saved = useSaved();
   const save = trpc.calendarSync.save.useMutation(saved(t('saved')));
   const [asking, setAsking] = useState(false);
+  const mayChange = useCan().can('core.org.manage');
   const change = (values: { enabled: boolean; holidays: boolean }) =>
     save.mutate(values, { onSettled: () => setAsking(false) });
   return (
@@ -110,18 +111,21 @@ function Company({ data }: { data: Overview }) {
           <p className="text-body" data-testid="calendars-company-state">
             {data.enabled ? t('on') : t('off')}
           </p>
-          <Button
-            variant={data.enabled ? 'destructive-quiet' : 'primary'}
-            onClick={() => setAsking(true)}
-          >
-            {data.enabled ? t('turnOff') : t('turnOn')}
-          </Button>
+          {mayChange && (
+            <Button
+              variant={data.enabled ? 'destructive-quiet' : 'primary'}
+              onClick={() => setAsking(true)}
+            >
+              {data.enabled ? t('turnOff') : t('turnOn')}
+            </Button>
+          )}
         </div>
+        {!mayChange && <p className="text-callout text-text-2">{t('adminOnly')}</p>}
         <Switch
           label={t('holidays')}
           description={t('holidaysHint')}
           checked={data.holidays}
-          disabled={save.isPending}
+          disabled={!mayChange || save.isPending}
           onCheckedChange={(holidays) => change({ enabled: data.enabled, holidays })}
         />
       </Card>
@@ -246,28 +250,31 @@ function People({ data }: { data: Overview }) {
     <section aria-labelledby="calendars-people-heading">
       <SectionHeader
         title={<span id="calendars-people-heading">{t('title')}</span>}
+        description={t('retryHint')}
         action={
           <Button variant="secondary" loading={retry.isPending} onClick={() => retry.mutate()}>
             {t('retry')}
           </Button>
         }
       />
-      <Table label={t('title')}>
-        <TableHead>
-          <TableRow>
-            <TableHeaderCell>{t('name')}</TableHeaderCell>
-            <TableHeaderCell>{t('problem')}</TableHeaderCell>
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {data.people.map((person) => (
-            <TableRow key={person.userId}>
-              <TableCell header>{person.name}</TableCell>
-              <TableCell className="whitespace-normal">{t(person.problem)}</TableCell>
+      {data.people.length > 0 && (
+        <Table label={t('title')}>
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('name')}</TableHeaderCell>
+              <TableHeaderCell>{t('problem')}</TableHeaderCell>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHead>
+          <TableBody>
+            {data.people.map((person) => (
+              <TableRow key={person.userId}>
+                <TableCell header>{person.name}</TableCell>
+                <TableCell className="whitespace-normal">{t(person.problem)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
     </section>
   );
 }
