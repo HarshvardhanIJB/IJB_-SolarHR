@@ -11,7 +11,7 @@ import {
   type Actor,
   type ScopedSession,
 } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   FLOAT_CHANGE_ENTITY,
   postDraft,
@@ -29,9 +29,9 @@ import { IDS_FILE, SUFFIX } from './env';
  * removal runs as the owner with triggers off, inside one transaction.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closePettyDb(): Promise<void> {

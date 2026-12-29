@@ -123,12 +123,14 @@
     },
     "computeFailed": {
       "title": "The calculation did not finish",
-      "text": "Try again. If it keeps failing, tell the person who looks after the system."
+      "text": "Try again. If it keeps failing, tell the person who looks after the system.",
+      "stopped": "It was stopped twice before it finished. You may try again, or cancel the run."
     },
     "history": {
       "title": "What has happened",
       "created": "Opened",
       "compute_queued": "Calculation requested",
+      "compute_requeued": "Calculation stopped, and started again",
       "computed": "Calculated",
       "sent_for_verification": "Sent for checking",
       "verified": "Verified",
@@ -290,7 +292,7 @@
       },
       "absence_owed": {
         "title": "After an absence: months still unpaid",
-        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which takes in everyone not paid for the month, so leave the others out by hand."
+        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which takes in everyone not paid for the month, so leave the others out by hand. The days are counted over the attendance dates shown; the payslip counts the days of the month itself, so the two can differ."
       },
       "absence_days_undecided": {
         "title": "Absent days not yet recorded",
@@ -510,6 +512,8 @@
     "type": "Kind",
     "amount": "Amount",
     "amountHint": "In rupees, for example 5000 or 5000.50",
+    "daysWorked": "Check the locked payslip; enter what is due less what was paid.",
+    "daysPaid": "{days, plural, one {The locked run already paid # day of this month.} other {The locked run already paid # days of this month.}}",
     "reason": "Reason",
     "status": "Status",
     "by": "Asked by {name}",
@@ -852,6 +856,7 @@
     "typeNeedsRecovery": "A deduction needs a recovery order.",
     "typeKindFixed": "The kind of an existing entry cannot change.",
     "computeFailed": "The calculation did not finish. Try again.",
+    "computeStopped": "The calculation was stopped twice before it finished. Try again, or cancel the run.",
     "peopleChanged": "Someone else added or changed people in this run at the same moment: open the run again and retry.",
     "holdReleasedElsewhere": "Held pay this run would release has already been paid by another run, so paying it here would pay it twice. Send the run back, take that release off, compute again and lock.",
     "holdRunMovedOn": "The run has been sent on since this hold was asked for, so the hold cannot be approved now. Send the run back to draft, then decide the hold.",

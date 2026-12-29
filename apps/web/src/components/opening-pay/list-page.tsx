@@ -175,6 +175,7 @@ export function OpeningPayPage() {
           getRowId={(r) => r.personId}
           label={t('table')}
           selectable={data.canPrepare}
+          rowHref={(r) => href(r.personId)}
           onRowOpen={(r) => router.push(href(r.personId))}
           bulkActions={(ids, clear) => {
             const wanted = chooseable(ids);

@@ -88,6 +88,7 @@ export function MyIncentivesPage() {
             getRowId={(r) => r.cycleId}
             label={t('title')}
             selectable={false}
+            rowHref={(r) => `/staff/me/incentives/${r.cycleId}`}
             onRowOpen={(r) => router.push(`/staff/me/incentives/${r.cycleId}`)}
             empty={
               <EmptyState

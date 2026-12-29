@@ -73,6 +73,7 @@ export {
 export {
   listAdjustmentTypes,
   listAdjustments,
+  paidDaysFor,
   parseAmount,
   requestAdjustment,
   saveAdjustmentType,
@@ -145,6 +146,7 @@ export { registerPayrollRunModule };
 
 registerPayrollRunModule();
 export {
+  daysWorkedPaid,
   heldPayOf,
   paidMonthsFrom,
   previewPersonPay,

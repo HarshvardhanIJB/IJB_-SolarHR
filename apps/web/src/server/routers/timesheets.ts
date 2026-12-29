@@ -17,6 +17,7 @@ import {
   teamWeeks,
   waitingWeeks,
 } from '@solarhr/module-timesheets';
+import { JOINED_NOTE_MAX } from '@solarhr/module-timesheets/pure';
 import { permissionProcedure, router } from '../trpc';
 
 /*
@@ -39,7 +40,9 @@ const entry = z.object({
   projectCode: z.string().min(1).max(32),
   taskId: id.nullable(),
   minutes: z.number().int().min(1).max(1440),
-  note: z.string().max(300).nullable(),
+  // A day that can no longer be changed comes back as shown, with two notes joined; an open day's
+  // note is held to the limit by the service, which says so.
+  note: z.string().max(JOINED_NOTE_MAX).nullable(),
 });
 const range = z.object({ from: date.optional(), to: date.optional() }).optional();
 

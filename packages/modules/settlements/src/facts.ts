@@ -22,12 +22,14 @@ import {
 } from '@solarhr/module-leave';
 import { overtimeClassesOn } from '@solarhr/module-people';
 import {
+  daysWorkedPaid,
   heldPayOf,
   owedAfterAbsence,
   paidMonthsFrom,
   payGroupsOfPeople,
   previewPersonPay,
   wageHistory,
+  withoutDaysWorked,
   withoutSalary,
   type PaidMonth,
   type PersonPayPreview,
@@ -469,6 +471,10 @@ export async function gatherFacts(
     ? await paidMonthsFrom(d, { personId: row.personId, from: monthStart(lwd) })
     : [];
   const leavingPaid = paid.find((m) => m.periodFrom === monthStart(lwd));
+  // Days worked in that month and paid later, as a one-off by a supplementary run of it.
+  const daysPaid = leavingPaid
+    ? await daysWorkedPaid(d, { personId: row.personId, month: monthStart(lwd) })
+    : [];
   const preview: PersonPayPreview = row.payGroupId
     ? await previewPersonPay(d, {
         payGroupId: row.payGroupId,
@@ -507,7 +513,10 @@ export async function gatherFacts(
       });
   // A month brought in from before this product has no run: its salary is left out of the figures
   // here (the preview does that) and everything else the settlement owes still goes ahead.
-  if (lockedFinal.some((m) => m.runIds.length > 0) || paid.some((m) => m.unreleasedHold))
+  if (
+    lockedFinal.some((m) => m.runIds.length > 0) ||
+    [...paid, ...daysPaid].some((m) => m.unreleasedHold)
+  )
     problems.push('FINAL_MONTH_LOCKED');
   // Only what this settlement's own company paid stands for its leaving month: someone who moved
   // in that month may have had the other company's part brought in, and is paid here for this one.
@@ -532,8 +541,16 @@ export async function gatherFacts(
       paidSince += m.net - rest.totals.net;
     }
   }
+  // Working the month again pays those days, so what the one-off paid for them counts as paid.
+  const counted = reworked ? daysPaid : [];
+  for (const m of counted)
+    paidSince +=
+      m.net -
+      computeEmployee(book, withoutDaysWorked(m.input), { taxCalculator: salaryTaxCalculator })
+        .totals.net;
+  const paidRows = [...paid, ...counted];
   const paidByRuns =
-    paid.length > 0
+    paidRows.length > 0
       ? {
           net: paidSince,
           ...(reworked ? { asEnded: await asEndedOn(s, row.personId, reworked, lwd) } : {}),
@@ -731,7 +748,7 @@ export async function gatherFacts(
       problems: problems.filter((p) => p !== 'ASSET_RECOVERY_TWICE'),
       serviceFrom,
       gratuityPaid,
-      ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
+      ...(paidRows.length > 0 ? { paid: paidRows.map((m) => [m.rowId, m.net]) } : {}),
       ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.state, o.days, o.unknown]) } : {}),
     }),
     // The same without the declared tax set-up, for a checker who may not read it.
@@ -742,7 +759,7 @@ export async function gatherFacts(
       ),
       serviceFrom,
       gratuityPaid,
-      ...(paid.length > 0 ? { paid: paid.map((m) => [m.rowId, m.net]) } : {}),
+      ...(paidRows.length > 0 ? { paid: paidRows.map((m) => [m.rowId, m.net]) } : {}),
       ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.state, o.days, o.unknown]) } : {}),
     }),
     ...(preview.declarationWithheld ? { declarationUnread: true } : {}),

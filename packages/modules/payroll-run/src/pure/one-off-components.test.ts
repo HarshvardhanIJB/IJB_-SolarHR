@@ -9,6 +9,7 @@ import {
   type StatutorySettings,
 } from '@solarhr/payroll';
 import { statutoryBook } from '@solarhr/rules/packs';
+import { SALARY_DAYS_WORKED } from '../constants';
 import { assembleInput, type AssembleArgs, type EarlierRow } from './assemble';
 
 /*
@@ -194,5 +195,107 @@ describe('a one-off row pays only what was put on it', () => {
     expect(oneOff.input.tax.details?.months ?? []).toEqual([]);
     const full = run({ ...left });
     expect(full.totals.gross).toBe(32_100_00n);
+  });
+});
+
+describe('salary for days worked, paid later as a one-off', () => {
+  // ₹30,000 a month, last working day 10 November 2026: ₹10,000 the locked month did not pay.
+  const month = {
+    period: { from: '2026-11-01', to: '2026-11-30', payDate: '2026-11-30' },
+    exitDate: '2026-11-10',
+    salary: [basicOnly],
+    salaryRange: [basicOnly],
+    esiPeriodNumber: '2',
+  };
+  const inMonth = run(month);
+  const later = run({
+    ...month,
+    mode: 'one_off',
+    time: null,
+    oneOffEarnings: [
+      {
+        code: `adj.${SALARY_DAYS_WORKED.key}.1`,
+        labelKey: SALARY_DAYS_WORKED.label,
+        amount: 10_000_00n,
+        category: SALARY_DAYS_WORKED.category,
+        taxable: SALARY_DAYS_WORKED.taxable,
+      },
+    ],
+  });
+  const line = (r: EmployeeResult, code: string) =>
+    r.lines.find((l) => l.code === code)?.amount ?? 0n;
+
+  it('counts as salary: the wages of the month itself for PF, ESI and bonus, and taxed', () => {
+    expect(inMonth.totals.gross).toBe(10_000_00n);
+    expect(earnings(later)).toEqual({ 'oneoff.adj.salary_days_worked.1': 10_000_00n });
+    for (const base of ['pf_wage', 'esi_wage', 'bonus_wage']) {
+      expect([base, later.facts.wageBases?.[base]]).toEqual([base, 10_000_00n]);
+      expect([base, inMonth.facts.wageBases?.[base]]).toEqual([base, 10_000_00n]);
+    }
+    expect(later.taxSheet?.monthRecord.taxableSalary).toBe(10_000_00n);
+  });
+
+  it('takes provident fund on the ₹10,000 as the month would have: ₹1,200', () => {
+    // 12 % of ₹10,000, below the ceiling.
+    expect(line(later, 'pf.employee')).toBe(1_200_00n);
+    expect(line(later, 'pf.employee')).toBe(line(inMonth, 'pf.employee'));
+    // A year's pay of ₹10,000 is below any tax.
+    expect(line(later, 'tds')).toBe(0n);
+  });
+
+  it('charges the employer’s ESI share as the month would have: ₹325', () => {
+    // 3.25 % of ₹10,000. The person's own ₹75 is not taken from any one-off row: it has no paid
+    // day, so the average daily wage reads as nil and the exemption for the lowest paid applies
+    // (docs/handoffs/late-exit.md). Only the shares that are right are asserted.
+    expect(line(later, 'esi.employer')).toBe(325_00n);
+    expect(line(later, 'esi.employer')).toBe(line(inMonth, 'esi.employer'));
+  });
+
+  it('applies the PF ceiling to each row by itself: ₹2,400 where one row would take ₹1,800', () => {
+    // A question for the CA, not a rule (docs/handoffs/late-exit.md). Basic ₹60,000, June 2026
+    // (ceiling ₹15,000), last working day the 10th: ₹2,000 a day. The locked row paid five of the
+    // ten days, the one-off the other five.
+    const sixty: SalaryVersion = {
+      ...basicOnly,
+      components: [{ name: 'basic', formula: '₹60000', pay: pay('basic', true) }],
+    };
+    const june = {
+      period: { from: '2026-06-01', to: '2026-06-30', payDate: '2026-06-30' },
+      salary: [sixty],
+      salaryRange: [sixty],
+      exitDate: '2026-06-10',
+    };
+    const time = (lopMilli: number) => ({
+      lopMilli,
+      workingDays: null,
+      lateLop: [],
+      reversals: [],
+    });
+    const whole = run({ ...june, time: time(0) });
+    const lockedRow = run({ ...june, time: time(5_000) });
+    const oneOff = run({
+      ...june,
+      mode: 'one_off',
+      time: null,
+      oneOffEarnings: [
+        {
+          code: `adj.${SALARY_DAYS_WORKED.key}.1`,
+          labelKey: SALARY_DAYS_WORKED.label,
+          amount: 10_000_00n,
+          category: SALARY_DAYS_WORKED.category,
+          taxable: SALARY_DAYS_WORKED.taxable,
+        },
+      ],
+    });
+    expect([lockedRow, oneOff, whole].map((r) => r.totals.gross)).toEqual([
+      10_000_00n,
+      10_000_00n,
+      20_000_00n,
+    ]);
+    expect([lockedRow, oneOff, whole].map((r) => line(r, 'pf.employee'))).toEqual([
+      1_200_00n,
+      1_200_00n,
+      1_800_00n,
+    ]);
   });
 });

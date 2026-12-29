@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, ne } from '@solarhr/db/orm';
 import {
   approvalRequests,
   payrollAdjustmentTypes,
@@ -15,9 +15,11 @@ import {
   withdrawRequest,
   type ScopedSession,
 } from '@solarhr/core';
-import { ADJUSTMENT_ENTITY, AUDIT, SEAL } from './constants';
+import { fromJson, type EmployeeResult } from '@solarhr/payroll';
+import { ADJUSTMENT_ENTITY, AUDIT, SALARY_DAYS_WORKED, SEAL } from './constants';
 import { can, namesOf, require_, seal, trustedSession, unseal, userNames } from './context';
 import { payrollRunPermissions as p } from './permissions';
+import { milliToText, textToMilli } from './pure/days';
 import { adjustmentTypesResource, runsResource } from './resources';
 
 /*
@@ -216,15 +218,70 @@ export interface AdjustmentView {
   personId: string;
   personName: string;
   typeId: string;
+  typeKey: string;
   typeLabel: string;
   kind: 'earning' | 'deduction' | 'recovery';
   status: AdjustmentRow['status'];
   reason: string;
   /** Paise as text; null unless the reader holds `payroll.result.read`. */
   amount: string | null;
+  /**
+   * For salary for days worked: the days a locked run already paid the person for this month. Null
+   * for any other kind, where no run did, and for a reader without `payroll.result.read`.
+   */
+  paidDays: string | null;
   requestedBy: string;
   requestedAt: string;
   approvalId: string | null;
+}
+
+/**
+ * The days locked runs of the run's month and company already paid people their salary for, so that
+ * a one-off for days worked is entered, and approved, as what is due less what was paid. Read from
+ * the sealed results: empty for a reader without `payroll.result.read`.
+ */
+async function daysAlreadyPaid(
+  s: ScopedSession,
+  run: { legalEntityId: string; periodFrom: string },
+  personIds: readonly string[],
+): Promise<Map<string, string>> {
+  if (personIds.length === 0 || !can(s, p['payroll.result.read'])) return new Map();
+  const rows = await s.tx
+    .select({ personId: payrollRunPeople.personId, resultEnc: payrollRunPeople.resultEnc })
+    .from(payrollRunPeople)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
+    .where(
+      and(
+        eq(payrollRunPeople.orgId, s.actor.orgId),
+        inArray(payrollRunPeople.personId, [...new Set(personIds)]),
+        eq(payrollRunPeople.mode, 'full'),
+        ne(payrollRunPeople.state, 'excluded'),
+        inArray(payrollRuns.status, ['locked', 'paid']),
+        eq(payrollRuns.legalEntityId, run.legalEntityId),
+        eq(payrollRuns.periodFrom, run.periodFrom),
+      ),
+    );
+  const milli = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.resultEnc) continue;
+    const result = fromJson<EmployeeResult>(await unseal(s, SEAL.result, row.resultEnc));
+    if (result.status !== 'ok' || !result.facts.time) continue;
+    milli.set(
+      row.personId,
+      (milli.get(row.personId) ?? 0) + textToMilli(result.facts.time.payableDays),
+    );
+  }
+  return new Map([...milli].map(([id, days]) => [id, milliToText(days)]));
+}
+
+/** `daysAlreadyPaid` for one person, beside the entry form. Needs `payroll.adjustment.request`. */
+export async function paidDaysFor(
+  s: ScopedSession,
+  input: { runId: string; personId: string },
+): Promise<string | null> {
+  require_(s, p['payroll.adjustment.request']);
+  const run = await s.get(runsResource, input.runId);
+  return (await daysAlreadyPaid(s, run, [input.personId])).get(input.personId) ?? null;
 }
 
 /** The adjustments of a run. Amounts need `payroll.result.read` too. Needs `payroll.adjustment.read`. */
@@ -233,7 +290,7 @@ export async function listAdjustments(
   input: { runId: string },
 ): Promise<AdjustmentView[]> {
   require_(s, p['payroll.adjustment.read']);
-  await s.get(runsResource, input.runId);
+  const run = await s.get(runsResource, input.runId);
   const rows = await s.tx
     .select({ a: payrollAdjustments, t: payrollAdjustmentTypes })
     .from(payrollAdjustments)
@@ -268,6 +325,12 @@ export async function listAdjustments(
     : [];
   const approvalOf = new Map(approvals.map((a) => [a.entityId, a.id]));
   const amounts = can(s, p['payroll.result.read']);
+  const forDays = (key: string) => key === SALARY_DAYS_WORKED.key;
+  const paidDays = await daysAlreadyPaid(
+    s,
+    run,
+    rows.filter((r) => forDays(r.t.key)).map((r) => r.a.personId),
+  );
   const out: AdjustmentView[] = [];
   for (const { a, t } of rows) {
     out.push({
@@ -276,11 +339,13 @@ export async function listAdjustments(
       personId: a.personId,
       personName: names.get(a.personId) ?? '',
       typeId: t.id,
+      typeKey: t.key,
       typeLabel: t.label,
       kind: t.kind as AdjustmentView['kind'],
       status: a.status as AdjustmentRow['status'],
       reason: a.reason,
       amount: amounts ? await unseal(s, SEAL.adjustment, a.amountEnc) : null,
+      paidDays: forDays(t.key) ? (paidDays.get(a.personId) ?? null) : null,
       requestedBy: makers.get(a.createdBy ?? '') ?? '',
       requestedAt: a.createdAt.toISOString(),
       approvalId: approvalOf.get(a.id) ?? null,

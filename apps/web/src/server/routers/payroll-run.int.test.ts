@@ -82,6 +82,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       category: 'basic',
     }),
   'payrollRun.adjustments.list': (c) => c.payrollRun.adjustments.list({ runId: ID }),
+  'payrollRun.adjustments.paidDays': (c) =>
+    c.payrollRun.adjustments.paidDays({ runId: ID, personId: ID }),
   'payrollRun.adjustments.request': (c) =>
     c.payrollRun.adjustments.request({
       runId: ID,

@@ -1055,6 +1055,11 @@ const settle =
   (stage: 'rejected' | 'sent_back' | 'withdrawn') =>
   async (context: ApprovalOutcomeContext): Promise<void> => {
     const { session, trusted, request } = context;
+    // Turning an exit down says why, from whichever screen or call it comes. Thrown here, the
+    // decision is rolled back with it.
+    if (stage === 'rejected' && !context.comment?.trim()) {
+      throw new ValidationError('errors.approvals.commentRequired');
+    }
     const row =
       stage === 'withdrawn'
         ? await caseRow(trusted, request.entityId, { lock: true })

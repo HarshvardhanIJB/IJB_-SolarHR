@@ -15,6 +15,7 @@ import {
 } from './env';
 import { applicationIdOf, closeInterviewDb, query } from './support';
 import { expectDayFirst, expectScreen } from '../shared/screen';
+import { rowsEntered } from '../shared/rows';
 
 /*
  * Every interview screen: WCAG 2.2 AA (axe) with no violations and a visual baseline, in light and
@@ -47,6 +48,7 @@ async function check(page: Page, name: string, theme: string) {
  */
 async function checkWeek(page: Page, name: string, theme: string) {
   await ready(page);
+  await rowsEntered(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .exclude('button.absolute > span.num')

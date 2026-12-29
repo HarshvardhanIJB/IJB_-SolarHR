@@ -37,7 +37,7 @@ import {
 import { findTraining, readSettings, type TrainingCategory } from './catalogue';
 import { learningEvents } from './events';
 import { learningPermissions as p } from './permissions';
-import { addMonths, assignmentState, inForce, type AssignmentState } from './pure';
+import { addMonths, assignmentState, creditMonths, type AssignmentState } from './pure';
 
 export type CompletionKind = (typeof COMPLETION_KINDS)[number];
 
@@ -122,20 +122,14 @@ export async function uncountedAttendance(
     .from(learningRules)
     .where(eq(learningRules.orgId, s.actor.orgId));
   const fallback = (await readSettings(s))?.creditMonths ?? 0;
+  const seats = await seatedPeople(s, today);
   for (const open of rows) {
     if (open.completedOn || open.cancelledOn || assessed.has(open.trainingId)) continue;
     const same = rows.filter(
       (r) => r.personId === open.personId && r.trainingId === open.trainingId,
     );
     const counted = new Set(same.map((r) => r.completionRef));
-    const repeats = rules.flatMap((rule) =>
-      rule.trainingId === open.trainingId &&
-      rule.repeatMonths !== null &&
-      (rule.id === open.ruleId || inForce(rule, today))
-        ? [rule.repeatMonths]
-        : [],
-    );
-    const months = repeats.length > 0 ? Math.min(...repeats) : fallback;
+    const months = creditMonths(rules, open, seats.get(open.personId), today, fallback);
     const lastDone = same.reduce(
       (last, r) => ((r.completedOn ?? '') > last ? r.completedOn! : last),
       '',

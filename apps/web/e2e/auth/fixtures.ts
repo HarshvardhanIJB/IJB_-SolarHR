@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test as base, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { closeTestDb } from './db';
+import { rowsEntered } from '../shared/rows';
 
 export type Theme = 'light' | 'dark';
 export type { Page };
@@ -73,6 +74,7 @@ export async function settle(page: Page) {
 
 /** WCAG 2.2 AA sweep of the current screen. */
 export async function expectNoAxeViolations(page: Page, name: string) {
+  await rowsEntered(page);
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
