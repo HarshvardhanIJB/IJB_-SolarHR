@@ -41,6 +41,7 @@ import {
   completeTask,
   createEndpoint,
   defineAutomationTrigger,
+  dismissTrouble,
   dryRun,
   getRule,
   listDeliveries,
@@ -55,10 +56,12 @@ import {
   runWebhookDeliveries,
   saveRule,
   sendTest,
+  setEndpointActive,
   setRuleEnabled,
   signBody,
   spokenDate,
   validateDefinition,
+  type WebhookNet,
 } from './index';
 import {
   addLogin,
@@ -1163,6 +1166,187 @@ describe.skipIf(!gate.available)('automation (database)', () => {
     expect(await raising).toBe('already');
     const [after] = await db().select().from(helpdeskCases).where(eq(helpdeskCases.id, id));
     expect(after?.priority).toBe('urgent');
+  });
+
+  /* ── One address must not hold up the rest, and no failure may go untold ────────────────── */
+
+  const clearQueue = () =>
+    db().execute(
+      sql`update automation_webhook_deliveries set status = 'not_sent' where status in ('queued', 'sending')`,
+    );
+  /** Every name resolves to a private address: refused at once, so one try ends the message. */
+  const refusing: WebhookNet = {
+    ...publicNet,
+    resolve: async () => [{ address: '10.0.0.9', family: 4 }],
+  };
+  /** A webhook rule of `owner`'s, approved by HR, with its messages for today's joiners queued. */
+  const queuedRule = async (name: string, address: string, owner: Actor) => {
+    const hook = await endpoint(address);
+    const saved = await as(owner, (s) =>
+      saveRule(s, {
+        name,
+        definition: joinedRule([{ kind: 'webhook', endpointId: hook.id, include: [] }]),
+      }),
+    );
+    await approveAndEnable(saved.ruleId, hr, owner);
+    await clearQueue();
+    const start = new Date();
+    expect((await run(saved.ruleId, start)).runs).toBeGreaterThan(0);
+    return { ...saved, hook, start };
+  };
+  const noticesOf = (userId: string, eventKey: string) =>
+    db()
+      .select()
+      .from(notifications)
+      .where(and(eq(notifications.userId, userId), eq(notifications.eventKey, eventKey)));
+
+  it('never lets a dead address hold back a healthy one', async () => {
+    await clearQueue();
+    const deadHook = await as(admin, (s) =>
+      createEndpoint(s, { name: 'Dead end', url: 'https://dead.receiver.example/in' }),
+    );
+    const live = await endpoint('Still alive');
+    const gone = await startReceiver();
+    await gone.close();
+    const net: WebhookNet = {
+      ...receiver.net,
+      request: (url, options, onResponse) =>
+        (url.hostname.startsWith('dead') ? gone.net : receiver.net).request(
+          url,
+          options,
+          onResponse,
+        ),
+    };
+    const start = new Date();
+    // More dead messages than a batch holds, every one older than the healthy one.
+    await db()
+      .insert(automationWebhookDeliveries)
+      .values(
+        Array.from({ length: 120 }, () => ({
+          orgId: t.orgId,
+          endpointId: deadHook.id,
+          event: 'automation.test',
+          payload: {},
+          nextAttemptAt: new Date(start.getTime() - 60_000),
+        })),
+      );
+    await as(admin, (s) => sendTest(s, live.id, start));
+    receiver.answer.status = 200;
+    const lines: string[] = [];
+    expect(
+      await runWebhookDeliveries(db(), { now: start, net, warn: (line) => lines.push(line) }),
+    ).toMatchObject({ delivered: 1, retried: 1 });
+    const dead = await db()
+      .select()
+      .from(automationWebhookDeliveries)
+      .where(eq(automationWebhookDeliveries.endpointId, deadHook.id));
+    // One try counted; the others stepped out of the queue's head without one.
+    expect(dead.reduce((sum, d) => sum + d.attempts, 0)).toBe(1);
+    expect(dead.filter((d) => d.nextAttemptAt <= start)).toEqual([]);
+    expect(lines.join('\n')).toContain('silent, waiting=119');
+  });
+
+  it('keeps a webhook’s mark through a sweep that loaded the rule before it', async () => {
+    const saved = await save('Marked while running', joinedRule([notifyManager]));
+    const before = await rule(saved.ruleId);
+    await db()
+      .update(automationRules)
+      .set({ troubleCode: 'webhook_failed', troubleAt: new Date() })
+      .where(eq(automationRules.id, saved.ruleId));
+    // This run has good outcomes and empty ones: neither may take the webhook's mark.
+    expect((await runRule(db(), before)).runs).toBeGreaterThan(0);
+    expect((await rule(saved.ruleId)).troubleCode).toBe('webhook_failed');
+    await as(hr, (s) => dismissTrouble(s, saved.ruleId));
+    expect((await rule(saved.ruleId)).troubleCode).toBeNull();
+  });
+
+  it('tells an administrator when the owner is no longer there to be told', async () => {
+    const owner = await addLogin(t, { name: 'Gia Demo-Leaver', roleKey: 'admin' });
+    const made = await queuedRule('Owner leaves', 'Leaver address', owner);
+    await db().update(users).set({ status: 'disabled' }).where(eq(users.id, owner.userId));
+    const before = (await noticesOf(admin.userId!, 'automation.webhook.failed')).length;
+    const lines: string[] = [];
+    await runWebhookDeliveries(db(), {
+      now: made.start,
+      net: refusing,
+      warn: (line) => lines.push(line),
+    });
+    expect(lines.join('\n')).toContain('owner not told');
+    expect((await noticesOf(admin.userId!, 'automation.webhook.failed')).length).toBeGreaterThan(
+      before,
+    );
+  });
+
+  it('says it in neutral words when the two names together read like a code', async () => {
+    const made = await queuedRule('Visitor code', 'Gate 2041', admin);
+    await runWebhookDeliveries(db(), { now: made.start, net: refusing, warn: () => undefined });
+    const [notice] = await noticesOf(admin.userId!, 'automation.webhook.failed_plain');
+    expect(notice?.body).toContain('A message of an automation rule could not be delivered');
+    expect((await rule(made.ruleId)).troubleCode).toBe('webhook_failed');
+  });
+
+  it('marks the rule when the address is switched off with a message waiting', async () => {
+    const made = await queuedRule('Switched off under it', 'Soon off', admin);
+    await as(admin, (s) => setEndpointActive(s, { id: made.hook.id, active: false }));
+    await runWebhookDeliveries(db(), { now: made.start, net: receiver.net });
+    const [first] = await as(admin, (s) => listDeliveries(s, { ruleId: made.ruleId }));
+    expect(first).toMatchObject({ status: 'not_sent', lastError: 'endpoint_off' });
+    expect((await rule(made.ruleId)).troubleCode).toBe('webhook_failed');
+  });
+
+  it('takes a message up again when the mark on its rule could not be written', async () => {
+    const made = await queuedRule('Mark fails once', 'Unlucky address', admin);
+    await db().execute(
+      sql.raw(`
+        create or replace function test_no_mark() returns trigger language plpgsql as
+        $$ begin
+          if new.trouble_code = 'webhook_failed' then raise exception 'test fault'; end if;
+          return new;
+        end $$`),
+    );
+    await db().execute(
+      sql.raw(`create trigger test_no_mark before update on automation_rules
+               for each row execute function test_no_mark()`),
+    );
+    const send = (after: number) =>
+      runWebhookDeliveries(db(), {
+        now: new Date(made.start.getTime() + after),
+        net: refusing,
+        warn: () => undefined,
+      });
+    const mine = () => as(admin, (s) => listDeliveries(s, { ruleId: made.ruleId }));
+    try {
+      await send(0);
+      // Not closed: closing it and marking the rule are one thing.
+      expect((await mine()).map((d) => d.status)).not.toContain('failed');
+    } finally {
+      await db().execute(sql.raw('drop trigger test_no_mark on automation_rules'));
+    }
+    await send(2 * 60_000);
+    expect([...new Set((await mine()).map((d) => d.status))]).toEqual(['failed']);
+    expect((await rule(made.ruleId)).troubleCode).toBe('webhook_failed');
+  });
+
+  it('tries a waiting count of three figures beside “salary” before it saves', async () => {
+    expect(
+      await code(
+        as(hr, (s) =>
+          validateDefinition(s, {
+            trigger: { key: 'help.waiting', days: 1 },
+            conditions: [],
+            actions: [
+              {
+                kind: 'notify',
+                to: { type: 'person', userId: hr.userId },
+                title: 'Help',
+                message: 'Salary query open {{days}} days',
+              },
+            ],
+            hourlyCap: 5,
+          }),
+        ),
+      ),
+    ).toBe('errors.automation.blockedText');
   });
 
   it('refuses a private or unencrypted address when it is added', async () => {

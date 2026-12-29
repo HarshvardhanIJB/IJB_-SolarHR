@@ -25,6 +25,7 @@
     "switch": "Rule is on",
     "switchedOn": "Switched on. Events from before now are not replayed.",
     "switchedOff": "Switched off",
+    "dismiss": "Dismiss",
     "edit": "Change",
     "owner": "Runs as {name}: it sees and does only what they may.",
     "waitingTitle": "Version {version} waits for a second person",
@@ -291,7 +292,7 @@
     "text": {
       "failed_actions": "See the run history for what failed and why. A failed action is not tried again.",
       "did_nothing": "Every action of a run was skipped, so nobody was told. The run history says why.",
-      "webhook_failed": "All tries are used up. The delivery log says why; the next message that gets through clears this."
+      "webhook_failed": "A message was not sent or never arrived. The delivery log says why; the next message that gets through clears this."
     }
   },
   "problems": {

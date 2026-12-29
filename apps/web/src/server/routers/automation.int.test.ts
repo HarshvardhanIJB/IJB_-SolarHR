@@ -37,6 +37,7 @@ const CASES: Record<string, Case> = {
   'rules.save': [[manage], (c) => c.rules.save({ name: 'x', definition: {} })],
   'rules.setEnabled': [[manage], (c) => c.rules.setEnabled({ ruleId: ID, on: true })],
   'rules.dryRun': [[manage], (c) => c.rules.dryRun({ definition: {} })],
+  'rules.dismissTrouble': [[manage], (c) => c.rules.dismissTrouble({ ruleId: ID })],
   'rules.closeSentBack': [
     ['automation.rule.approve'],
     (c) => c.rules.closeSentBack({ ruleId: ID, reason: 'why' }),

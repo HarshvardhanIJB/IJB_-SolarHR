@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, inArray, isNotNull, notInArray } from '@solarhr/db/orm';
+import { and, asc, count, eq, gt, inArray, isNotNull, notInArray, sql } from '@solarhr/db/orm';
 import {
   automationRules,
   automationRuleVersions,
@@ -367,15 +367,19 @@ export async function runRule(
   }
 
   const failed = statuses.some((x) => x === 'failed' || x === 'partial');
-  const nothing = statuses.includes('nothing');
-  // A webhook failure stays until a later message gets through (deliveries.ts).
-  const trouble = failed
-    ? 'failed_actions'
-    : nothing
-      ? 'did_nothing'
-      : runs > 0 && rule.troubleCode !== 'webhook_failed'
-        ? null
-        : rule.troubleCode;
+  const found = failed ? 'failed_actions' : statuses.includes('nothing') ? 'did_nothing' : null;
+  /*
+   * Decided in the database, against the mark as it is now: a webhook's mark may have been made
+   * while this sweep ran, and it stays until a message gets through or somebody dismisses it.
+   */
+  const keep = sql`${automationRules.troubleCode} = 'webhook_failed'`;
+  const mark =
+    found || runs > 0
+      ? {
+          troubleCode: sql`case when ${keep} then ${automationRules.troubleCode} else ${found} end`,
+          troubleAt: sql`case when ${keep} then ${automationRules.troubleAt} else ${found ? now.toISOString() : null}::timestamptz end`,
+        }
+      : {};
   await db
     .update(automationRules)
     .set({
@@ -384,8 +388,7 @@ export async function runRule(
       lastErrorAt: error ? now : null,
       heldCount: held.length,
       cappedAt: held.length > 0 ? (rule.cappedAt ?? now) : null,
-      troubleCode: trouble,
-      troubleAt: trouble === null ? null : failed || nothing ? now : rule.troubleAt,
+      ...mark,
       // A note about the rule, not a change to it.
       updatedAt: rule.updatedAt,
     })

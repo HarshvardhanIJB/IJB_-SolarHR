@@ -312,6 +312,24 @@ export async function saveRule(
   return { ruleId: rule.id, versionId: version!.id, waiting: approval };
 }
 
+/** Takes the mark off a rule: it has been seen, and there may be no later message to clear it. */
+export async function dismissTrouble(s: ScopedSession, ruleId: string): Promise<void> {
+  must(s, 'automation.rule.manage');
+  const rule = await lockRule(s, ruleId);
+  if (!rule.troubleCode) return;
+  await s.tx
+    .update(automationRules)
+    .set({ troubleCode: null, troubleAt: null, updatedAt: rule.updatedAt })
+    .where(eq(automationRules.id, rule.id));
+  await s.audit({
+    action: 'automation.rule.dismiss_trouble',
+    entityType: AUDIT.rule,
+    entityId: rule.id,
+    before: { troubleCode: rule.troubleCode },
+    after: { troubleCode: null },
+  });
+}
+
 /**
  * A sent-back version is its author's to change or withdraw. When they cannot (they have left),
  * an approver closes it with a reason, so that the rule can be edited again.

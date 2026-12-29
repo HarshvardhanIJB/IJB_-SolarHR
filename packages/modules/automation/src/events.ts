@@ -24,6 +24,18 @@ export const automationEvents = {
       body: 'The rule “{{ruleName}}” could not reach {{endpointName}} and has stopped trying. Open the rule to see why.',
     },
   }),
+  // The same news when the names themselves would be refused by the guard.
+  webhookFailedPlain: defineNotificationEvent({
+    key: 'automation.webhook.failed_plain',
+    variables: [],
+    defaultChannels: ['in_app'],
+    optionalChannels: ['email'],
+    mandatory: ['in_app'],
+    english: {
+      title: 'A webhook message was not delivered',
+      body: 'A message of an automation rule could not be delivered. Open the rule to see why.',
+    },
+  }),
   taskAssigned: defineNotificationEvent({
     key: 'automation.task.assigned',
     variables: ['title', 'dueDate'],

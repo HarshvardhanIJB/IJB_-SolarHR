@@ -17,6 +17,7 @@ export {
 export { runAutomationSweep, runRule, type SweepOptions, type SweepResult } from './engine';
 export {
   closeSentBack,
+  dismissTrouble,
   DRY_RUN_SHOWN,
   dryRun,
   editorOptions,

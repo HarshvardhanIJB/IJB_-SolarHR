@@ -360,6 +360,9 @@ export function RulePage({ ruleId }: { ruleId: string }) {
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const rule = trpc.automation.rules.get.useQuery({ id: ruleId }, { retry: false });
+  const dismiss = trpc.automation.rules.dismissTrouble.useMutation({
+    onSuccess: () => utils.automation.invalidate(),
+  });
   // Past messages stay on the page even when the rule no longer calls a webhook.
   const sent = trpc.automation.webhooks.deliveries.useQuery({ ruleId }, { retry: false });
   const hasSent = (sent.data?.length ?? 0) > 0;
@@ -427,6 +430,7 @@ export function RulePage({ ruleId }: { ruleId: string }) {
               : t('neverChecked')}
           </p>
           {setEnabled.isError && <Banner tone="negative" title={errorText(setEnabled.error)} />}
+          {dismiss.isError && <Banner tone="negative" title={errorText(dismiss.error)} />}
         </Card>
 
         {data.lastErrorCode && (
@@ -441,7 +445,22 @@ export function RulePage({ ruleId }: { ruleId: string }) {
           </Banner>
         )}
         {data.troubleCode && (
-          <Banner tone="negative" title={troubles(`title.${data.troubleCode}` as never)}>
+          <Banner
+            tone="negative"
+            title={troubles(`title.${data.troubleCode}` as never)}
+            action={
+              data.can.manage && (
+                <Button
+                  size="sm"
+                  loading={dismiss.isPending}
+                  onClick={() => dismiss.mutate({ ruleId: data.id })}
+                  data-testid="rule-dismiss"
+                >
+                  {t('dismiss')}
+                </Button>
+              )
+            }
+          >
             {troubles(`text.${data.troubleCode}` as never)}
           </Banner>
         )}
@@ -496,7 +515,10 @@ export function RulePage({ ruleId }: { ruleId: string }) {
           </section>
         )}
 
-        {(hasSent || shown?.definition.actions.some((a) => a.kind === 'webhook')) && (
+        {(hasSent ||
+          // A log that could not be read is shown as such, never as no log.
+          sent.isError ||
+          shown?.definition.actions.some((a) => a.kind === 'webhook')) && (
           <section className="flex flex-col gap-3" aria-label={t('deliveries')}>
             <SectionHeader title={t('deliveries')} />
             <DeliveryLog ruleId={data.id} />

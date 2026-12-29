@@ -4,6 +4,7 @@ import {
   closeSentBack,
   completeTask,
   createEndpoint,
+  dismissTrouble,
   dryRun,
   editorOptions,
   getRule,
@@ -73,6 +74,9 @@ export const automationRouter = router({
     setEnabled: manage
       .input(z.object({ ruleId: id, on: z.boolean() }))
       .mutation(({ ctx, input }) => ctx.scope((s) => setRuleEnabled(s, input))),
+    dismissTrouble: manage
+      .input(z.object({ ruleId: id }))
+      .mutation(({ ctx, input }) => ctx.scope((s) => dismissTrouble(s, input.ruleId))),
     closeSentBack: approve
       .input(z.object({ ruleId: id, reason: z.string().max(400) }))
       .mutation(({ ctx, input }) => ctx.scope((s) => closeSentBack(s, input))),

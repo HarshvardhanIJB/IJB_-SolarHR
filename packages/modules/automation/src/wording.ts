@@ -16,8 +16,11 @@ import { fillTemplate, spokenDate, type Definition, type VariableName } from './
 
 function samples(definition: Definition): Record<VariableName, string> {
   const days = Number(definition.trigger.days ?? 0);
-  // A "waiting" trigger reports how long it has waited, which grows past its threshold.
-  const counted = definition.trigger.key.endsWith('.waiting') ? days + 30 : Math.max(days, 1);
+  // A "waiting" trigger reports how long it has waited, which grows past its threshold into three
+  // digits; those are what the guard reads as a figure beside "salary" or "payslip".
+  const counted = definition.trigger.key.endsWith('.waiting')
+    ? Math.max(days + 30, 365)
+    : Math.max(days, 1);
   return {
     personName: 'Asha Sample',
     jobTitle: 'Site Engineer',
