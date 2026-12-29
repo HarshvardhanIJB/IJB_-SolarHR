@@ -40,11 +40,11 @@ export async function settingMonthsByCompany(
   approvedOn: string,
 ): Promise<(SettingMonths & { company: string | null })[]> {
   const companies = await t.tx
-    .selectDistinct({ id: legalEntities.id, name: legalEntities.name })
+    .selectDistinct({ id: legalEntities.id, name: legalEntities.legalName })
     .from(periodCloseSettings)
     .innerJoin(legalEntities, eq(legalEntities.id, periodCloseSettings.legalEntityId))
     .where(eq(periodCloseSettings.orgId, t.actor.orgId))
-    .orderBy(legalEntities.name);
+    .orderBy(legalEntities.legalName);
   const found: (SettingMonths & { company: string })[] = [];
   for (const { id, name } of companies) {
     const months = await settingMonths(t, approvedOn, id);
