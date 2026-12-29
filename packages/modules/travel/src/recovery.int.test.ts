@@ -334,7 +334,12 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     clock = at('2026-12-01');
     tripId = await owedBack('A third visit that was called off', '2026-12-14', '2026-12-16', owed);
     clock = at('2026-12-28');
-    await closeAttendancePeriod(t, team, { from: '2026-11-26', to: '2026-12-25', now: clock });
+    await closeAttendancePeriod(t, team, {
+      from: '2026-11-26',
+      to: '2026-12-25',
+      holidays: ['2026-12-25'],
+      now: clock,
+    });
     clock = at('2026-12-31');
     await payMonth('2026-12', '2026-12-31', 'without asha');
     expect(await recovered()).toEqual([]);
