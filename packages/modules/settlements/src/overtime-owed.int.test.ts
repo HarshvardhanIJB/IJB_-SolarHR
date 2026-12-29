@@ -3,10 +3,11 @@ import { and, eq } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
+  periodCloseSnapshotPeople,
   personOvertimeClasses,
   settlementOvertimeOwed,
 } from '@solarhr/db';
-import { approveRequest } from '@solarhr/core';
+import { approveRequest, rejectRequest } from '@solarhr/core';
 import {
   createSeededTestDatabase,
   databaseTestGate,
@@ -23,7 +24,10 @@ import {
   markReviewed,
   queueCompute,
   recordPayment,
+  releasableHolds,
+  requestHold,
   runComputeSweep,
+  selectRelease,
   sendForVerification as sendRun,
   verifyRun,
 } from '@solarhr/module-payroll-run';
@@ -41,6 +45,7 @@ import {
   as,
   at,
   closeAttendancePeriod,
+  decide,
   lockAugust,
   pinAllClocks,
   seedSettlementsForTest,
@@ -49,27 +54,79 @@ import {
 } from './testing';
 
 /*
- * A leaver with approved overtime in a month still open, whom HR settles now: the settlement goes
- * ahead without it and records it as owed, the leaving month's run leaves it out, every month's
- * close lists it, and a supplementary run after exit pays it once. Invented team; every date fixed
- * and the clocks pinned.
+ * Leavers with extra work in a month still open, whom HR settles now: each settlement goes ahead
+ * without it and records it as owed, the leaving month's run leaves it out, every month's close
+ * lists it, and a supplementary run after exit pays it once, held or not. One of them has a request
+ * approved only after the settlement was; the other has one rejected then, and is owed nothing.
+ * Invented team; every date fixed and the clocks pinned.
  */
 
 const gate = await databaseTestGate();
 const WORK_DAY = '2026-09-10';
+// Asked for the day after it was worked, so two people decide; undecided when the settlements are.
+const LATE_DAY = '2026-09-16';
+const AUGUST_MONTH = '2026-08-26:2026-09-25';
 
 describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
   let t: SeededTestDatabase;
   let st: Story;
   let chetanId: string;
-  let settlementId: string;
+  let ashaId: string;
+  const ids = { chetan: '', asha: '' };
+  const late = { chetan: '', asha: '' };
+  type Leaver = keyof typeof ids;
 
-  const view = () => as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
-  const owed = () =>
+  const view = (who: Leaver) => as(st, st.preparer, (s) => getSettlement(s, { id: ids[who] }));
+  const owed = (who: Leaver) =>
     t.client.db
       .select()
       .from(settlementOvertimeOwed)
-      .where(eq(settlementOvertimeOwed.settlementId, settlementId));
+      .where(eq(settlementOvertimeOwed.settlementId, ids[who]));
+  const ask = async (who: Leaver, workDate: string, on: string) =>
+    (
+      await as(st, st.employees[who], (s) =>
+        requestDuty(
+          s,
+          { workDate, kind: 'overtime', plannedMinutes: 120, reason: 'Commissioning check' },
+          { now: at(on) },
+        ),
+      )
+    ).id;
+  /** Whoever a request waits for decides it, until nobody does. */
+  const decideDuty = async (entityId: string, on: string, accept = true) => {
+    const actors = [...Object.values(st.team.managers), st.team.hr, st.team.admin, st.approver];
+    for (let step = 0; step < 3; step += 1) {
+      const [waiting] = await t.client.db
+        .select({ approver: approvalAssignments.approverId, id: approvalRequests.id })
+        .from(approvalRequests)
+        .innerJoin(approvalAssignments, eq(approvalAssignments.requestId, approvalRequests.id))
+        .where(
+          and(
+            eq(approvalRequests.orgId, t.orgId),
+            eq(approvalRequests.entityId, entityId),
+            eq(approvalRequests.status, 'pending'),
+            eq(approvalAssignments.status, 'pending'),
+          ),
+        );
+      if (!waiting) return;
+      const actor = actors.find((a) => a.userId === waiting.approver)!;
+      await as(st, actor, (s) =>
+        accept
+          ? approveRequest(s, waiting.id, { comment: null }, { now: at(on) })
+          : rejectRequest(s, waiting.id, { comment: 'Not worked.' }, { now: at(on) }),
+      );
+    }
+  };
+  const settleNow = async (who: Leaver) => {
+    const s1 = ids[who];
+    await as(st, st.preparer, (s) => chooseOvertime(s, { id: s1, choice: 'settle_now' }));
+  };
+  const agree = async (who: Leaver) => {
+    const id = ids[who];
+    await as(st, st.preparer, (s) => sendForVerification(s, { id }));
+    await as(st, st.verifier, (s) => verifySettlement(s, { id }));
+    await as(st, st.approver, (s) => approveSettlement(s, { id }));
+  };
   const listed = async (periodId: string, now: Date) =>
     (await as(st, st.team.hr, (s) => preCloseChecks(s, { periodId }, { now }))).checks.find(
       (c) => c.key === 'leaver_extra_owed',
@@ -98,53 +155,44 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     st = await startStory(t, { prefix: 'OTO' });
     await lockAugust(st);
     chetanId = st.team.fx.persons.chetan;
-    await t.client.db.insert(personOvertimeClasses).values({
-      orgId: t.orgId,
-      personId: chetanId,
-      overtimeClass: 'eligible',
-      effectiveFrom: '2026-08-26',
-      reason: 'Duties checked.',
-      status: 'approved',
-      decidedAt: new Date('2026-08-20T00:00:00Z'),
-      decidedBy: t.userId('admin'),
-    });
+    ashaId = st.team.fx.persons.asha;
+    await t.client.db.insert(personOvertimeClasses).values(
+      [chetanId, ashaId].map((personId) => ({
+        orgId: t.orgId,
+        personId,
+        overtimeClass: 'eligible' as const,
+        effectiveFrom: '2026-08-26',
+        reason: 'Duties checked.',
+        status: 'approved' as const,
+        decidedAt: new Date('2026-08-20T00:00:00Z'),
+        decidedBy: t.userId('admin'),
+      })),
+    );
     pinAllClocks(at('2026-09-09'));
-    const request = await as(st, st.employees.chetan, (s) =>
-      requestDuty(
-        s,
-        {
-          workDate: WORK_DAY,
-          kind: 'overtime',
-          plannedMinutes: 120,
-          reason: 'Commissioning check',
-        },
-        { now: at('2026-09-09') },
-      ),
-    );
-    const [pending] = await t.client.db
-      .select({ approver: approvalAssignments.approverId, id: approvalRequests.id })
-      .from(approvalRequests)
-      .innerJoin(approvalAssignments, eq(approvalAssignments.requestId, approvalRequests.id))
-      .where(and(eq(approvalRequests.orgId, t.orgId), eq(approvalRequests.entityId, request.id)));
-    const manager = Object.values(st.team.managers).find((m) => m.userId === pending!.approver)!;
-    await as(st, manager, (s) =>
-      approveRequest(s, pending!.id, { comment: null }, { now: at('2026-09-09') }),
-    );
+    await decideDuty(await ask('chetan', WORK_DAY, '2026-09-09'), '2026-09-09');
+    pinAllClocks(at('2026-09-17'));
+    for (const who of ['chetan', 'asha'] as const)
+      late[who] = await ask(who, LATE_DAY, '2026-09-17');
     pinAllClocks(at('2026-09-20'));
-    const row = await as(st, st.preparer, (s) =>
-      startSettlement(
-        s,
-        {
-          personId: chetanId,
-          lastWorkingDay: '2026-09-18',
-          reason: 'resignation',
-          noticeServedDays: 30,
-          noticeRequiredDays: 30,
-        },
-        { now: at('2026-09-20') },
-      ),
-    );
-    settlementId = row.id;
+    for (const [who, personId] of [
+      ['chetan', chetanId],
+      ['asha', ashaId],
+    ] as const) {
+      const row = await as(st, st.preparer, (s) =>
+        startSettlement(
+          s,
+          {
+            personId,
+            lastWorkingDay: '2026-09-18',
+            reason: 'resignation',
+            noticeServedDays: 30,
+            noticeRequiredDays: 30,
+          },
+          { now: at('2026-09-20') },
+        ),
+      );
+      ids[who] = row.id;
+    }
   }, 900_000);
 
   afterAll(async () => {
@@ -153,25 +201,40 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
   });
 
   it('waits until HR chooses, and settles now when they say so', async () => {
-    const open = 'OVERTIME_MONTH_OPEN:2026-08-26:2026-09-25';
-    expect((await view()).problems).toContain(open);
-    await as(st, st.preparer, (s) =>
-      chooseOvertime(s, { id: settlementId, choice: 'close_first' }),
-    );
-    expect((await view()).problems).toContain(open);
+    const open = `OVERTIME_MONTH_OPEN:${AUGUST_MONTH}`;
+    const undecided = `OVERTIME_REQUEST_PENDING:${LATE_DAY}`;
+    expect((await view('chetan')).problems).toEqual(expect.arrayContaining([open, undecided]));
+    await as(st, st.preparer, (s) => chooseOvertime(s, { id: ids.chetan, choice: 'close_first' }));
+    expect((await view('chetan')).problems).toContain(open);
     await expect(
-      as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId })),
+      as(st, st.preparer, (s) => sendForVerification(s, { id: ids.chetan })),
     ).rejects.toThrow();
-    await as(st, st.preparer, (s) => chooseOvertime(s, { id: settlementId, choice: 'settle_now' }));
-    const chosen = await view();
+    await settleNow('chetan');
+    const chosen = await view('chetan');
     expect(chosen.problems).toEqual([]);
-    expect(chosen.warnings).toContain('OVERTIME_OWED_AFTER_EXIT:2026-08-26:2026-09-25:120:1');
-    expect(await owed()).toMatchObject([
+    expect(chosen.warnings).toEqual(
+      expect.arrayContaining([
+        `OVERTIME_OWED_AFTER_EXIT:${AUGUST_MONTH}:120:1`,
+        `OVERTIME_UNDECIDED:${LATE_DAY}`,
+      ]),
+    );
+    expect(await owed('chetan')).toMatchObject([
       { periodFrom: '2026-08-26', minutes: 120, days: 1, paidRunId: null },
     ]);
-    await as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }));
-    await as(st, st.verifier, (s) => verifySettlement(s, { id: settlementId }));
-    await as(st, st.approver, (s) => approveSettlement(s, { id: settlementId }));
+  });
+
+  it('records the month of a day still undecided, with nothing approved in it', async () => {
+    expect((await view('asha')).problems).toContain(`OVERTIME_REQUEST_PENDING:${LATE_DAY}`);
+    await settleNow('asha');
+    expect((await view('asha')).warnings).toContain(`OVERTIME_OWED_AFTER_EXIT:${AUGUST_MONTH}:0:0`);
+    expect(await owed('asha')).toMatchObject([
+      { periodFrom: '2026-08-26', minutes: 0, days: 0, paidRunId: null },
+    ]);
+    await agree('chetan');
+    await agree('asha');
+    // Decided only now: one approved by both, one rejected.
+    await decideDuty(late.chetan, '2026-09-21');
+    await decideDuty(late.asha, '2026-09-21', false);
   });
 
   it('keeps it out of the leaving month’s run, which pays the settlement as approved', async () => {
@@ -180,8 +243,23 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       from: '2026-08-26',
       to: '2026-09-25',
       now: at('2026-09-28'),
-      overtime: [{ person: 'chetan', date: WORK_DAY, out: '20:00' }],
+      overtime: [
+        { person: 'chetan', date: WORK_DAY, out: '20:00' },
+        { person: 'chetan', date: LATE_DAY, out: '20:00' },
+      ],
     });
+    const [kept] = await t.client.db
+      .select({ minutes: periodCloseSnapshotPeople.overtimeMinutes })
+      .from(periodCloseSnapshotPeople)
+      .where(
+        and(
+          eq(periodCloseSnapshotPeople.personId, chetanId),
+          eq(periodCloseSnapshotPeople.periodId, st.periods.sep),
+        ),
+      );
+    // Both days, the one approved after the settlement too.
+    expect(kept!.minutes).toBe(240);
+    // The rejected one's month closed with nothing to pay: only the other is listed.
     expect(await listed(st.periods.sep, at('2026-09-28'))).toBe(1);
     await addBank(st, 'dev', 7, 31);
     const run = await as(st, st.preparer, (s) =>
@@ -196,11 +274,11 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
         { now: at('2026-09-28') },
       ),
     );
-    expect((await view()).status).toBe('paid');
-    expect(await owed()).toMatchObject([{ paidRunId: null }]);
+    expect((await view('chetan')).status).toBe('paid');
+    expect(await owed('chetan')).toMatchObject([{ paidRunId: null }]);
   });
 
-  it('pays it after exit, once', async () => {
+  it('pays it after exit once, though that payment is held and released', async () => {
     const now = at('2026-10-28');
     pinAllClocks(now);
     st.periods.oct = await closeAttendancePeriod(st.t, st.team, {
@@ -213,21 +291,50 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       createRun(s, { payGroupId: st.team.payGroupId, kind: 'regular', month: '2026-10' }),
     );
     await toLocked(regular.id, now);
-    const after = await as(st, st.preparer, (s) =>
-      createRun(s, {
-        payGroupId: st.team.payGroupId,
-        kind: 'supplementary',
-        month: '2026-10',
-        label: 'Owed on leaving',
-        payDate: '2026-10-28',
-      }),
+    const supplementary = async (label: string) =>
+      (
+        await as(st, st.preparer, (s) =>
+          createRun(s, {
+            payGroupId: st.team.payGroupId,
+            kind: 'supplementary',
+            month: '2026-10',
+            label,
+            payDate: '2026-10-28',
+          }),
+        )
+      ).id;
+    const after = await supplementary('Owed on leaving');
+    await as(st, st.preparer, (s) =>
+      addFormerEmployees(s, { runId: after, personIds: [chetanId] }),
+    );
+    await as(st, st.preparer, (s) => queueCompute(s, { runId: after }, { now }));
+    expect((await runComputeSweep(t.client.db, { now })).failed).toBe(0);
+    const hold = await as(st, st.preparer, (s) =>
+      requestHold(s, { runId: after, personId: chetanId, reason: 'Bank details being checked.' }),
+    );
+    await decide(st, st.approver, 'payroll.hold', hold.id);
+    await toLocked(after, now);
+    expect(await linesOf(after)).toEqual(['Overtime, owed on leaving']);
+    // Held, not paid yet: but the money is this run's, and no other run takes it.
+    expect(await owed('chetan')).toMatchObject([{ paidRunId: after }]);
+
+    const release = await supplementary('Release');
+    const held = await as(st, st.preparer, (s) =>
+      releasableHolds(s, { payGroupId: st.team.payGroupId }),
     );
     await as(st, st.preparer, (s) =>
-      addFormerEmployees(s, { runId: after.id, personIds: [chetanId] }),
+      selectRelease(s, { runId: release, holdId: held.find((h) => h.id === hold.id)!.id }),
     );
-    await toLocked(after.id, now);
-    expect(await linesOf(after.id)).toEqual(['Overtime, owed on leaving']);
-    expect(await owed()).toMatchObject([{ paidRunId: after.id }]);
+    await toLocked(release, now);
+
+    const again = await supplementary('Nothing left');
+    await as(st, st.preparer, (s) =>
+      addFormerEmployees(s, { runId: again, personIds: [chetanId] }),
+    );
+    await as(st, st.preparer, (s) => queueCompute(s, { runId: again }, { now }));
+    expect((await runComputeSweep(t.client.db, { now })).failed).toBe(0);
+    expect(await linesOf(again)).toEqual([]);
+    expect(await owed('chetan')).toMatchObject([{ paidRunId: after }]);
     expect(await listed(st.periods.oct, now)).toBe(0);
   });
 });

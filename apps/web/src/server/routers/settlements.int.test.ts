@@ -35,6 +35,8 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
       noticeServedDays: 0,
     }),
   'settlements.settlement.recompute': (c) => c.settlements.settlement.recompute({ id: ID }),
+  'settlements.settlement.chooseOvertime': (c) =>
+    c.settlements.settlement.chooseOvertime({ id: ID, choice: 'settle_now' }),
   'settlements.settlement.addRecovery': (c) =>
     c.settlements.settlement.addRecovery({
       id: ID,
@@ -114,6 +116,7 @@ const FIGURES = ['settlements.settlement.figures', 'settlements.settlement.reque
 const OPEN = ['settlements.settlement.candidates', 'settlements.settlement.start'];
 const PREPARE = [
   'settlements.settlement.recompute',
+  'settlements.settlement.chooseOvertime',
   'settlements.settlement.addRecovery',
   'settlements.settlement.removeRecovery',
   'settlements.settlement.hold',

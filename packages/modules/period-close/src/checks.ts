@@ -1,9 +1,11 @@
-import { and, eq, gte, inArray, isNull, lte } from '@solarhr/db/orm';
+import { and, eq, gt, gte, inArray, isNull, lte } from '@solarhr/db/orm';
 import {
   attendanceDutyRequests,
+  employments,
   people,
   periodCloseOvertime,
   settlementOvertimeOwed,
+  settlements,
 } from '@solarhr/db';
 import { ConflictError, overtimeRulesOn, type ScopedSession } from '@solarhr/core';
 import { recomputeDays, restDaysOwedTo } from '@solarhr/module-attendance';
@@ -94,7 +96,12 @@ export function evaluateChecks(
     overdueRest: readonly { personId: string; workedOn: string }[];
     unanswered: readonly { personId: string; date: string }[];
     earlierOpen: readonly { personId: string; date: string }[];
-    leaversOwed: readonly { personId: string; personName: string; date: string }[];
+    leaversOwed: readonly {
+      personId: string;
+      personName: string;
+      date: string;
+      rehired: boolean;
+    }[];
   } = { unverified: [], overdueRest: [], unanswered: [], earlierOpen: [], leaversOwed: [] },
 ): CloseChecks {
   const { period } = state;
@@ -206,7 +213,12 @@ export function evaluateChecks(
     add(
       'leaver_extra_owed',
       false,
-      overtime.leaversOwed.map((o) => ({ ...o, kind: 'leaver_extra_owed' })),
+      overtime.leaversOwed.map((o) => ({
+        personId: o.personId,
+        personName: o.personName,
+        date: o.date,
+        kind: o.rehired ? 'leaver_rehired_owed' : 'leaver_extra_owed',
+      })),
     );
   // Listed, never holding the close: they lapse with it.
   if (overtime.unanswered.length > 0)
@@ -313,8 +325,10 @@ async function leaversOwed(t: ScopedSession, legalEntityId: string) {
       personId: settlementOvertimeOwed.personId,
       personName: people.fullName,
       date: settlementOvertimeOwed.periodFrom,
+      lastDay: settlements.lastWorkingDay,
     })
     .from(settlementOvertimeOwed)
+    .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
     .innerJoin(people, eq(people.id, settlementOvertimeOwed.personId))
     .where(
       and(
@@ -324,7 +338,7 @@ async function leaversOwed(t: ScopedSession, legalEntityId: string) {
       ),
     )
     .orderBy(people.fullName, settlementOvertimeOwed.periodFrom);
-  const owed: typeof rows = [];
+  const owed: ((typeof rows)[number] & { rehired: boolean })[] = [];
   for (const row of rows) {
     // A month closed with nothing to pay owes nothing.
     const month = await closedPersonMonth(t, {
@@ -332,7 +346,20 @@ async function leaversOwed(t: ScopedSession, legalEntityId: string) {
       legalEntityId,
       periodFrom: row.date,
     });
-    if (!month || paysExtra(month)) owed.push(row);
+    if (month && !paysExtra(month)) continue;
+    // Taken on again, they cannot be paid as a former employee: HR must see that.
+    const [again] = await t.tx
+      .select({ id: employments.id })
+      .from(employments)
+      .where(
+        and(
+          eq(employments.orgId, t.actor.orgId),
+          eq(employments.personId, row.personId),
+          gt(employments.startDate, row.lastDay),
+        ),
+      )
+      .limit(1);
+    owed.push({ ...row, rehired: Boolean(again) });
   }
   return owed;
 }

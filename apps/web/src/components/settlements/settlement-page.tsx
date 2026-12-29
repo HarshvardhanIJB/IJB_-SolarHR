@@ -239,8 +239,8 @@ function Notices({ view }: { view: SettlementView }) {
   };
   const warningText = (code: string) => {
     const [name, days, to, minutes, count] = code.split(':');
-    if (name === 'OVERTIME_OWED_AFTER_EXIT')
-      return tw('OVERTIME_OWED_AFTER_EXIT', {
+    if (name === 'OVERTIME_OWED_AFTER_EXIT' || name === 'OVERTIME_OWED_AFTER_DEATH')
+      return tw(name, {
         from: day(days!),
         to: day(to!),
         hours: Math.round((Number(minutes) / 60) * 100) / 100,

@@ -32,7 +32,7 @@ export interface ExtraWorkMonth {
 
 export interface ExtraWorkOutside {
   months: ExtraWorkMonth[];
-  /** Days asked for that nobody has decided yet. */
+  /** Days asked for, or proposed, that nobody has decided yet. */
   pending: string[];
 }
 
@@ -50,7 +50,7 @@ async function extraWork(t: ScopedSession, input: Upto) {
       and(
         eq(attendanceDutyRequests.orgId, orgId),
         eq(attendanceDutyRequests.personId, input.personId),
-        inArray(attendanceDutyRequests.status, ['approved', 'pending', 'sent_back']),
+        inArray(attendanceDutyRequests.status, ['approved', 'pending', 'sent_back', 'proposed']),
         gte(attendanceDutyRequests.workDate, addDays(input.upTo, -LOOK_BACK_DAYS)),
         lte(attendanceDutyRequests.workDate, input.upTo),
       ),
@@ -65,19 +65,21 @@ async function extraWork(t: ScopedSession, input: Upto) {
 }
 
 /**
- * The approved extra work of an eligible person, up to a day, that the figures of a settlement do not
- * hold: overtime reaches pay only through a closed month, and a settlement reads one. That is a month
- * not yet closed, and any month after the one read (no pay run takes a leaver there). The month of the
+ * The extra work of an eligible person, up to a day, that the figures of a settlement do not hold:
+ * overtime reaches pay only through a closed month, and a settlement reads one. That is a month not
+ * yet closed, and any month after the one read (no pay run takes a leaver there). The month of the
  * day worked and, where a statutory figure binds pay, the month its week's extra falls in: where the
  * week ends, or with the last working day. An earlier month already closed was paid by its own run. A
  * day in no period at all is returned as itself.
+ *
+ * A day still undecided names its months too, with no minutes: approved afterwards it must still be
+ * paid, and a month that closes with nothing to pay owes nothing.
  */
 export async function extraWorkOutside(t: ScopedSession, input: Upto): Promise<ExtraWorkOutside> {
   const orgId = t.actor.orgId;
   const work = await extraWork(t, input);
   const pending = [...new Set(work.filter((w) => w.status !== 'approved').map((w) => w.date))];
-  const approved = work.filter((w) => w.status === 'approved');
-  if (approved.length === 0) return { months: [], pending };
+  if (work.length === 0) return { months: [], pending };
   const cycle = (
     await t.tx
       .select()
@@ -123,10 +125,10 @@ export async function extraWorkOutside(t: ScopedSession, input: Upto): Promise<E
     months.set(month.from, found);
     return found;
   };
-  for (const item of approved) {
+  for (const item of work) {
     const own = monthOfDay(item.date);
     const found = monthFor(own);
-    if (found) {
+    if (found && item.status === 'approved') {
       found.minutes += item.minutes;
       found.days += 1;
     }

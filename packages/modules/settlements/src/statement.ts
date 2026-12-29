@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
 import {
   employmentDetails,
   employments,
@@ -151,17 +151,23 @@ export async function statementData(
       and(
         eq(settlementOvertimeOwed.orgId, t.actor.orgId),
         eq(settlementOvertimeOwed.settlementId, row.id),
-        gt(settlementOvertimeOwed.days, 0),
       ),
     )
     .orderBy(settlementOvertimeOwed.periodFrom);
-  for (const o of owed)
-    notes.push(
-      `Approved extra work of ${Math.round((o.minutes / 60) * 100) / 100} hours on ${o.days} ` +
-        `day(s), in the attendance month ${dayWords(o.periodFrom)} to ${dayWords(o.periodTo)}, ` +
-        'is not in these figures. It is owed to you and is paid after your last day, once that ' +
-        'month is closed.',
-    );
+  // Planned minutes are not worked minutes: said as approved, and paid if worked. After a death
+  // nothing goes through payroll.
+  const then =
+    row.reason === 'death'
+      ? 'Payroll pays nothing after a death: any amount due is paid to whoever is entitled.'
+      : 'It is paid after your last day, if worked, once that month is closed.';
+  for (const o of owed) {
+    const month = `the attendance month ${dayWords(o.periodFrom)} to ${dayWords(o.periodTo)}`;
+    const what =
+      o.days > 0
+        ? `Approved extra work of ${Math.round((o.minutes / 60) * 100) / 100} hours on ${o.days} day(s), in ${month},`
+        : `Extra hours that may fall in ${month}`;
+    notes.push(`${what} ${o.days > 0 ? 'is' : 'are'} not in these figures. ${then}`);
+  }
   return {
     reference: referenceOf(row),
     name: person?.name ?? '',

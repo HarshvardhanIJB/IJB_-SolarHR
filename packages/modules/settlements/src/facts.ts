@@ -10,7 +10,7 @@ import {
   type AbsenceTerms,
   type SettlementRow,
 } from '@solarhr/db';
-import { DomainError, type ScopedSession } from '@solarhr/core';
+import { DomainError, overtimeRulesOn, type ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { dailyRecords, holidaysFor, restDaysOwedTo } from '@solarhr/module-attendance';
 import { extraWorkOutside, type ExtraWorkMonth } from '@solarhr/module-period-close';
@@ -510,16 +510,26 @@ export async function gatherFacts(
     includedPeriodId: preview.attendance.periodId,
   });
   const settleNow = row.overtimeChoice === 'settle_now';
-  const open = outsideWork.months.filter((m) => !m.closed && !m.later && m.days > 0);
+  // A month with only a week's extra running into it, or only an undecided request, counts too.
+  const open = outsideWork.months.filter((m) => !m.closed && !m.later);
   if (!settleNow) {
     for (const month of open) problems.push(`OVERTIME_MONTH_OPEN:${month.from}:${month.to}`);
     for (const date of outsideWork.pending) problems.push(`OVERTIME_REQUEST_PENDING:${date}`);
   }
+  // After a death payroll pays nothing: said differently, and still on record.
+  const owedCode =
+    row.reason === 'death' ? 'OVERTIME_OWED_AFTER_DEATH' : 'OVERTIME_OWED_AFTER_EXIT';
   for (const m of outsideWork.months)
-    if (m.days > 0 && (settleNow || m.later))
-      warnings.push(`OVERTIME_OWED_AFTER_EXIT:${m.from}:${m.to}:${m.minutes}:${m.days}`);
+    if (settleNow || m.later) warnings.push(`${owedCode}:${m.from}:${m.to}:${m.minutes}:${m.days}`);
   if (settleNow)
     for (const date of outsideWork.pending) warnings.push(`OVERTIME_UNDECIDED:${date}`);
+  // What is owed is priced later from these wages. Where the floor binds and there is no wage to
+  // work it from, it could never be paid: said now, where the pay structure can still be put right.
+  if (preview.wages && preview.wages.code <= 0n)
+    for (const m of outsideWork.months) {
+      if (!(await overtimeRulesOn(d.tx, d.actor.orgId, m.from)).statutoryFloor) continue;
+      if (!problems.includes('OVERTIME_WAGE_UNKNOWN')) problems.push('OVERTIME_WAGE_UNKNOWN');
+    }
   // Rest days owed for weekly offs worked are shown here and never paid.
   const rest = await restDaysOwedTo(d, [row.personId]);
   if (rest.length > 0) warnings.push(`REST_DAYS_OWED:${rest.map((r) => r.workedOn).join(',')}`);

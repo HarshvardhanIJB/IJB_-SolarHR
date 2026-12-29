@@ -302,7 +302,10 @@ export async function lastPayGroups(
 }
 
 export interface AttendanceEnv {
-  /** Leavers this month's extra work is owed to after exit: the run leaves it out. */
+  /**
+   * Leavers this month's extra work is owed to after exit, as `person|last working day` of the job
+   * the settlement ended: the run leaves it out for that job only, never for a later one.
+   */
   owedAfterExit?: ReadonlySet<string>;
   period: PeriodRow | null;
   payable: PayableDaysResult | null;
@@ -474,7 +477,10 @@ export async function loadEnv(
     period
       ? (
           await s.tx
-            .select({ personId: settlementOvertimeOwed.personId })
+            .select({
+              personId: settlementOvertimeOwed.personId,
+              lastDay: settlements.lastWorkingDay,
+            })
             .from(settlementOvertimeOwed)
             .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
             .where(
@@ -485,7 +491,7 @@ export async function loadEnv(
                 inArray(settlements.status, ['approved', 'paid']),
               ),
             )
-        ).map((r) => r.personId)
+        ).map((r) => `${r.personId}|${r.lastDay}`)
       : [],
   );
   const cache = new Map<string, string | null>();
@@ -585,7 +591,7 @@ export async function timeFactsOf(
     const at = await env.attendance.payPeriodFromOf(r.periodFrom);
     if (at) rev.set(at, (rev.get(at) ?? 0) + r.milliDays);
   }
-  const owed = env.attendance.owedAfterExit?.has(member.personId) ?? false;
+  const owed = env.attendance.owedAfterExit?.has(`${member.personId}|${member.exitDate}`) ?? false;
   return {
     time: {
       lopMilli: row.milli.lop,

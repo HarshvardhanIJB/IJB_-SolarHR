@@ -663,6 +663,7 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       (await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }))).checks.find(
         (c) => c.key === 'earlier_period_open',
       )?.count ?? 0;
+    await choose({ statutoryFloor: true });
     // The week of 20 September ends on the first day of this month (the 4th Saturday, off): Sunday,
     // then five days of nine hours before the month begins. Fifty-three hours, five over.
     for (const day of ['20', '21', '22', '23', '24', '25'])
@@ -705,6 +706,12 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       decidedAt: at('2026-09-22', '10:00'),
     });
     expect(await held()).toBe(1);
+    // With nothing statutory binding, or holiday work paid beside overtime, nothing is set against
+    // it: the month does not wait.
+    await choose({});
+    expect(await held()).toBe(0);
+    await choose({ statutoryFloor: true, weeklyOffMoney: 'both' });
+    expect(await held()).toBe(0);
   });
 
   it('fails loudly on a stored choice it cannot read, never taking it as off', async () => {

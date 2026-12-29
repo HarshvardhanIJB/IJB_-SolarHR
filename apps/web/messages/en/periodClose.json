@@ -300,7 +300,8 @@
       "rest_day_overdue": "weekly off worked",
       "proposal_unanswered": "proposed, not answered",
       "earlier_period_open": "earlier month open",
-      "leaver_extra_owed": "owed after exit"
+      "leaver_extra_owed": "owed after exit",
+      "leaver_rehired_owed": "owed; rehired: check their pay, then adjust"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",

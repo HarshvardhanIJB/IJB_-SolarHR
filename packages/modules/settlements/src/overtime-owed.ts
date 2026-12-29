@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull } from '@solarhr/db/orm';
+import { and, eq, inArray, isNull, ne } from '@solarhr/db/orm';
 import { payrollRunPeople, settlementOvertimeOwed, settlements } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import {
@@ -9,7 +9,7 @@ import {
   type PayrollInputItem,
 } from '@solarhr/module-payroll-run';
 import type { ExtraWorkMonth } from '@solarhr/module-period-close';
-import { OVERTIME_OWED_SOURCE, OVERTIME_OWED_SOURCE_LABEL, SEAL } from './constants';
+import { AUDIT, OVERTIME_OWED_SOURCE, OVERTIME_OWED_SOURCE_LABEL, SEAL } from './constants';
 import { sealJson, trustedSession, unsealJson } from './context';
 import type { SettlementRow } from './settlements';
 
@@ -20,7 +20,10 @@ import type { SettlementRow } from './settlements';
  * money is the closed month's hours at the wages of the settlement.
  */
 
-/** Replaces what a settlement records as owed with what it does not hold now; paid months stay. */
+/**
+ * Replaces what a settlement records as owed with what it does not hold now; paid months stay. A
+ * month unchanged is left as it is; one recorded, replaced or removed is audited (never an amount).
+ */
 export async function recordOvertimeOwed(
   s: ScopedSession,
   row: SettlementRow,
@@ -32,42 +35,59 @@ export async function recordOvertimeOwed(
     eq(settlementOvertimeOwed.orgId, t.actor.orgId),
     eq(settlementOvertimeOwed.settlementId, row.id),
   );
-  const paid = new Set(
-    (
-      await t.tx
-        .select({
-          from: settlementOvertimeOwed.periodFrom,
-          run: settlementOvertimeOwed.paidRunId,
-        })
-        .from(settlementOvertimeOwed)
-        .where(own)
-    )
-      .filter((x) => x.run !== null)
-      .map((x) => x.from),
-  );
-  await t.tx
-    .delete(settlementOvertimeOwed)
-    .where(and(own, isNull(settlementOvertimeOwed.paidRunId)));
-  const owed = months.filter((m) => !paid.has(m.from));
-  if (owed.length === 0) return;
+  const rows = await t.tx.select().from(settlementOvertimeOwed).where(own);
+  const paid = new Set(rows.filter((x) => x.paidRunId !== null).map((x) => x.periodFrom));
+  const before = new Map(rows.filter((x) => x.paidRunId === null).map((x) => [x.periodFrom, x]));
+  const after = new Map(months.filter((m) => !paid.has(m.from)).map((m) => [m.from, m]));
   // A result that is ok was worked from wages: without them the money could never be worked out.
-  if (!wages) throw new Error('No wages to record the overtime owed with.');
-  const wagesEnc = await sealJson(t, SEAL.overtimeWages, wages);
-  await t.tx.insert(settlementOvertimeOwed).values(
-    owed.map((m) => ({
+  if (after.size > 0 && !wages) throw new Error('No wages to record the overtime owed with.');
+  const note = (action: string, periodFrom: string) =>
+    s.audit({
+      action: `settlements.overtime_owed.${action}`,
+      entityType: AUDIT.settlement,
+      entityId: row.id,
+      metadata: { personId: row.personId, periodFrom },
+    });
+  const unchanged = async (from: string) => {
+    const had = before.get(from);
+    const is = after.get(from);
+    if (!had || !is || !wages) return false;
+    const kept = await unsealJson<MonthWages>(t, SEAL.overtimeWages, had.wagesEnc);
+    return (
+      had.periodTo === is.to &&
+      had.minutes === is.minutes &&
+      had.days === is.days &&
+      kept.ordinary === wages.ordinary &&
+      kept.code === wages.code &&
+      kept.state === wages.state
+    );
+  };
+  for (const from of new Set([...before.keys(), ...after.keys()])) {
+    if (await unchanged(from)) continue;
+    const month = after.get(from);
+    if (before.has(from))
+      await t.tx
+        .delete(settlementOvertimeOwed)
+        .where(and(own, eq(settlementOvertimeOwed.periodFrom, from)));
+    if (!month) {
+      await note('removed', from);
+      continue;
+    }
+    await t.tx.insert(settlementOvertimeOwed).values({
       orgId: t.actor.orgId,
       settlementId: row.id,
       personId: row.personId,
       legalEntityId: row.legalEntityId,
-      periodFrom: m.from,
-      periodTo: m.to,
-      minutes: m.minutes,
-      days: m.days,
-      wagesEnc,
+      periodFrom: month.from,
+      periodTo: month.to,
+      minutes: month.minutes,
+      days: month.days,
+      wagesEnc: await sealJson(t, SEAL.overtimeWages, wages!),
       createdBy: s.actor.userId,
       updatedBy: s.actor.userId,
-    })),
-  );
+    });
+    await note(before.has(from) ? 'replaced' : 'recorded', from);
+  }
 }
 
 /** Unpaid owed months of settlements approved or paid: a draft may still take them in itself. */
@@ -161,7 +181,10 @@ export function registerOvertimeOwedPayroll(): void {
           eq(payrollRunPeople.orgId, t.actor.orgId),
           eq(payrollRunPeople.runId, event.runId),
           eq(payrollRunPeople.afterExit, true),
-          eq(payrollRunPeople.state, 'included'),
+          // Held counts too: what is released later is this run's result, the owed money in it. A
+          // release pays an earlier result, so it marks nothing.
+          inArray(payrollRunPeople.state, ['included', 'held']),
+          ne(payrollRunPeople.mode, 'release'),
         ),
       );
     const rows = await priced(
@@ -180,5 +203,12 @@ export function registerOvertimeOwedPayroll(): void {
           rows.map((r) => r.owed.id),
         ),
       );
+    for (const { owed } of rows)
+      await t.audit({
+        action: 'settlements.overtime_owed.paid',
+        entityType: AUDIT.settlement,
+        entityId: owed.settlementId,
+        metadata: { personId: owed.personId, periodFrom: owed.periodFrom, runId: event.runId },
+      });
   });
 }

@@ -14,7 +14,13 @@ import {
   periodCloseSnapshotUses,
   periodCloseSnapshots,
 } from '@solarhr/db';
-import { ConflictError, NotFoundError, ValidationError, type ScopedSession } from '@solarhr/core';
+import {
+  ConflictError,
+  NotFoundError,
+  overtimeRulesOn,
+  ValidationError,
+  type ScopedSession,
+} from '@solarhr/core';
 import {
   exportHolidayWorkClaims,
   holidaysFor,
@@ -221,6 +227,11 @@ export async function earlierHolidayWorkOpen(
   const { period } = state;
   const ids = state.people.map((x) => x.personId);
   if (ids.length === 0) return [];
+  // Holiday work is set against overtime only where a statutory figure binds pay and the company
+  // pays the larger of the two: otherwise there is nothing to wait for.
+  const rules = await overtimeRulesOn(t.tx, t.actor.orgId, period.fromDate);
+  const nets = rules.weeklyOffMoney === 'larger' && (rules.statutoryFloor || rules.statutoryHours);
+  if (!nets) return [];
   const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate, {
     periodTo: period.toDate,
   });
@@ -245,8 +256,21 @@ export async function earlierHolidayWorkOpen(
     ).extraPayItems.map((c) => `${c.personId}|${c.workDate}`),
   );
   const closed = await closedMonthsOf(t, eligible, days);
+  // A day before the company's first month is in none that could ever be closed.
+  const cycle = (
+    await t.tx
+      .select()
+      .from(periodCloseSettings)
+      .where(
+        and(
+          eq(periodCloseSettings.orgId, t.actor.orgId),
+          eq(periodCloseSettings.legalEntityId, period.legalEntityId),
+        ),
+      )
+  ).map(toCycle);
   return carried.filter(
     (x) =>
+      periodContaining(cycle, x.date) !== null &&
       claimed.has(`${x.personId}|${x.date}`) &&
       !closed.some((m) => m.personId === x.personId && m.from <= x.date && x.date <= m.to),
   );
