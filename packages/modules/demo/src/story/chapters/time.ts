@@ -632,9 +632,8 @@ const overtimeWaits = sql`exists (select 1 from approval_requests r
 
 /**
  * Overtime of the period holding `day` in each company, worked out by HR for the story's people
- * (only HR may for everyone: a manager only for their own team), once a period, from the story's
- * punches. Each period that ends is worked out before it is checked and closed; the open one, its
- * days so far.
+ * (only HR may for everyone: a manager only for their own team), from the story's punches. Each
+ * period that ends is worked out before it is checked and closed; the open one, its days so far.
  */
 async function overtimeOf(ctx: StoryContext, tally: Tally, line: Timeline, day: string, at: Date) {
   for (const entity of line.entities) {
