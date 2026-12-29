@@ -364,6 +364,11 @@ for (const theme of ['light', 'dark'] as const) {
         await settle(page);
         await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
         const name = `${screen.name} ${theme} ${info.project.name}`;
+        // The screen at rest, from the top. A step that scrolled (opening a line) leaves another line's
+        // button part-way under the sticky top bar, as it is for a person scrolling past it, and the
+        // target-size rule counts only what is uncovered. Back at the top the bar's title has left.
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await expect(page.locator('header[data-sh-chrome] p[aria-hidden="true"]')).toHaveCount(0);
         await expectNoAxeViolations(page, name);
         await expectNoRawKeys(page, name);
         await expectIndianGrouping(page, name);
