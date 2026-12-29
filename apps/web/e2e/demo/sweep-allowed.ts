@@ -1067,6 +1067,31 @@ export const ALLOWED: readonly Allowed[] = [
     sort: 'b',
     why: 'The director’s login: nobody but the director and the one administrator could approve a change to it, so none has been made.',
   },
+  {
+    screen: '/staff/attendance/extra-work',
+    text: 'Nothing asked yet',
+    who: ['hradmin', 'hrexec', 'payroll', 'manager', 'employee', 'director', 'admin'],
+    sort: 'c',
+    why: 'Extra work is asked by the worker, who needs an overtime class: the story classes and asks for the interviewer, IT support, office administration and payroll executive sign-ins.',
+  },
+  {
+    screen: '/staff/me',
+    text: 'No class set: attendance and pay treat them as before.',
+    sort: 'b',
+    why: 'A value, not an empty list: nobody has classed this person, which is the normal state until HR does. The story classes four people.',
+  },
+  {
+    screen: '/staff/people/[id]',
+    text: 'No class set: attendance and pay treat them as before.',
+    sort: 'b',
+    why: 'The same value on the Job tab of someone HR has not classed.',
+  },
+  {
+    screen: '/staff/people/overtime-check',
+    text: 'Nobody is classed exempt at or under the wage.',
+    sort: 'b',
+    why: 'The healthy state: nobody classed exempt earns at or under the wage.',
+  },
 ];
 
 /** The entry that allows an empty message on a screen for a sign-in, or null. */
