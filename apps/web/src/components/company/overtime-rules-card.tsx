@@ -57,7 +57,8 @@ export function OvertimeRulesCard() {
   const rateValid = hundredths >= 200 && hundredths <= 500;
   // Beside a value the latest change altered: from which month, and what applied until then.
   const applies = data.applies;
-  const since = (name: keyof typeof data.current, value: (rules: typeof data.current) => string) =>
+  type Values = NonNullable<typeof setting.data>['current'];
+  const since = (name: keyof Values, value: (rules: Values) => string) =>
     applies && applies.previous[name] !== data.current[name]
       ? ` ${t('appliesFrom', {
           month: month(applies.to),
