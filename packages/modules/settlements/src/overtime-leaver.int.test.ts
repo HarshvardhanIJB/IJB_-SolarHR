@@ -48,8 +48,9 @@ import {
 
 /*
  * A leaver with approved overtime in the month they leave: the settlement says so, with the month,
- * and waits; once the month is closed the overtime is in its figures, and the run that pays the
- * settlement pays it. Invented team; every date fixed and the clocks pinned.
+ * and waits while HR has chosen nothing; once the month is closed the overtime is in its figures,
+ * and the run that pays the settlement pays it. Invented team; every date fixed and the clocks
+ * pinned. Settling now instead is in overtime-owed.int.test.ts.
  */
 
 const gate = await databaseTestGate();
