@@ -19,7 +19,9 @@ export function OvertimeComparison({ periodId }: { periodId: string }) {
   // A failed refresh is said above what is already loaded, which stays.
   const error = list.isError && <LoadError query={list} title={errorText(list.error)} />;
   const data = list.data;
-  if (!data || (data.rows.length === 0 && data.notCompared.length === 0)) return <>{error}</>;
+  const nothing =
+    data && data.rows.length + data.notCompared.length + data.paidAfterExit.length === 0;
+  if (!data || nothing) return <>{error}</>;
   return (
     <Card className="mt-6">
       {error}
@@ -30,6 +32,11 @@ export function OvertimeComparison({ periodId }: { periodId: string }) {
             count: data.notCompared.length,
             names: data.notCompared.join(', '),
           })}
+        </p>
+      )}
+      {data.paidAfterExit.length > 0 && (
+        <p className="mb-2 text-callout text-text-2" data-testid="paid-after-exit">
+          {t('paidAfterExit', { names: data.paidAfterExit.join(', ') })}
         </p>
       )}
       <ul className="flex flex-col divide-y divide-border" data-testid="overtime-comparison">

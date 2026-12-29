@@ -365,6 +365,10 @@
       "tax_nil_months": {
         "title": "Months with no pay counted for tax",
         "text": "These people had no pay in their pay group's locked run for the month shown beside each name. Their tax counts that month as a month with no pay, so its rent earns no house rent exemption."
+      },
+      "after_exit_overtime_waiting": {
+        "title": "Extra work owed on leaving is not in this run",
+        "text": "Its attendance month is not closed. Close that month, then calculate again to pay it."
       }
     },
     "detail": {

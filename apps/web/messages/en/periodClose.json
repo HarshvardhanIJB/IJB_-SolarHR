@@ -306,7 +306,8 @@
       "earlier_period_open": "earlier month open",
       "leaver_extra_owed": "owed after exit",
       "leaver_rehired_owed": "owed; rehired: check their pay, then adjust",
-      "owed_overtime_uncomputed": "owed, not worked out"
+      "owed_overtime_uncomputed": "owed, not worked out",
+      "leaver_owed_difference": "closed again with more since it was paid: settle the difference by an adjustment"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",
@@ -522,7 +523,8 @@
     "restDue": "rest day due by {date}",
     "restTaken": "rest day given {date}",
     "byStatute": "{hours} by the statute",
-    "rejected": "rejected: not paid"
+    "rejected": "rejected: not paid",
+    "paidAfterExit": "paid after exit"
   },
   "comparison": {
     "title": "Overtime paid and the statutory figure",
@@ -533,6 +535,7 @@
     "statutory": "Statutory rule: {amount} for {hours}.",
     "difference": "Difference {amount}.",
     "notCompared": "{count, plural, one {# person} other {# people}} not compared: {names}.",
-    "rejected": "This month’s overtime was rejected."
+    "rejected": "This month’s overtime was rejected.",
+    "paidAfterExit": "Paid after exit, so not compared here: {names}."
   }
 }

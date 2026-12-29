@@ -1,5 +1,12 @@
 import { and, asc, eq, inArray, ne } from '@solarhr/db/orm';
-import { payrollRunPeople, payrollRuns, people } from '@solarhr/db';
+import {
+  payrollRunPeople,
+  payrollRuns,
+  people,
+  periodClosePeriods,
+  settlementOvertimeOwed,
+  settlements,
+} from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { fromJson } from '@solarhr/payroll';
 import { AUDIT, SEAL } from './constants';
@@ -145,7 +152,7 @@ async function namesById(s: ScopedSession, ids: readonly string[]): Promise<stri
 export async function overtimeComparisons(
   s: ScopedSession,
   input: { periodId: string },
-): Promise<{ rows: OvertimeComparisonRow[]; notCompared: string[] }> {
+): Promise<{ rows: OvertimeComparisonRow[]; notCompared: string[]; paidAfterExit: string[] }> {
   require_(s, p['payroll.run.read']);
   require_(s, p['payroll.result.read']);
   const runs = await s.list(runsResource, {
@@ -157,12 +164,38 @@ export async function overtimeComparisons(
     limit: 50,
   });
   const found = await rowsOf(s, runs);
-  if (found.rows.length === 0 && found.notCompared.length === 0)
-    return { rows: [], notCompared: [] };
+  const after = await s.tx
+    .selectDistinct({ personId: settlementOvertimeOwed.personId })
+    .from(settlementOvertimeOwed)
+    .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
+    .innerJoin(
+      periodClosePeriods,
+      and(
+        eq(periodClosePeriods.legalEntityId, settlementOvertimeOwed.legalEntityId),
+        eq(periodClosePeriods.fromDate, settlementOvertimeOwed.periodFrom),
+      ),
+    )
+    .where(
+      and(
+        eq(settlementOvertimeOwed.orgId, s.actor.orgId),
+        eq(periodClosePeriods.id, input.periodId),
+        inArray(settlements.status, ['approved', 'paid']),
+        inArray(
+          settlementOvertimeOwed.legalEntityId,
+          runs.map((r) => r.legalEntityId),
+        ),
+      ),
+    );
+  const paidAfterExit = await namesById(
+    s,
+    after.map((r) => r.personId),
+  );
+  if (found.rows.length === 0 && found.notCompared.length === 0 && paidAfterExit.length === 0)
+    return { rows: [], notCompared: [], paidAfterExit: [] };
   await s.audit({
     action: 'payroll.result.read_overtime_comparison',
     entityType: AUDIT.run,
-    entityId: runs[0]!.id,
+    entityId: runs[0]?.id ?? input.periodId,
     metadata: { periodId: input.periodId, people: found.rows.length },
   });
   // The latest run that worked a person out answers for them: the runs are in the order made.
@@ -176,6 +209,7 @@ export async function overtimeComparisons(
       latest.map(({ runId: _runId, ...r }) => r),
     ),
     notCompared: await namesById(s, found.notCompared),
+    paidAfterExit,
   };
 }
 

@@ -9,7 +9,10 @@ import {
   personDetails,
   rulePacks,
   users,
+  settlementOvertimeOwed,
+  settlements,
 } from '@solarhr/db';
+import { closedPersonMonth } from '@solarhr/module-period-close';
 import { getFieldCipher, type ScopedSession } from '@solarhr/core';
 import { absenceFindings, owedDays, type AbsenceCheckKey } from './absence-checks';
 import { joiningDeclarationYears } from '@solarhr/module-onboarding';
@@ -64,6 +67,7 @@ export type CheckKey =
   | 'after_exit'
   | 'after_exit_no_pan'
   | 'after_exit_no_sign_in'
+  | 'after_exit_overtime_waiting'
   // Held pay released here to someone its payslip would not reach.
   | 'release_reaches_no_one'
   // Tax first year: months the person's pay group locked without them, counted as months of no pay.
@@ -377,6 +381,40 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
       items: former
         .filter((r) => signIns.find((x) => x.personId === r.personId)?.status !== 'active')
         .map((r) => item(r.personId, names)),
+      count: 0,
+      link: { kind: 'person', section: 'record' },
+    });
+    // Extra work owed on leaving whose month is not closed cannot be priced: said, not left silent.
+    const owed = former.length
+      ? await s.tx
+          .select({
+            personId: settlementOvertimeOwed.personId,
+            periodFrom: settlementOvertimeOwed.periodFrom,
+          })
+          .from(settlementOvertimeOwed)
+          .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
+          .where(
+            and(
+              eq(settlementOvertimeOwed.orgId, s.actor.orgId),
+              eq(settlementOvertimeOwed.legalEntityId, run.legalEntityId),
+              isNull(settlementOvertimeOwed.paidRunId),
+              inArray(settlements.status, ['approved', 'paid']),
+              inArray(
+                settlementOvertimeOwed.personId,
+                former.map((r) => r.personId),
+              ),
+            ),
+          )
+      : [];
+    const waitingFor = new Set<string>();
+    for (const row of owed) {
+      const month = await closedPersonMonth(s, { ...row, legalEntityId: run.legalEntityId });
+      if (!month) waitingFor.add(row.personId);
+    }
+    out({
+      key: 'after_exit_overtime_waiting',
+      severity: 'warning',
+      items: [...waitingFor].map((personId) => item(personId, names)),
       count: 0,
       link: { kind: 'person', section: 'record' },
     });

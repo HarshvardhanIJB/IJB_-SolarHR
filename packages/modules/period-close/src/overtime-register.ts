@@ -13,6 +13,8 @@ import {
   periodCloseRegisterVerifications,
   periodCloseSnapshots,
   type OvertimeRegisterEntry,
+  settlementOvertimeOwed,
+  settlements,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -359,6 +361,8 @@ export async function registerWaits(
 export type RegisterLine = Omit<OvertimeRegisterEntry, 'approvedBy'> & {
   name: string;
   approvedByNames: string[];
+  /** Left out of this month's pay by a settlement, and paid after exit. */
+  paidAfterExit: boolean;
 };
 
 export interface OvertimeRegisterView {
@@ -412,11 +416,30 @@ async function whyNotVerify(
   return null;
 }
 
+/** Whose extra work of this month a settlement left to be paid after exit. */
+async function owedAfterExit(t: ScopedSession, period: PeriodRow): Promise<Set<string>> {
+  const rows = await t.tx
+    .select({ personId: settlementOvertimeOwed.personId })
+    .from(settlementOvertimeOwed)
+    .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
+    .where(
+      and(
+        eq(settlementOvertimeOwed.orgId, t.actor.orgId),
+        eq(settlementOvertimeOwed.legalEntityId, period.legalEntityId),
+        eq(settlementOvertimeOwed.periodFrom, period.fromDate),
+        inArray(settlements.status, ['approved', 'paid']),
+      ),
+    );
+  return new Set(rows.map((r) => r.personId));
+}
+
 /** Entries with the names a reader sees. */
 async function named(
   t: ScopedSession,
   entries: readonly OvertimeRegisterEntry[],
+  period: PeriodRow,
 ): Promise<RegisterLine[]> {
+  const after = await owedAfterExit(t, period);
   const names = await namesOf(
     t,
     entries.map((e) => e.personId),
@@ -436,6 +459,7 @@ async function named(
     .map(({ approvedBy, ...e }) => ({
       ...e,
       name: names.get(e.personId) ?? '',
+      paidAfterExit: after.has(e.personId),
       approvedByNames: (approvedBy?.split(',') ?? []).map((id) => approverNames.get(id) ?? ''),
     }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.date.localeCompare(b.date));
@@ -468,7 +492,7 @@ export async function overtimeRegister(
     .filter((e) => hr || e.overtimeMinutes > 0 || e.rejected || e.restDayDueBy || e.restDayTakenOn)
     .map((e) => (hr ? e : { ...e, statutoryMinutes: null, basis: null }));
   return {
-    lines: await named(t, readable),
+    lines: await named(t, readable, period),
     verification: await verificationOf(t, period.id, kept),
     canVerify: period.status !== 'closed' && (await whyNotVerify(s, kept, period.id)) === null,
     required: rules.registerRequired,
@@ -492,7 +516,7 @@ export async function closedOvertimeRegister(
   const period = await periodRow(s, input.periodId);
   const { kept, shown } = await linesOf(t, period, await orgDate(s, at), at);
   return {
-    lines: await named(t, shown),
+    lines: await named(t, shown, period),
     verification: await verificationOf(t, period.id, kept),
   };
 }

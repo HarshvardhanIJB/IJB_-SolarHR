@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   NOT_IN_REGISTER,
+  PAID_AFTER_EXIT,
   overtimeRegisterRows,
   REJECTED,
   type OvertimePaidPerson,
@@ -17,6 +18,7 @@ const line = (date: string, minutes: number, statutoryMinutes: number) => ({
   restDayDueBy: null,
   restDayTakenOn: null,
   rejected: false,
+  paidAfterExit: false,
   verifiedBy: 'Invented Verifier, 2026-10-28',
 });
 const person: OvertimePaidPerson = {
@@ -60,6 +62,16 @@ describe('the overtime register rows', () => {
       lines: [{ ...line('2026-10-05', 0, 120), rejected: true }],
     });
     expect(row).toMatchObject({ paid_as: REJECTED, amount: 0n });
+  });
+
+  it('say of a leaver’s day left to be paid after exit that it is', () => {
+    const [row] = overtimeRegisterRows({
+      ...person,
+      paid: 0n,
+      compared: null,
+      lines: [{ ...line('2026-10-05', 120, 120), paidAfterExit: true }],
+    });
+    expect(row).toMatchObject({ paid_as: PAID_AFTER_EXIT, amount: 0n });
   });
 
   it('keep someone paid with no day in the register, and say so', () => {

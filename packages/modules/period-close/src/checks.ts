@@ -1,4 +1,4 @@
-import { and, eq, gt, gte, inArray, isNull, lte } from '@solarhr/db/orm';
+import { and, eq, gt, gte, inArray, lte } from '@solarhr/db/orm';
 import {
   attendanceDutyRequests,
   employments,
@@ -13,7 +13,13 @@ import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
 import { approvedUncounted, owedUncomputed } from './overtime';
 import { registerWaits } from './overtime-register';
-import { closedPersonMonth, earlierHolidayWorkOpen, paysExtra } from './snapshot';
+import {
+  closedPersonMonth,
+  earlierHolidayWorkOpen,
+  holdsMore,
+  paysExtra,
+  personMonthAsOf,
+} from './snapshot';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
@@ -102,6 +108,7 @@ export function evaluateChecks(
       personName: string;
       date: string;
       rehired: boolean;
+      more: boolean;
     }[];
     uncomputed: readonly { personId: string; date: string }[];
   } = {
@@ -238,7 +245,11 @@ export function evaluateChecks(
         personId: o.personId,
         personName: o.personName,
         date: o.date,
-        kind: o.rehired ? 'leaver_rehired_owed' : 'leaver_extra_owed',
+        kind: o.more
+          ? 'leaver_owed_difference'
+          : o.rehired
+            ? 'leaver_rehired_owed'
+            : 'leaver_extra_owed',
       })),
     );
   // Listed, never holding the close: they lapse with it.
@@ -347,6 +358,7 @@ async function leaversOwed(t: ScopedSession, legalEntityId: string) {
       personName: people.fullName,
       date: settlementOvertimeOwed.periodFrom,
       lastDay: settlements.lastWorkingDay,
+      paidAt: settlementOvertimeOwed.paidAt,
     })
     .from(settlementOvertimeOwed)
     .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
@@ -355,11 +367,10 @@ async function leaversOwed(t: ScopedSession, legalEntityId: string) {
       and(
         eq(settlementOvertimeOwed.orgId, t.actor.orgId),
         eq(settlementOvertimeOwed.legalEntityId, legalEntityId),
-        isNull(settlementOvertimeOwed.paidRunId),
       ),
     )
     .orderBy(people.fullName, settlementOvertimeOwed.periodFrom);
-  const owed: ((typeof rows)[number] & { rehired: boolean })[] = [];
+  const owed: ((typeof rows)[number] & { rehired: boolean; more: boolean })[] = [];
   for (const row of rows) {
     // A month closed with nothing to pay owes nothing.
     const month = await closedPersonMonth(t, {
@@ -367,7 +378,17 @@ async function leaversOwed(t: ScopedSession, legalEntityId: string) {
       legalEntityId,
       periodFrom: row.date,
     });
-    if (month && !paysExtra(month)) continue;
+    // Paid: listed again only where the month was closed again since, holding more than was paid.
+    const paid = row.paidAt
+      ? await personMonthAsOf(t, {
+          personId: row.personId,
+          legalEntityId,
+          periodFrom: row.date,
+          at: row.paidAt,
+        })
+      : null;
+    const more = Boolean(month && paid && holdsMore(month, paid));
+    if (row.paidAt ? !more : month && !paysExtra(month)) continue;
     // Taken on again, they cannot be paid as a former employee: HR must see that.
     const [again] = await t.tx
       .select({ id: employments.id })
@@ -380,7 +401,7 @@ async function leaversOwed(t: ScopedSession, legalEntityId: string) {
         ),
       )
       .limit(1);
-    owed.push({ ...row, rehired: Boolean(again) });
+    owed.push({ ...row, rehired: Boolean(again), more });
   }
   return owed;
 }
