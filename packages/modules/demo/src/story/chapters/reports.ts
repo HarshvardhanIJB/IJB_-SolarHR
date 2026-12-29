@@ -21,7 +21,8 @@ import { HR, part, personByName, SEEDED_NAMES, type Chapter, type PersonRef } fr
 /*
  * Reports (WP-60): everything they list comes from the other chapters but one list, documents that
  * are about to expire, which nothing else files. Two invented people get a licence that runs out in
- * the coming weeks. A person who has one already is left alone.
+ * the coming weeks, and one more in the other company, so neither company's vault overview has
+ * nothing coming up. A person who has one already is left alone.
  *
  * The report builder (WP-61a): HR's two saved reports, shared with their colleagues and the
  * director, a dashboard of them, and one weekly delivery that has already arrived once. Made
@@ -29,6 +30,8 @@ import { HR, part, personByName, SEEDED_NAMES, type Chapter, type PersonRef } fr
  */
 
 const TYPE = 'professional_licence';
+/** The two above go to people of the second company; this one is for the first. */
+const FIRST_COMPANY = { name: 'Isha Demo-Banerjee', days: 24, title: 'Certificate of practice' };
 const LICENCES = [
   { days: 24, title: 'Electrical supervisor licence' },
   { days: 49, title: 'Wireman permit' },
@@ -172,9 +175,10 @@ async function builtReports(ctx: StoryContext, tally: Tally): Promise<void> {
 
 export const reportsChapter: Chapter = {
   key: 'reports',
-  // GitHub counted 183 (bafe1576): the two licences, then two saved reports, their shares, a
-  // dashboard, a schedule and its one delivery. Plus ten per cent, rounded up to ten.
-  statementBudget: 210,
+  // GitHub counted 183 (WP-61a, two licences): the licences, then two saved reports, their shares,
+  // a dashboard, a schedule and its one delivery. A third licence came with main, which allowed 40
+  // for it: (183 + 40) plus ten per cent, rounded up, is a guess to be set from the printed count.
+  statementBudget: 250,
   dependsOn: ['people'],
   order: ['licences filed', 'reports saved', 'reports scheduled', 'reports delivered'],
   async run(ctx, tally) {
@@ -191,6 +195,8 @@ export const reportsChapter: Chapter = {
         await file(ctx, tally, person, licence.days, licence.title);
         filed += 1;
       }
+      const other = await personByName(ctx, FIRST_COMPANY.name);
+      if (other) await file(ctx, tally, other, FIRST_COMPANY.days, FIRST_COMPANY.title);
     });
   },
 };
