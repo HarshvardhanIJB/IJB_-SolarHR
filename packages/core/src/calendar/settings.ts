@@ -1,4 +1,4 @@
-import { and, asc, count, eq, isNotNull, ne, sql } from '@solarhr/db/orm';
+import { and, asc, count, desc, eq, isNotNull, ne, sql } from '@solarhr/db/orm';
 import { calendarSyncItems, calendarSyncPeople, calendarSyncSettings, users } from '@solarhr/db';
 import type { ScopedSession } from '../access/scope';
 import { requireOrgWide, withOwnerRights } from '../auth/admin/shared';
@@ -68,11 +68,40 @@ export async function calendarSyncOverview(s: ScopedSession, now: Date = new Dat
       userId: calendarSyncPeople.userId,
       name: users.name,
       problem: calendarSyncPeople.problem,
+      detail: calendarSyncPeople.problemDetail,
     })
     .from(calendarSyncPeople)
     .innerJoin(users, eq(users.id, calendarSyncPeople.userId))
     .where(and(eq(calendarSyncPeople.orgId, s.actor.orgId), isNotNull(calendarSyncPeople.problem)))
     .orderBy(asc(users.name));
+  // Anybody else with an entry that was not accepted, with what was answered: never the entry.
+  const refused = await s.tx
+    .select({
+      userId: calendarSyncItems.userId,
+      name: users.name,
+      detail: calendarSyncItems.lastError,
+    })
+    .from(calendarSyncItems)
+    .innerJoin(users, eq(users.id, calendarSyncItems.userId))
+    .where(and(items, eq(calendarSyncItems.state, 'failed')))
+    .orderBy(desc(calendarSyncItems.updatedAt));
+  const persons = new Map<
+    string,
+    { userId: string; name: string; problem: 'mailbox' | 'denied' | 'failed'; detail: string }
+  >();
+  for (const p of troubled) {
+    persons.set(p.userId, {
+      userId: p.userId,
+      name: p.name,
+      problem: p.problem as 'mailbox' | 'denied',
+      detail: p.detail ?? '',
+    });
+  }
+  for (const p of refused) {
+    if (!persons.has(p.userId)) {
+      persons.set(p.userId, { ...p, problem: 'failed', detail: p.detail ?? '' });
+    }
+  }
   return {
     enabled: row?.enabled ?? false,
     holidays: row?.holidays ?? false,
@@ -90,7 +119,7 @@ export async function calendarSyncOverview(s: ScopedSession, now: Date = new Dat
     written: groups.filter((g) => g.state === 'written').reduce((sum, g) => sum + g.count, 0),
     waiting: of('pending'),
     failed: of('failed'),
-    people: troubled.map((p) => ({ ...p, problem: p.problem as 'mailbox' | 'denied' })),
+    people: [...persons.values()].sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 

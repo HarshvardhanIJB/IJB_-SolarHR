@@ -189,6 +189,7 @@ export async function clearCalendarProblems(
     .set({
       problem: null,
       problemAt: null,
+      problemDetail: null,
       problemMailbox: null,
       notBefore: null,
       updatedAt: new Date(),
@@ -545,22 +546,15 @@ async function settle(
       .set({ claimedAt: null, updatedAt: now, ...values })
       .where(itemIs(row));
 
-  // A mailbox that is gone (a leaver's) has nothing left in it. One the person no longer signs in
-  // with may only have been renamed: that entry is not shown as taken out.
-  const gone = removal && current && !('eventId' in outcome) && outcome.error.kind === 'mailbox';
-  if (gone) outcome = { eventId: null };
-
   if ('eventId' in outcome) {
     // Something got through: nothing is suspected, and an outage's pause that has run out is over.
-    // A mailbox found gone is not Microsoft accepting anything.
-    if (!gone)
-      await changeSettings(s, {
-        suspectUserId: null,
-        lastSuccessAt: now,
-        ...(calendarPauseInForce(settings, now)
-          ? {}
-          : { pausedAt: null, reason: null, resumeAfter: null }),
-      });
+    await changeSettings(s, {
+      suspectUserId: null,
+      lastSuccessAt: now,
+      ...(calendarPauseInForce(settings, now)
+        ? {}
+        : { pausedAt: null, reason: null, resumeAfter: null }),
+    });
     const done = { attempts: 0, nextAttemptAt: null, lastError: null, maybeCreated: false };
     if (removal) {
       if (row.kind === 'check') {
@@ -603,14 +597,19 @@ async function settle(
   const backoff = Math.min(MAX_WAIT_MS, 60_000 * 2 ** Math.min(attempts - 1, 10));
   const waitMs = error.retryAfterSeconds === undefined ? backoff : error.retryAfterSeconds * 1000;
   const mine = error.kind === 'mailbox' || error.kind === 'denied';
-  const final = mine || error.kind === 'rejected';
+  // An answer that says neither yes nor no is tried once more, then left as not confirmed.
+  const final = mine || error.kind === 'rejected' || (error.unrecognised && attempts >= 2);
+  // A removal that failed leaves the entry where it was; a create may have gone through.
+  const unsure = error.kind === 'temporary' || sent.maybeCreated || error.maybeCreated;
+  const said = removal
+    ? `Not confirmed as taken out${current ? '' : ' at an earlier address'}. ${error.message}`
+    : unsure
+      ? `Not confirmed as written. ${error.message}`
+      : error.message;
   await set({
     attempts,
     state: final ? 'failed' : 'pending',
-    lastError:
-      removal && !current
-        ? `Not taken out of the calendar at an earlier address. ${error.message}`
-        : error.message,
+    lastError: said,
     nextAttemptAt: final ? null : new Date(now.getTime() + waitMs),
     maybeCreated: sent.maybeCreated || error.maybeCreated,
   });
@@ -620,6 +619,7 @@ async function settle(
     await setPerson(s, row.userId, {
       problem: error.kind as Problem,
       problemAt: now,
+      problemDetail: said,
       problemMailbox: row.mailbox,
     });
   }
@@ -749,9 +749,7 @@ async function sendDue(
     if (done === 'removed') result.removed += 1;
     if (done === 'failed') result.failed += 1;
     // One person's trouble is tried once a run.
-    if (done !== 'removed' && 'error' in outcome && outcome.error.kind !== 'rejected') {
-      stopped.add(at);
-    }
+    if ('error' in outcome && outcome.error.kind !== 'rejected') stopped.add(at);
   }
 }
 

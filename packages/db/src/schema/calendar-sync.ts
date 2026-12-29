@@ -77,6 +77,8 @@ export const calendarSyncPeople = pgTable(
     /** `mailbox`: none found. `denied`: the app is not allowed into it. */
     problem: text('problem'),
     problemAt: at('problem_at'),
+    /** Our words with Microsoft's status and error code, never its message. */
+    problemDetail: text('problem_detail'),
     /** The address the problem is about: another address is tried afresh. */
     problemMailbox: text('problem_mailbox'),
     /** Microsoft asked to wait until then. */

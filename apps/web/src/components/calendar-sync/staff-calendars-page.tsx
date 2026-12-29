@@ -263,6 +263,7 @@ function People({ data }: { data: Overview }) {
             <TableRow>
               <TableHeaderCell>{t('name')}</TableHeaderCell>
               <TableHeaderCell>{t('problem')}</TableHeaderCell>
+              <TableHeaderCell>{t('detail')}</TableHeaderCell>
             </TableRow>
           </TableHead>
           <TableBody>
@@ -270,6 +271,7 @@ function People({ data }: { data: Overview }) {
               <TableRow key={person.userId}>
                 <TableCell header>{person.name}</TableCell>
                 <TableCell className="whitespace-normal">{t(person.problem)}</TableCell>
+                <TableCell className="min-w-[200px] whitespace-normal">{person.detail}</TableCell>
               </TableRow>
             ))}
           </TableBody>

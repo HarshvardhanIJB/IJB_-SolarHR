@@ -24,16 +24,23 @@ export class CalendarError extends Error {
   readonly retryAfterSeconds: number | undefined;
   /** A create may have gone through: look for the entry before creating again. */
   readonly maybeCreated: boolean;
+  /** An answer that says neither yes nor no: not tried for ever. */
+  readonly unrecognised: boolean;
 
   constructor(
     message: string,
     readonly kind: CalendarFailure,
-    options: { retryAfterSeconds?: number | undefined; maybeCreated?: boolean } = {},
+    options: {
+      retryAfterSeconds?: number | undefined;
+      maybeCreated?: boolean;
+      unrecognised?: boolean;
+    } = {},
   ) {
     super(message);
     this.name = 'CalendarError';
     this.retryAfterSeconds = options.retryAfterSeconds;
     this.maybeCreated = options.maybeCreated ?? false;
+    this.unrecognised = options.unrecognised ?? false;
   }
 }
 

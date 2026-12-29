@@ -41,7 +41,7 @@ interface Reply {
 
 /** Only a short code of letters is ever kept of what Microsoft says. */
 const code = (value: unknown) =>
-  typeof value === 'string' && /^[A-Za-z0-9_.]{1,60}$/.test(value) ? value : undefined;
+  typeof value === 'string' && /^[A-Za-z0-9_.-]{1,100}$/.test(value) ? value : undefined;
 
 const errorCode = (reply: Reply) =>
   code((reply.body['error'] as { code?: unknown } | undefined)?.code);
@@ -66,16 +66,24 @@ function failure(reply: Reply, create = false): CalendarError {
   }
   if (status === 401) return new CalendarError(`Sign-in was refused. ${said}`, 'auth');
   if (status === 403) return new CalendarError(`Access was refused. ${said}`, 'denied');
-  if (status === 404) return new CalendarError(`No mailbox was found. ${said}`, 'mailbox');
+  // A code not known here is not guessed at: it is shown, with the status, for the person.
+  if (status === 404) return new CalendarError(`Microsoft did not find it. ${said}`, 'mailbox');
   if (status === 429) {
     return new CalendarError(`Microsoft asked us to wait. ${said}`, 'throttled', {
       retryAfterSeconds,
     });
   }
-  if (status >= 500 || status === 408 || status === 409 || status === 423 || status < 400) {
+  if (status < 400) {
+    // A yes that cannot be used (no entry id, another status) is no yes.
+    return new CalendarError(`Microsoft’s answer was not recognised. ${said}`, 'temporary', {
+      maybeCreated: create,
+      unrecognised: true,
+    });
+  }
+  if (status >= 500 || status === 408 || status === 409 || status === 423) {
     return new CalendarError(`Microsoft could not do it just now. ${said}`, 'temporary', {
       retryAfterSeconds,
-      // A 2xx or 3xx that could not be used, a server error or a conflict: it may be there.
+      // A server error or a conflict: it may be there.
       maybeCreated: create,
     });
   }
@@ -260,11 +268,21 @@ export function createGraphCalendarWriter(
       true,
     );
     const id = reply.body['id'];
-    if ((reply.status === 201 || reply.status === 200) && typeof id === 'string' && id) return id;
+    // Only the documented answer counts: 201 with the new entry's id.
+    if (reply.status === 201 && typeof id === 'string' && id) return id;
     // Microsoft may answer a repeated transaction id with a conflict: the entry is then there.
     if (reply.status === 409) {
-      const [existing] = await findOwn(input.mailbox, input.itemId);
-      if (existing && (await update(input.mailbox, existing, input.event))) return existing;
+      try {
+        const [existing] = await findOwn(input.mailbox, input.itemId);
+        if (existing && (await update(input.mailbox, existing, input.event))) return existing;
+      } catch (error) {
+        if (!(error instanceof CalendarError)) throw error;
+        // The conflict still stands: something may be there.
+        throw new CalendarError(error.message, error.kind, {
+          retryAfterSeconds: error.retryAfterSeconds,
+          maybeCreated: true,
+        });
+      }
     }
     throw failure(reply, true);
   }

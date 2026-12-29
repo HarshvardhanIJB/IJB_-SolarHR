@@ -55,7 +55,9 @@
     "retryHint": "What failed is not tried again by itself. Put the cause right first.",
     "name": "Person",
     "problem": "What is wrong",
-    "mailbox": "No mailbox at their work e-mail address",
+    "mailbox": "Mailbox not found at their work e-mail address",
+    "failed": "Some entries were not accepted",
+    "detail": "What was answered",
     "denied": "Microsoft refused access to their mailbox",
     "retry": "Try again",
     "retried": "Put back in the queue."

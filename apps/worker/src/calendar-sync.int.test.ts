@@ -482,6 +482,65 @@ describe.skipIf(!gate.available)('staff calendars in Microsoft 365 (database)', 
     expect((await as('hradmin', (s) => calendarSyncOverview(s))).people).toEqual([]);
   });
 
+  it('shows the status and code of an answer it does not know, never Microsoft’s words', async () => {
+    await turn(true);
+    fake.fail({ on: 'POST', status: 404, code: 'SomethingNobodyExpected' });
+    await sync();
+    const view = await as('hradmin', (s) => calendarSyncOverview(s));
+    expect(view.paused).toBeNull();
+    expect(view.written).toBe(0);
+    expect(view.people.map((p) => p.problem)).toEqual(['mailbox', 'mailbox']);
+    for (const person of view.people) {
+      expect(person.detail).toContain('404 SomethingNobodyExpected');
+      expect(person.detail).not.toContain('fake');
+    }
+  });
+
+  it('never calls an unknown answer to a create written, and stops trying', async () => {
+    await turn(true);
+    // Neither the documented yes nor a refusal.
+    fake.fail({ on: 'POST', status: 200 });
+    await sync();
+    expect((await items()).filter((r) => r.state === 'written')).toEqual([]);
+    const tried = (await items()).filter((r) => r.attempts > 0);
+    expect(tried.length).toBeGreaterThan(0);
+    expect(tried.every((r) => r.maybeCreated)).toBe(true);
+    expect(tried[0]!.lastError).toBe(
+      'Not confirmed as written. Microsoft’s answer was not recognised. Microsoft answered 200 generalException.',
+    );
+    // An outage's pause has run out by the next run.
+    for (let run = 0; run < 12; run += 1) {
+      later(61);
+      await sync();
+    }
+    // Every create carried the value that makes a repeat safe, the same one each time.
+    const sent = fake
+      .graphCalls()
+      .filter((r) => r.method === 'POST')
+      .map((r) => (JSON.parse(r.body) as { transactionId: string }).transactionId);
+    expect(sent.every(Boolean)).toBe(true);
+    expect(new Set(sent).size).toBe(4);
+    for (const id of new Set(sent)) expect(sent.filter((s) => s === id).length).toBe(2);
+    expect((await items()).map((r) => r.state)).toEqual(Array(4).fill('failed'));
+  });
+
+  it('does not call an entry taken out when the mailbox does not answer for it', async () => {
+    await turn(true);
+    await sync();
+    fake.mailboxes.delete(mailbox('employee'));
+    try {
+      await turn(false);
+      await sync();
+      const rows = (await items()).filter((r) => r.userId === t.userId('employee'));
+      expect(rows.filter((r) => r.state === 'removed')).toEqual([]);
+      expect(rows.find((r) => r.state === 'failed')!.lastError).toContain(
+        'Not confirmed as taken out. No mailbox was found. Microsoft answered 404',
+      );
+    } finally {
+      fake.mailboxes.add(mailbox('employee'));
+    }
+  });
+
   it('pauses on two people refused, tells administrators, and resumes on a good check', async () => {
     await turn(true);
     fake.fail({ on: 'graph', status: 403, code: 'ErrorAccessDenied' });
