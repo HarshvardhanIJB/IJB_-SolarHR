@@ -1,5 +1,10 @@
 import type { Env } from '@solarhr/core';
-import { assertDemoDatabase, createDevOutboxSender, registerChannelSender } from '@solarhr/core';
+import {
+  assertDemoDatabase,
+  createDevOutboxSender,
+  registerChannelSender,
+  registerConfiguredSenders,
+} from '@solarhr/core';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
 import type { PdfRenderer } from '@solarhr/core/templates';
 import { createDb } from '@solarhr/db';
@@ -90,6 +95,11 @@ export async function startRuntime(options: RuntimeOptions): Promise<RuntimeHand
       for (const channel of ['email', 'sms', 'whatsapp'] as const) {
         registerChannelSender(createDevOutboxSender(channel));
       }
+    } else {
+      // Real senders, only for the channels whose variables are set (docs/DEPLOY.md). Names only
+      // are logged, never a setting's value.
+      const ready = registerConfiguredSenders(env);
+      console.info(`[worker] message channels set up: ${ready.join(', ') || 'none'}`);
     }
     // The key and model come from the environment only. Without a key, queued resume extractions
     // are marked skipped and the screens say extraction is not set up.

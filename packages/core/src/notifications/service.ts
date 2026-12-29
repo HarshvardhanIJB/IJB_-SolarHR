@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { and, count, desc, eq, inArray, isNull, lt, sql } from '@solarhr/db/orm';
 import {
+  notificationChannelTemplates,
   notificationDeliveries,
+  notificationDeliveryExtras,
   notificationPreferences,
   notifications,
   notificationTemplates,
@@ -44,6 +47,8 @@ export interface NotifyInput {
    * can no longer read it. The caller answers for the address being the person's own.
    */
   emailTo?: ReadonlyMap<string, string>;
+  /** A calendar file that goes with the e-mail (and only the e-mail). */
+  calendar?: { filename: string; content: string };
 }
 
 export interface NotifyResult {
@@ -114,6 +119,18 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
       ),
     );
 
+  // The templates registered for SMS and WhatsApp. A delivery without one is queued all the same,
+  // and the worker marks it "no template registered" where a real gateway needs one.
+  const gatewayTemplates = await s.tx
+    .select()
+    .from(notificationChannelTemplates)
+    .where(
+      and(
+        eq(notificationChannelTemplates.orgId, orgId),
+        eq(notificationChannelTemplates.eventKey, event.key),
+      ),
+    );
+
   const renderedCache = new Map<NotificationChannel, Rendered>();
   const render = (channel: NotificationChannel): Rendered => {
     const cached = renderedCache.get(channel);
@@ -130,6 +147,7 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
 
   const inAppRows: (typeof notifications.$inferInsert)[] = [];
   const deliveryRows: (typeof notificationDeliveries.$inferInsert)[] = [];
+  const extraRows: (typeof notificationDeliveryExtras.$inferInsert)[] = [];
   for (const person of people) {
     for (const channel of effectiveChannels(event, preferences.get(person.id) ?? new Map())) {
       const { title, body } = render(channel);
@@ -147,7 +165,25 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
       const destination =
         channel === 'email' ? (input.emailTo?.get(person.id) ?? person.email) : person.phone;
       if (!destination) continue;
+      const deliveryId = randomUUID();
+      const gatewayTemplate = gatewayTemplates.find((row) => row.channel === channel);
+      if (gatewayTemplate) {
+        extraRows.push({
+          orgId,
+          deliveryId,
+          templateId: gatewayTemplate.templateId,
+          templateValues: gatewayTemplate.variables.map((name) => String(input.vars[name] ?? '')),
+        });
+      } else if (channel === 'email' && input.calendar) {
+        extraRows.push({
+          orgId,
+          deliveryId,
+          calendarFilename: input.calendar.filename,
+          calendar: input.calendar.content,
+        });
+      }
       deliveryRows.push({
+        id: deliveryId,
         orgId,
         userId: person.id,
         eventKey: event.key,
@@ -161,6 +197,7 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
   }
   if (inAppRows.length > 0) await s.tx.insert(notifications).values(inAppRows);
   if (deliveryRows.length > 0) await s.tx.insert(notificationDeliveries).values(deliveryRows);
+  if (extraRows.length > 0) await s.tx.insert(notificationDeliveryExtras).values(extraRows);
   return { inApp: inAppRows.length, queued: deliveryRows.length };
 }
 

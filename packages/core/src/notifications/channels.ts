@@ -1,9 +1,9 @@
 import type { NotificationChannel } from './events';
 
 /*
- * External channel senders (email, SMS, WhatsApp). No provider is integrated yet: development and
- * tests use the in-memory outbox sender. A provider package later calls
- * `registerChannelSender(createSesEmailSender(...))` (or similar) at worker start.
+ * External channel senders (email, SMS, WhatsApp). Which provider is used is set by environment
+ * variables (see config.ts and docs/DEPLOY.md); no vendor is built in. Development and tests use
+ * the in-memory outbox sender.
  */
 
 export type ExternalChannel = Exclude<NotificationChannel, 'in_app'>;
@@ -15,11 +15,35 @@ export interface OutgoingMessage {
   to: string;
   subject: string | null;
   body: string;
+  /** SMS and WhatsApp: the registered template and the values that fill it, in its order. */
+  template?: { id: string; values: string[] };
+  /** E-mail: a calendar file to attach. */
+  calendar?: { filename: string; content: string };
+}
+
+/**
+ * Why a sender did not send. `reason` is stored on the delivery and read by an administrator, so it
+ * is a fixed sentence of ours: never a server's reply text, which can echo an address or a key.
+ * A permanent failure is not retried.
+ */
+export class DeliveryError extends Error {
+  constructor(
+    readonly reason: string,
+    readonly permanent: boolean,
+  ) {
+    super(reason);
+    this.name = 'DeliveryError';
+  }
 }
 
 export interface ChannelSender {
   channel: ExternalChannel;
-  /** Sends one message; throws on failure (the delivery is retried). */
+  /** A sender that cannot send without a registered template (a real SMS or WhatsApp gateway). */
+  needsTemplate?: boolean;
+  /**
+   * Sends one message and resolves only when the server accepted it; throws otherwise. A
+   * `DeliveryError` says whether to retry; anything else is retried.
+   */
   send(message: OutgoingMessage): Promise<{ providerMessageId: string }>;
 }
 
@@ -49,15 +73,4 @@ export function registeredChannelSender(channel: ExternalChannel): ChannelSender
 
 export function resetChannelSenders(): void {
   senders.clear();
-}
-
-/**
- * The sender for a channel. Outside production an unregistered channel falls back to the dev
- * outbox; in production it is an error (the delivery fails and is retried, then marked failed).
- */
-export function getChannelSender(channel: ExternalChannel, production: boolean): ChannelSender {
-  const sender = senders.get(channel);
-  if (sender) return sender;
-  if (production) throw new Error(`No sender registered for channel ${channel}`);
-  return createDevOutboxSender(channel);
 }

@@ -1,8 +1,49 @@
 export {
+  maskDestination,
+  listChannelTemplates,
+  messageDeliveryOverview,
+  removeChannelTemplate,
+  saveChannelTemplate,
+  sendTestMessage,
+  templatableEvents,
+  TEST_EVENT_KEY,
+  type ChannelOverview,
+  type DeliveryLine,
+  type GatewayChannel,
+  type TemplatableEvent,
+} from './admin';
+export {
+  CALENDAR_TOKEN,
+  calendarFeedStatus,
+  findCalendarFeed,
+  hashCalendarToken,
+  issueCalendarFeed,
+  turnOffCalendarFeed,
+} from './calendar-feed';
+export {
+  channelSetup,
+  channelSetupFrom,
+  emailConfigFrom,
+  externalChannels,
+  gatewayConfigFrom,
+  registerConfiguredSenders,
+  type ChannelSetup,
+  type MailTransportFactory,
+} from './config';
+export {
+  buildMail,
+  createEmailSender,
+  isSingleMailbox,
+  toHeaderText,
+  type MailTransport,
+} from './email';
+export { createGatewaySender } from './gateway';
+export {
   createDevOutboxSender,
+  DeliveryError,
   devOutbox,
-  getChannelSender,
   registerChannelSender,
+  registeredChannelSender,
   resetChannelSenders,
   type ChannelSender,
   type ExternalChannel,
@@ -11,7 +52,10 @@ export {
 export {
   deliverNotification,
   dispatchQueuedDeliveries,
+  NO_TEMPLATE_REASON,
+  notSetUpReason,
   safeErrorText,
+  SETUP_WAIT_DAYS,
   type DeliveryOutcome,
   type DispatchResult,
 } from './delivery';

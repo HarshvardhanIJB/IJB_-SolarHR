@@ -18,6 +18,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 import { authClient } from '../../lib/auth-client';
 import { parseUserAgent } from '../../lib/device';
+import { CalendarFeedSection } from '../delivery/calendar-feed-section';
 
 interface SessionRow {
   id: string;
@@ -141,6 +142,8 @@ export function SecurityPage() {
           )}
         </Card>
       </section>
+
+      <CalendarFeedSection />
 
       <section aria-labelledby="sessions-heading">
         <SectionHeader

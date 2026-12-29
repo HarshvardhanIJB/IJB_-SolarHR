@@ -10,6 +10,7 @@ import benefits from './benefits.json';
 import auth from './auth.json';
 import company from './company.json';
 import compensation from './compensation.json';
+import delivery from './delivery.json';
 import demo from './demo.json';
 import documents from './documents.json';
 import engagement from './engagement.json';
@@ -65,6 +66,7 @@ const en = {
   auth,
   company,
   compensation,
+  delivery,
   demo,
   documents,
   engagement,

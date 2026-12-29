@@ -3,6 +3,9 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { isPublicPath, PATH_HEADER, signInUrl } from './lib/route-access';
 import { siteGate, siteGateSecret } from './lib/site-gate';
 
+/** A person's calendar subscription, exactly: a calendar app cannot type a password. */
+const CALENDAR_FEED = /^\/api\/calendar-feed\/[A-Za-z0-9_-]{43}\/calendar\.ics$/;
+
 /*
  * Request interception (Next.js 16 `proxy`, formerly `middleware`). Optimistic gate only: a
  * visitor with no session cookie who asks for a protected route goes to the right sign-in screen,
@@ -15,8 +18,9 @@ export function proxy(request: NextRequest) {
 
   // Site password (off unless SITE_PASSWORD is set): before any page or API route. Read straight
   // from the process environment because this file stays light; core's env schema validates it.
+  // The one exception is the calendar subscription, whose address carries its own secret.
   const sitePassword = process.env['SITE_PASSWORD'];
-  if (sitePassword) {
+  if (sitePassword && !CALENDAR_FEED.test(pathname)) {
     const blocked = siteGate(request, sitePassword, siteGateSecret());
     if (blocked) return blocked;
   }

@@ -240,6 +240,7 @@ export async function registerJobs(boss: PgBoss, deps: JobDeps): Promise<void> {
   });
   await boss.work(OUTBOX_QUEUE, async () =>
     dispatchQueuedDeliveries(deps.db, {
+      now,
       enqueue: async ({ id }) => {
         await boss.send(DELIVER_QUEUE, { deliveryId: id }, { singletonKey: id });
       },

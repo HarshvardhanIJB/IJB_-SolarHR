@@ -340,7 +340,7 @@ describe.skipIf(!gate.available)('notifications (database)', () => {
     });
   });
 
-  it('refuses a missing sender in production', async () => {
+  it('keeps a delivery waiting when a production site has no sender for its channel', async () => {
     await system((s) =>
       notify(s, {
         event: thingHappened,
@@ -350,11 +350,11 @@ describe.skipIf(!gate.available)('notifications (database)', () => {
     );
     const rows = await deliveriesFor('director', thingHappened.key);
     const fresh = rows.find((row) => row.status === 'queued')!;
-    expect(await deliverNotification(db, fresh.id, { production: true })).toBe('retry');
+    expect(await deliverNotification(db, fresh.id, { production: true })).toBe('waiting');
     const [after] = await db
       .select()
       .from(notificationDeliveries)
       .where(eq(notificationDeliveries.id, fresh.id));
-    expect(after!.lastError).toMatch(/No sender registered/);
+    expect(after).toMatchObject({ status: 'queued', attempts: 0, sentAt: null });
   });
 });

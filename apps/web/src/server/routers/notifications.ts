@@ -1,17 +1,70 @@
 import { z } from 'zod';
 import {
+  channelSetup,
+  externalChannels,
+  getEnv,
   getNotificationPreferences,
+  listChannelTemplates,
   listNotifications,
   markAllNotificationsRead,
   markNotificationsRead,
+  messageDeliveryOverview,
   notificationChannels,
+  notificationPermissions,
+  removeChannelTemplate,
+  saveChannelTemplate,
+  sendTestMessage,
   setNotificationPreference,
+  SETUP_WAIT_DAYS,
+  templatableEvents,
   unreadNotificationCount,
 } from '@solarhr/core';
-import { authedProcedure, router } from '../trpc';
+import { authedProcedure, permissionProcedure, router } from '../trpc';
+
+const administrator = permissionProcedure(notificationPermissions['notifications.template.manage']);
+
+const templateKey = z.object({
+  eventKey: z.string().min(1).max(120),
+  channel: z.enum(['sms', 'whatsapp']),
+});
+
+/** Message delivery, for an administrator. No provider setting is read back or written. */
+const delivery = router({
+  overview: administrator.query(({ ctx }) =>
+    ctx.scope(async (s) => ({
+      setup: channelSetup(getEnv()),
+      waitDays: SETUP_WAIT_DAYS,
+      channels: await messageDeliveryOverview(s),
+      templates: await listChannelTemplates(s),
+      events: templatableEvents(),
+    })),
+  ),
+  saveTemplate: administrator
+    .input(
+      templateKey.extend({
+        templateId: z.string().trim().min(1).max(100),
+        variables: z.array(z.string().min(1).max(60)).max(20),
+      }),
+    )
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveChannelTemplate(s, input))),
+  removeTemplate: administrator
+    .input(templateKey)
+    .mutation(({ ctx, input }) => ctx.scope((s) => removeChannelTemplate(s, input))),
+  sendTest: administrator
+    .input(z.object({ channel: z.enum(externalChannels) }))
+    .mutation(({ ctx, input }) =>
+      ctx.scope((s) =>
+        sendTestMessage(s, {
+          channel: input.channel,
+          setup: channelSetup(getEnv())[input.channel],
+        }),
+      ),
+    ),
+});
 
 /** In-app notifications and channel preferences of the signed-in user (CORE-07). */
 export const notifications = router({
+  delivery,
   list: authedProcedure
     .input(
       z

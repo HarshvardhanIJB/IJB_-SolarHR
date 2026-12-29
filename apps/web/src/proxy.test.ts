@@ -48,4 +48,27 @@ describe('proxy', () => {
     const response = proxy(forged);
     expect(response.headers.get(`x-middleware-request-${PATH_HEADER}`)).toBe('/staff');
   });
+
+  it('lets only the calendar subscription past the site password', () => {
+    const before = process.env['SITE_PASSWORD'];
+    process.env['SITE_PASSWORD'] = 'invented-site-password';
+    try {
+      const token = 'a'.repeat(43);
+      const open = proxy(request(`/api/calendar-feed/${token}/calendar.ics`));
+      expect(open.headers.get('x-middleware-next')).toBe('1');
+      for (const path of [
+        '/staff',
+        '/api/health/other',
+        '/api/calendar-feed/short/calendar.ics',
+        `/api/calendar-feed/${token}/calendar.ics/more`,
+        `/api/calendar-feed/${token}/other.ics`,
+        `/api/trpc/calendarFeed.status`,
+      ]) {
+        expect(proxy(request(path)).headers.get('x-middleware-next'), path).toBeNull();
+      }
+    } finally {
+      if (before === undefined) delete process.env['SITE_PASSWORD'];
+      else process.env['SITE_PASSWORD'] = before;
+    }
+  });
 });

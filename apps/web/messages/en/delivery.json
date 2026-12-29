@@ -1,0 +1,83 @@
+{
+  "title": "Message delivery",
+  "subtitle": "What goes out by e-mail, SMS and WhatsApp.",
+  "loadFailed": "This could not be loaded.",
+  "channels": {
+    "email": "E-mail",
+    "sms": "SMS",
+    "whatsapp": "WhatsApp"
+  },
+  "setup": {
+    "ready": "Set up",
+    "not_set_up": "Not set up",
+    "no_library": "Cannot send yet",
+    "demo": "Demo site"
+  },
+  "setupBody": {
+    "ready": "Messages are sent. A temporary failure is tried again; a refused message is not.",
+    "not_set_up": "{channel} is not set up. Messages wait, and after {days} days are marked not sent. The person who runs the site sets it up; see the deployment guide.",
+    "no_library": "The settings are there, but this version cannot send e-mail yet. Messages wait, and after {days} days are marked not sent.",
+    "demo": "Nothing leaves a demo site."
+  },
+  "waiting": "{count, plural, =0 {Nothing waiting} one {# message waiting} other {# messages waiting}}",
+  "stalled": "Messages have waited more than ten minutes. Check that the background service has the same settings and is running.",
+  "sendTest": "Send a test message to myself",
+  "testQueued": "Test message queued. Its result appears here within a few minutes.",
+  "recent": "Latest results",
+  "noneYet": "Nothing sent yet.",
+  "result": {
+    "sent": "Sent",
+    "not_sent": "Not sent",
+    "failed": "Failed"
+  },
+  "templates": {
+    "title": "SMS and WhatsApp templates",
+    "body": "An SMS in India needs the template id registered under the DLT rules, and WhatsApp needs an approved template. A message with no template here is not sent on that channel.",
+    "none": "No template registered",
+    "set": "Set template",
+    "change": "Change",
+    "remove": "Remove",
+    "dialogTitle": "{channel} template",
+    "templateId": "Template id",
+    "variables": "What fills the blanks, in order",
+    "variablesHint": "Names separated by commas. Available: {names}",
+    "noVariables": "This message has nothing to fill in.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Template saved.",
+    "removed": "Template removed."
+  },
+  "errors": {
+    "generic": "That did not work. Try again.",
+    "demo": "Nothing is sent from a demo site.",
+    "notSetUp": "This channel is not set up.",
+    "noOwnAddress": "Your account has no address or number for this channel.",
+    "noTemplate": "Set the template for the test message first.",
+    "testLimit": "You have sent several test messages. Try again in an hour.",
+    "templateId": "A template id has only letters, numbers and . _ : -",
+    "unknownVariable": "Use only the names listed."
+  },
+  "feed": {
+    "title": "My calendar feed",
+    "body": "Add your approved leave, company holidays, interviews you are on and training you are booked on to your own calendar app.",
+    "warning": "Anyone who has this address can read that calendar without signing in. Keep it to yourself; make a new one if it may have been seen. Signing out your other devices does not stop it.",
+    "off": "The feed is off.",
+    "on": "The feed is on since {date}.",
+    "turnOn": "Turn on",
+    "renew": "Make a new address",
+    "turnOff": "Turn off",
+    "address": "Your calendar address",
+    "onceOnly": "Copy it now. It is not shown again.",
+    "copy": "Copy",
+    "copied": "Address copied.",
+    "copyFailed": "Copy the address by hand.",
+    "renewTitle": "Make a new address?",
+    "renewBody": "The old address stops at once. Calendar apps using it need the new one.",
+    "offTitle": "Turn the feed off?",
+    "offBody": "The address stops at once.",
+    "cancel": "Cancel",
+    "turnedOff": "The feed is off.",
+    "failed": "That did not work. Try again.",
+    "loadFailed": "Your calendar feed could not be loaded."
+  }
+}

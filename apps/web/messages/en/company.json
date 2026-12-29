@@ -5,7 +5,8 @@
     "locations": "Locations",
     "documentTypes": "Document types",
     "limits": "Limits in approval routes",
-    "overtime": "Overtime"
+    "overtime": "Overtime",
+    "messages": "Message delivery"
   },
   "common": {
     "cancel": "Cancel",

@@ -96,6 +96,33 @@ export const envSchema = z.object({
     .transform((value) => value === 'true'),
   /** Folder holding pg_dump and pg_restore (version 17), when they are not on the PATH. */
   PG_BIN_DIR: z.string().min(1).optional(),
+  /*
+   * Message delivery (docs/DEPLOY.md). Keys and passwords live only here: never in the database,
+   * a log or an error. TLS is always required and checked; there is no switch for that.
+   */
+  /** E-mail by SMTP submission: give all of HOST, USER, PASSWORD and FROM, or none. */
+  SMTP_HOST: z.string().min(1).optional(),
+  /** 465 is TLS from the start; any other port must offer STARTTLS. */
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().min(1).optional(),
+  SMTP_PASSWORD: z.string().min(1).optional(),
+  SMTP_FROM: z.email().optional(),
+  /** SMS gateway: give URL (https) and AUTH_VALUE, or neither. */
+  SMS_GATEWAY_URL: z.url({ protocol: /^https$/ }).optional(),
+  SMS_GATEWAY_AUTH_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]+$/)
+    .default('Authorization'),
+  SMS_GATEWAY_AUTH_VALUE: z.string().min(1).optional(),
+  SMS_GATEWAY_BODY: z.enum(['json', 'form']).default('json'),
+  /** WhatsApp gateway: the same, with one more body shape. */
+  WHATSAPP_GATEWAY_URL: z.url({ protocol: /^https$/ }).optional(),
+  WHATSAPP_GATEWAY_AUTH_HEADER: z
+    .string()
+    .regex(/^[A-Za-z0-9-]+$/)
+    .default('Authorization'),
+  WHATSAPP_GATEWAY_AUTH_VALUE: z.string().min(1).optional(),
+  WHATSAPP_GATEWAY_BODY: z.enum(['json', 'form', 'whatsapp-template']).default('json'),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -125,8 +152,22 @@ export function crossChecks(env: Env): { name: string; message: string }[] {
       problems.push({ name, message: 'required when another BACKUP_S3_* value is set' });
     }
   }
+  for (const group of channelVariables) {
+    const set = group.filter((name) => env[name] !== undefined);
+    if (set.length === 0 || set.length === group.length) continue;
+    for (const name of group.filter((n) => env[n] === undefined)) {
+      problems.push({ name, message: `required when ${set.join(' or ')} is set` });
+    }
+  }
   return problems;
 }
+
+/** Per channel, the variables that are given together or not at all. */
+export const channelVariables = [
+  ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM'],
+  ['SMS_GATEWAY_URL', 'SMS_GATEWAY_AUTH_VALUE'],
+  ['WHATSAPP_GATEWAY_URL', 'WHATSAPP_GATEWAY_AUTH_VALUE'],
+] as const;
 
 // Local-development values that match docker-compose.yml. Never applied in production.
 const developmentDefaults = {

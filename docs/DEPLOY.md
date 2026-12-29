@@ -579,3 +579,36 @@ payroll, expenses, travel, settlements, compensation, period close, assets, offb
   changes (the demo lock, unchanged).
 - `/setup` on a database that holds an organisation, a person or a login, in demo mode, or on a demo-marked
   database: "not found"; the service behind it refuses as well.
+
+## Messages: e-mail, SMS and WhatsApp
+
+A real site sends nothing until a channel's variables are set, on **both** `web` and `worker`, with the same
+values. They are read from the environment only: never put one in the database, a file in the repository or a
+message. A demo site (`DEMO_MODE=true`) sends nothing whatever is set.
+
+| Variable | What it is |
+| --- | --- |
+| `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | your mail provider's SMTP submission: all four or none. `SMTP_FROM` is the sending address |
+| `SMTP_PORT` | 587 if absent. 465 is TLS from the start; any other port must offer STARTTLS. The certificate is always checked |
+| `SMS_GATEWAY_URL`, `SMS_GATEWAY_AUTH_VALUE` | your SMS gateway's `https` address and the value of its key header: both or neither |
+| `SMS_GATEWAY_AUTH_HEADER` | the header's name, `Authorization` if absent |
+| `SMS_GATEWAY_BODY` | `json` (`{to, templateId, variables, message}`) or `form` (`to`, `template_id`, `message`, `var1`…) |
+| `WHATSAPP_GATEWAY_URL`, `WHATSAPP_GATEWAY_AUTH_VALUE`, `WHATSAPP_GATEWAY_AUTH_HEADER` | the same for WhatsApp |
+| `WHATSAPP_GATEWAY_BODY` | `json`, `form` or `whatsapp-template` (the message shape of the WhatsApp Cloud API) |
+
+**E-mail is not sent yet:** this version has no mail library, and the screen says "Cannot send yet".
+
+How delivery behaves (**Settings › Company › Message delivery** shows each channel and its latest results):
+
+- A channel that is not set up: its messages wait, and after 3 days are marked not sent.
+- A temporary failure is tried again (5 tries); a refused address or message is not.
+- A screen that shows "Set up" reads the web service's variables. If messages wait more than ten minutes it says
+  so: check that `worker` has the same values.
+- SMS and WhatsApp go only with a template id registered on that screen for the message; otherwise they show
+  "No template registered". Register the ids your DLT registration and WhatsApp account gave.
+- After setting a gateway, press **Send a test message to myself** and check the phone: gateways differ in how
+  they report a refusal.
+
+**Calendar feed.** A person can turn on a calendar subscription on their Security page. Its address,
+`/api/calendar-feed/<secret>/calendar.ics`, works without sign-in and without the site password, because
+calendar apps can type neither. The host's request log records the address: treat those logs as private.
