@@ -14,4 +14,13 @@ export const attendanceEvents = {
       body: 'HR closed your request for {{date}}, which had been sent back: {{reason}}',
     },
   }),
+  deviceReadsConfirmed: defineNotificationEvent({
+    key: 'attendance.device.reads_confirmed',
+    variables: ['device', 'imported', 'waiting', 'failed'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'Device reads were confirmed',
+      body: '{{device}}: {{imported}} imported, {{waiting}} left waiting, {{failed}} not worked out or claimed. Open the device to see them.',
+    },
+  }),
 };

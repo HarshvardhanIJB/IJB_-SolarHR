@@ -9,12 +9,15 @@ import {
   auditLog,
   employments,
   locations,
+  notifications,
   positionVersions,
+  roleAssignments,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
   approveRequest,
   rejectRequest,
+  sendBackRequest,
   systemActor,
   withScope,
   type Actor,
@@ -28,9 +31,11 @@ import './register';
 import { loadDirectory, recomputeDays } from './compute';
 import { previewConfirmation, previewDeviceImport, runDeviceImport } from './device-import';
 import { owningDayIn } from './device-days';
+import { confirmationOutcome, rejectedReads, releaseRejectedReads } from './device-held';
 import { saveDeviceSettings } from './device-settings';
 import { requestRegularisation } from './regularisation';
 import {
+  clearStaleReads,
   deviceImports,
   deviceOnlyDays,
   deviceUsers,
@@ -600,16 +605,49 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
     withScope(t.client.db, systemActor(t.orgId), (s) =>
       recomputeDays(s, { personIds: [person(seat)], from: date, to: date, now: NOW }),
     );
-  const requestFor = async (importId: string) =>
-    (await as(kavita, (s) => pendingConfirmations(s))).find((x) => x.importId === importId)!;
-  const seen = (actor: Actor, importId: string) =>
-    as(actor, (s) => previewConfirmation(s, { deviceId, importId }, { now: NOW }));
+  const pending = () => as(kavita, (s) => pendingConfirmations(s));
+  const requestFor = async (confirmationId: string) =>
+    (await pending()).find((x) => x.confirmationId === confirmationId)!;
+  const seen = (actor: Actor, confirmationId: string) =>
+    as(actor, (s) => previewConfirmation(s, { deviceId, confirmationId }, { now: NOW }));
+  const linesOf = (importId: string) =>
+    t.client.db
+      .select()
+      .from(attendanceDeviceLines)
+      .where(eq(attendanceDeviceLines.importId, importId));
+  const reject = async (actor: Actor, confirmationId: string) => {
+    const request = await requestFor(confirmationId);
+    await as(actor, (s) =>
+      rejectRequest(s, request.requestId, { comment: 'Not what the door shows' }, { now: NOW }),
+    );
+  };
+  const release = (actor: Actor, confirmationId: string) =>
+    as(actor, (s) => releaseRejectedReads(s, { deviceId, confirmationId }));
+  /** Saves the device again with one thing about how its file is read changed. */
+  const configure = (change: { directionRule?: 'file'; userColumn?: number }) =>
+    as(kavita, async (s) => {
+      const [d] = await listDevices(s);
+      await saveDevice(s, {
+        id: d!.id,
+        name: d!.name,
+        locationId: d!.locationId,
+        timeZone: d!.timeZone,
+        format: d!.format,
+        definition: {
+          ...d!.definition,
+          userColumn: change.userColumn ?? d!.definition.userColumn,
+        },
+        directionRule: change.directionRule ?? d!.directionRule,
+        repeatSeconds: d!.repeatSeconds,
+        active: true,
+      });
+    });
   const decide = (actor: Actor, requestId: string) =>
     as(actor, (s) => approveRequest(s, requestId, { comment: null }, { now: NOW }));
   /** As the screen does it: look at what would go in, then approve. */
-  const approve = async (actor: Actor, importId: string) => {
-    const request = await requestFor(importId);
-    await seen(actor, importId);
+  const approve = async (actor: Actor, confirmationId: string) => {
+    const request = await requestFor(confirmationId);
+    await seen(actor, confirmationId);
     await decide(actor, request.requestId);
   };
   const webPunch = (actor: Actor, date: string, time: string) =>
@@ -774,32 +812,67 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
     ]);
   });
 
-  it('releases the reads when the second person says no', async () => {
+  it('keeps rejected reads out of every later import until they are released', async () => {
     await webPunch(sameer, '2026-10-22', '09:00');
-    const done = await bring(rohan, [read('2', '2026-10-22 18:00:00', '1')]);
+    const out = [read('2', '2026-10-22 18:00:31', '1')];
+    const done = await bring(rohan, out);
+    await reject(kavita, done.importId);
+    expect(
+      (await linesOf(done.importId)).map((l) => [l.status, l.waitingReason, l.rejectedBy]),
+    ).toEqual([['waiting', 'rejected', kavita.userId]]);
+    // The same file again, and the same read from an export that drops the seconds.
+    for (const again of [out, [read('2', '2026-10-22 18:00', '1')]])
+      expect(await bring(rohan, again)).toMatchObject({
+        toImport: 0,
+        toConfirm: 0,
+        rejected: [{ reads: 1 }],
+      });
+    const rerun = await as(rohan, (s) => runDeviceImport(s, { deviceId }, { now: NOW }));
+    expect(rerun.rejected).toMatchObject([{ reads: 1 }]);
+    expect(await punchesOf('POS-0005', '2026-10-22')).toHaveLength(1);
+    expect(await as(rohan, (s) => rejectedReads(s, deviceId))).toMatchObject([
+      { confirmationId: done.importId, reads: 1, mayRelease: false },
+    ]);
+    await expect(release(rohan, done.importId)).rejects.toThrow(
+      'errors.attendance.deviceReleaseBy',
+    );
+    expect(await release(kavita, done.importId)).toEqual({ released: 1 });
+    expect(await look(rohan, out)).toMatchObject({ toConfirm: 1, rejected: [] });
+  });
+
+  it('does not let whoever sent the reads undo their rejection', async () => {
+    await webPunch(sameer, '2026-10-29', '09:00');
+    const done = await bring(kavita, [read('2', '2026-10-29 18:00:00', '1')]);
+    await reject(meera, done.importId);
+    await expect(release(kavita, done.importId)).rejects.toThrow(
+      'errors.attendance.deviceReleaseOwn',
+    );
+    expect(await release(meera, done.importId)).toEqual({ released: 1 });
+  });
+
+  it('frees the reads of a request that was sent back', async () => {
+    await webPunch(sameer, '2026-10-30', '09:00');
+    const out = [read('2', '2026-10-30 18:00:00', '1')];
+    const done = await bring(rohan, out);
     const request = await requestFor(done.importId);
     await as(kavita, (s) =>
-      rejectRequest(s, request.requestId, { comment: 'Not what the door shows' }, { now: NOW }),
+      sendBackRequest(s, request.requestId, { comment: 'Check the date' }, { now: NOW }),
     );
-    expect(await punchesOf('POS-0005', '2026-10-22')).toHaveLength(1);
-    const lines = await t.client.db
-      .select()
-      .from(attendanceDeviceLines)
-      .where(eq(attendanceDeviceLines.importId, done.importId));
-    expect(lines.map((l) => [l.status, l.waitingReason, l.confirmImportId])).toEqual([
-      ['waiting', 'rejected', null],
-    ]);
+    expect(
+      (await linesOf(done.importId)).map((l) => [l.waitingReason, l.confirmationId, l.rejectedAt]),
+    ).toEqual([[null, null, null]]);
+    expect(await look(rohan, out)).toMatchObject({ toConfirm: 1 });
   });
 
   it('never lets someone confirm reads of their own days', async () => {
     await webPunch(kavita, '2026-10-23', '09:00');
-    const done = await bring(rohan, [read('3', '2026-10-23 18:00:00', '1')]);
-    const request = await requestFor(done.importId);
-    await seen(kavita, done.importId);
+    await bring(rohan, [read('3', '2026-10-23 18:00:00', '1')]);
+    const request = (await pending()).find((x) => x.about !== null)!;
+    await seen(kavita, request.confirmationId);
     expect(await refused(decide(kavita, request.requestId))).toBe(true);
     expect(await punchesOf('POS-0002', '2026-10-23')).toHaveLength(1);
     // With the only HR administrator in the file, the step falls to an administrator.
-    await approve(meera, done.importId);
+    await approve(meera, request.confirmationId);
     expect(await punchesOf('POS-0002', '2026-10-23')).toHaveLength(2);
   });
 
@@ -873,6 +946,117 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
     ).toEqual([
       [person('POS-0005'), '2026-11-01', null],
       [person('POS-0004'), '2000-01-01', '2026-10-31'],
+    ]);
+  });
+
+  it('asks about a possible approver’s own reads apart, so they hold nothing else up', async () => {
+    await webPunch(kavita, '2026-11-03', '09:00');
+    await webPunch(sameer, '2026-11-03', '09:00');
+    const done = await bring(rohan, [
+      read('3', '2026-11-03 18:00:00', '1'),
+      read('2', '2026-11-03 18:00:00', '1'),
+    ]);
+    expect(done.confirmation).toEqual({ requests: 2, stuck: null });
+    expect(await requestFor(done.importId)).toMatchObject({ about: null, unassigned: false });
+    const own = (await pending()).find((x) => x.about !== null)!;
+    await approve(kavita, done.importId);
+    expect(await punchesOf('POS-0005', '2026-11-03')).toHaveLength(2);
+    expect(await punchesOf('POS-0002', '2026-11-03')).toHaveLength(1);
+    await approve(meera, own.confirmationId);
+    expect(await punchesOf('POS-0002', '2026-11-03')).toHaveLength(2);
+  });
+
+  it('says when nobody can confirm, and when nobody holds the role', async () => {
+    await webPunch(kavita, '2026-11-04', '09:00');
+    // The administrator sends them and they are the only HR administrator's own: nobody is left.
+    const done = await bring(meera, [read('3', '2026-11-04 18:00:00', '1')]);
+    expect(done.confirmation).toEqual({
+      requests: 1,
+      stuck: { reads: 1, noHrAdministrator: false },
+    });
+    expect((await pending()).filter((x) => x.unassigned)).toMatchObject([
+      { noHrAdministrator: false },
+    ]);
+    const theirs = eq(roleAssignments.userId, kavita.userId!);
+    const held = await t.client.db.select().from(roleAssignments).where(theirs);
+    await t.client.db
+      .update(roleAssignments)
+      .set({ effectiveFrom: '2000-01-01', effectiveTo: '2000-01-02' })
+      .where(theirs);
+    try {
+      await webPunch(sameer, '2026-11-04', '09:00');
+      expect((await bring(meera, [read('2', '2026-11-04 18:00:00', '1')])).confirmation).toEqual({
+        requests: 1,
+        stuck: { reads: 1, noHrAdministrator: true },
+      });
+    } finally {
+      for (const r of held)
+        await t.client.db
+          .update(roleAssignments)
+          .set({ effectiveFrom: r.effectiveFrom, effectiveTo: r.effectiveTo })
+          .where(eq(roleAssignments.id, r.id));
+    }
+  });
+
+  it('tells both people what a confirmation took and left, and keeps it in history', async () => {
+    await webPunch(sameer, '2026-11-05', '09:00');
+    await webPunch(sameer, '2026-11-06', '09:00');
+    const done = await bring(rohan, [
+      read('2', '2026-11-05 18:00:00', '1'),
+      read('2', '2026-11-06 18:00:00', '1'),
+    ]);
+    // One day is closed before anyone confirms.
+    registerPeriodLock((_s, query) => Promise.resolve(query.date === '2026-11-06'));
+    try {
+      await approve(kavita, done.importId);
+    } finally {
+      registerPeriodLock(null);
+    }
+    const outcome = { imported: 1, waiting: 1, repeats: 0, skipped: 0, unraised: 0 };
+    expect(
+      await as(kavita, (s) => confirmationOutcome(s, { deviceId, confirmationId: done.importId })),
+    ).toEqual(outcome);
+    const history = await as(rohan, (s) => deviceImports(s, deviceId));
+    expect(history.find((i) => i.id === done.importId)!.confirmed).toEqual(outcome);
+    const told = (
+      await t.client.db
+        .select()
+        .from(notifications)
+        .where(eq(notifications.eventKey, 'attendance.device.reads_confirmed'))
+    ).filter((n) => n.body.includes('1 imported, 1 left waiting'));
+    expect(told.map((n) => n.userId).sort()).toEqual([kavita.userId, rohan.userId].sort());
+  });
+
+  it('keeps a departure beside the person’s own arrival, and lists what it drops', async () => {
+    await configure({ directionRule: 'file' });
+    await webPunch(sameer, '2026-11-11', '17:58');
+    // The file says this one went out: not the same event as the arrival three minutes before.
+    const out = await look(kavita, [read('2', '2026-11-11 18:01:00', '1')]);
+    expect(out).toMatchObject({ nearPunch: 0, dropped: [] });
+    expect(out.toImport + out.toConfirm).toBe(1);
+    expect(await look(kavita, [read('2', '2026-11-11 18:01:00', '0')])).toMatchObject({
+      nearPunch: 1,
+      dropped: [{ date: '2026-11-11', time: '18:01', why: 'near' }],
+    });
+  });
+
+  it('says when reads were taken from another user-id column, and clears them', async () => {
+    const waiting = [read('900', '2026-11-12 09:00:00', '0')];
+    const done = await bring(rohan, waiting);
+    const device = async () => (await as(kavita, (s) => listDevices(s)))[0]!;
+    expect((await device()).stale).toBe(0);
+    await configure({ userColumn: 4 });
+    expect((await device()).stale).toBeGreaterThan(0);
+    await expect(as(rohan, (s) => clearStaleReads(s, deviceId))).rejects.toThrow();
+    const { cleared } = await as(kavita, (s) => clearStaleReads(s, deviceId));
+    expect(cleared).toBeGreaterThan(0);
+    expect((await device()).stale).toBe(0);
+    expect((await linesOf(done.importId)).map((l) => l.status)).toEqual(['discarded']);
+    // Put back, the same file takes the read up again.
+    await configure({ userColumn: 0 });
+    await bring(rohan, waiting);
+    expect((await linesOf(done.importId)).map((l) => [l.status, l.waitingReason])).toEqual([
+      ['waiting', 'unmatched'],
     ]);
   });
 });

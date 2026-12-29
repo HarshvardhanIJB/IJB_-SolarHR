@@ -113,6 +113,9 @@ export function DeviceDialog({
     </Field>
   );
   const unverified = !DEVICE_LOG_FORMATS.find((f) => f.key === format)?.verified;
+  // Reads already waiting were taken from the old column: their ids will match nobody.
+  const strands =
+    device !== null && device.waiting > 0 && def.userColumn !== device.definition.userColumn;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
@@ -186,6 +189,11 @@ export function DeviceDialog({
                 ]}
               />
             </Field>
+            {strands && (
+              <div className="sm:col-span-2" data-testid="strands-reads">
+                <Banner tone="warning" title={t('strands')} />
+              </div>
+            )}
             {unverified && (
               <div className="sm:col-span-2" data-testid="format-unverified">
                 <Banner tone="warning" title={t('unverified')} />

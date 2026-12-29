@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   DEVICE_LOG_FORMATS,
   LOG_LIMITS,
+  clearStaleReads,
+  confirmationOutcome,
   deviceImports,
   deviceOnlyDays,
   deviceSettings,
@@ -17,6 +19,8 @@ import {
   releaseWorseDays,
   previewDeviceImport,
   punchOrigin,
+  rejectedReads,
+  releaseRejectedReads,
   runDeviceImport,
   saveDevice,
   saveDeviceSettings,
@@ -113,8 +117,20 @@ export const devices = router({
     .query(({ ctx, input }) => ctx.scope((s) => deviceOnlyDays(s, input))),
   pending: bring.query(({ ctx }) => ctx.scope((s) => pendingConfirmations(s))),
   confirmation: bring
-    .input(z.object({ deviceId: id, importId: id }))
+    .input(z.object({ deviceId: id, confirmationId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => previewConfirmation(s, input))),
+  confirmed: read
+    .input(z.object({ deviceId: id, confirmationId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => confirmationOutcome(s, input))),
+  rejected: read
+    .input(z.object({ deviceId: id }))
+    .query(({ ctx, input }) => ctx.scope((s) => rejectedReads(s, input.deviceId))),
+  releaseRejected: bring
+    .input(z.object({ deviceId: id, confirmationId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => releaseRejectedReads(s, input))),
+  clearStale: manage
+    .input(z.object({ deviceId: id }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => clearStaleReads(s, input.deviceId))),
   worseDays: read.query(({ ctx }) => ctx.scope((s) => releaseWorseDays(s))),
   settings: read.query(({ ctx }) => ctx.scope((s) => deviceSettings(s))),
   saveSettings: manage

@@ -71,6 +71,10 @@ export async function applyPeriodCloseReference(ctx: ReferenceContext): Promise<
   // WP-63a: days stored with an automatic check-out although the person checked out are worked out
   // again, once. Here because closed periods are known by now, and no earlier step may be first.
   await ctx.once('period-close:change:0001-automatic-checkout-rule', async () => {
+    // Leave and holidays decide what a day worked out again comes to: registered here, not left
+    // to whatever happened to import the leave module first.
+    const { registerLeaveSeams } = await import('@solarhr/module-leave');
+    registerLeaveSeams();
     const { releaseAutomaticCheckoutRule } = await import('@solarhr/module-attendance');
     await releaseAutomaticCheckoutRule(ctx.db, ctx.orgId);
   });

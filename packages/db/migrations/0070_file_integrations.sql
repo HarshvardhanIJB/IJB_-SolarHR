@@ -31,11 +31,13 @@ CREATE TABLE "attendance_device_lines" (
 	"punch_id" uuid,
 	"work_date" date,
 	"waiting_reason" text,
-	"confirm_import_id" uuid,
+	"confirmation_id" uuid,
+	"rejected_by" uuid,
+	"rejected_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "attendance_device_lines_read_uq" UNIQUE("org_id","device_id","device_user_id","written_as"),
 	CONSTRAINT "attendance_device_lines_punch_uq" UNIQUE("punch_id"),
-	CONSTRAINT "attendance_device_lines_status_ck" CHECK ("attendance_device_lines"."status" in ('waiting', 'imported', 'repeat')),
+	CONSTRAINT "attendance_device_lines_status_ck" CHECK ("attendance_device_lines"."status" in ('waiting', 'imported', 'repeat', 'discarded')),
 	CONSTRAINT "attendance_device_lines_punch_ck" CHECK (("attendance_device_lines"."status" = 'imported') = ("attendance_device_lines"."punch_id" is not null)),
 	CONSTRAINT "attendance_device_lines_direction_ck" CHECK ("attendance_device_lines"."direction" is null or "attendance_device_lines"."direction" in ('in', 'out'))
 );
@@ -143,7 +145,8 @@ BEGIN
   IF TG_OP = 'DELETE' THEN
     RAISE EXCEPTION 'device log lines are never deleted' USING ERRCODE = 'insufficient_privilege';
   END IF;
-  IF OLD.status <> 'waiting' THEN
+  -- A discarded read was never used: a file that carries it again takes it up.
+  IF OLD.status NOT IN ('waiting', 'discarded') THEN
     RAISE EXCEPTION 'a device log line that was used cannot change' USING ERRCODE = 'check_violation';
   END IF;
   IF (NEW.org_id, NEW.device_id, NEW.import_id, NEW.line_no, NEW.device_user_id, NEW.written_as)

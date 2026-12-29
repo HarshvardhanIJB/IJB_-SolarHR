@@ -201,12 +201,18 @@ export function directionOf(format: LogFormat, state: string | null): 'in' | 'ou
 export const columnsOf = (f: LogFormat): string =>
   [f.delimiter, f.userColumn, f.dateColumn, f.timeColumn ?? '', f.directionColumn ?? ''].join(':');
 
+/**
+ * A date and time written in one cell: parted at the space, or at the T of an ISO stamp. The T must
+ * be followed by a digit, so the one in "05-OCT-2026" is not taken for it.
+ */
+const DATE_THEN_TIME = /^(\S+?)(?:\s+|T(?=\d))(.+)$/;
+
 /** The date and time of a kept read's written text under the format as it is now; null if unreadable. */
 export function readWrittenAs(
   format: LogFormat,
   writtenAs: string,
 ): { date: string; time: string } | null {
-  const cut = /^(\S+?)(?:[ T]+)(.+)$/.exec(writtenAs);
+  const cut = DATE_THEN_TIME.exec(writtenAs);
   const date = cut && readLogDate(cut[1]!, format.dateFormat);
   const time = cut && readLogTime(cut[2]!);
   return date && time ? { date, time } : null;
@@ -256,7 +262,7 @@ export function parseDeviceLog(
     let dateText = dateCell;
     let timeText = timeCell ?? '';
     if (format.timeColumn === null) {
-      const cut = /^(\S+?)(?:[ T]+)(.+)$/.exec(dateCell);
+      const cut = DATE_THEN_TIME.exec(dateCell);
       dateText = cut?.[1] ?? dateCell;
       timeText = cut?.[2] ?? '';
     }

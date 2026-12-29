@@ -2,6 +2,7 @@
 
 import {
   Badge,
+  Banner,
   Button,
   Card,
   EmptyState,
@@ -24,6 +25,7 @@ import { DeviceDialog } from './device-dialog';
 import { Report } from './device-page';
 import { formatDay, useAccess, useClock, useErrorText } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
+import { WorseDays } from './worse-days';
 
 /** The company's biometric devices, and the days that rest on their reads alone. */
 export function DevicesPage() {
@@ -96,7 +98,7 @@ export function DevicesPage() {
           }
         />
       )}
-      {list.data && list.data.length > 0 && <WorseDays />}
+      {access.deviceRead && <WorseDays className="mt-6" />}
       {access.deviceManage && <AgeSetting />}
       {adding && <DeviceDialog device={null} onClose={() => setAdding(false)} />}
     </Page>
@@ -191,52 +193,72 @@ function Confirmations() {
   const look = trpc.devices.confirmation.useMutation({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
+  const [decided, setDecided] = useState<{ deviceId: string; confirmationId: string } | null>(null);
   if (pending.isLoading) return <Skeleton className="mb-6 h-24" rounded="card" />;
   if (pending.isLoadingError) return <LoadError query={pending} title={errorText(pending.error)} />;
   const rows = pending.data ?? [];
+  // What the last decision did stays on screen after its row has gone.
+  const outcome = decided && <Outcome {...decided} />;
   // Nothing waiting: no card.
-  if (rows.length === 0) return null;
+  if (rows.length === 0) return outcome;
   return (
     <Card padding="md" className="mb-6" data-testid="confirmations">
       <h2 className="text-headline">{t('title')}</h2>
       <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      {outcome}
       {pending.isError && <LoadError query={pending} title={errorText(pending.error)} />}
       <ul className="mt-3 flex flex-col gap-4">
         {rows.map((x) => {
-          const what = t('row', {
+          const what = t(x.about ? 'rowOf' : 'row', {
             device: x.device,
             by: x.by ?? '',
             date: formatDay(x.on, locale),
+            about: x.about ?? '',
           });
+          const which = { deviceId: x.deviceId, confirmationId: x.confirmationId };
+          const looking = look.variables?.confirmationId === x.confirmationId;
           return (
-            <li key={x.importId} className="flex flex-col gap-3" data-testid="confirmation-row">
+            <li
+              key={x.confirmationId}
+              className="flex flex-col gap-3"
+              data-testid="confirmation-row"
+            >
               <div className="flex flex-wrap items-center gap-3">
                 <span className="min-w-0 flex-1 basis-56">{what}</span>
                 <Button
                   size="sm"
-                  loading={look.isPending && look.variables?.importId === x.importId}
-                  onClick={() => look.mutate({ deviceId: x.deviceId, importId: x.importId })}
+                  loading={look.isPending && looking}
+                  onClick={() => look.mutate(which)}
                   data-testid="see-confirmation"
                 >
                   {t('see')}
                 </Button>
                 {!decidable.has(x.requestId) && <Badge tone="neutral">{t('another')}</Badge>}
                 {/* Decided only with what would go in on screen. */}
-                {decidable.has(x.requestId) &&
-                  look.data &&
-                  look.variables?.importId === x.importId && (
-                    <DecisionButtons
-                      requestId={x.requestId}
-                      subject={what}
-                      onDone={() => {
-                        look.reset();
-                        void utils.devices.invalidate();
-                      }}
-                      onRefused={() => look.mutate({ deviceId: x.deviceId, importId: x.importId })}
-                    />
-                  )}
+                {decidable.has(x.requestId) && look.data && looking && (
+                  <DecisionButtons
+                    requestId={x.requestId}
+                    subject={what}
+                    onDone={() => {
+                      look.reset();
+                      setDecided(which);
+                      void utils.devices.invalidate();
+                    }}
+                    onRefused={() => look.mutate(which)}
+                  />
+                )}
               </div>
-              {look.data && look.variables?.importId === x.importId && (
+              {x.unassigned && (
+                <div data-testid="unassigned-confirmation">
+                  <Banner
+                    tone="negative"
+                    title={t(x.noHrAdministrator ? 'noHrAdministrator' : 'nobody')}
+                  >
+                    <p>{t('wayOut')}</p>
+                  </Banner>
+                </div>
+              )}
+              {look.data && looking && (
                 <div className="flex flex-col gap-4">
                   <Report report={look.data} />
                 </div>
@@ -249,33 +271,26 @@ function Confirmations() {
   );
 }
 
-/** Days a release worked out again that came out worse. */
-function WorseDays() {
-  const t = useTranslations('attendance.devices.release');
-  const status = useTranslations('attendance.day.status');
-  const locale = useLocale();
+/** What a confirmation took and what it left; nothing when it was rejected or sent back. */
+function Outcome({ deviceId, confirmationId }: { deviceId: string; confirmationId: string }) {
+  const t = useTranslations('attendance.devices.confirm');
   const errorText = useErrorText();
-  const days = trpc.devices.worseDays.useQuery(undefined, { retry: false });
-  if (days.isLoadingError) return <LoadError query={days} title={errorText(days.error)} />;
-  if (!days.data || days.data.length === 0) return null;
+  const done = trpc.devices.confirmed.useQuery({ deviceId, confirmationId }, { retry: false });
+  if (done.isLoadingError) return <LoadError query={done} title={errorText(done.error)} />;
+  if (!done.data) return null;
+  const failed = done.data.skipped + done.data.unraised;
   return (
-    <Card padding="md" className="mt-6" data-testid="release-worse-days">
-      <h2 className="text-headline">{t('title')}</h2>
-      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
-      {days.isError && <LoadError query={days} title={errorText(days.error)} />}
-      <ul className="mt-3 flex flex-col gap-1">
-        {days.data.map((x) => (
-          <li key={`${x.date}|${x.employeeCode}`}>
-            {t('row', {
-              name: x.name,
-              date: formatDay(x.date, locale),
-              before: status(x.before as 'present'),
-              after: status(x.after as 'present'),
-            })}
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <div className="my-3" data-testid="confirmation-outcome">
+      {done.isError && <LoadError query={done} title={errorText(done.error)} />}
+      <Banner
+        tone={done.data.waiting + failed > 0 ? 'warning' : 'positive'}
+        title={t('outcome', {
+          imported: done.data.imported,
+          waiting: done.data.waiting,
+          failed,
+        })}
+      />
+    </div>
   );
 }
 

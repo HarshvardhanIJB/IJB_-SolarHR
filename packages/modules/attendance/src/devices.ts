@@ -1,6 +1,8 @@
-import { and, asc, desc, eq, inArray, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, isNull, sql } from '@solarhr/db/orm';
 import {
+  approvalAssignments,
   approvalRequests,
+  auditLog,
   attendanceDeviceImports,
   attendanceDeviceLines,
   attendanceDevices,
@@ -23,6 +25,7 @@ import {
 import { listDirectory, personCondition } from '@solarhr/module-people';
 import { loadDirectory, orgTimeZone, trustedSession } from './compute';
 import { owningDayIn } from './device-days';
+import { hasHrAdministrator } from './device-people';
 import { addDays, dayStartMs } from './engine';
 import { attendancePermissions as p } from './permissions';
 import { logFormatSchema, normaliseUserId, type LogFormat } from './pure/device-log';
@@ -36,6 +39,20 @@ import { logFormatSchema, normaliseUserId, type LogFormat } from './pure/device-
 
 /** The approval a second person gives before reads change days already worked out. */
 export const DEVICE_IMPORT_APPROVAL = 'attendance.device_import';
+
+/** The audit action a confirmation records its outcome under. */
+export const DEVICE_CONFIRMED = 'attendance.device.confirmed';
+
+/** What a confirmation did with the reads it was asked about. */
+export interface ConfirmationOutcome {
+  imported: number;
+  /** Still not punches: unmatched, outside the approver's access, closed and so on. */
+  waiting: number;
+  repeats: number;
+  /** Days not worked out, and holiday-work claims not raised. */
+  skipped: number;
+  unraised: number;
+}
 
 export const DEVICE_AUDIT = {
   device: 'attendance.device',
@@ -86,6 +103,8 @@ export interface DeviceView {
   active: boolean;
   /** Reads kept that are not punches yet. */
   waiting: number;
+  /** Of those, reads taken from another user-id column than the device now reads: never matched. */
+  stale: number;
   /** The organisation's date of the last import. */
   lastImportOn: string | null;
   /** The latest day any imported log reached. */
@@ -93,6 +112,13 @@ export interface DeviceView {
   canManage: boolean;
   canImport: boolean;
 }
+
+/** A waiting read nobody holds: not with a second person and not rejected. */
+const freeToDiscard = and(
+  eq(attendanceDeviceLines.status, 'waiting'),
+  isNull(attendanceDeviceLines.confirmationId),
+  isNull(attendanceDeviceLines.rejectedAt),
+);
 
 async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<DeviceView[]> {
   if (rows.length === 0) return [];
@@ -113,6 +139,21 @@ async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<Devi
       ),
     )
     .groupBy(attendanceDeviceLines.deviceId);
+  const columns = await s.tx
+    .select({
+      deviceId: attendanceDeviceLines.deviceId,
+      userColumn: sql<string>`split_part(${attendanceDeviceLines.columns}, ':', 2)`,
+      n: sql<number>`count(*)::int`,
+    })
+    .from(attendanceDeviceLines)
+    .where(
+      and(
+        eq(attendanceDeviceLines.orgId, s.actor.orgId),
+        inArray(attendanceDeviceLines.deviceId, ids),
+        freeToDiscard,
+      ),
+    )
+    .groupBy(attendanceDeviceLines.deviceId, sql`2`);
   const last = await s.tx
     .select({
       deviceId: attendanceDeviceImports.deviceId,
@@ -144,6 +185,13 @@ async function views(s: ScopedSession, rows: readonly DeviceRow[]): Promise<Devi
       otherPunchSeconds: r.otherPunchSeconds,
       active: r.active,
       waiting: waiting.find((x) => x.deviceId === r.id)?.n ?? 0,
+      stale: columns
+        .filter(
+          (x) =>
+            x.deviceId === r.id &&
+            x.userColumn !== String(logFormatSchema.parse(r.definition).userColumn),
+        )
+        .reduce((n, x) => n + x.n, 0),
       lastImportOn: seen ? businessDate(timeZone, new Date(seen)) : null,
       lastReadOn: last.find((x) => x.deviceId === r.id)?.read ?? null,
       canManage: await s.allows(devicesResource, p['attendance.device.manage'], r),
@@ -341,6 +389,7 @@ export async function deviceUsers(s: ScopedSession, deviceId: string): Promise<D
       deviceUserId: attendanceDeviceLines.deviceUserId,
       at: attendanceDeviceLines.occurredAt,
       reason: attendanceDeviceLines.waitingReason,
+      rejectedAt: attendanceDeviceLines.rejectedAt,
     })
     .from(attendanceDeviceLines)
     .where(
@@ -362,11 +411,13 @@ export async function deviceUsers(s: ScopedSession, deviceId: string): Promise<D
         m.effectiveFrom <= date &&
         (m.effectiveTo === null || m.effectiveTo >= date),
     );
-    const reason = !covered
-      ? 'unmatched'
-      : line.reason === null || line.reason === 'unmatched'
-        ? 'ready'
-        : line.reason;
+    const reason = line.rejectedAt
+      ? 'rejected'
+      : !covered
+        ? 'unmatched'
+        : line.reason === null || line.reason === 'unmatched'
+          ? 'ready'
+          : line.reason;
     reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
     if (covered) continue;
     const row = unmatched.get(line.deviceUserId);
@@ -469,29 +520,74 @@ export async function mapDeviceUser(
   return deviceUsers(s, input.deviceId);
 }
 
+/**
+ * Clears the waiting reads taken from a user-id column the device no longer reads: their ids match
+ * nobody and no file brings them again. They are kept, marked discarded.
+ */
+export async function clearStaleReads(
+  s: ScopedSession,
+  deviceId: string,
+): Promise<{ cleared: number }> {
+  const device = await s.get(devicesResource, deviceId);
+  if (!(await s.allows(devicesResource, p['attendance.device.manage'], device)))
+    throw new NotFoundError();
+  const userColumn = String(logFormatSchema.parse(device.definition).userColumn);
+  const cleared = await s.tx
+    .update(attendanceDeviceLines)
+    .set({ status: 'discarded', waitingReason: null })
+    .where(
+      and(
+        eq(attendanceDeviceLines.orgId, s.actor.orgId),
+        eq(attendanceDeviceLines.deviceId, deviceId),
+        freeToDiscard,
+        sql`split_part(${attendanceDeviceLines.columns}, ':', 2) <> ${userColumn}`,
+      ),
+    )
+    .returning({ id: attendanceDeviceLines.id });
+  await s.audit({
+    action: 'attendance.device.reads_cleared',
+    entityType: DEVICE_AUDIT.device,
+    entityId: deviceId,
+    metadata: { reads: cleared.length, userColumn },
+  });
+  return { cleared: cleared.length };
+}
+
 /** Imports whose reads wait for a second person, on devices the caller may see. */
 export async function pendingConfirmations(s: ScopedSession): Promise<
   {
-    importId: string;
+    confirmationId: string;
     requestId: string;
     deviceId: string;
     device: string;
     by: string | null;
     on: string;
+    /** Whose own reads these are, when the request is one person's. */
+    about: string | null;
+    /** Nobody is assigned to decide it, and whether anybody holds the role. */
+    unassigned: boolean;
+    noHrAdministrator: boolean;
   }[]
 > {
   const devices = await s.list(devicesResource);
   if (devices.length === 0) return [];
   const rows = await s.tx
     .select({
-      importId: attendanceDeviceImports.id,
+      confirmationId: approvalRequests.entityId,
       deviceId: attendanceDeviceImports.deviceId,
       at: attendanceDeviceImports.importedAt,
       by: users.name,
       requestId: approvalRequests.id,
+      about: sql<string | null>`${approvalRequests.facts} ->> 'about'`,
+      unassigned: sql<boolean>`not exists (
+        select 1 from ${approvalAssignments} a
+         where a.request_id = ${approvalRequests.id} and a.status = 'pending')`,
     })
     .from(approvalRequests)
-    .innerJoin(attendanceDeviceImports, eq(attendanceDeviceImports.id, approvalRequests.entityId))
+    .innerJoin(
+      attendanceDeviceImports,
+      sql`${attendanceDeviceImports.id}::text = coalesce(${approvalRequests.facts} ->> 'importId', ${approvalRequests.entityId}::text)`,
+    )
     .leftJoin(users, eq(users.id, attendanceDeviceImports.importedBy))
     .where(
       and(
@@ -506,13 +602,18 @@ export async function pendingConfirmations(s: ScopedSession): Promise<
     )
     .orderBy(desc(attendanceDeviceImports.importedAt));
   const timeZone = await orgTimeZone(s);
+  const stuck = rows.some((r) => r.unassigned);
+  const noHrAdministrator = stuck && !(await hasHrAdministrator(s));
   return rows.map((r) => ({
-    importId: r.importId,
+    confirmationId: r.confirmationId,
     requestId: r.requestId,
     deviceId: r.deviceId,
     device: devices.find((d) => d.id === r.deviceId)!.name,
     by: r.by,
     on: businessDate(timeZone, r.at),
+    about: r.about,
+    unassigned: r.unassigned,
+    noHrAdministrator: r.unassigned && noHrAdministrator,
   }));
 }
 
@@ -527,6 +628,8 @@ export interface DeviceImportView {
   by: string | null;
   /** The organisation's date of the import. */
   on: string;
+  /** What came of the reads a second person confirmed, over all the requests. */
+  confirmed: ConfirmationOutcome | null;
 }
 
 export async function deviceImports(
@@ -547,8 +650,39 @@ export async function deviceImports(
     .orderBy(desc(attendanceDeviceImports.importedAt))
     .limit(100);
   const timeZone = await orgTimeZone(s);
+  const decided =
+    rows.length === 0
+      ? []
+      : await s.tx
+          .select({ importId: auditLog.entityId, metadata: auditLog.metadata })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.orgId, s.actor.orgId),
+              eq(auditLog.action, DEVICE_CONFIRMED),
+              inArray(
+                auditLog.entityId,
+                rows.map((x) => x.row.id),
+              ),
+            ),
+          );
+  const confirmed = new Map<string, ConfirmationOutcome>();
+  for (const d of decided) {
+    const m = d.metadata as unknown as ConfirmationOutcome;
+    const sum = confirmed.get(d.importId!) ?? {
+      imported: 0,
+      waiting: 0,
+      repeats: 0,
+      skipped: 0,
+      unraised: 0,
+    };
+    for (const key of ['imported', 'waiting', 'repeats', 'skipped', 'unraised'] as const)
+      sum[key] += m[key] ?? 0;
+    confirmed.set(d.importId!, sum);
+  }
   return rows.map(({ row, by }) => ({
     id: row.id,
+    confirmed: confirmed.get(row.id) ?? null,
     kind: row.kind as DeviceImportView['kind'],
     fileName: row.fileName,
     sha256: row.fileSha256,

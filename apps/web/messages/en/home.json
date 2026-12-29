@@ -224,7 +224,9 @@
     "attendance_dutyDayNotWorkedOut": "The day could not be worked out (no seat or no attendance policy for the grade), so this cannot be approved yet.",
     "attendance_dutyNoClaim": "The comp off claim for this day could not be raised (the holiday-work approval route is missing), so this cannot be approved yet.",
     "attendance_deviceLookFirst": "Open the devices screen and look at what would go in before you approve.",
-    "attendance_deviceChanged": "Something changed since you looked, so it is not approved. Check what would go in now."
+    "attendance_deviceChanged": "Something changed since you looked, so it is not approved. Check what would go in now.",
+    "attendance_deviceReleaseBy": "Only whoever rejected these reads, or an HR administrator, can release them.",
+    "attendance_deviceReleaseOwn": "You sent these reads, or one of them is your own, so someone else releases them."
   },
   "me": {
     "greeting": "Hello, {name}",

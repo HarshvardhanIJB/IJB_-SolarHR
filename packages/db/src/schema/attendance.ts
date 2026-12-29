@@ -813,8 +813,11 @@ export const attendanceDeviceLines = pgTable(
     workDate: date('work_date'),
     /** Why a waiting read was not taken when last looked at. */
     waitingReason: text('waiting_reason'),
-    /** The import whose second-person confirmation this read is waiting for. */
-    confirmImportId: uuid('confirm_import_id'),
+    /** The second-person request this read is waiting for, or was rejected by. */
+    confirmationId: uuid('confirmation_id'),
+    /** A second person refused this read: no import takes it until it is released. */
+    rejectedBy: uuid('rejected_by'),
+    rejectedAt: timestamp('rejected_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -824,7 +827,7 @@ export const attendanceDeviceLines = pgTable(
     index('attendance_device_lines_waiting_idx').on(t.orgId, t.deviceId, t.status),
     check(
       'attendance_device_lines_status_ck',
-      sql`${t.status} in ('waiting', 'imported', 'repeat')`,
+      sql`${t.status} in ('waiting', 'imported', 'repeat', 'discarded')`,
     ),
     check(
       'attendance_device_lines_punch_ck',

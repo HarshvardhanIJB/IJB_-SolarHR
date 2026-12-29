@@ -1,5 +1,5 @@
 {
-  "id": "4b8844a2-c72c-468e-9baf-562d0579501d",
+  "id": "13253c40-9c4a-45ec-b7c7-eb82958b8628",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -23346,9 +23346,21 @@
           "primaryKey": false,
           "notNull": false
         },
-        "confirm_import_id": {
-          "name": "confirm_import_id",
+        "confirmation_id": {
+          "name": "confirmation_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rejected_by": {
+          "name": "rejected_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "rejected_at": {
+          "name": "rejected_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -23505,7 +23517,7 @@
       "checkConstraints": {
         "attendance_device_lines_status_ck": {
           "name": "attendance_device_lines_status_ck",
-          "value": "\"attendance_device_lines\".\"status\" in ('waiting', 'imported', 'repeat')"
+          "value": "\"attendance_device_lines\".\"status\" in ('waiting', 'imported', 'repeat', 'discarded')"
         },
         "attendance_device_lines_punch_ck": {
           "name": "attendance_device_lines_punch_ck",

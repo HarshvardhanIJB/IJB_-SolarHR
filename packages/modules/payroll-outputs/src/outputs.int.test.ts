@@ -1240,6 +1240,21 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       expect(
         await refusal(as(st, st.employees.asha, (s) => getPaymentVouchers(s, { runId: runId() }))),
       ).toBeInstanceOf(AccessDeniedError);
+      // Everything in that file comes back: it is not offered again as if it still held something.
+      const paidRows = and(eq(payrollPayments.runId, runId()), eq(payrollPayments.status, 'paid'));
+      const ids = (await db().select().from(payrollPayments).where(paidRows)).map((p) => p.id);
+      await db().update(payrollPayments).set({ status: 'returned' }).where(paidRows);
+      try {
+        expect(
+          await as(st, st.preparer, (s) => getPaymentVouchers(s, { runId: runId() })),
+        ).toMatchObject({ again: false, entries: [], cameBack: ids.length });
+      } finally {
+        for (const id of ids)
+          await db()
+            .update(payrollPayments)
+            .set({ status: 'paid' })
+            .where(eq(payrollPayments.id, id));
+      }
     });
 
     it('posts a settlement on its own from what the locked run holds, and keeps to that', async () => {

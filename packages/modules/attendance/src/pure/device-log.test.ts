@@ -114,6 +114,22 @@ describe('device log formats', () => {
     expect(splitLogLine('  5   2026-11-16  ', 'spaces')).toEqual(['5', '2026-11-16']);
   });
 
+  it('parts a date and time at the space or an ISO T, not at the T in a month’s name', () => {
+    const october: LogFormat = { ...format('csv'), dateFormat: 'dd-MMM-yyyy' };
+    expect(readWrittenAs(october, '05-OCT-2026 09:00')).toEqual({
+      date: '2026-10-05',
+      time: '09:00:00',
+    });
+    expect(readWrittenAs(october, '05-OCT-2026T09:00')).toEqual({
+      date: '2026-10-05',
+      time: '09:00:00',
+    });
+    const oneCell: LogFormat = { ...october, skipLines: 0, timeColumn: null, directionColumn: 2 };
+    expect(
+      parseDeviceLog(oneCell, '7,05-OCT-2026 09:00,in').reads.map((r) => [r.date, r.time]),
+    ).toEqual([['2026-10-05', '09:00:00']]);
+  });
+
   it('reads a kept read’s text again under new settings, while the columns are the same', () => {
     const csv = format('csv');
     const written = parseDeviceLog({ ...csv, skipLines: 0 }, '7,05/04/2026,9:05 PM,in');

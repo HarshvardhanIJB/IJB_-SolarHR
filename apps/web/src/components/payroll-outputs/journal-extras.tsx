@@ -150,6 +150,9 @@ export function PaymentVouchers({ runId }: { runId: string }) {
       {p && !p.again && p.inFiles > 0 && (
         <p className="mt-3 text-callout text-text-2">{t('inFiles', { count: p.inFiles })}</p>
       )}
+      {p && p.inFiles > 0 && p.entries.length === 0 && (
+        <p className="mt-3 text-callout text-text-2">{t('nothingNew')}</p>
+      )}
       {p && p.entries.length > 0 && (
         <>
           <ul className="mt-3 flex flex-col gap-2">

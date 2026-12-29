@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from '@solarhr/db/orm';
 import { attendanceDailyRecords, attendancePunches, auditLog } from '@solarhr/db';
@@ -136,5 +137,40 @@ describe.skipIf(!gate.available)('automatic check-out rule at release (database)
         .from(auditLog)
         .where(eq(auditLog.action, 'attendance.day.recomputed')),
     ).toHaveLength(1);
+  });
+
+  it('lists a day it could not work out, instead of leaving it unsaid', async () => {
+    // Before the attendance policy starts, so no run can work the day out.
+    const early = '2026-03-10';
+    await t.client.db.insert(attendancePunches).values(
+      (
+        [
+          ['in', '09:00', 'web'],
+          ['out', '16:00', 'regularisation'],
+          ['out', '18:00', 'system'],
+        ] as const
+      ).map(([direction, time, source]) => ({
+        orgId: t.orgId,
+        personId: person(),
+        punchedAt: ist(early, time),
+        direction,
+        source,
+        idempotencyKey:
+          source === 'system' ? `auto:${person()}:${early}` : `own:${direction}:${early}`,
+      })),
+    );
+    const like = await record(OPEN);
+    await t.client.db.insert(attendanceDailyRecords).values({
+      ...like,
+      id: randomUUID(),
+      workDate: early,
+      firstInAt: ist(early, '09:00'),
+      lastOutAt: ist(early, '18:00'),
+    });
+    const done = await system((s) => applyAutomaticCheckoutRule(s, { now: NOW }));
+    expect(done).toMatchObject({ affected: 1, changed: 0, skipped: 1 });
+    expect(await system((s) => releaseWorseDays(s))).toContainEqual(
+      expect.objectContaining({ date: early, after: null }),
+    );
   });
 });

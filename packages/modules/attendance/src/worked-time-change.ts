@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, lt, ne, sql } from '@solarhr/db/orm';
+import { and, desc, eq, gte, lt, ne, or, sql } from '@solarhr/db/orm';
 import { attendanceDailyRecords, attendancePunches, auditLog, type Database } from '@solarhr/db';
 import { systemActor, withScope, type ScopedSession } from '@solarhr/core';
 import { now as clockNow } from './clock';
@@ -22,6 +22,7 @@ import { attendancePermissions as p } from './permissions';
 export const AUTOMATIC_CHECKOUT_REASON =
   'The real check-out now stands in place of the automatic one';
 const ACTION = 'attendance.day.recomputed';
+const SKIPPED_ACTION = 'attendance.day.recompute_skipped';
 
 const AUTO_KEY = /^auto:[^:]+:(\d{4}-\d{2}-\d{2})$/;
 
@@ -34,6 +35,8 @@ export interface WorkedTimeChange {
   closed: number;
   /** Days whose status is now worse (present to half day, say): listed for HR. */
   worse: number;
+  /** Days that could not be worked out (no policy or no seat): listed for HR with the worse. */
+  skipped: number;
 }
 
 const recordOf = async (s: ScopedSession, personId: string, date: string) => {
@@ -69,7 +72,7 @@ export async function applyAutomaticCheckoutRule(
       ),
     )
     .orderBy(attendancePunches.punchedAt);
-  const result: WorkedTimeChange = { affected: 0, changed: 0, closed: 0, worse: 0 };
+  const result: WorkedTimeChange = { affected: 0, changed: 0, closed: 0, worse: 0, skipped: 0 };
   for (const system of automatic) {
     const date = AUTO_KEY.exec(system.key)?.[1];
     if (!date) continue;
@@ -102,12 +105,29 @@ export async function applyAutomaticCheckoutRule(
       .update(attendanceDailyRecords)
       .set({ inputHash: '' })
       .where(eq(attendanceDailyRecords.id, before.id));
-    await recomputeDays(s, {
+    const done = await recomputeDays(s, {
       personIds: [system.personId],
       from: date,
       to: date,
       now: options.now ?? clockNow(),
     });
+    const figures = (row: typeof before) => ({
+      status: row.status,
+      workedMinutes: row.workedMinutes,
+      lastOutAt: row.lastOutAt?.toISOString() ?? null,
+    });
+    if (done.skipped > 0) {
+      // Nothing tries it again by itself, and this step runs once: HR has to be told the day.
+      result.skipped += 1;
+      await s.audit({
+        action: SKIPPED_ACTION,
+        entityType: AUDIT.record,
+        entityId: before.id,
+        before: figures(before),
+        metadata: { personId: system.personId, workDate: date },
+      });
+      continue;
+    }
     const after = await recordOf(s, system.personId, date);
     if (
       !after ||
@@ -118,11 +138,6 @@ export async function applyAutomaticCheckoutRule(
     result.changed += 1;
     const worse = statusRank(after.status) < statusRank(before.status);
     if (worse) result.worse += 1;
-    const figures = (row: typeof before) => ({
-      status: row.status,
-      workedMinutes: row.workedMinutes,
-      lastOutAt: row.lastOutAt?.toISOString() ?? null,
-    });
     await s.audit({
       action: ACTION,
       entityType: AUDIT.record,
@@ -152,7 +167,7 @@ export async function releaseAutomaticCheckoutRule(
     throw new Error('The automatic check-out step needs period close registered first');
   const done = await withScope(db, systemActor(orgId), (s) => applyAutomaticCheckoutRule(s));
   console.info(
-    `[release] attendance check-out rule org=${orgId} days=${done.changed} worse=${done.worse} closed_left=${done.closed}`,
+    `[release] attendance check-out rule org=${orgId} affected=${done.affected} days=${done.changed} worse=${done.worse} skipped=${done.skipped} closed_left=${done.closed}`,
   );
   return done;
 }
@@ -160,10 +175,14 @@ export async function releaseAutomaticCheckoutRule(
 export type WorseDay = PersonLabel & {
   date: string;
   before: string;
-  after: string;
+  /** Null: the day could not be worked out again and still shows what it did. */
+  after: string | null;
 };
 
-/** The days a release worked out again that came out worse, for the people in the caller's scope. */
+/**
+ * The days a release worked out again that came out worse, or could not work out, for the people in
+ * the caller's scope. All of them: a list cut short would hide days nobody else will find.
+ */
 export async function releaseWorseDays(s: ScopedSession): Promise<WorseDay[]> {
   const rows = await s.tx
     .select({ before: auditLog.before, after: auditLog.after, metadata: auditLog.metadata })
@@ -171,17 +190,18 @@ export async function releaseWorseDays(s: ScopedSession): Promise<WorseDay[]> {
     .where(
       and(
         eq(auditLog.orgId, s.actor.orgId),
-        eq(auditLog.action, ACTION),
-        sql`${auditLog.metadata} ->> 'worse' = 'true'`,
+        or(
+          and(eq(auditLog.action, ACTION), sql`${auditLog.metadata} ->> 'worse' = 'true'`),
+          eq(auditLog.action, SKIPPED_ACTION),
+        ),
       ),
     )
-    .orderBy(desc(auditLog.seq))
-    .limit(200);
+    .orderBy(desc(auditLog.seq));
   const found = rows.map((r) => ({
     personId: String((r.metadata as Record<string, unknown>).personId),
     date: String((r.metadata as Record<string, unknown>).workDate),
     before: String((r.before as Record<string, unknown>).status),
-    after: String((r.after as Record<string, unknown>).status),
+    after: r.after ? String((r.after as Record<string, unknown>).status) : null,
   }));
   const may = await peopleInScope(
     s,

@@ -45,7 +45,11 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'devices.onlyDays': (c) => c.devices.onlyDays({ from: '2026-11-01', to: '2026-11-30' }),
   'devices.origin': (c) => c.devices.origin({ punchId: ID }),
   'devices.pending': (c) => c.devices.pending(),
-  'devices.confirmation': (c) => c.devices.confirmation({ deviceId: ID, importId: ID }),
+  'devices.confirmation': (c) => c.devices.confirmation({ deviceId: ID, confirmationId: ID }),
+  'devices.confirmed': (c) => c.devices.confirmed({ deviceId: ID, confirmationId: ID }),
+  'devices.rejected': (c) => c.devices.rejected({ deviceId: ID }),
+  'devices.releaseRejected': (c) => c.devices.releaseRejected({ deviceId: ID, confirmationId: ID }),
+  'devices.clearStale': (c) => c.devices.clearStale({ deviceId: ID }),
   'devices.worseDays': (c) => c.devices.worseDays(),
   'devices.settings': (c) => c.devices.settings(),
   'devices.saveSettings': (c) => c.devices.saveSettings({ confirmOlderThanDays: 45 }),
@@ -61,12 +65,14 @@ const READ = [
   'origin',
   'worseDays',
   'settings',
+  'confirmed',
+  'rejected',
 ];
 
 /** Who may call what (a login also has `origin` wherever it may read attendance records). */
 const MAY: Record<string, string[]> = {
   hradmin: Object.keys(calls).map((k) => k.slice('devices.'.length)),
-  hrexec: [...READ, 'preview', 'run', 'pending', 'confirmation'],
+  hrexec: [...READ, 'preview', 'run', 'pending', 'confirmation', 'releaseRejected'],
   manager: ['origin'],
   employee: ['origin'],
   director: ['origin'],

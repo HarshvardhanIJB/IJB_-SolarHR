@@ -878,7 +878,8 @@
       "save": "Save",
       "saved": "Device saved.",
       "otherPunchSeconds": "Same event as a web or phone punch within (seconds)",
-      "otherPunchHint": "A device read this close to the person’s own punch is not counted again."
+      "otherPunchHint": "A device read this close to the person’s own punch is not counted again.",
+      "strands": "Reads now waiting were taken from the old column, so they will never be matched. After saving, clear them on the device page and import their files again."
     },
     "import": {
       "title": "Import a log file",
@@ -917,7 +918,7 @@
       "reads": "Reads",
       "unknownTitle": "User ids that stand for nobody yet",
       "unknownText": "Say who they are, then run the dry run again. Reads already kept can be checked again without the file.",
-      "later": "{count, plural, one {# read is left waiting: one import makes at most 10,000 punches. Check the waiting reads again after this.} other {# reads are left waiting: one import makes at most 10,000 punches. Check the waiting reads again after this.}}",
+      "later": "{count, plural, one {# read is left waiting: one import makes at most 2,000 punches. Check the waiting reads again after this.} other {# reads are left waiting: one import makes at most 2,000 punches. Check the waiting reads again after this.}}",
       "imported": "What the import did",
       "moved": "Something changed since your dry run, so nothing was imported. This is what would happen now.",
       "skipped": "{count, plural, one {# day could not be worked out: check its policy, seat and period.} other {# days could not be worked out: check their policy, seat and period.}}",
@@ -948,7 +949,18 @@
       "worseDay": "{name}, {date}: {before} becomes {after}",
       "oldReads": "{count, plural, one {# read is older than {days} days, so a second person confirms it.} other {# reads are older than {days} days, so a second person confirms them.}}",
       "commitAndSend": "Import {count} and send {confirm} for confirmation",
-      "whoConfirms": "An HR administrator confirms them: not you, and nobody whose own days are among them. If they are rejected or sent back, the reads are released to be imported again."
+      "whoConfirms": "An HR administrator confirms them: not you, and nobody whose own days are among them. An HR administrator’s own reads are asked about on their own. Sent back, the reads can be imported again; rejected, they stay out until released.",
+      "droppedTitle": "Not counted again, and not offered again",
+      "droppedRead": {
+        "near": "{name}, {date} {time}: the same event as a web or phone punch",
+        "repeat": "{name}, {date} {time}: a second read within the repeat time"
+      },
+      "moreReads": "{count, plural, one {and # more read} other {and # more reads}}",
+      "rejectedTitle": "Rejected reads are not imported until they are released",
+      "rejectedBy": "{count, plural, one {# read} other {# reads}} rejected by {by} on {date}",
+      "nobodyCanConfirm": "{count, plural, one {Nobody can confirm # read as things stand.} other {Nobody can confirm # reads as things stand.}}",
+      "noHrAdministrator": "Nobody holds the HR administrator role, so these reads cannot be confirmed.",
+      "wayOut": "Give the HR administrator role to someone whose days are not among the reads. Then withdraw the request under Approvals and check the waiting reads again."
     },
     "users": {
       "title": "Who each user id is",
@@ -986,7 +998,7 @@
         "ready": "Ready to run",
         "own": "The importer’s own, for someone else",
         "confirm": "With a second person",
-        "rejected": "Sent back by the second person"
+        "rejected": "Rejected by the second person"
       }
     },
     "history": {
@@ -1000,19 +1012,29 @@
       "other": "Already or repeated",
       "rerun": "Waiting reads checked again",
       "hash": "SHA-256 {value}",
-      "notTaken": "Not taken"
+      "notTaken": "Not taken",
+      "confirmed": "{count} confirmed later",
+      "failed": "{count} not worked out or claimed",
+      "near": "{count} beside their own punch"
     },
     "confirm": {
       "title": "Device reads to confirm",
-      "text": "These would change days that have punches or a decision, are old, or are the importer’s own. An HR administrator decides, never the person who sent them or one whose own days are among them. Rejecting or sending back releases the reads, to be imported again.",
+      "text": "These would change days that have punches or a decision, are old, or are the importer’s own. An HR administrator decides, never the person who sent them or one whose own days are among them. Sent back, the reads can be imported again; rejected, they stay out until released.",
       "row": "{device}, sent by {by} on {date}",
       "see": "What it would do",
-      "another": "Another person decides"
+      "another": "Another person decides",
+      "rowOf": "{device}, sent by {by} on {date}: {about}’s own reads",
+      "nobody": "Nobody can decide this as things stand.",
+      "noHrAdministrator": "Nobody holds the HR administrator role, so nobody can decide this.",
+      "wayOut": "Give the HR administrator role to someone whose days are not among the reads. Then whoever sent them withdraws the request under Approvals and checks the waiting reads again.",
+      "outcome": "Confirmed: {imported} imported, {waiting} left waiting, {failed} not worked out or claimed."
     },
     "release": {
-      "title": "Days a release worked out again that got worse",
-      "text": "The real check-out now stands in place of the automatic one, so these days show less than before.",
-      "row": "{name}, {date}: {before} became {after}"
+      "title": "Days to check after a release",
+      "text": "The real check-out now stands in place of the automatic one. These days show less than before, or could not be worked out again.",
+      "row": "{name}, {date}: {before} became {after}",
+      "notWorkedOut": "{name}, {date}: still {before}. It could not be worked out again: check the policy and seat for that day.",
+      "showAll": "Show all {count} days"
     },
     "age": {
       "title": "Old reads",
@@ -1020,6 +1042,19 @@
       "label": "Days",
       "save": "Save",
       "saved": "Saved."
+    },
+    "rejected": {
+      "title": "Rejected reads",
+      "text": "No import takes these until they are released, by whoever rejected them or another HR administrator.",
+      "row": "{count, plural, one {# read} other {# reads}} rejected by {by} on {date}",
+      "release": "Release",
+      "released": "{count, plural, one {# read released. Check the waiting reads to import it.} other {# reads released. Check the waiting reads to import them.}}"
+    },
+    "stale": {
+      "title": "{count, plural, one {# waiting read was taken from another user-id column and can never be matched.} other {# waiting reads were taken from another user-id column and can never be matched.}}",
+      "text": "Clear them, then import their files again. They are kept in the record.",
+      "clear": "Clear them",
+      "cleared": "{count, plural, one {# read cleared.} other {# reads cleared.}}"
     }
   }
 }

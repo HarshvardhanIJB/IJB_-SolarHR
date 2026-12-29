@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { and, asc, desc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
 import {
+  approvalAssignments,
   attendanceDailyRecords,
   attendanceDeviceImports,
   attendanceDeviceLines,
@@ -8,9 +9,12 @@ import {
   attendancePunches,
   auditLog,
   people,
+  users,
 } from '@solarhr/db';
 import {
+  businessDate,
   ConflictError,
+  notify,
   submitForApproval,
   ValidationError,
   type ScopedSession,
@@ -20,10 +24,13 @@ import { loadDirectory, orgTimeZone, recomputeDays, trustedSession } from './com
 import { owningDayIn } from './device-days';
 import { decidedDays } from './device-decisions';
 import { dayEffects, statusRank } from './device-effect';
+import { confirmers, hasHrAdministrator } from './device-people';
 import { closedDays, dayKey } from './device-seams';
 import {
   DEVICE_AUDIT,
+  DEVICE_CONFIRMED as CONFIRMED,
   DEVICE_IMPORT_APPROVAL,
+  type ConfirmationOutcome,
   importableDevicesResource,
   peopleInScope,
   personLabels,
@@ -31,6 +38,7 @@ import {
 } from './devices';
 import { confirmOlderThanDays } from './device-settings';
 import { addDays, dayStartMs, zonedMs } from './engine';
+import { attendanceEvents } from './events';
 import { attendancePermissions as p } from './permissions';
 import { writePunch } from './punch';
 import {
@@ -87,6 +95,9 @@ export type WaitingReason =
 
 export type DayProblemKind = 'noCheckOut' | 'twoArrivals';
 
+/** How many of the dropped reads a report names; the counts always cover all of them. */
+export const DROPPED_LISTED = 100;
+
 /** One read as it will be stored: what the file wrote beside what it was taken to mean. */
 export interface ReadSample {
   written: string;
@@ -139,6 +150,16 @@ export interface DeviceImportReport {
   timeZone: string;
   /** A second read close to the person's own web or phone punch: the same event. */
   nearPunch: number;
+  /** Reads taken as a second read of the same event: they are never offered again. */
+  dropped: {
+    name: string;
+    employeeCode: string;
+    date: string;
+    time: string;
+    why: 'near' | 'repeat';
+  }[];
+  /** Reads a second person rejected: no import takes them until they are released. */
+  rejected: { by: string; on: string; reads: number }[];
   /** Reads that wait for a second person, and why. */
   toConfirm: number;
   ownReads: number;
@@ -179,6 +200,8 @@ interface Candidate {
   outcome?: Outcome;
   /** The direction the punch takes. */
   as?: 'in' | 'out';
+  /** Who rejected the kept read, and when. */
+  refusal?: { by: string | null; at: Date };
 }
 
 export interface RecomputeOutcome {
@@ -223,6 +246,13 @@ const chunks = <T>(list: readonly T[], size: number): T[][] => {
   return out;
 };
 
+/** A kept read that a second person holds, or has rejected: no plan takes it. */
+function heldBy(line: KeptLine): Pick<Candidate, 'outcome' | 'refusal'> {
+  if (line.rejectedAt)
+    return { outcome: 'rejected', refusal: { by: line.rejectedBy, at: line.rejectedAt } };
+  return line.confirmationId ? { outcome: 'pending' } : {};
+}
+
 /**
  * A waiting read under the settings the device has now: its date and time are read again from the
  * text as written, in the zone the device now keeps, and its direction from the state cell. One
@@ -241,11 +271,9 @@ function fromKept(format: LogFormat, timeZone: string, line: KeptLine): Candidat
     writtenAs: line.writtenAs,
     keptId: line.id,
     deviceDate: again ? again.date : localDate(line.occurredAt, timeZone),
-    ...(line.confirmImportId
-      ? { outcome: 'pending' as const }
-      : again
-        ? {}
-        : { outcome: 'columns' as const }),
+    ...(!again && !line.rejectedAt && !line.confirmationId
+      ? { outcome: 'columns' as const }
+      : heldBy(line)),
   };
 }
 
@@ -327,13 +355,22 @@ async function fromFile(
   // instant is too, however another file wrote it.
   const byText = new Map(kept.map((k) => [`${k.deviceUserId}|${k.writtenAs}`, k]));
   const byTime = new Map(kept.map((k) => [`${k.deviceUserId}|${k.occurredAt.getTime()}`, k]));
+  // A rejected read stays rejected however another export writes it, with seconds or without.
+  const minute = (userId: string, when: Date) => `${userId}|${Math.floor(when.getTime() / 60_000)}`;
+  const refused = new Map(
+    kept.filter((k) => k.rejectedAt).map((k) => [minute(k.deviceUserId, k.occurredAt), k]),
+  );
   let already = 0;
   const candidates: Candidate[] = [];
   const used = new Set<string>();
   for (const [key, candidate] of seen) {
-    const was = byText.get(`${candidate.userId}|${candidate.writtenAs}`) ?? byTime.get(key);
+    const was =
+      byText.get(`${candidate.userId}|${candidate.writtenAs}`) ??
+      byTime.get(key) ??
+      refused.get(minute(candidate.userId, candidate.at));
     if (!was) candidates.push(candidate);
-    else if (was.status !== 'waiting') already += 1;
+    // A discarded read was never used: the file that carries it again takes it up.
+    else if (was.status !== 'waiting' && was.status !== 'discarded') already += 1;
     else if (!used.has(was.id)) {
       used.add(was.id);
       // The kept text stays the read's own; the file's reading of it is the current one.
@@ -341,7 +378,7 @@ async function fromFile(
         ...candidate,
         writtenAs: was.writtenAs,
         keptId: was.id,
-        ...(was.confirmImportId ? { outcome: 'pending' as const } : {}),
+        ...heldBy(was),
       });
     } else repeats += 1;
   }
@@ -506,7 +543,9 @@ async function resolve(
     }
     const list = listOf(c.personId!);
     const ms = c.at.getTime();
-    if (list.some((e) => e.own && Math.abs(e.ms - ms) <= near)) {
+    // The same event tapped twice: not when the file says this one went the other way.
+    const otherWay = (e: Entry) => byFile && c.direction !== null && e.direction !== c.direction;
+    if (list.some((e) => e.own && Math.abs(e.ms - ms) <= near && !otherWay(e))) {
       c.outcome = 'near';
       continue;
     }
@@ -558,6 +597,35 @@ async function importerPerson(s: ScopedSession): Promise<string | null> {
   return row?.id ?? null;
 }
 
+/** The rejected reads of a plan, by who rejected them and on which day. */
+async function refusals(
+  s: ScopedSession,
+  candidates: readonly Candidate[],
+  timeZone: string,
+): Promise<DeviceImportReport['rejected']> {
+  if (candidates.length === 0) return [];
+  const ids = [...new Set(candidates.flatMap((c) => (c.refusal?.by ? [c.refusal.by] : [])))];
+  const names = new Map<string, string>(
+    ids.length === 0
+      ? []
+      : (
+          await s.tx
+            .select({ id: users.id, name: users.name })
+            .from(users)
+            .where(and(eq(users.orgId, s.actor.orgId), inArray(users.id, ids)))
+        ).map((u) => [u.id, u.name] as const),
+  );
+  const found = new Map<string, { by: string; on: string; reads: number }>();
+  for (const c of candidates) {
+    const by = names.get(c.refusal?.by ?? '') ?? '';
+    const on = businessDate(timeZone, c.refusal!.at);
+    const row = found.get(`${by}|${on}`) ?? { by, on, reads: 0 };
+    row.reads += 1;
+    found.set(`${by}|${on}`, row);
+  }
+  return [...found.values()].sort((a, b) => a.on.localeCompare(b.on) || a.by.localeCompare(b.by));
+}
+
 /** `confirming`: the reads an earlier import left for a second person, taken by that person. */
 async function plan(
   s: ScopedSession,
@@ -575,8 +643,8 @@ async function plan(
   let unreadable: LogProblem[] = [];
   if (confirming) {
     candidates = (await waitingLines(s, device))
-      .filter((line) => line.confirmImportId === confirming)
-      .map((line) => fromKept(format, device.timeZone, { ...line, confirmImportId: null }));
+      .filter((line) => line.confirmationId === confirming)
+      .map((line) => fromKept(format, device.timeZone, { ...line, confirmationId: null }));
     rows = candidates.length;
   } else if (input.file) {
     const read = await fromFile(s, device, format, input.file.bytes);
@@ -642,7 +710,10 @@ async function plan(
     row.reads.push(c);
     byUser.set(c.userId, row);
   }
+  const dropped = candidates.filter((c) => c.outcome === 'near' || c.outcome === 'repeat');
+  const listed = dropped.slice(0, DROPPED_LISTED);
   const labels = await personLabels(s, [
+    ...listed.flatMap((c) => (c.personId ? [c.personId] : [])),
     ...[...byUser.values()].map((x) => x.personId),
     ...problems.map((x) => x.personId),
     ...worse.map((x) => x.personId),
@@ -735,6 +806,15 @@ async function plan(
       to: seenDates.at(-1) ?? null,
       timeZone: device.timeZone,
       nearPunch: of('near').length,
+      dropped: listed
+        .map((c) => ({
+          ...label(c.personId ?? ''),
+          date: localDate(c.at, orgZone),
+          time: localTime(c.at, orgZone),
+          why: c.outcome as 'near' | 'repeat',
+        }))
+        .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`)),
+      rejected: await refusals(s, of('rejected'), orgZone),
       toConfirm: of('confirm').length + of('own').length,
       ownReads: of('own').length,
       statusChanges: changes.length,
@@ -771,7 +851,13 @@ async function writeReads(
   s: ScopedSession,
   device: DeviceRow,
   candidates: readonly Candidate[],
-  run: { importId: string; maker: string; at: Date; awaiting?: string },
+  run: {
+    importId: string;
+    maker: string;
+    at: Date;
+    /** The second-person request a held read waits for. */
+    awaiting?: (c: Candidate) => string;
+  },
 ): Promise<RecomputeOutcome> {
   const { importId, maker, at, awaiting } = run;
   const trusted = trustedSession(s);
@@ -819,7 +905,7 @@ async function writeReads(
       punchId: punch.id,
       workDate: c.workDate!,
       waitingReason: null,
-      confirmImportId: null,
+      confirmationId: null,
     };
     if (c.keptId)
       await s.tx
@@ -833,20 +919,22 @@ async function writeReads(
   }
   // Reads kept before that are still no punch: a repeat is finished, the rest say why they wait.
   const waits = (c: Candidate) => ({
+    status: 'waiting',
     waitingReason: c.outcome ?? null,
-    confirmImportId: c.outcome === 'confirm' || c.outcome === 'own' ? (awaiting ?? null) : null,
+    confirmationId: c.outcome === 'confirm' || c.outcome === 'own' ? (awaiting?.(c) ?? null) : null,
   });
   const repeated = (c: Candidate) => c.outcome === 'repeat' || c.outcome === 'near';
   for (const c of candidates) {
-    // What already waits for a second person is left as it is.
-    if (!c.keptId || c.outcome === 'import' || c.outcome === 'pending') continue;
+    // What waits for a second person, or was rejected by one, is left as it is.
+    if (!c.keptId || c.outcome === 'import') continue;
+    if (c.outcome === 'pending' || c.outcome === 'rejected') continue;
     await s.tx
       .update(attendanceDeviceLines)
       .set(
         c.outcome === 'columns' || c.outcome === 'future'
-          ? { waitingReason: c.outcome, confirmImportId: null }
+          ? { status: 'waiting', waitingReason: c.outcome, confirmationId: null }
           : repeated(c)
-            ? { ...reading(c), status: 'repeat', waitingReason: null, confirmImportId: null }
+            ? { ...reading(c), status: 'repeat', waitingReason: null, confirmationId: null }
             : { ...reading(c), ...waits(c) },
       )
       .where(eq(attendanceDeviceLines.id, c.keptId));
@@ -859,9 +947,8 @@ async function writeReads(
     await s.tx.insert(attendanceDeviceLines).values(
       part.map((c) => ({
         ...newLine(c, randomUUID()),
-        status: repeated(c) ? 'repeat' : 'waiting',
         workDate: c.workDate ?? null,
-        ...(repeated(c) ? {} : waits(c)),
+        ...(repeated(c) ? { status: 'repeat' } : waits(c)),
       })),
     );
 
@@ -886,11 +973,97 @@ const takeTurn = (s: ScopedSession) =>
     sql`select pg_advisory_xact_lock(hashtext(${`attendance:device-import:${s.actor.orgId}`}))`,
   );
 
+/** What became of the reads an import left for a second person. */
+export interface ConfirmationAsked {
+  requests: number;
+  /** Reads in a request nobody can decide as things stand, and whether anybody holds the role. */
+  stuck: { reads: number; noHrAdministrator: boolean } | null;
+}
+
+/**
+ * Sends the held reads for confirmation: the site's in one request, and each possible approver's own
+ * in one of their own, because a person cannot decide a request holding their own day and theirs
+ * must not hold up everyone else's.
+ */
+async function askForConfirmation(
+  s: ScopedSession,
+  device: DeviceRow,
+  held: readonly Candidate[],
+  importId: string,
+): Promise<{
+  awaiting: (c: Candidate) => string;
+  submit: () => Promise<ConfirmationAsked>;
+}> {
+  const approvers = await confirmers(
+    s,
+    held.map((c) => c.personId!),
+  );
+  // The importer can decide none of them anyway: their own reads go with the rest.
+  const own = (c: Candidate) => {
+    const approver = approvers.get(c.personId!);
+    return approver && approver.userId !== s.actor.userId ? approver : null;
+  };
+  const batches = new Map<string, { id: string; name: string | null; reads: number }>();
+  const keyOf = (c: Candidate) => (own(c) ? c.personId! : '');
+  for (const c of held) {
+    const key = keyOf(c);
+    const batch = batches.get(key) ?? {
+      id: key ? randomUUID() : importId,
+      name: own(c)?.name ?? null,
+      reads: 0,
+    };
+    batch.reads += 1;
+    batches.set(key, batch);
+  }
+  return {
+    awaiting: (c) => batches.get(keyOf(c))!.id,
+    // After the reads are written: who may decide is read from them.
+    submit: async () => {
+      let stuck = 0;
+      for (const batch of batches.values()) {
+        const request = await submitForApproval(s, {
+          entityType: DEVICE_IMPORT_APPROVAL,
+          entityId: batch.id,
+          makerId: s.actor.userId!,
+          title: `Device reads to confirm: ${device.name}${batch.name ? ` (${batch.name})` : ''}`,
+          facts: {
+            legalEntityId: device.legalEntityId,
+            importId,
+            // Whose own reads the request holds, when it is one person's.
+            ...(batch.name ? { about: batch.name } : {}),
+          },
+        });
+        const [assigned] = await s.tx
+          .select({ id: approvalAssignments.id })
+          .from(approvalAssignments)
+          .where(
+            and(
+              eq(approvalAssignments.requestId, request.id),
+              eq(approvalAssignments.status, 'pending'),
+            ),
+          )
+          .limit(1);
+        if (!assigned) stuck += batch.reads;
+      }
+      return {
+        requests: batches.size,
+        stuck: stuck ? { reads: stuck, noHrAdministrator: !(await hasHrAdministrator(s)) } : null,
+      };
+    },
+  };
+}
+
 export async function runDeviceImport(
   s: ScopedSession,
   input: DeviceImportInput,
   options: { now?: Date } = {},
-): Promise<DeviceImportReport & { importId: string; recompute: RecomputeOutcome }> {
+): Promise<
+  DeviceImportReport & {
+    importId: string;
+    recompute: RecomputeOutcome;
+    confirmation: ConfirmationAsked | null;
+  }
+> {
   const at = options.now ?? clockNow();
   await takeTurn(s);
   const { device, candidates, report } = await plan(s, input, at);
@@ -912,6 +1085,7 @@ export async function runDeviceImport(
     later: report.later,
     held: report.held,
     nearPunch: report.nearPunch,
+    rejected: report.rejected.reduce((n, x) => n + x.reads, 0),
     toConfirm: report.toConfirm,
     otherColumns: report.otherColumns,
     guessed: report.guessed,
@@ -938,21 +1112,15 @@ export async function runDeviceImport(
     importedAt: at,
   });
 
-  const held = candidates.some((c) => c.outcome === 'confirm' || c.outcome === 'own');
+  const held = candidates.filter((c) => c.outcome === 'confirm' || c.outcome === 'own');
+  const asked = held.length > 0 ? await askForConfirmation(s, device, held, importId) : null;
   const recompute = await writeReads(s, device, candidates, {
     importId,
     maker: s.actor.userId!,
     at,
-    ...(held ? { awaiting: importId } : {}),
+    ...(asked ? { awaiting: asked.awaiting } : {}),
   });
-  if (held)
-    await submitForApproval(s, {
-      entityType: DEVICE_IMPORT_APPROVAL,
-      entityId: importId,
-      makerId: s.actor.userId!,
-      title: `Device reads to confirm: ${device.name}`,
-      facts: { legalEntityId: device.legalEntityId },
-    });
+  const confirmation = asked ? await asked.submit() : null;
 
   await s.audit({
     action: input.file ? 'attendance.device.imported' : 'attendance.device.rerun',
@@ -960,7 +1128,7 @@ export async function runDeviceImport(
     entityId: importId,
     metadata: { deviceId: device.id, ...counts, ...recompute, ...(sha256 ? { sha256 } : {}) },
   });
-  return { ...report, importId, recompute };
+  return { ...report, importId, recompute, confirmation };
 }
 
 /** What the audit trail records each time a second person is shown a waiting import. */
@@ -972,19 +1140,19 @@ const VIEWED = 'attendance.device.confirmation_viewed';
  */
 export async function previewConfirmation(
   s: ScopedSession,
-  input: { deviceId: string; importId: string },
+  input: { deviceId: string; confirmationId: string },
   options: { now?: Date } = {},
 ): Promise<DeviceImportReport> {
   const { report } = await plan(
     s,
     { deviceId: input.deviceId },
     options.now ?? clockNow(),
-    input.importId,
+    input.confirmationId,
   );
   await s.audit({
     action: VIEWED,
     entityType: DEVICE_AUDIT.import,
-    entityId: input.importId,
+    entityId: input.confirmationId,
     metadata: { fingerprint: report.fingerprint },
   });
   return report;
@@ -996,7 +1164,7 @@ export async function previewConfirmation(
  */
 export async function assertPlanAsShown(
   s: ScopedSession,
-  input: { deviceId: string; importId: string },
+  input: { deviceId: string; confirmationId: string },
   options: { now?: Date } = {},
 ): Promise<void> {
   // Held until the decision commits, so nothing moves between this and the write.
@@ -1008,7 +1176,7 @@ export async function assertPlanAsShown(
       and(
         eq(auditLog.orgId, s.actor.orgId),
         eq(auditLog.action, VIEWED),
-        eq(auditLog.entityId, input.importId),
+        eq(auditLog.entityId, input.confirmationId),
         eq(auditLog.actorUserId, s.actor.userId!),
       ),
     )
@@ -1019,7 +1187,7 @@ export async function assertPlanAsShown(
     s,
     { deviceId: input.deviceId },
     options.now ?? clockNow(),
-    input.importId,
+    input.confirmationId,
   );
   if ((seen.metadata as Record<string, unknown>).fingerprint !== report.fingerprint)
     throw new ConflictError('errors.attendance.deviceChanged');
@@ -1027,35 +1195,55 @@ export async function assertPlanAsShown(
 
 /**
  * The second person's confirmation: the reads are decided again under today's settings and taken
- * as the importer's punches. The approver's own stay waiting, for yet another person.
+ * as the importer's punches. The approver's own stay waiting, for yet another person. What did not
+ * go in is recorded and told to both, so "approved" never stands for reads that were left out.
  */
 export async function confirmReads(
   s: ScopedSession,
-  input: { deviceId: string; importId: string; maker: string },
+  input: { deviceId: string; importId: string; confirmationId: string; maker: string },
   options: { now?: Date } = {},
-): Promise<void> {
+): Promise<ConfirmationOutcome> {
   const at = options.now ?? clockNow();
   await takeTurn(s);
   const { device, candidates, report } = await plan(
     s,
     { deviceId: input.deviceId },
     at,
-    input.importId,
+    input.confirmationId,
   );
   const recompute = await writeReads(s, device, candidates, {
     importId: input.importId,
     maker: input.maker,
     at,
   });
+  const taken: (Outcome | undefined)[] = ['import', 'repeat', 'near'];
+  const outcome: ConfirmationOutcome = {
+    imported: report.toImport,
+    waiting: candidates.filter((c) => !taken.includes(c.outcome)).length,
+    repeats: candidates.filter((c) => c.outcome === 'repeat' || c.outcome === 'near').length,
+    ...recompute,
+  };
   await s.audit({
-    action: 'attendance.device.confirmed',
+    action: CONFIRMED,
     entityType: DEVICE_AUDIT.import,
     entityId: input.importId,
     metadata: {
       deviceId: device.id,
-      imported: report.toImport,
+      confirmationId: input.confirmationId,
       statusChanges: report.statusChanges,
-      ...recompute,
+      ...outcome,
     },
   });
+  await notify(trustedSession(s), {
+    event: attendanceEvents.deviceReadsConfirmed,
+    recipients: [...new Set([input.maker, s.actor.userId!])],
+    vars: {
+      device: device.name,
+      imported: String(outcome.imported),
+      waiting: String(outcome.waiting),
+      failed: String(outcome.skipped + outcome.unraised),
+    },
+    link: { path: `/staff/attendance/devices/${device.id}` },
+  });
+  return outcome;
 }

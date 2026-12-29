@@ -22,6 +22,7 @@ import { LoadError } from '../load-error';
 import { DaySheet } from './day-sheet';
 import { formatDay, useAccess, useClock, useErrorText, type TeamGrid } from './hooks';
 import { AttendanceSectionNav } from './section-nav';
+import { WorseDays } from './worse-days';
 
 const CELL: Record<string, string> = {
   present: 'bg-positive-wash text-positive-ink',
@@ -112,6 +113,7 @@ export function TeamPage() {
     <Page width="full">
       <PageHeader title={t('title')} subtitle={t('subtitle')} />
       <AttendanceSectionNav />
+      {access.deviceRead && <WorseDays className="mb-5" />}
       <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4" data-testid="team-today">
         {data ? (
           <>

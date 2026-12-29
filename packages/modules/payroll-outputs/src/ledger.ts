@@ -539,12 +539,12 @@ async function buildPaymentEntries(s: ScopedSession, runId: string) {
   const takenIds = new Set([...taken].map((key) => key.split('@')[0]!));
   const fresh = payments.filter((p) => p.stillPaid && !taken.has(p.key));
   const last = Math.max(0, ...earlier.map((f) => Number(f.summary.batch ?? 0)));
-  const again = fresh.length === 0 && last > 0;
+  const remake = fresh.length === 0 && last > 0;
   const lastKeys = new Set(
-    again ? keysOf(earlier.find((f) => Number(f.summary.batch) === last)!) : [],
+    remake ? keysOf(earlier.find((f) => Number(f.summary.batch) === last)!) : [],
   );
   // A remade file never books a payment that has since come back or been recorded again.
-  const chosen = again ? payments.filter((p) => lastKeys.has(p.key) && p.stillPaid) : fresh;
+  const chosen = remake ? payments.filter((p) => lastKeys.has(p.key) && p.stillPaid) : fresh;
   const mapping = await mappingOn(s, run.payDate);
   const { costBasis } = await journalSettings(s);
   const { entries, unmapped } = buildPayments(chosen, mapping, costBasis);
@@ -562,9 +562,10 @@ async function buildPaymentEntries(s: ScopedSession, runId: string) {
     entries,
     labels,
     unmapped: [...words.values()],
-    batch: again ? last : last + 1,
+    batch: remake ? last : last + 1,
     paymentKeys: chosen.map((p) => p.key).sort(),
-    again,
+    // Everything in the last file may have come back: then there is nothing to make again.
+    again: remake && chosen.length > 0,
     inFiles: takenIds.size,
     cameBack: payments.filter((p) => takenIds.has(p.id) && !p.stillPaid).length,
     rebooked: fresh.filter((p) => takenIds.has(p.id)).length,
