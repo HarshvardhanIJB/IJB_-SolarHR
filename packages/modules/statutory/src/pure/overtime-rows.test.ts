@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   NOT_IN_REGISTER,
+  OWED_BY_ADJUSTMENT,
   PAID_AFTER_EXIT,
+  SETTLED_BY_ADJUSTMENT,
   overtimeRegisterRows,
   REJECTED,
   type OvertimePaidPerson,
@@ -78,6 +80,21 @@ describe('the overtime register rows', () => {
       lines: [{ ...line('2026-10-05', 120, 120), paidAfterExit: true }],
     });
     expect(paidNow).toMatchObject({ paid_as: 'Overtime' });
+  });
+
+  it('say of a day owed to someone taken on again how it is settled', () => {
+    for (const [adjustment, words] of [
+      ['owed', OWED_BY_ADJUSTMENT],
+      ['settled', SETTLED_BY_ADJUSTMENT],
+    ] as const) {
+      const [row] = overtimeRegisterRows({
+        ...person,
+        paid: 0n,
+        compared: null,
+        lines: [{ ...line('2026-10-05', 120, 120), adjustment }],
+      });
+      expect(row).toMatchObject({ paid_as: words, amount: 0n });
+    }
   });
 
   it('keep someone paid with no day in the register, and say so', () => {

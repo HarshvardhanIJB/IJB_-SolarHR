@@ -449,9 +449,9 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     // Order 2: the settlement first. While it is approved and unpaid he is not offered, and adding
     // him is refused with the run that pays it named.
     const y = await supp('Settlement order 2: settlement first');
-    expect(await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: y }))).toEqual(
-      [],
-    );
+    expect(
+      await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: y })),
+    ).toMatchObject([{ personId: dev(), blocked: true }]);
     expect(await refusal(addDev(y))).toContain('errors.payrollRun.formerSettlementUnpaid');
     // As a draft (reopened, computed again) it takes the bonus row; he may then be added, and his
     // run carries neither the bonus nor any settlement item: nothing to pay there.

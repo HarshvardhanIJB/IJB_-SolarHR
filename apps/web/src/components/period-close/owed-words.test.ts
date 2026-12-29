@@ -22,7 +22,12 @@ describe('the words for extra work owed after exit', () => {
     has(periodClose.close.itemKind, 'leaver_owed_difference', 'leaver_rehired_owed');
     has(payrollRun.checks.item, 'after_exit_overtime_waiting', 'after_exit_money_due');
     has(settlements.warning, 'OVERTIME_OWED_AFTER_EXIT', 'OVERTIME_OWED_AFTER_DEATH');
-    has(settlements.warning, 'OVERTIME_UNDECIDED');
+    has(settlements.warning, 'OVERTIME_UNDECIDED', 'OVERTIME_ASKED_SINCE');
+    has(settlements.errors.settlements, 'owedNotRehired', 'owedMonthOpen');
+    has(settlements.byHand, 'rehired', 'difference', 'monthOpen', 'close', 'amount', 'noAmount');
+    has(periodClose.overtimeRegister, 'owedByAdjustment', 'settledByAdjustment');
+    has(periodClose.comparison, 'byAdjustment');
+    has(payrollRun.people.former, 'blocked');
   });
 
   it('never read as no hours on no days', () => {
