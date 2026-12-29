@@ -312,6 +312,17 @@ test.describe('search', () => {
     });
     await expect(selected(page)).toContainText(PEOPLE.asha);
     await expect(selected(page)).not.toContainText('Probation');
+
+    // While the next answer is on its way the approval stays listed, and cannot be selected.
+    const approval = group(page, 'Waiting for you').getByRole('option');
+    const answer = await holdSearch(page);
+    await page.keyboard.press('Backspace');
+    await painted(page);
+    await expect(approval).toHaveCount(1);
+    await expect(approval).toHaveAttribute('aria-disabled', 'true');
+    answer();
+    await expect(approval).not.toHaveAttribute('aria-disabled', 'true', { timeout: 30_000 });
+    await expect(selected(page)).not.toContainText('Probation');
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/\/staff\/people\/[0-9a-f-]{36}$/);
   });

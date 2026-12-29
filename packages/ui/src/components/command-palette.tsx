@@ -34,6 +34,8 @@ export interface CommandItem {
   /** Avatar or leading visual for people/candidates. */
   leading?: ReactNode;
   onRun: () => void;
+  /** Listed, but not to be selected or run yet. */
+  disabled?: boolean;
 }
 
 /**
@@ -197,6 +199,7 @@ export function CommandPalette({
                               <Command.Item
                                 key={it.id}
                                 value={`${it.group}:${it.id}`}
+                                disabled={it.disabled ?? false}
                                 keywords={[
                                   it.label,
                                   ...(it.hint ? [it.hint] : []),

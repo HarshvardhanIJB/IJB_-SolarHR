@@ -86,8 +86,11 @@ export function PaletteSearch({ children }: { children: ReactNode }) {
 
   const result = useQuery({
     queryKey: ['palette-search', asked],
-    // The signal cancels the request once the text has moved on.
-    queryFn: ({ signal }) => client.search.query.mutate({ q: asked }, { signal }),
+    // The answer keeps the text it is for. The signal cancels the request once the text has moved on.
+    queryFn: async ({ signal }) => ({
+      q: asked,
+      groups: await client.search.query.mutate({ q: asked }, { signal }),
+    }),
     enabled: wanted && searchWords(asked).length > 0,
     retry: false,
     staleTime: 10_000,
@@ -107,12 +110,13 @@ export function PaletteSearch({ children }: { children: ReactNode }) {
     failed: result.isError || waiting.isError,
   });
 
-  const data = wanted ? result.data : undefined;
+  const data = wanted ? result.data?.groups : undefined;
+  const answeredFor = wanted ? result.data?.q : undefined;
   const inbox = waiting.data;
   const stale = asked !== text || result.isPlaceholderData;
-  // Approvals join only once the server has answered for this very text. Listed before that, one
-  // would take the selection, and the people arriving above it would not take it back: Enter would
-  // open an approval instead of the person typed.
+  // An approval can be selected only once the server has answered for this very text. Selected
+  // before that, it would keep the selection while the people arrived above it: Enter would open an
+  // approval instead of the person typed.
   const answered = !stale && result.isSuccess;
   const items = useMemo<CommandItem[]>(() => {
     const day = (value: string) => formatDate(value, locale, 'short');
@@ -149,16 +153,27 @@ export function PaletteSearch({ children }: { children: ReactNode }) {
         .filter((hit) => !stale || holds(hit.matched, words))
         .map((hit) => item(group.kind, hit)),
     );
-    const approvals = matchWaiting(wanted && answered ? (inbox ?? []) : [], words).map((request) =>
+    const approval = (request: { requestId: string; title: string; stepName: string }) =>
       item('approvals', {
         id: request.requestId,
         href: `/staff/approvals?request=${request.requestId}`,
         title: request.title,
         details: [request.stepName],
-      }),
-    );
+      });
+    // Until the answer comes, those listed for the text before stay where they are (while their
+    // title still holds the words) and cannot be selected. Their id differs, so that they join the
+    // selection as new items once it has.
+    const waitingNow = wanted ? (inbox ?? []) : [];
+    const approvals = answered
+      ? matchWaiting(waitingNow, words).map(approval)
+      : matchWaiting(waitingNow, searchWords(answeredFor ?? ''))
+          .filter((request) => holds(request.title.toLowerCase(), words))
+          .map((request) => {
+            const shown = approval(request);
+            return { ...shown, id: `held-${shown.id}`, disabled: true };
+          });
     return [...found, ...approvals];
-  }, [data, inbox, wanted, stale, answered, text, locale, router, t, tx]);
+  }, [data, answeredFor, inbox, wanted, stale, answered, text, locale, router, t, tx]);
 
   const { refetch } = result;
   const { refetch: refetchWaiting } = waiting;

@@ -686,20 +686,33 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     return sent;
   }
 
+  /**
+   * What the search's transaction sends, run as the app runs it (through the procedure), without the
+   * statements every transaction opens and closes with.
+   */
+  async function inTransaction(userId: string, q: string): Promise<string[]> {
+    const sent = await statements(() => callerFor(userId).search.query({ q }));
+    const opened = sent.findIndex((text) => text.startsWith('set local role'));
+    expect(opened).toBeGreaterThanOrEqual(0);
+    return sent.slice(opened + 1, sent.lastIndexOf('commit'));
+  }
+
   it('takes a fixed number of statements, however much is found or waiting', async () => {
-    const count = async (actor: Actor, q: string) =>
-      (await statements(() => search(actor, q))).length;
-    const bare = (await statements(() => as(hr, async () => undefined))).length;
-    expect(bare).toBeGreaterThan(0);
+    const hrUser = t.userId('hradmin');
     // No word of two characters: nothing is read.
-    for (const q of ['q', 'a e']) expect(await count(hr, q), q).toBe(bare);
-    const nothing = await count(hr, 'zzqqxxnothing');
-    for (const q of ['demo', WORD]) expect(await count(hr, q), q).toBe(nothing);
-    expect(nothing - bare).toBe(STATEMENTS_FOR_HR);
-    expect((await count(sameer, 'demo')) - bare).toBe(STATEMENTS_FOR_EMPLOYEE);
+    for (const q of ['q', 'a e']) {
+      expect(await inTransaction(hrUser, q), q).toEqual(['set transaction read only']);
+    }
+    const nothing = await inTransaction(hrUser, 'zzqqxxnothing');
+    expect(nothing[0]).toBe('set transaction read only');
+    expect(nothing).toHaveLength(STATEMENTS_FOR_HR);
+    for (const q of ['demo', WORD]) {
+      expect(await inTransaction(hrUser, q), q).toHaveLength(STATEMENTS_FOR_HR);
+    }
+    expect(await inTransaction(sameer.userId!, 'demo')).toHaveLength(STATEMENTS_FOR_EMPLOYEE);
     // Farhan has approvals waiting: the search does not read them, whatever their number.
-    const sent = await statements(() => search(farhan, 'demo'));
-    expect(sent.length).toBe(await count(farhan, 'zzqqxxnothing'));
+    const sent = await inTransaction(farhan.userId!, 'demo');
+    expect(sent).toHaveLength((await inTransaction(farhan.userId!, 'zzqqxxnothing')).length);
     expect(sent.filter((text) => text.includes('approval_'))).toEqual([]);
   });
 
@@ -754,11 +767,11 @@ describe.skipIf(!gate.available)('global search (database)', () => {
 });
 
 /**
- * What `globalSearch` adds to an empty transaction for HR, who sees the whole company: one query
- * for each of people, candidates, documents, leave, corrections, claims, trips and help cases (8),
- * today's date for people (1) and the document types (1). Somebody with a team or own-records scope
- * takes a few more, to work out who they are.
+ * The statements of one search by HR, who sees the whole company: the one that makes the
+ * transaction read only (1), one query for each of people, candidates, documents, leave,
+ * corrections, claims, trips and help cases (8), today's date for people (1) and the document
+ * types (1).
  */
-const STATEMENTS_FOR_HR = 10;
-/** The same for an employee, who reads their own records only. */
-const STATEMENTS_FOR_EMPLOYEE = 14;
+const STATEMENTS_FOR_HR = 11;
+/** The same for an employee, who reads their own records only: who they are is looked up too. */
+const STATEMENTS_FOR_EMPLOYEE = 15;
