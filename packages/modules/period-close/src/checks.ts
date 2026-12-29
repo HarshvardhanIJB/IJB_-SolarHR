@@ -37,6 +37,7 @@ export type CheckKey =
   | 'duty_waiting'
   | 'register_unverified'
   | 'rest_day_overdue'
+  | 'proposal_unanswered'
   | 'missing_punches'
   | 'joined_or_left';
 
@@ -83,7 +84,8 @@ export function evaluateChecks(
   overtime: {
     unverified: readonly string[];
     overdueRest: readonly { personId: string; workedOn: string }[];
-  } = { unverified: [], overdueRest: [] },
+    unanswered: readonly { personId: string; date: string }[];
+  } = { unverified: [], overdueRest: [], unanswered: [] },
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -175,6 +177,18 @@ export function evaluateChecks(
         personName: name(o.personId),
         date: o.workedOn,
         kind: 'rest_day_overdue',
+      })),
+    );
+  // Listed, never holding the close: they lapse with it.
+  if (overtime.unanswered.length > 0)
+    add(
+      'proposal_unanswered',
+      false,
+      overtime.unanswered.map((u) => ({
+        personId: u.personId,
+        personName: name(u.personId),
+        date: u.date,
+        kind: 'proposal_unanswered',
       })),
     );
   const gaveNothing = (missing: boolean) =>
@@ -273,9 +287,29 @@ async function overtimeHolds(t: ScopedSession, state: PeriodState) {
         { now: clockNow() },
       )
     : [];
+  const ids = state.people.map((x) => x.personId);
+  const unanswered =
+    ids.length === 0
+      ? []
+      : await t.tx
+          .select({
+            personId: attendanceDutyRequests.personId,
+            date: attendanceDutyRequests.workDate,
+          })
+          .from(attendanceDutyRequests)
+          .where(
+            and(
+              eq(attendanceDutyRequests.orgId, t.actor.orgId),
+              eq(attendanceDutyRequests.status, 'proposed'),
+              inArray(attendanceDutyRequests.personId, ids),
+              gte(attendanceDutyRequests.workDate, state.period.fromDate),
+              lte(attendanceDutyRequests.workDate, state.period.toDate),
+            ),
+          );
   return {
     unverified: await registerWaits(t, state.period, state.today, clockNow()),
     overdueRest: owed.filter((o) => o.overdue),
+    unanswered,
   };
 }
 

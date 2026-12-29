@@ -232,13 +232,20 @@ export function ExtraWorkPage() {
 function RequestState({
   request,
 }: {
-  request: { status: string; waitingFor: 'manager' | 'hr' | null; counts: boolean };
+  request: {
+    status: string;
+    waitingFor: 'manager' | 'hr' | null;
+    counts: boolean;
+    askedBy: string;
+    consentAt: Date | string | null;
+  };
 }) {
   const t = useTranslations('attendance.extraWork');
   const state = extraWorkState(request);
   if (state === 'approvedNotCounting')
     return <Badge tone="warning">{t('approvedNotCounting')}</Badge>;
   if (state === 'waitingHr') return <Badge tone="neutral">{t('waitingHr')}</Badge>;
+  if (state === 'lapsed') return <Badge tone="neutral">{t('status.lapsed')}</Badge>;
   return (
     <Badge tone={request.status === 'approved' ? 'positive' : 'neutral'}>
       {t(`status.${request.status as 'pending'}`)}

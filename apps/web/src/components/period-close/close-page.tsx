@@ -241,6 +241,7 @@ const WORDED = new Set([
   'approved_uncounted',
   'register_unverified',
   'rest_day_overdue',
+  'proposal_unanswered',
 ]);
 
 function CheckCard({ check, locale }: { check: CheckRow; locale: string }) {

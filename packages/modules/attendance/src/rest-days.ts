@@ -293,12 +293,15 @@ export async function giveRestDay(
     .onConflictDoNothing()
     .returning({ id: attendanceRestDays.id });
   if (!row) throw new ConflictError('errors.attendance.restDayTaken');
-  await recomputeDays(system, {
+  const worked = await recomputeDays(system, {
     personIds: [input.personId],
     from: input.takenOn,
     to: input.takenOn,
     now: at,
   });
+  // A day already here that cannot be worked out would stay absent: said, and nothing recorded.
+  if (input.takenOn <= todayOf(at) && worked.skipped > 0)
+    throw new ConflictError('errors.attendance.restDayNotWorkedOut');
   await s.audit({
     action: 'attendance.rest_day.give',
     entityType: AUDIT.restDay,
@@ -331,12 +334,14 @@ export async function cancelRestDay(
     .update(attendanceRestDays)
     .set({ cancelledAt: at, cancelledBy: s.actor.userId, updatedBy: s.actor.userId })
     .where(eq(attendanceRestDays.id, row.id));
-  await recomputeDays(system, {
+  const worked = await recomputeDays(system, {
     personIds: [row.personId],
     from: row.takenOn,
     to: row.takenOn,
     now: at,
   });
+  if (row.takenOn <= todayOf(at) && worked.skipped > 0)
+    throw new ConflictError('errors.attendance.restDayNotWorkedOut');
   await s.audit({
     action: 'attendance.rest_day.cancel',
     entityType: AUDIT.restDay,

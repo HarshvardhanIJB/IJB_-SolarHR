@@ -1,6 +1,7 @@
 import {
   countingDutyRequests,
   dailyRecords,
+  isPeriodLocked,
   loadDirectory,
   type OvertimeStanding,
 } from '@solarhr/module-attendance';
@@ -47,13 +48,17 @@ export async function overtimeStanding(
     [query.personId],
     new Map([[query.personId, records.filter((r) => r.workDate >= quarter.from)]]),
   );
-  // Approved for days not yet worked: each could be overtime in full.
-  const approvals = await countingDutyRequests(t, [query.personId], query.today, quarter.to);
+  // Approved for days with no work recorded yet: each could be overtime in full. A past day counts
+  // too while its month is open, for its punches may still arrive.
+  const approvals = await countingDutyRequests(t, [query.personId], quarter.from, quarter.to);
   const done = new Set(records.filter((r) => r.workedMinutes > 0).map((r) => r.workDate));
   let ahead = 0;
   for (const [key, approval] of approvals) {
     const date = key.split('|')[1]!;
-    if (date >= quarter.from && !done.has(date)) ahead += approval.minutes;
+    if (done.has(date)) continue;
+    if (date < query.today && (await isPeriodLocked(t, { personId: query.personId, date })))
+      continue;
+    ahead += approval.minutes;
   }
   const company = await overtimeRulesOn(t.tx, orgId, query.date);
   return {

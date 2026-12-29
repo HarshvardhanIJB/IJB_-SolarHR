@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, desc, eq } from '@solarhr/db/orm';
+import { and, desc, eq, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   attendanceDailyRecords,
@@ -7,6 +7,7 @@ import {
   companyChangeRequests,
   periodClosePeriods,
   personOvertimeClasses,
+  ruleVersions,
 } from '@solarhr/db';
 import {
   approveRequest,
@@ -48,6 +49,7 @@ import {
   verifyOvertimeRegister,
 } from './index';
 import { registerPeriodCloseLock } from './lock';
+import { overtimeStanding } from './overtime-standing';
 import { periodRow } from './periods';
 import { buildSnapshotFigures } from './snapshot';
 import { loadPeriodState } from './state';
@@ -338,6 +340,21 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       );
     const unseen = await shown();
     await expect(give('2026-10-14')).rejects.toThrow('errors.attendance.restDayNotWorkingDay');
+    // With no attendance policy on the day, it cannot be worked out: nothing is recorded.
+    const endPolicy = (to: string | null) =>
+      t.client.db.transaction(async (tx) => {
+        // Test data only: a rule version's end cannot move back through the product.
+        await tx.execute(sql`set local session_replication_role = replica`);
+        await tx
+          .update(ruleVersions)
+          .set({ effectiveTo: to })
+          .where(
+            and(eq(ruleVersions.orgId, t.orgId), eq(ruleVersions.packKey, 'attendance_policy')),
+          );
+      });
+    await endPolicy('2026-10-26');
+    await expect(give('2026-10-27')).rejects.toThrow('errors.attendance.restDayNotWorkedOut');
+    await endPolicy(null);
     await give('2026-10-27');
     expect(await owed()).toEqual([]);
     const [record] = await t.client.db
@@ -389,6 +406,28 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   });
 
   it('shows the quarterly figure, and refuses past it only where the company has made it bind', async () => {
+    // A past day approved with nothing recorded yet counts while its month is open.
+    const used = async () =>
+      (await as(hr, (s) =>
+        overtimeStanding(trustedSession(s), {
+          personId: fx.persons.asha,
+          date: '2026-11-09',
+          today: '2026-10-28',
+        }),
+      ))!.quarterUsedMinutes;
+    const already = await used();
+    await t.client.db.insert(attendanceDutyRequests).values({
+      orgId: t.orgId,
+      personId: fx.persons.asha,
+      workDate: '2026-10-10',
+      kind: 'off_day',
+      plannedMinutes: 90,
+      reason: 'Grid connection.',
+      status: 'approved',
+      consentAt: at('2026-10-01', '09:00'),
+      decidedAt: at('2026-10-01', '12:00'),
+    });
+    expect(await used()).toBe(already + 90);
     // 144 hours approved for days still to come.
     for (let d = 2; d <= 7; d += 1)
       await t.client.db.insert(attendanceDutyRequests).values({

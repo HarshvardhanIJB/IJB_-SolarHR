@@ -143,7 +143,10 @@ export function readOvertimeLimit(
       window: known || window === 'not_seeded' ? window : null,
       versionIds: resolution.versionIds,
     };
-  } catch {
-    return null;
+  } catch (error) {
+    // Only where no rule is in force: anything else would quietly leave the central figure standing
+    // where the state's is lower.
+    if (error instanceof RulesError && error.code === 'NO_RULE') return null;
+    throw error;
   }
 }

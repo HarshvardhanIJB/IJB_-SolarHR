@@ -14,6 +14,15 @@ export const attendanceEvents = {
       body: 'You were asked to work extra on {{date}}. It counts only if you accept; you may refuse.',
     },
   }),
+  dutyLapsed: defineNotificationEvent({
+    key: 'attendance.duty.lapsed',
+    variables: ['date'],
+    defaultChannels: ['in_app'],
+    english: {
+      title: 'A proposal of extra work lapsed',
+      body: 'The extra work proposed for {{date}} was not answered before its month closed. It counts for nothing.',
+    },
+  }),
   dutyAnswered: defineNotificationEvent({
     key: 'attendance.duty.answered',
     variables: ['date', 'answer'],

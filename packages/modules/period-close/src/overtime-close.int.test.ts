@@ -19,7 +19,9 @@ import {
   type SeededTestDatabase,
 } from '@solarhr/core/testing';
 import {
+  answerDutyProposal,
   closeSentBackDuty,
+  proposeDuty,
   recomputeForPeople,
   requestDuty,
   sentBackDutyRequests,
@@ -288,6 +290,21 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
           signOff(s, { periodId, groupKey: group.key, reason: 'Confirmed by HR.' }, { now: NOW }),
         );
     }
+    // Proposed and never answered: listed, holding nothing, and lapsed by the close.
+    const proposed = await as(lead, (s) =>
+      proposeDuty(
+        s,
+        {
+          personId: fx.persons.asha,
+          workDate: '2026-10-25',
+          kind: 'off_day',
+          plannedMinutes: 120,
+          reason: 'Inverter commissioning.',
+        },
+        { now: at('2026-10-20', '09:00') },
+      ),
+    );
+    expect(await check('proposal_unanswered')).toMatchObject({ blocking: false, count: 1 });
     const before = await checks();
     expect(before.checks.filter((c) => c.blocking && c.count > 0)).toEqual([]);
     const close = await as(hr, (s) => prepareClose(s, { periodId }, { now: NOW }));
@@ -296,5 +313,18 @@ describe.skipIf(!gate.available)('closing a month with extra work (database)', (
       periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }),
     );
     expect(period!.status).toBe('closed');
+    const [row] = await t.client.db
+      .select()
+      .from(attendanceDutyRequests)
+      .where(eq(attendanceDutyRequests.id, proposed.id));
+    expect(row!.status).toBe('withdrawn');
+    await expect(
+      as(asha, (s) => answerDutyProposal(s, { id: proposed.id, accept: true }, { now: NOW })),
+    ).rejects.toThrow('errors.attendance.dutyLapsed');
+    const told = await t.client.db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, asha.userId!));
+    expect(told.map((n) => n.eventKey)).toContain('attendance.duty.lapsed');
   });
 });

@@ -8,6 +8,7 @@ import {
   submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
+import { lapseProposals } from '@solarhr/module-attendance';
 import { AUDIT, CLOSE_ENTITY, REOPEN_ENTITY } from './constants';
 import { lockFor } from './locks';
 import { now as clockNow } from './clock';
@@ -236,6 +237,11 @@ export function registerCloseApprovals(): void {
         })
         .where(eq(periodClosePeriods.id, period.id));
       await setRequest(trusted, row.id, 'approved', { resultVersion: snapshot.version });
+      await lapseProposals(trusted, {
+        personIds: state.people.map((x) => x.personId),
+        from: period.fromDate,
+        to: period.toDate,
+      });
       forgetLocks(trusted);
       await trusted.audit({
         action: 'period_close.period.closed',

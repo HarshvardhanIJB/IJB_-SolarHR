@@ -18,3 +18,9 @@ describe('where a request for extra work stands', () => {
     );
   });
 });
+
+it('says a proposal nobody answered lapsed, not that it was withdrawn', () => {
+  const row = { status: 'withdrawn', waitingFor: null, counts: false, askedBy: 'manager' };
+  expect(extraWorkState({ ...row, consentAt: null })).toBe('lapsed');
+  expect(extraWorkState({ ...row, consentAt: '2026-10-01T00:00:00Z' })).toBe('status');
+});

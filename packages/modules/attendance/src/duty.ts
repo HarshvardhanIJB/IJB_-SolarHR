@@ -502,6 +502,64 @@ export async function proposeDuty(
 }
 
 /**
+ * The proposals nobody answered in a month that is closing: they count for nothing and can no longer
+ * be accepted, so both people are told. Called inside the close, which has checked its own right.
+ */
+export async function lapseProposals(
+  t: ScopedSession,
+  input: { personIds: readonly string[]; from: string; to: string },
+): Promise<number> {
+  if (input.personIds.length === 0) return 0;
+  const orgId = t.actor.orgId;
+  const open = await t.tx
+    .select({
+      id: attendanceDutyRequests.id,
+      personId: attendanceDutyRequests.personId,
+      date: attendanceDutyRequests.workDate,
+      manager: attendanceDutyRequests.createdBy,
+      worker: people.userId,
+    })
+    .from(attendanceDutyRequests)
+    .innerJoin(people, eq(people.id, attendanceDutyRequests.personId))
+    .where(
+      and(
+        eq(attendanceDutyRequests.orgId, orgId),
+        eq(attendanceDutyRequests.status, 'proposed'),
+        inArray(attendanceDutyRequests.personId, [...input.personIds]),
+        gte(attendanceDutyRequests.workDate, input.from),
+        lte(attendanceDutyRequests.workDate, input.to),
+      ),
+    );
+  for (const row of open) {
+    await t.tx
+      .update(attendanceDutyRequests)
+      .set({ status: 'withdrawn' })
+      .where(eq(attendanceDutyRequests.id, row.id));
+    await t.audit({
+      action: 'attendance.duty.lapsed',
+      entityType: AUDIT.duty,
+      entityId: row.id,
+      before: { status: 'proposed' },
+      after: { status: 'withdrawn' },
+      metadata: { personId: row.personId },
+    });
+    const recipients = [row.worker, row.manager].filter((x): x is string => Boolean(x));
+    if (recipients.length > 0)
+      await notify(t, {
+        event: attendanceEvents.dutyLapsed,
+        recipients,
+        vars: { date: row.date },
+        link: { path: '/staff/attendance/extra-work' },
+      });
+  }
+  return open.length;
+}
+
+/** A proposal that was never answered and whose month closed. */
+export const hasLapsed = (row: { status: string; askedBy: string; consentAt: Date | null }) =>
+  row.status === 'withdrawn' && row.askedBy === 'manager' && row.consentAt === null;
+
+/**
  * The worker's own answer to a proposal. Refusing has no consequence and is recorded. Accepting before
  * the work begins settles it, the manager's proposal being the approval; accepting after it began
  * makes it a late one, which goes to the manager and HR like any other.
@@ -526,6 +584,7 @@ export async function answerDutyProposal(
       ),
     );
   if (!row) throw new NotFoundError();
+  if (hasLapsed(row)) throw new ConflictError('errors.attendance.dutyLapsed');
   if (row.status !== 'proposed') throw new ConflictError('errors.attendance.dutyNotProposed');
   const system = trustedSession(s);
   const answered = async (
@@ -640,6 +699,8 @@ export async function myDutyProposals(
       workDate: attendanceDutyRequests.workDate,
       kind: attendanceDutyRequests.kind,
       status: attendanceDutyRequests.status,
+      askedBy: attendanceDutyRequests.askedBy,
+      consentAt: attendanceDutyRequests.consentAt,
     })
     .from(attendanceDutyRequests)
     .innerJoin(people, eq(people.id, attendanceDutyRequests.personId))
@@ -652,7 +713,11 @@ export async function myDutyProposals(
     )
     .orderBy(desc(attendanceDutyRequests.workDate), asc(people.fullName))
     .limit(100);
-  return rows.map((r) => ({ ...r, kind: r.kind as DutyKind }));
+  return rows.map(({ askedBy, consentAt, ...r }) => ({
+    ...r,
+    kind: r.kind as DutyKind,
+    status: hasLapsed({ status: r.status, askedBy, consentAt }) ? 'lapsed' : r.status,
+  }));
 }
 
 /** What an approver needs to see before deciding a request. */

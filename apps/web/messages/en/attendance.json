@@ -94,7 +94,9 @@
     "restDayNotOwed": "No rest day is owed for that date.",
     "restDayNotWorkingDay": "Choose a working day with no leave and no work recorded.",
     "restDayWeekFull": "No more rest days can be given in that week.",
-    "restDayTaken": "A rest day is already recorded on that date or for that work."
+    "restDayTaken": "A rest day is already recorded on that date or for that work.",
+    "dutyLapsed": "This proposal lapsed when its month closed.",
+    "restDayNotWorkedOut": "That day cannot be worked out (no seat or no attendance policy), so it was not recorded."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -778,7 +780,8 @@
       "sent_back": "Sent back: ask again",
       "withdrawn": "Withdrawn",
       "proposed": "Asked, not yet answered",
-      "declined": "Declined"
+      "declined": "Declined",
+      "lapsed": "Lapsed: not answered before the month closed"
     },
     "unapprovedTitle": "Worked without approval",
     "unapprovedNote": "The last 60 days. It earns neither overtime nor comp off.",
