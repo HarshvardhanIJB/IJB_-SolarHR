@@ -1,7 +1,7 @@
 import type { HolidayWorkPolicy } from './policy';
 import { overtimeClassesOn } from '@solarhr/module-people';
 import { createHash } from 'node:crypto';
-import { and, asc, eq, gte, inArray, isNull, lte, or } from '@solarhr/db/orm';
+import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from '@solarhr/db/orm';
 import {
   attendanceDailyRecords,
   attendanceDayMarkers,
@@ -318,6 +318,8 @@ export async function loadDirectory(
 }
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+/** Marks a rest-day row among the day markers read with it; not a marker kind. */
+const REST_GIVEN = 'rest_day_given';
 
 export function validateRange(from: string, to: string): void {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) {
@@ -383,8 +385,15 @@ export async function recomputeDays(
       ),
     )
     .orderBy(asc(attendancePunches.punchedAt));
-  const markerRows = await s.tx
-    .select()
+  // Day markers, and the rest days given for weekly offs worked (each a weekly off itself), in one
+  // round trip: pages that compute days count their queries.
+  const marked = await s.tx
+    .select({
+      id: attendanceDayMarkers.id,
+      personId: attendanceDayMarkers.personId,
+      workDate: attendanceDayMarkers.workDate,
+      kind: sql<string>`${attendanceDayMarkers.kind}::text`,
+    })
     .from(attendanceDayMarkers)
     .where(
       and(
@@ -393,12 +402,15 @@ export async function recomputeDays(
         gte(attendanceDayMarkers.workDate, input.from),
         lte(attendanceDayMarkers.workDate, to),
       ),
-    );
-  // A rest day given for a weekly off worked is a weekly off itself.
-  const restGiven = new Set(
-    (
-      await s.tx
-        .select({ personId: attendanceRestDays.personId, date: attendanceRestDays.takenOn })
+    )
+    .unionAll(
+      s.tx
+        .select({
+          id: attendanceRestDays.id,
+          personId: attendanceRestDays.personId,
+          workDate: attendanceRestDays.takenOn,
+          kind: sql<string>`${REST_GIVEN}`,
+        })
         .from(attendanceRestDays)
         .where(
           and(
@@ -408,8 +420,11 @@ export async function recomputeDays(
             gte(attendanceRestDays.takenOn, input.from),
             lte(attendanceRestDays.takenOn, to),
           ),
-        )
-    ).map((r) => `${r.personId}|${r.date}`),
+        ),
+    );
+  const markerRows = marked.filter((m) => m.kind !== REST_GIVEN);
+  const restGiven = new Set(
+    marked.filter((m) => m.kind === REST_GIVEN).map((m) => `${m.personId}|${m.workDate}`),
   );
   const existingRows = await s.tx
     .select()
