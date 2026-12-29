@@ -43,6 +43,7 @@ import {
   paidAsOneOff,
   resultOf,
   storedOf,
+  noPayRunCause,
 } from './settlements';
 
 /*
@@ -187,11 +188,14 @@ export async function settlementFindings(
     const owedOnly = reason === 'settlement_unpaid' ? await onlyOwedExtraWaits(t, row) : null;
     // Lifted for owed work only if every unpaid settlement of theirs allows it.
     const only = owedOnly && (!had || had.only) ? [OVERTIME_OWED_SOURCE] : undefined;
+    // Refused because it is not paid: where no run can be made for its month, that is the cause.
+    const noRun = reason === 'settlement_unpaid' && !only ? await noPayRunCause(s, row) : null;
     const moneyDue = Boolean(had?.moneyDue || owedOnly?.moneyDue);
     out.set(row.personId, {
       reason,
       told: had?.reason === reason ? had.told || seen : seen,
       ...(only ? { only, moneyDue } : {}),
+      ...((noRun ?? had?.noPayRun) && !only ? { noPayRun: (noRun ?? had?.noPayRun)! } : {}),
     });
   }
   return out;

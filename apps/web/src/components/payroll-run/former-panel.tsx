@@ -1,7 +1,16 @@
 'use client';
 
-import { Banner, Button, Card, CardHeader, Checkbox, Skeleton, toast } from '@solarhr/ui';
-import { useTranslations } from 'next-intl';
+import {
+  Banner,
+  Button,
+  Card,
+  CardHeader,
+  Checkbox,
+  Skeleton,
+  formatMonth,
+  toast,
+} from '@solarhr/ui';
+import { useLocale, useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -15,6 +24,8 @@ import { useDayLabel, useErrorText, type RunDetail } from './hooks';
  */
 export function FormerPanel({ run }: { run: RunDetail }) {
   const t = useTranslations('payrollRun.people.former');
+  const te = useTranslations('payrollRun.errors');
+  const locale = useLocale();
   const errorText = useErrorText();
   const day = useDayLabel();
   const utils = trpc.useUtils();
@@ -65,7 +76,7 @@ export function FormerPanel({ run }: { run: RunDetail }) {
                           : chosen.filter((id) => id !== o.personId),
                       )
                     }
-                    label={`${o.personName}${o.employeeCode ? ` · ${o.employeeCode}` : ''} · ${t('left', { date: day(o.exitDate) })}${o.blocked ? ` · ${t('blocked')}` : ''}`}
+                    label={`${o.personName}${o.employeeCode ? ` · ${o.employeeCode}` : ''} · ${t('left', { date: day(o.exitDate) })}${o.noPayRun ? ` · ${t('noPayRun', { month: formatMonth(o.noPayRun.month, locale, true), why: te(`noPayRunWhy.${o.noPayRun.why}` as never) })}` : o.blocked ? ` · ${t('blocked')}` : ''}`}
                   />
                 </li>
               ))}

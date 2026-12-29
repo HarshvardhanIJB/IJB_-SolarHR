@@ -397,7 +397,7 @@
       "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
       "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
       "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR",
-      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid. Pay the run of the month they left first: it carries their final salary and settlement, and tax on this payment depends on it. Where this run pays extra work owed to them, remove the other lines you added for them and calculate again. Otherwise leave this person out, or cancel the run",
+      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid. Pay the run of the month they left first: it carries their final salary and settlement, and tax on this payment depends on it. Where this run pays extra work owed to them, remove the other lines you added for them and calculate again. Otherwise leave this person out, or cancel the run. Where no pay run can be made for the month they left, adding them to a run again says why",
       "OVERTIME_WAGE_UNKNOWN": "Statutory overtime cannot be worked out: the wage it is paid on is missing from this pay structure"
     }
   },
@@ -457,7 +457,8 @@
       "label": "Former employees",
       "add": "Add to the run",
       "added": "{count, plural, one {# former employee added} other {# former employees added}}. Calculate the run again.",
-      "blocked": "final settlement not paid: pay the run of the month they left first"
+      "blocked": "final settlement not paid: pay the run of the month they left first",
+      "noPayRun": "no pay run can be made for {month}: {why}"
     }
   },
   "variance": {
@@ -889,7 +890,13 @@
     "formerCheckMissing": "A check that stands in front of payments after leaving is not running, so nobody can be added. Ask whoever runs the system.",
     "alreadyInRun": "That person is already in this run.",
     "entityClosed": "That legal entity is closed, so no pay group can be added for it.",
-    "entityClosedForPeriod": "That legal entity was closed before this period began, so no run can be made for it."
+    "entityClosedForPeriod": "That legal entity was closed before this period began, so no run can be made for it.",
+    "formerNoPayRun": "No pay run can be made for {month}: {why}. Their final settlement cannot be paid until that is put right, and nothing can be paid to them after leaving before it.",
+    "noPayRunWhy": {
+      "group_inactive": "the pay group is not active",
+      "no_settings": "the pay group has no settings for that month",
+      "no_pay_group": "they are in no pay group"
+    }
   },
   "common": {
     "loading": "Loading",

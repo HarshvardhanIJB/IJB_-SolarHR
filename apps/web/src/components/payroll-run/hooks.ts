@@ -28,6 +28,7 @@ export function useErrorText() {
   const t = useTranslations('payrollRun.errors');
   const th = useTranslations('hiring.errors.approvals');
   const tr = useTranslations('rules.errors.rules');
+  const locale = useLocale();
   return useCallback(
     (error: unknown): string => {
       const message = error instanceof TRPCClientError ? String(error.message) : '';
@@ -37,6 +38,13 @@ export function useErrorText() {
         // Who was already paid, where that is what stops a lock.
         const paid = (error as { data?: { paidNames?: string[] } }).data?.paidNames;
         const names = paid?.length ? ` ${paid.join(', ')}` : '';
+        const none = (error as { data?: { noPayRun?: { month: string; why: string } } }).data
+          ?.noPayRun;
+        if (none)
+          return t('formerNoPayRun', {
+            month: formatMonth(none.month, locale, true),
+            why: t(`noPayRunWhy.${none.why}` as never),
+          });
         if (t.has(flat as never)) return t(flat as never) + names;
       }
       const approvals = message.replace(/^errors\.approvals\./, '');
@@ -48,7 +56,7 @@ export function useErrorText() {
       if (message === 'errors.rules.unverifiedInUse') return tr('unverifiedInUse');
       return t('generic');
     },
-    [t, th, tr],
+    [t, th, tr, locale],
   );
 }
 

@@ -1439,6 +1439,25 @@ export interface SettlementListRow {
   openedAt: string;
 }
 
+/**
+ * Why no pay run can be made for an unpaid settlement's leaving month, or null where one can: the
+ * cause a refusal names, since "pay the run first" cannot be followed.
+ */
+export async function noPayRunCause(
+  s: ScopedSession,
+  row: Pick<SettlementRow, 'payGroupId' | 'lastWorkingDay'>,
+): Promise<{ month: string; why: 'group_inactive' | 'no_settings' | 'no_pay_group' } | null> {
+  const month = row.lastWorkingDay.slice(0, 7);
+  if (!row.payGroupId) return { month, why: 'no_pay_group' };
+  const runs = delegated(s, ['payroll.run.read']);
+  if (await monthCanBeRun(runs, { payGroupId: row.payGroupId, month })) return null;
+  const [group] = await trustedSession(s)
+    .tx.select({ active: payrollPayGroups.active })
+    .from(payrollPayGroups)
+    .where(and(eq(payrollPayGroups.orgId, s.actor.orgId), eq(payrollPayGroups.id, row.payGroupId)));
+  return { month, why: group?.active ? 'no_settings' : 'group_inactive' };
+}
+
 /** Of these, the settlements still to be paid that no pay run here can pay. */
 async function noPayRunFor(
   s: ScopedSession,

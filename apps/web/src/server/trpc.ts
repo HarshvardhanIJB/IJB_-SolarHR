@@ -52,19 +52,22 @@ const t = initTRPC
   .create({
     errorFormatter({ shape: plain, error }) {
       // A refused purge names the documents it keeps (ids only); a refusal for want of attendance
-      // records names the days (dates only); a refused run lock names who the month already paid.
+      // records names the days (dates only); a refused run lock names who the month already paid; a
+      // former employee refused for want of a run names the month and why (a code).
       const cause = error.cause as
         | {
             documentIds?: readonly string[];
             unknownDays?: readonly string[];
             paidNames?: readonly string[];
+            noPayRun?: { month: string; why: string };
           }
         | undefined;
       const kept = cause?.documentIds;
       const days = cause?.unknownDays;
       const paidNames = cause?.paidNames;
+      const noPayRun = cause?.noPayRun;
       const shape =
-        kept || days || paidNames
+        kept || days || paidNames || noPayRun
           ? {
               ...plain,
               data: {
@@ -72,6 +75,7 @@ const t = initTRPC
                 ...(kept ? { documentIds: kept } : {}),
                 ...(days ? { unknownDays: days } : {}),
                 ...(paidNames ? { paidNames } : {}),
+                ...(noPayRun ? { noPayRun } : {}),
               },
             }
           : plain;

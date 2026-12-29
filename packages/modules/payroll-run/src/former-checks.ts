@@ -21,7 +21,16 @@ export interface FormerPerson {
 
 export type FormerPaymentReason = 'not_through_payroll' | 'settlement_unpaid';
 
+/** Why no pay run can be made for the month an unpaid settlement waits on. */
+export interface NoPayRun {
+  /** `YYYY-MM` of the month the person left. */
+  month: string;
+  why: 'group_inactive' | 'no_settings' | 'no_pay_group';
+}
+
 export interface FormerPaymentFinding {
+  /** With `settlement_unpaid`: the run it waits for cannot be made until the setup is fixed. */
+  noPayRun?: NoPayRun;
   reason: FormerPaymentReason;
   /** The asking session may read the record the reason comes from. */
   told: boolean;
@@ -80,6 +89,7 @@ export async function notThroughPayroll(
         if (had.only && found.only) had.only = had.only.filter((k) => found.only!.includes(k));
         else delete had.only;
         if (found.moneyDue) had.moneyDue = true;
+        if (found.noPayRun) had.noPayRun = found.noPayRun;
       }
     }
   return out;

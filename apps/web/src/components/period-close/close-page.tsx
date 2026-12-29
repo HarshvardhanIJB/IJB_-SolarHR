@@ -17,6 +17,7 @@ import {
   Select,
   Skeleton,
   Textarea,
+  formatMonth,
   toast,
 } from '@solarhr/ui';
 import { CheckCircle2, ChevronDown, ChevronUp, Lock, Unlock } from 'lucide-react';
@@ -27,7 +28,6 @@ import { AttendanceSectionNav } from '../attendance/section-nav';
 import { ApprovalCard, ApprovalDecisionBar, type ApprovalTexts } from '../hiring/approval-card';
 import {
   formatDay,
-  formatMonth,
   useCloseAccess,
   useErrorText,
   usePeriodLabel,

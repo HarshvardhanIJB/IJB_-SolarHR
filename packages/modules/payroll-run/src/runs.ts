@@ -34,7 +34,7 @@ import {
 } from './gather';
 import { settingsOn } from './groups';
 import { guardRelease, lockRunRow } from './release-check';
-import { notThroughPayroll } from './former-checks';
+import { notThroughPayroll, type NoPayRun } from './former-checks';
 import { payrollRunPermissions as p } from './permissions';
 import { runPeopleResource, runsResource } from './resources';
 import {
@@ -255,6 +255,8 @@ export async function formerEmployeeOptions(
     exitDate: string;
     /** Their final settlement is not paid yet: listed, and cannot be chosen. */
     blocked: boolean;
+    /** With `blocked`: the run it waits for cannot be made until the setup is fixed. */
+    noPayRun: NoPayRun | null;
   }[]
 > {
   require_(s, p['payroll.run.prepare']);
@@ -294,7 +296,15 @@ export async function formerEmployeeOptions(
       employeeCode: c.employeeCode,
       exitDate: c.exitDate,
       blocked: blocked(c.personId),
+      noPayRun: elsewhere.get(c.personId)?.noPayRun ?? null,
     }));
+}
+
+/** A refusal that names why the month's run cannot be made; screens are sent the month and cause. */
+export class FormerNoPayRunError extends ConflictError {
+  constructor(readonly noPayRun: NoPayRun) {
+    super('errors.payrollRun.formerNoPayRun');
+  }
 }
 
 /**
@@ -338,8 +348,10 @@ export async function addFormerEmployees(
   const elsewhere = await notThroughPayroll(s, chosen);
   if ([...elsewhere.values()].some((f) => f.reason === 'not_through_payroll'))
     throw new ConflictError('errors.payrollRun.formerNotPayable');
-  if ([...elsewhere.values()].some((f) => !f.only))
-    throw new ConflictError('errors.payrollRun.formerSettlementUnpaid');
+  const refused = [...elsewhere.values()].filter((f) => !f.only);
+  const noRun = refused.find((f) => f.noPayRun)?.noPayRun;
+  if (noRun) throw new FormerNoPayRunError(noRun);
+  if (refused.length > 0) throw new ConflictError('errors.payrollRun.formerSettlementUnpaid');
   const inserted = await guardRelease(() =>
     s.tx
       .insert(payrollRunPeople)
