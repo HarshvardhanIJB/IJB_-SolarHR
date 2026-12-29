@@ -270,6 +270,10 @@
       "earlier_period_open": {
         "title": "An earlier month is still open",
         "text": "Holiday work paid there counts against this month’s overtime. Close that month first."
+      },
+      "leaver_extra_owed": {
+        "title": "Extra work owed to people who have left",
+        "text": "Their settlements went ahead without it. Once its month is closed, pay it in a supplementary run: add them as former employees."
       }
     },
     "itemKind": {
@@ -295,7 +299,8 @@
       "register_unverified": "overtime to verify",
       "rest_day_overdue": "weekly off worked",
       "proposal_unanswered": "proposed, not answered",
-      "earlier_period_open": "earlier month open"
+      "earlier_period_open": "earlier month open",
+      "leaver_extra_owed": "owed after exit"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",

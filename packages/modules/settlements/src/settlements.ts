@@ -1,3 +1,4 @@
+import { recordOvertimeOwed } from './overtime-owed';
 import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
@@ -552,6 +553,8 @@ async function computeRow(
     warnings: gathered.warnings,
     assetRecoveries: gathered.assetRecoveries,
   };
+  // What these figures leave out is on record as owed for as long as they can go ahead.
+  await recordOvertimeOwed(s, row, carries ? gathered.owedWork : [], gathered.preview.wages);
   const updated = await update(s, row, {
     inputEnc: await sealJson(s, SEAL.input, stored),
     resultEnc: result ? await sealJson(s, SEAL.result, result) : null,
@@ -594,6 +597,35 @@ export async function recomputeSettlement(
   const row = await lockRow(s, input.id, p['settlements.settlement.prepare']);
   refuse('prepare', s, row);
   return computeRow(s, row, options);
+}
+
+/**
+ * HR's choice while approved extra work is not yet in the figures: wait for the month to close
+ * (nothing goes on until then), or settle now, owing it after exit. The figures are worked again.
+ * Needs `settlements.settlement.prepare`.
+ */
+export async function chooseOvertime(
+  s: ScopedSession,
+  input: { id: string; choice: 'close_first' | 'settle_now' },
+  options: { now?: Date } = {},
+): Promise<SettlementRow> {
+  require_(s, p['settlements.settlement.prepare']);
+  const row = await lockRow(s, input.id, p['settlements.settlement.prepare']);
+  refuse('prepare', s, row);
+  if (row.status !== 'draft') throw new ConflictError('errors.settlements.notDraft');
+  const chosen = await update(s, row, {
+    overtimeChoice: input.choice,
+    overtimeChoiceBy: s.actor.userId,
+    overtimeChoiceAt: options.now ?? clockNow(),
+  });
+  await s.audit({
+    action: 'settlements.settlement.overtime_choice',
+    entityType: AUDIT.settlement,
+    entityId: row.id,
+    before: { choice: row.overtimeChoice },
+    after: { choice: input.choice },
+  });
+  return computeRow(s, chosen, options);
 }
 
 /**
@@ -792,6 +824,7 @@ export async function cancelSettlement(
       employment = kept;
     }
   }
+  await recordOvertimeOwed(s, row, [], undefined);
   const updated = await update(s, row, {
     status: 'cancelled',
     cancelledReason: reason,
@@ -1418,6 +1451,8 @@ export interface SettlementView extends SettlementListRow {
   /** Asset recoveries approved after these figures were fixed, not yet dealt with (no amount). */
   lateRecoveries: { approvedOn: string }[];
   warnings: string[];
+  /** HR's choice while approved extra work was not yet in the figures. */
+  overtimeChoice: 'close_first' | 'settle_now' | null;
   recoveredOn: string | null;
   recoveryReference: string | null;
   sentBackComment: string | null;
@@ -1661,6 +1696,7 @@ export async function getSettlement(
     statementState: row.statementState,
     attendanceClosed: stored ? stored.attendance.closed : null,
     warnings: stored?.warnings ?? [],
+    overtimeChoice: row.overtimeChoice,
     mine: row.personUserId !== null && row.personUserId === me,
     openedAt: row.createdAt.toISOString(),
     trail: trail.map((e) => ({

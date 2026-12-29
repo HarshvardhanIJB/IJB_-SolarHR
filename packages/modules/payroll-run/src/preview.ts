@@ -103,6 +103,11 @@ export interface PersonPayPreview {
    * paid: whoever settles it must be told, for a leaver has no later run to take them.
    */
   leftOut?: { label: string; amount: bigint }[];
+  /**
+   * With `withWages`: the wages an overtime rate is worked from, and the state whose rules apply.
+   * Salary figures: never kept in the clear.
+   */
+  wages?: { ordinary: bigint; code: bigint; state: string | null };
 }
 
 class PreviewRollback extends Error {}
@@ -125,6 +130,8 @@ export async function previewPersonPay(
      * paid no salary again (the month is already paid).
      */
     mode?: 'full' | 'one_off';
+    /** Also return the wages an overtime rate is worked from. */
+    withWages?: boolean;
     /** The result is compared and never shown (see `DeclarationQuery.unseen`). */
     unseen?: boolean;
   },
@@ -311,6 +318,17 @@ export async function previewPersonPay(
         .filter((d) => isRecurringDeduction(d.code))
         .map((d) => ({ label: d.labelKey ?? d.code, amount: d.amount }))
     : [];
+  const fullMonth = () =>
+    computeEmployee(env.book, fullMonthInput(built), { taxCalculator: salaryTaxCalculator }).facts
+      .wageBases;
+  const bases = input.withWages ? fullMonth() : undefined;
+  const wages = bases
+    ? {
+        ordinary: bases['ordinary_rate_wage'] ?? 0n,
+        code: bases['code_wages'] ?? 0n,
+        state: built.scope.state ?? null,
+      }
+    : undefined;
   if (
     !outside &&
     (tf.overtimeMinutes > 0 || tf.holidayClaims > 0 || tf.overtimeStatutory?.minutes)
@@ -382,6 +400,7 @@ export async function previewPersonPay(
     policyVersionIds: [...env.policy.versionIds],
     ...(leftOut.length > 0 ? { leftOut } : {}),
     ...(withheld ? { declarationWithheld: true as const } : {}),
+    ...(wages ? { wages } : {}),
   };
 }
 

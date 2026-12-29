@@ -19,6 +19,7 @@ export {
   addRecovery,
   approveSettlement,
   cancelSettlement,
+  chooseOvertime,
   type CancelEmployment,
   getSettlement,
   getSettlementFigures,

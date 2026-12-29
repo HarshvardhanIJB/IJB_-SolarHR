@@ -15,46 +15,69 @@ interface Upto {
   personId: string;
   legalEntityId: string;
   upTo: string;
+  /** The attendance month the settlement's figures read, if any. */
+  includedPeriodId: string | null;
+}
+
+export interface ExtraWorkMonth {
+  from: string;
+  to: string;
+  closed: boolean;
+  /** After the month the figures read: no closing brings it into this settlement. */
+  later: boolean;
+  /** Approved extra work of the month: minutes and days. */
+  minutes: number;
+  days: number;
+}
+
+export interface ExtraWorkOutside {
+  months: ExtraWorkMonth[];
+  /** Days asked for that nobody has decided yet. */
+  pending: string[];
 }
 
 /** The person's extra work in those states, on days they were eligible for overtime. */
-async function extraWork(t: ScopedSession, input: Upto, states: string[]): Promise<string[]> {
+async function extraWork(t: ScopedSession, input: Upto) {
   const orgId = t.actor.orgId;
   const work = await t.tx
-    .select({ date: attendanceDutyRequests.workDate })
+    .select({
+      date: attendanceDutyRequests.workDate,
+      minutes: attendanceDutyRequests.plannedMinutes,
+      status: attendanceDutyRequests.status,
+    })
     .from(attendanceDutyRequests)
     .where(
       and(
         eq(attendanceDutyRequests.orgId, orgId),
         eq(attendanceDutyRequests.personId, input.personId),
-        inArray(attendanceDutyRequests.status, states),
+        inArray(attendanceDutyRequests.status, ['approved', 'pending', 'sent_back']),
         gte(attendanceDutyRequests.workDate, addDays(input.upTo, -LOOK_BACK_DAYS)),
         lte(attendanceDutyRequests.workDate, input.upTo),
       ),
     )
     .orderBy(attendanceDutyRequests.workDate);
-  const dates: string[] = [];
-  for (const { date } of work) {
-    const classes = await overtimeClassesOn(t.tx, orgId, [input.personId], date);
-    if (classes.get(input.personId)?.overtimeClass === 'eligible') dates.push(date);
+  const eligible: typeof work = [];
+  for (const item of work) {
+    const classes = await overtimeClassesOn(t.tx, orgId, [input.personId], item.date);
+    if (classes.get(input.personId)?.overtimeClass === 'eligible') eligible.push(item);
   }
-  return dates;
+  return eligible;
 }
 
 /**
- * The months, not yet closed, that pay approved extra work of an eligible person up to a day:
- * overtime reaches pay only through a closed month, so a settlement must wait for them. That is the
- * month of the day worked and, where a statutory figure binds pay, the month its week's extra falls
- * in: where the week ends, or with the last working day. A day in no period at all is returned as
- * itself.
+ * The approved extra work of an eligible person, up to a day, that the figures of a settlement do not
+ * hold: overtime reaches pay only through a closed month, and a settlement reads one. That is a month
+ * not yet closed, and any month after the one read (no pay run takes a leaver there). The month of the
+ * day worked and, where a statutory figure binds pay, the month its week's extra falls in: where the
+ * week ends, or with the last working day. An earlier month already closed was paid by its own run. A
+ * day in no period at all is returned as itself.
  */
-export async function openExtraWorkMonths(
-  t: ScopedSession,
-  input: Upto,
-): Promise<{ from: string; to: string }[]> {
+export async function extraWorkOutside(t: ScopedSession, input: Upto): Promise<ExtraWorkOutside> {
   const orgId = t.actor.orgId;
-  const dates = await extraWork(t, input, ['approved']);
-  if (dates.length === 0) return [];
+  const work = await extraWork(t, input);
+  const pending = [...new Set(work.filter((w) => w.status !== 'approved').map((w) => w.date))];
+  const approved = work.filter((w) => w.status === 'approved');
+  if (approved.length === 0) return { months: [], pending };
   const cycle = (
     await t.tx
       .select()
@@ -66,41 +89,53 @@ export async function openExtraWorkMonths(
         ),
       )
   ).map(toCycle);
-  const closed = new Set(
-    (
-      await t.tx
-        .select({ from: periodClosePeriods.fromDate })
-        .from(periodClosePeriods)
-        .where(
-          and(
-            eq(periodClosePeriods.orgId, orgId),
-            eq(periodClosePeriods.legalEntityId, input.legalEntityId),
-            eq(periodClosePeriods.status, 'closed'),
-          ),
-        )
-    ).map((p) => p.from),
-  );
+  const periods = await t.tx
+    .select({
+      id: periodClosePeriods.id,
+      from: periodClosePeriods.fromDate,
+      status: periodClosePeriods.status,
+    })
+    .from(periodClosePeriods)
+    .where(
+      and(
+        eq(periodClosePeriods.orgId, orgId),
+        eq(periodClosePeriods.legalEntityId, input.legalEntityId),
+      ),
+    );
+  const closed = new Set(periods.filter((p) => p.status === 'closed').map((p) => p.from));
+  const read = periods.find((p) => p.id === input.includedPeriodId)?.from ?? null;
   const rules = readStatutoryRules(await policyBook(t), input.upTo);
   // The month is named by the cycle, whether or not its row has been made yet.
   const monthOfDay = (date: string) => periodContaining(cycle, date) ?? { from: date, to: date };
-  const open = new Map<string, { from: string; to: string }>();
-  for (const date of dates) {
-    const months = [monthOfDay(date)];
-    if (rules) {
-      const weekEnds = weekOf(date, rules.firstWeekday).to;
-      const later = monthOfDay(weekEnds < input.upTo ? weekEnds : input.upTo);
-      if (later.from !== months[0]!.from) {
-        const choices = await overtimeRulesOn(t.tx, orgId, later.from);
-        if (choices.statutoryFloor || choices.statutoryHours) months.push(later);
-      }
+  const months = new Map<string, ExtraWorkMonth>();
+  const monthFor = (month: { from: string; to: string }): ExtraWorkMonth | null => {
+    const later = read !== null && month.from > read;
+    // The month read, once closed, is in the figures; an earlier closed one was paid then.
+    if (!later && closed.has(month.from)) return null;
+    const found = months.get(month.from) ?? {
+      from: month.from,
+      to: month.to,
+      closed: closed.has(month.from),
+      later,
+      minutes: 0,
+      days: 0,
+    };
+    months.set(month.from, found);
+    return found;
+  };
+  for (const item of approved) {
+    const own = monthOfDay(item.date);
+    const found = monthFor(own);
+    if (found) {
+      found.minutes += item.minutes;
+      found.days += 1;
     }
-    for (const month of months)
-      if (!closed.has(month.from)) open.set(month.from, { from: month.from, to: month.to });
+    if (!rules) continue;
+    const weekEnds = weekOf(item.date, rules.firstWeekday).to;
+    const later = monthOfDay(weekEnds < input.upTo ? weekEnds : input.upTo);
+    if (later.from === own.from) continue;
+    const choices = await overtimeRulesOn(t.tx, orgId, later.from);
+    if (choices.statutoryFloor || choices.statutoryHours) monthFor(later);
   }
-  return [...open.values()].sort((a, b) => a.from.localeCompare(b.from));
-}
-
-/** The days of extra work an eligible person asked for that nobody has decided yet. */
-export async function pendingExtraWork(t: ScopedSession, input: Upto): Promise<string[]> {
-  return [...new Set(await extraWork(t, input, ['pending', 'sent_back']))];
+  return { months: [...months.values()].sort((a, b) => a.from.localeCompare(b.from)), pending };
 }

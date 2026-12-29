@@ -116,7 +116,8 @@ export { actorPerson, today as periodCloseToday, trustedSession } from './contex
 
 registerPeriodCloseModule();
 export { unapprovedWork, type UnapprovedWork, type UnapprovedWorkList } from './unapproved';
-export { openExtraWorkMonths, pendingExtraWork } from './open-extra-work';
+export { closedPersonMonth, paysExtra } from './snapshot';
+export { extraWorkOutside, type ExtraWorkMonth, type ExtraWorkOutside } from './open-extra-work';
 export { periodStartOn, settingMonths, settingMonthsByCompany } from './setting-months';
 export { overtimeApprovalFacts, payRuleOf, type OvertimePayRule } from './overtime';
 export {

@@ -242,6 +242,7 @@ const WORDED = new Set([
   'register_unverified',
   'rest_day_overdue',
   'earlier_period_open',
+  'leaver_extra_owed',
   'proposal_unanswered',
 ]);
 

@@ -47,8 +47,7 @@ import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   closedOvertimeRegister,
   computePeriodOvertime,
-  openExtraWorkMonths,
-  pendingExtraWork,
+  extraWorkOutside,
   settingMonths,
   overtimeRegister,
   periodsFor,
@@ -457,8 +456,13 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   });
 
   it('has a settlement wait for the month the last week ends in, and for requests waiting', async () => {
-    const input = { personId: fx.persons.asha, legalEntityId: fx.entityId, upTo: '2026-10-28' };
-    const ahead = async () => as(hr, (s) => openExtraWorkMonths(trustedSession(s), input));
+    const input = {
+      personId: fx.persons.asha,
+      legalEntityId: fx.entityId,
+      upTo: '2026-10-28',
+      includedPeriodId: periodId,
+    };
+    const outside = async () => as(hr, (s) => extraWorkOutside(trustedSession(s), input));
     await choose({ registerRequired: true, statutoryFloor: true });
     // Approved for Sunday the 25th, the last day of the month: its week ends in the next one.
     await t.client.db.insert(attendanceDutyRequests).values({
@@ -475,10 +479,13 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     const open = eq(periodClosePeriods.id, periodId);
     const [before] = await t.client.db.select().from(periodClosePeriods).where(open);
     await t.client.db.update(periodClosePeriods).set({ status: 'closed' }).where(open);
-    expect(await ahead()).toEqual([{ from: '2026-10-26', to: '2026-11-25' }]);
+    // The month the figures read is closed: only the next, which no run takes a leaver into.
+    expect((await outside()).months).toEqual([
+      expect.objectContaining({ from: '2026-10-26', to: '2026-11-25', later: true }),
+    ]);
     await t.client.db.update(periodClosePeriods).set({ status: before!.status }).where(open);
     await ask('2026-10-27', at('2026-10-26', '09:00'));
-    expect(await as(hr, (s) => pendingExtraWork(trustedSession(s), input))).toEqual(['2026-10-27']);
+    expect((await outside()).pending).toEqual(['2026-10-27']);
   });
 
   it('shows the quarterly figure, and refuses past it only where the company has made it bind', async () => {

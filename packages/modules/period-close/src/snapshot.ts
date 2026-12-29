@@ -252,6 +252,47 @@ export async function earlierHolidayWorkOpen(
   );
 }
 
+/** What a closed month holds for one person, at its current version; null while it is open. */
+export async function closedPersonMonth(
+  t: ScopedSession,
+  input: { personId: string; legalEntityId: string; periodFrom: string },
+): Promise<SnapshotPersonRow | null> {
+  const [found] = await t.tx
+    .select({ person: periodCloseSnapshotPeople })
+    .from(periodCloseSnapshotPeople)
+    .innerJoin(
+      periodCloseSnapshots,
+      eq(periodCloseSnapshots.id, periodCloseSnapshotPeople.snapshotId),
+    )
+    .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, periodCloseSnapshotPeople.periodId))
+    .where(
+      and(
+        eq(periodCloseSnapshotPeople.orgId, t.actor.orgId),
+        eq(periodCloseSnapshotPeople.personId, input.personId),
+        eq(periodClosePeriods.legalEntityId, input.legalEntityId),
+        eq(periodClosePeriods.fromDate, input.periodFrom),
+        eq(periodClosePeriods.status, 'closed'),
+        eq(periodCloseSnapshots.version, periodClosePeriods.currentVersion),
+      ),
+    );
+  return found?.person ?? null;
+}
+
+/** Whether a closed month holds anything paid as overtime or holiday work for the person. */
+export function paysExtra(row: SnapshotPersonRow): boolean {
+  const statute = row.overtimeStatutory;
+  return (
+    row.overtimeMinutes > 0 ||
+    row.holidayWork.length > 0 ||
+    Boolean(
+      statute &&
+      !statute.rejected &&
+      (statute.statutoryFloor || statute.statutoryHours) &&
+      statute.minutes > 0,
+    )
+  );
+}
+
 /** The statutory rules count among what made the figures only where they can change pay. */
 const statutoryVersions = (figures: StatutoryWorkFigures | undefined): string[][] =>
   figures && (figures.statutoryFloor || figures.statutoryHours) ? [figures.versionIds] : [];

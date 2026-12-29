@@ -180,6 +180,47 @@ function NextUp({ view }: { view: SettlementView }) {
   );
 }
 
+/**
+ * Approved extra work the figures do not hold yet: HR waits for the month to close, or settles now
+ * and it is paid after exit. Nothing goes to verification until one is chosen.
+ */
+function OvertimeChoice({ view }: { view: SettlementView }) {
+  const t = useTranslations('settlements.overtimeChoice');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const choose = trpc.settlements.settlement.chooseOvertime.useMutation({
+    onSuccess: () => void utils.settlements.invalidate(),
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const waiting = view.problems.some(
+    (p) => p.startsWith('OVERTIME_MONTH_OPEN') || p.startsWith('OVERTIME_REQUEST_PENDING'),
+  );
+  if (!waiting && view.overtimeChoice === null) return null;
+  const chosen = view.overtimeChoice;
+  return (
+    <div data-testid="overtime-choice">
+      <Banner tone={waiting ? 'warning' : 'info'} title={t(chosen ?? 'choose')}>
+        {view.can.compute && (
+          <div className="flex flex-wrap gap-2">
+            {(['close_first', 'settle_now'] as const)
+              .filter((choice) => choice !== chosen)
+              .map((choice) => (
+                <Button
+                  key={choice}
+                  size="sm"
+                  loading={choose.isPending}
+                  onClick={() => choose.mutate({ id: view.id, choice })}
+                >
+                  {t(`${choice}_action`)}
+                </Button>
+              ))}
+          </div>
+        )}
+      </Banner>
+    </div>
+  );
+}
+
 function Notices({ view }: { view: SettlementView }) {
   const t = useTranslations('settlements.detail');
   const tst = useTranslations('settlements.stale');
@@ -197,7 +238,15 @@ function Notices({ view }: { view: SettlementView }) {
     return tp.has(code as never) ? tp(code as never) : tp('other');
   };
   const warningText = (code: string) => {
-    const [name, days] = code.split(':');
+    const [name, days, to, minutes, count] = code.split(':');
+    if (name === 'OVERTIME_OWED_AFTER_EXIT')
+      return tw('OVERTIME_OWED_AFTER_EXIT', {
+        from: day(days!),
+        to: day(to!),
+        hours: Math.round((Number(minutes) / 60) * 100) / 100,
+        days: Number(count),
+      });
+    if (name === 'OVERTIME_UNDECIDED') return tw('OVERTIME_UNDECIDED', { date: day(days!) });
     if (name === 'REST_DAYS_OWED')
       return tw('REST_DAYS_OWED', { days: days!.split(',').map(day).join(', ') });
     return tw.has(code as never) ? tw(code as never) : tw('other');
@@ -344,6 +393,7 @@ function Notices({ view }: { view: SettlementView }) {
           </Banner>
         </div>
       )}
+      {view.status === 'draft' && <OvertimeChoice view={view} />}
       {view.problems.length > 0 && (
         <div data-testid="problems">
           <Banner tone="negative" title={t('problemsTitle')}>

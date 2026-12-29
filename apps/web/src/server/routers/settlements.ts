@@ -10,6 +10,7 @@ import {
   bonusRunOptions,
   cancelBonusRun,
   cancelSettlement,
+  chooseOvertime,
   computeAccrual,
   computeBonusRun,
   createBonusRun,
@@ -136,6 +137,12 @@ const settlement = router({
     await ctx.scope((s) => recomputeSettlement(s, input));
     return { ok: true };
   }),
+  chooseOvertime: prepare
+    .input(z.object({ id, choice: z.enum(['close_first', 'settle_now']) }))
+    .mutation(async ({ ctx, input }) => {
+      await ctx.scope((s) => chooseOvertime(s, input));
+      return { ok: true };
+    }),
   addRecovery: prepare
     .input(
       z.object({

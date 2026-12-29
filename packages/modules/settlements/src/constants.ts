@@ -27,11 +27,14 @@ export const SEAL = {
   bonusPerson: 'bonus_run_people.result',
   accrual: 'gratuity_accruals.figures',
   recovery: 'settlement_recoveries.amount',
+  overtimeWages: 'settlement_overtime_owed.wages',
 } as const;
 
 /** The payroll input sources this module registers (part of every line code in a run). */
 export const SETTLEMENT_SOURCE = 'settlement';
 export const SETTLEMENT_SOURCE_LABEL = 'Final settlement';
+export const OVERTIME_OWED_SOURCE = 'overtime_owed';
+export const OVERTIME_OWED_SOURCE_LABEL = 'Overtime owed on leaving';
 export const BONUS_SOURCE = 'bonus';
 export const BONUS_SOURCE_LABEL = 'Statutory bonus';
 

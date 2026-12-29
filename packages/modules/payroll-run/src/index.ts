@@ -92,6 +92,7 @@ export {
   type HoldView,
 } from './holds';
 export { getVariance, type VarianceRowView } from './variance-service';
+export { priceClosedMonth, type MonthWages } from './closed-month';
 export {
   overtimeComparisons,
   runOvertimeComparisons,

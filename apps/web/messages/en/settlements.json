@@ -159,8 +159,8 @@
     "LEFT_OUT_NOT_RUN": "An earlier month of the absence has not had its pay run locked yet. Lock it, then compute again.",
     "LEFT_OUT_UNKNOWN": "What is due for an earlier month of the absence cannot be told: days have no attendance record, or the closed attendance has no figure. Put the record right, or where attendance is closed pay the month by a supplementary run, then compute again.",
     "other": "A fact the settlement needs is missing.",
-    "OVERTIME_MONTH_OPEN": "Approved overtime in the month {from} to {to} is not closed yet, so it is not in these figures. Close that month, then compute again.",
-    "OVERTIME_REQUEST_PENDING": "Extra work asked for {date} is still waiting for a decision. Decide it, close that month, then compute again.",
+    "OVERTIME_MONTH_OPEN": "Approved overtime in the month {from} to {to} is not closed yet. Close that month first, or settle now and pay it after exit.",
+    "OVERTIME_REQUEST_PENDING": "Extra work asked for {date} is still waiting for a decision. Decide it and close that month first, or settle now.",
     "OVERTIME_WAGE_UNKNOWN": "The company pays at least the statutory overtime figure, and the wage it is worked from cannot be worked out from this pay. Ask payroll to check the pay structure."
   },
   "actions": {
@@ -663,7 +663,9 @@
     "NOTICE_ATTENDANCE_CHANGED": "Attendance in the notice period differs from what was counted when the exit was approved. The settlement counts it as it stands now; days found absent are recovered unless the approver waives them.",
     "COMP_OFF_EXEMPT_NOT_PAID": "Compensatory days earned while this person was exempt from overtime are left unpaid: such comp off is never turned into money.",
     "other": "Something needs a look.",
-    "REST_DAYS_OWED": "Rest days are owed for work on {days}. They are given as days off before the last day, never paid here."
+    "REST_DAYS_OWED": "Rest days are owed for work on {days}. They are given as days off before the last day, never paid here.",
+    "OVERTIME_OWED_AFTER_EXIT": "Not in these figures: {hours} hours of approved extra work on {days} days, month {from} to {to}. Owed, and paid after exit once that month is closed.",
+    "OVERTIME_UNDECIDED": "Extra work asked for {date} is undecided and not in these figures. If approved, it is paid after exit."
   },
   "issue": {
     "ENGINE_BLOCKED": "The calculation could not finish:",
@@ -677,5 +679,12 @@
     "RULE_EVALUATION_FAILED": "A rule could not be worked out.",
     "RULE_MISSING": "A rule needed for this date is not in the rules.",
     "other": "Something needs a look."
+  },
+  "overtimeChoice": {
+    "choose": "Extra work is not in these figures yet",
+    "close_first": "Waiting: the month is to be closed first",
+    "settle_now": "Settling now: extra work is paid after exit",
+    "close_first_action": "Close the month first",
+    "settle_now_action": "Settle now"
   }
 }

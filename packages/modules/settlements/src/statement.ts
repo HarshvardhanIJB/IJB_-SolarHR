@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gt, inArray } from '@solarhr/db/orm';
 import {
   employmentDetails,
   employments,
@@ -7,6 +7,7 @@ import {
   settlements,
   type Database,
   type SettlementRow,
+  settlementOvertimeOwed,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -83,6 +84,8 @@ const MONTHS = [
   'November',
   'December',
 ];
+const dayWords = (iso: string) => `${Number(iso.slice(8, 10))} ${monthWords(iso)}`;
+
 const monthWords = (iso: string) => {
   const [y, m] = iso.split('-') as [string, string];
   return `${MONTHS[Number(m) - 1]} ${y}`;
@@ -139,6 +142,25 @@ export async function statementData(
   if (result.totals.recoverable > 0n)
     notes.push(
       'The amount recoverable could not be deducted from what is paid to you (the deduction limit or the pay was not enough). It is not offset: it is due from you separately.',
+    );
+  // What the figures leave out is said in words: it is owed, not forgotten.
+  const owed = await t.tx
+    .select()
+    .from(settlementOvertimeOwed)
+    .where(
+      and(
+        eq(settlementOvertimeOwed.orgId, t.actor.orgId),
+        eq(settlementOvertimeOwed.settlementId, row.id),
+        gt(settlementOvertimeOwed.days, 0),
+      ),
+    )
+    .orderBy(settlementOvertimeOwed.periodFrom);
+  for (const o of owed)
+    notes.push(
+      `Approved extra work of ${Math.round((o.minutes / 60) * 100) / 100} hours on ${o.days} ` +
+        `day(s), in the attendance month ${dayWords(o.periodFrom)} to ${dayWords(o.periodTo)}, ` +
+        'is not in these figures. It is owed to you and is paid after your last day, once that ' +
+        'month is closed.',
     );
   return {
     reference: referenceOf(row),

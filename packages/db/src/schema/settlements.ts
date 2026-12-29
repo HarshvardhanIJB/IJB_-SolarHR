@@ -92,6 +92,13 @@ export const settlements = pgTable(
     noticeExtraReason: text('notice_extra_reason'),
     noticeExtraBy: uuid('notice_extra_by'),
     noticeExtraAt: timestamp('notice_extra_at', { withTimezone: true }),
+    /**
+     * What HR chose while approved extra work was not yet in the figures: wait for the month to
+     * close, or settle now and pay it after exit.
+     */
+    overtimeChoice: text('overtime_choice').$type<'close_first' | 'settle_now'>(),
+    overtimeChoiceBy: uuid('overtime_choice_by'),
+    overtimeChoiceAt: timestamp('overtime_choice_at', { withTimezone: true }),
     fixedTerm: boolean('fixed_term').notNull().default(false),
     /** Pay by this date (wage_payment pack), and the rule that set it. */
     dueOn: date('due_on'),
@@ -333,3 +340,37 @@ export const gratuityAccruals = pgTable(
 
 export type SettlementRow = typeof settlements.$inferSelect;
 export type BonusRunRow = typeof bonusRuns.$inferSelect;
+
+/**
+ * Extra work of a leaver that their settlement went ahead without, by attendance month: owed, and
+ * paid after exit by a supplementary run once the month is closed. No amount is kept: the money is
+ * worked out from the closed month, with the wages of the settlement (sealed).
+ */
+export const settlementOvertimeOwed = pgTable(
+  'settlement_overtime_owed',
+  {
+    id: id(),
+    orgId: orgRef(),
+    settlementId: uuid('settlement_id')
+      .notNull()
+      .references(() => settlements.id),
+    personId: personRef(),
+    legalEntityId: uuid('legal_entity_id').notNull(),
+    periodFrom: date('period_from').notNull(),
+    periodTo: date('period_to').notNull(),
+    /** The approved extra work of that month when the settlement was worked out. */
+    minutes: integer('minutes').notNull(),
+    days: integer('days').notNull(),
+    wagesEnc: text('wages_enc').notNull(),
+    /** The run that paid it; null while owed. */
+    paidRunId: uuid('paid_run_id'),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('settlement_overtime_owed_uq').on(t.settlementId, t.periodFrom),
+    index('settlement_overtime_owed_person_idx').on(t.orgId, t.personId),
+    orgIsolation(t.orgId),
+  ],
+);

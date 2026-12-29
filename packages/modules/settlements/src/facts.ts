@@ -13,7 +13,7 @@ import {
 import { DomainError, type ScopedSession } from '@solarhr/core';
 import { assetRecoveriesFor, clearanceView, type AssetRecovery } from '@solarhr/module-assets';
 import { dailyRecords, holidaysFor, restDaysOwedTo } from '@solarhr/module-attendance';
-import { openExtraWorkMonths, pendingExtraWork } from '@solarhr/module-period-close';
+import { extraWorkOutside, type ExtraWorkMonth } from '@solarhr/module-period-close';
 import {
   balancesFor,
   lossOfPay,
@@ -238,6 +238,8 @@ export interface Gathered {
   assetRecoveries: AssetRecoveryRef[];
   /** Days counted served at approval and found absent since, not yet waived. */
   noticeExtraDays: number;
+  /** Attendance months of extra work these figures do not hold: owed after exit. */
+  owedWork: ExtraWorkMonth[];
 }
 
 /**
@@ -482,6 +484,7 @@ export async function gatherFacts(
         month: lwd.slice(0, 7),
         personId: row.personId,
         skipSources: [SETTLEMENT_SOURCE, BONUS_SOURCE],
+        withWages: true,
         ...(options.recount ? { unseen: true } : {}),
         // Already paid: a supplementary run pays the settlement's items and no salary again.
         ...(leavingPaid ? { mode: 'one_off' as const } : {}),
@@ -497,13 +500,25 @@ export async function gatherFacts(
         policyVersionIds: [],
       };
   problems.push(...preview.problems);
-  // Overtime reaches a settlement only through a closed month. Extra work in a month still open, or
-  // still waiting for a decision, would be left out without a word: said, and the settlement waits.
-  const extra = { personId: row.personId, legalEntityId: row.legalEntityId, upTo: lwd };
-  for (const month of await openExtraWorkMonths(d, extra))
-    problems.push(`OVERTIME_MONTH_OPEN:${month.from}:${month.to}`);
-  for (const date of await pendingExtraWork(d, extra))
-    problems.push(`OVERTIME_REQUEST_PENDING:${date}`);
+  // Overtime reaches a settlement only through a closed month, and only the month it reads. What it
+  // does not hold is owed after exit. Where closing a month or deciding a request could still bring
+  // work in, HR chooses: wait, or settle now. Nothing goes ahead unchosen.
+  const extra = await extraWorkOutside(d, {
+    personId: row.personId,
+    legalEntityId: row.legalEntityId,
+    upTo: lwd,
+    includedPeriodId: preview.attendance.periodId,
+  });
+  const settleNow = row.overtimeChoice === 'settle_now';
+  const open = extra.months.filter((m) => !m.closed && !m.later && m.days > 0);
+  if (!settleNow) {
+    for (const month of open) problems.push(`OVERTIME_MONTH_OPEN:${month.from}:${month.to}`);
+    for (const date of extra.pending) problems.push(`OVERTIME_REQUEST_PENDING:${date}`);
+  }
+  for (const m of extra.months)
+    if (m.days > 0 && (settleNow || m.later))
+      warnings.push(`OVERTIME_OWED_AFTER_EXIT:${m.from}:${m.to}:${m.minutes}:${m.days}`);
+  if (settleNow) for (const date of extra.pending) warnings.push(`OVERTIME_UNDECIDED:${date}`);
   // Rest days owed for weekly offs worked are shown here and never paid.
   const rest = await restDaysOwedTo(d, [row.personId]);
   if (rest.length > 0) warnings.push(`REST_DAYS_OWED:${rest.map((r) => r.workedOn).join(',')}`);
@@ -761,6 +776,7 @@ export async function gatherFacts(
       gratuityPaid,
       ...(paidRows.length > 0 ? { paid: paidRows.map((m) => [m.rowId, m.net]) } : {}),
       ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.state, o.days, o.unknown]) } : {}),
+      ...(extra.months.length > 0 || extra.pending.length > 0 ? { extra } : {}),
     }),
     // The same without the declared tax set-up, for a checker who may not read it.
     payOpen: keyedHash(orgId, {
@@ -772,6 +788,7 @@ export async function gatherFacts(
       gratuityPaid,
       ...(paidRows.length > 0 ? { paid: paidRows.map((m) => [m.rowId, m.net]) } : {}),
       ...(owed.length > 0 ? { owed: owed.map((o) => [o.month, o.state, o.days, o.unknown]) } : {}),
+      ...(extra.months.length > 0 || extra.pending.length > 0 ? { extra } : {}),
     }),
     ...(preview.declarationWithheld ? { declarationUnread: true } : {}),
     leave: keyedHash(orgId, leave),
@@ -838,6 +855,7 @@ export async function gatherFacts(
     warnings,
     noticeExtraDays,
     assetRecoveries,
+    owedWork: extra.months,
   };
 }
 

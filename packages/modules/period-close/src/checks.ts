@@ -1,12 +1,17 @@
-import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
-import { attendanceDutyRequests, periodCloseOvertime } from '@solarhr/db';
+import { and, eq, gte, inArray, isNull, lte } from '@solarhr/db/orm';
+import {
+  attendanceDutyRequests,
+  people,
+  periodCloseOvertime,
+  settlementOvertimeOwed,
+} from '@solarhr/db';
 import { ConflictError, overtimeRulesOn, type ScopedSession } from '@solarhr/core';
 import { recomputeDays, restDaysOwedTo } from '@solarhr/module-attendance';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
 import { approvedUncounted } from './overtime';
 import { registerWaits } from './overtime-register';
-import { earlierHolidayWorkOpen } from './snapshot';
+import { closedPersonMonth, earlierHolidayWorkOpen, paysExtra } from './snapshot';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
@@ -39,6 +44,7 @@ export type CheckKey =
   | 'register_unverified'
   | 'rest_day_overdue'
   | 'earlier_period_open'
+  | 'leaver_extra_owed'
   | 'proposal_unanswered'
   | 'missing_punches'
   | 'joined_or_left';
@@ -88,7 +94,8 @@ export function evaluateChecks(
     overdueRest: readonly { personId: string; workedOn: string }[];
     unanswered: readonly { personId: string; date: string }[];
     earlierOpen: readonly { personId: string; date: string }[];
-  } = { unverified: [], overdueRest: [], unanswered: [], earlierOpen: [] },
+    leaversOwed: readonly { personId: string; personName: string; date: string }[];
+  } = { unverified: [], overdueRest: [], unanswered: [], earlierOpen: [], leaversOwed: [] },
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -194,6 +201,13 @@ export function evaluateChecks(
         kind: 'earlier_period_open',
       })),
     );
+  // Listed on every month's close until paid: it must not be forgotten, and holds nothing up.
+  if (overtime.leaversOwed.length > 0)
+    add(
+      'leaver_extra_owed',
+      false,
+      overtime.leaversOwed.map((o) => ({ ...o, kind: 'leaver_extra_owed' })),
+    );
   // Listed, never holding the close: they lapse with it.
   if (overtime.unanswered.length > 0)
     add(
@@ -292,6 +306,37 @@ async function pendingOvertimeOf(t: ScopedSession, periodId: string) {
     );
 }
 
+/** Leavers of the company whose extra work, left out of a settlement, is not paid yet. */
+async function leaversOwed(t: ScopedSession, legalEntityId: string) {
+  const rows = await t.tx
+    .select({
+      personId: settlementOvertimeOwed.personId,
+      personName: people.fullName,
+      date: settlementOvertimeOwed.periodFrom,
+    })
+    .from(settlementOvertimeOwed)
+    .innerJoin(people, eq(people.id, settlementOvertimeOwed.personId))
+    .where(
+      and(
+        eq(settlementOvertimeOwed.orgId, t.actor.orgId),
+        eq(settlementOvertimeOwed.legalEntityId, legalEntityId),
+        isNull(settlementOvertimeOwed.paidRunId),
+      ),
+    )
+    .orderBy(people.fullName, settlementOvertimeOwed.periodFrom);
+  const owed: typeof rows = [];
+  for (const row of rows) {
+    // A month closed with nothing to pay owes nothing.
+    const month = await closedPersonMonth(t, {
+      personId: row.personId,
+      legalEntityId,
+      periodFrom: row.date,
+    });
+    if (!month || paysExtra(month)) owed.push(row);
+  }
+  return owed;
+}
+
 /** The register not yet verified and rest days overdue, where the company has made either bind. */
 async function overtimeHolds(t: ScopedSession, state: PeriodState) {
   const binds = (await overtimeRulesOn(t.tx, t.actor.orgId, state.period.fromDate)).restDayBinds;
@@ -326,6 +371,7 @@ async function overtimeHolds(t: ScopedSession, state: PeriodState) {
     overdueRest: owed.filter((o) => o.overdue),
     unanswered,
     earlierOpen: await earlierHolidayWorkOpen(t, state),
+    leaversOwed: await leaversOwed(t, state.period.legalEntityId),
   };
 }
 

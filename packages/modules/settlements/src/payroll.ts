@@ -29,6 +29,7 @@ import {
   SETTLEMENT_SOURCE_LABEL,
 } from './constants';
 import { can, delegated, trustedSession, unsealJson } from './context';
+import { registerOvertimeOwedPayroll } from './overtime-owed';
 import { settlementPermissions as p } from './permissions';
 import { settlementsResource } from './resources';
 import { bonusRunSettled, itemWords, runMayTake } from './pure';
@@ -168,6 +169,7 @@ let registered = false;
 export function registerSettlementPayroll(): void {
   if (registered) return;
   registered = true;
+  registerOvertimeOwedPayroll();
 
   // Payroll asks before anyone is paid after exit (WP-39; `settlementFindings`).
   registerFormerPaymentCheck(FORMER_PAYMENT_CHECK, (s, people) =>
