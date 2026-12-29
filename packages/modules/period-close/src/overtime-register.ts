@@ -20,7 +20,7 @@ import {
   type ScopedSession,
 } from '@solarhr/core';
 import { now as clockNow } from './clock';
-import { AUDIT } from './constants';
+import { AUDIT, OVERTIME_ENTITY } from './constants';
 import { can, namesOf, require_, today as orgDate, trustedSession } from './context';
 import { lockFor } from './locks';
 import { periodClosePermissions as p } from './permissions';
@@ -304,10 +304,30 @@ export interface OvertimeRegisterView {
   hash: string;
 }
 
+/** Who decided any of the period's monthly overtime figures. */
+async function figureDeciders(t: ScopedSession, periodId: string): Promise<Set<string>> {
+  const rows = await t.tx
+    .select({ by: approvalAssignments.actedBy })
+    .from(approvalRequests)
+    .innerJoin(periodCloseOvertime, eq(periodCloseOvertime.id, approvalRequests.entityId))
+    .innerJoin(approvalRequestSteps, eq(approvalRequestSteps.requestId, approvalRequests.id))
+    .innerJoin(approvalAssignments, eq(approvalAssignments.requestStepId, approvalRequestSteps.id))
+    .where(
+      and(
+        eq(approvalRequests.orgId, t.actor.orgId),
+        eq(approvalRequests.entityType, OVERTIME_ENTITY),
+        eq(periodCloseOvertime.periodId, periodId),
+        ne(approvalAssignments.status, 'pending'),
+      ),
+    );
+  return new Set(rows.flatMap((row) => (row.by ? [row.by] : [])));
+}
+
 /** Why the reader may not verify a register; null when they may. */
 async function whyNotVerify(
   s: ScopedSession,
   entries: readonly OvertimeRegisterEntry[],
+  periodId: string,
 ): Promise<'scope' | 'own' | 'approved' | null> {
   if (!can(s, p['period.overtime.verify'])) return 'scope';
   const inScope = await personCondition(s, p['period.overtime.verify']);
@@ -321,6 +341,7 @@ async function whyNotVerify(
   const me = s.actor.userId;
   if (!me || rows.some((r) => r.userId === me)) return 'own';
   if (entries.some((e) => e.approvedBy?.split(',').includes(me))) return 'approved';
+  if ((await figureDeciders(trustedSession(s), periodId)).has(me)) return 'approved';
   return null;
 }
 
@@ -373,13 +394,16 @@ export async function overtimeRegister(
     ).map((r) => r.id),
   );
   const rules = await overtimeRulesOn(t.tx, s.actor.orgId, period.fromDate);
+  // The statutory count is for HR. Anyone else reads the hours counted for pay, and rest days.
+  const hr = can(s, p['period.overtime.verify']);
+  const readable = entries
+    .filter((e) => visible.has(e.personId))
+    .filter((e) => hr || e.overtimeMinutes > 0 || e.restDayDueBy || e.restDayTakenOn)
+    .map((e) => (hr ? e : { ...e, statutoryMinutes: null, basis: null }));
   return {
-    lines: await named(
-      t,
-      entries.filter((e) => visible.has(e.personId)),
-    ),
+    lines: await named(t, readable),
     verification: await verificationOf(t, period, entries),
-    canVerify: period.status !== 'closed' && (await whyNotVerify(s, entries)) === null,
+    canVerify: period.status !== 'closed' && (await whyNotVerify(s, entries, period.id)) === null,
     required: rules.registerRequired,
     hash: registerHash(entries),
   };
@@ -424,7 +448,7 @@ export async function verifyOvertimeRegister(
   if (period.status === 'closed') throw new ConflictError('errors.periodClose.periodClosed');
   const entries = await registerEntries(t, period, await orgDate(s, at), at);
   if (entries.length === 0) throw new ConflictError('errors.periodClose.registerEmpty');
-  const why = await whyNotVerify(s, entries);
+  const why = await whyNotVerify(s, entries, period.id);
   if (why === 'scope') throw new AccessDeniedError();
   if (why === 'own') throw new ConflictError('errors.periodClose.registerOwn');
   if (why === 'approved') throw new ConflictError('errors.periodClose.registerApprover');

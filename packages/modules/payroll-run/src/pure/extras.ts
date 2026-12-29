@@ -29,6 +29,8 @@ export interface PricedExtra {
   /** How it was worked out, as the formula steps with their values. */
   explain: string[];
   versionIds: string[];
+  /** The overtime line that was paid on the statutory minutes, not the company's count. */
+  byStatute?: boolean;
 }
 
 interface Evaluated {
@@ -212,6 +214,7 @@ function boundOvertime(input: ExtrasInput, figures: StatutoryWorkFigures): Price
   });
   if (due.paise <= 0n) return null;
   return {
+    byStatute: figures.statutoryHours || due.basis === 'statutory',
     earning: {
       code: 'ot.overtime',
       labelKey: !floor
@@ -257,6 +260,8 @@ export interface OvertimeComparison {
   statutoryPaise: bigint;
   /** Statutory less what was paid for those hours; under zero where more was paid. */
   differencePaise: bigint;
+  /** The overtime paid came of the statutory minutes: the register shares it by those. */
+  paidByStatute: boolean;
 }
 
 /**
@@ -307,6 +312,7 @@ export function compareOvertime(
     coveredPaise,
     statutoryPaise,
     differencePaise: statutoryPaise - overtimePaise - coveredPaise,
+    paidByStatute: priced.some((x) => x.byStatute === true),
   };
 }
 
@@ -348,4 +354,16 @@ export function priceExtras(input: ExtrasInput): PricedExtra[] {
       versionIds: holiday.versionIds,
     });
   return out;
+}
+
+/**
+ * One row a person from several runs: the run made last answers. `rows` come in any order; `runIds`
+ * in the order the runs were made.
+ */
+export function latestByRun<R extends { personId: string; runId: string }>(
+  rows: readonly R[],
+  runIds: readonly string[],
+): R[] {
+  const at = (row: R) => runIds.indexOf(row.runId);
+  return [...new Map([...rows].sort((a, b) => at(a) - at(b)).map((r) => [r.personId, r])).values()];
 }

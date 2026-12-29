@@ -14,7 +14,13 @@ export interface OvertimePaidPerson {
   paid: bigint;
   paidAs: string;
   /** The statutory comparison the runs kept; null where there is none. */
-  compared: { holiday: bigint; covered: bigint; statutory: bigint } | null;
+  compared: {
+    holiday: bigint;
+    covered: bigint;
+    statutory: bigint;
+    /** The overtime paid came of the statutory minutes, so it is shared by them. */
+    paidByStatute: boolean;
+  } | null;
   lines: readonly {
     date: string;
     normalMinutes: number;
@@ -73,8 +79,9 @@ export function overtimeRegisterRows(person: OvertimePaidPerson): Record<string,
       },
     ];
   }
-  const worked = lines.map((l) => l.overtimeMinutes);
   const statutory = lines.map((l) => l.statutoryMinutes ?? 0);
+  // The money goes to the days whose minutes it paid: the company's count, or the statutory ones.
+  const worked = compared?.paidByStatute ? statutory : lines.map((l) => l.overtimeMinutes);
   const amounts = shares(paid, worked);
   const holidays = shares(compared?.holiday ?? 0n, statutory);
   const covered = shares(compared?.covered ?? 0n, statutory);

@@ -9,7 +9,8 @@ import {
   recordsResource,
 } from '@solarhr/module-attendance';
 import { overtimeClassesOn } from '@solarhr/module-people';
-import { trustedSession } from './context';
+import { can, trustedSession } from './context';
+import { periodClosePermissions as p } from './permissions';
 import { policyBook, readOvertimePolicy, readStatutoryRules, type StatutoryRules } from './policy';
 import { weekOf } from './pure/statutory';
 
@@ -96,7 +97,9 @@ export async function unapprovedWork(
   const records = found.slice(0, limit);
   const truncated = found.length > limit;
   const overtime = await policyBook(s);
-  const weeks = await eligibleWeeks(t, overtime, input, eligible);
+  // The week against the statutory hours is for HR: nobody else is shown it, or warned by it.
+  const forHr = can(s, p['period.overtime.verify']);
+  const weeks = await eligibleWeeks(t, overtime, input, forHr ? eligible : []);
   if (records.length === 0 && weeks.size === 0) return none;
   const ids = [...new Set(records.map((r) => r.personId))];
   const approvals = await countingDutyRequests(t, ids, input.from, input.to);

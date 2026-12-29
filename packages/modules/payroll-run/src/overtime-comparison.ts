@@ -5,7 +5,7 @@ import { fromJson } from '@solarhr/payroll';
 import { AUDIT, SEAL } from './constants';
 import { require_, unseal } from './context';
 import type { RowExtras } from './gather';
-import { comparisonStanding } from './pure/extras';
+import { comparisonStanding, latestByRun } from './pure/extras';
 import { payrollRunPermissions as p } from './permissions';
 import { runsResource } from './resources';
 
@@ -30,6 +30,8 @@ export interface OvertimeComparisonRow {
   statutory: string;
   /** Statutory less what was paid for these hours; under zero where more was paid. */
   difference: string;
+  /** The overtime paid came of the statutory minutes. */
+  paidByStatute: boolean;
 }
 
 interface Found {
@@ -88,6 +90,7 @@ async function rowsOf(
       covered: found.coveredPaise.toString(),
       statutory: found.statutoryPaise.toString(),
       difference: found.differencePaise.toString(),
+      paidByStatute: found.paidByStatute,
     });
   }
   // Compared by one of the runs is compared.
@@ -159,12 +162,15 @@ export async function overtimeComparisons(
     entityId: runs[0]!.id,
     metadata: { periodId: input.periodId, people: found.rows.length },
   });
-  // The latest run that worked a person out answers for them.
-  const latest = new Map(found.rows.map((r) => [r.personId, r]));
+  // The latest run that worked a person out answers for them: the runs are in the order made.
+  const latest = latestByRun(
+    found.rows,
+    runs.map((r) => r.id),
+  );
   return {
     rows: await named(
       s,
-      [...latest.values()].map(({ runId: _runId, ...r }) => r),
+      latest.map(({ runId: _runId, ...r }) => r),
     ),
     notCompared: await namesById(s, found.notCompared),
   };

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   comparisonStanding,
   compareOvertime,
+  latestByRun,
   overtimeWageMissing,
   priceExtras,
   type ExtrasInput,
@@ -148,5 +149,16 @@ describe('someone the statutory figure cannot be worked out for', () => {
     expect(comparisonStanding({ ...row, compared: true })).toBe('compared');
     expect(comparisonStanding({ ...row, statutoryMinutes: 0 })).toBeNull();
     expect(comparisonStanding({ ...row, eligible: false })).toBeNull();
+  });
+});
+
+describe('a person worked out by two runs of a period', () => {
+  it('is answered by the run made last, whatever order the rows come in', () => {
+    const rows = [
+      { personId: 'p1', runId: 'second', amount: 2 },
+      { personId: 'p1', runId: 'first', amount: 1 },
+    ];
+    expect(latestByRun(rows, ['first', 'second'])).toEqual([rows[0]]);
+    expect(latestByRun([...rows].reverse(), ['first', 'second'])).toEqual([rows[0]]);
   });
 });

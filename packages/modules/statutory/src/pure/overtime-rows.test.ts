@@ -18,7 +18,7 @@ const person: OvertimePaidPerson = {
   name: 'Invented Person',
   paid: 100_001n,
   paidAs: 'Overtime',
-  compared: { holiday: 100_000n, covered: 0n, statutory: 120_000n },
+  compared: { holiday: 100_000n, covered: 0n, statutory: 120_000n, paidByStatute: false },
   lines: [line('2026-10-05', 120, 120), line('2026-10-06', 60, 60)],
 };
 const sum = (rows: ReturnType<typeof overtimeRegisterRows>, column: string) =>
@@ -32,6 +32,18 @@ describe('the overtime register rows', () => {
     // Holiday pay for other hours is shown and not taken off.
     expect(sum(rows, 'holiday_amount')).toBe(100_000n);
     expect(sum(rows, 'difference')).toBe(19_999n);
+  });
+
+  it('give statutory pay to the days whose statutory minutes it paid', () => {
+    // One company hour on a weekday, and eight statutory hours on a Sunday paying ₹2,000.
+    const rows = overtimeRegisterRows({
+      ...person,
+      paid: 200_000n,
+      compared: { holiday: 0n, covered: 0n, statutory: 200_000n, paidByStatute: true },
+      lines: [line('2026-10-05', 60, 0), line('2026-10-11', 0, 480)],
+    });
+    expect(rows.map((r) => r['amount'])).toEqual([0n, 200_000n]);
+    expect(rows[1]).toMatchObject({ rate: 25_000n });
   });
 
   it('keep someone paid with no day in the register, and say so', () => {

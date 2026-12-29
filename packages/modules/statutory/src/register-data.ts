@@ -142,6 +142,7 @@ async function overtimeRows(
               holiday: sum((c) => c.weeklyOffHoliday),
               covered: sum((c) => c.covered),
               statutory: sum((c) => c.statutory),
+              paidByStatute: own.some((c) => c.paidByStatute),
             }
           : null,
       lines: registers.flatMap(({ lines, verification }) =>

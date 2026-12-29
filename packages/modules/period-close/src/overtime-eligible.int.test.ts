@@ -5,6 +5,7 @@ import {
   attendanceDailyRecords,
   attendanceDutyRequests,
   companyChangeRequests,
+  periodCloseOvertime,
   periodClosePeriods,
   personOvertimeClasses,
   ruleVersions,
@@ -12,6 +13,7 @@ import {
 import {
   approveRequest,
   DEFAULT_OVERTIME_RULES,
+  reassignApproval,
   overtimeRulesOn,
   withScope,
   type Actor,
@@ -39,6 +41,7 @@ import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   closedOvertimeRegister,
+  computePeriodOvertime,
   openExtraWorkMonths,
   pendingExtraWork,
   settingMonths,
@@ -323,6 +326,10 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     // Both counts side by side: the week that passed its hours shows the statutory one.
     expect(view.lines.some((l) => (l.statutoryMinutes ?? 0) > l.overtimeMinutes)).toBe(true);
     expect(view.lines.every((l) => l.personId !== fx.persons.bala)).toBe(true);
+    // The statutory count is HR's: the person themself reads the hours counted and rest days.
+    const own = await as(asha, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
+    expect(own.lines.length).toBeGreaterThan(0);
+    expect(own.lines.every((l) => l.statutoryMinutes === null && l.basis === null)).toBe(true);
     // Closed, it still reads as verified: what was stored hashes as it did when it was written.
     const open = eq(periodClosePeriods.id, periodId);
     const [before] = await t.client.db.select().from(periodClosePeriods).where(open);
@@ -476,6 +483,30 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       'errors.attendance.dutyOverQuarter',
     );
     expect((await row(second.id)).status).toBe('pending');
+  });
+
+  it('keeps whoever decided a month’s overtime figures from verifying its register', async () => {
+    await as(hr, (s) => computePeriodOvertime(s, { periodId }, { now: NOW }));
+    const [row] = await t.client.db
+      .select({ id: periodCloseOvertime.id })
+      .from(periodCloseOvertime)
+      .where(
+        and(
+          eq(periodCloseOvertime.periodId, periodId),
+          eq(periodCloseOvertime.personId, fx.persons.asha),
+          eq(periodCloseOvertime.status, 'pending'),
+        ),
+      );
+    const [request] = await t.client.db
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, row!.id));
+    const admin = await t.actor('admin');
+    await as(admin, (s) =>
+      reassignApproval(s, { requestId: request!.id, toUserId: other.userId! }),
+    );
+    await as(other, (s) => approveRequest(s, request!.id, { comment: null }, { now: NOW }));
+    await expect(verify(other, NOW)).rejects.toThrow('errors.periodClose.registerApprover');
   });
 
   it('fails loudly on a stored choice it cannot read, never taking it as off', async () => {
