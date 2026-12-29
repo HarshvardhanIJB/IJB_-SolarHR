@@ -55,7 +55,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'periodClose.overtime.uncounted': (c) => c.periodClose.overtime.uncounted({ periodId: ID }),
   'periodClose.overtime.register': (c) => c.periodClose.overtime.register({ periodId: ID }),
   'periodClose.overtime.verifyRegister': (c) =>
-    c.periodClose.overtime.verifyRegister({ periodId: ID }),
+    c.periodClose.overtime.verifyRegister({ periodId: ID, hash: '0'.repeat(64) }),
   'periodClose.adjustments.list': (c) => c.periodClose.adjustments.list(),
   'periodClose.adjustments.request': (c) =>
     c.periodClose.adjustments.request({

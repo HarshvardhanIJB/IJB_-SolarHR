@@ -203,7 +203,7 @@ const overtime = router({
     .input(z.object({ periodId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => overtimeRegister(s, input, { now: serverNow() }))),
   verifyRegister: permissionProcedure('period.overtime.verify')
-    .input(z.object({ periodId: id }))
+    .input(z.object({ periodId: id, hash: z.string().length(64) }))
     .mutation(({ ctx, input }) =>
       ctx.scope((s) => verifyOvertimeRegister(s, input, { now: serverNow() })),
     ),

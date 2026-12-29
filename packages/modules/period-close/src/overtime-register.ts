@@ -38,8 +38,29 @@ import { statutoryPeriod } from './statutory-overtime';
 
 const DUTY_ENTITY = 'attendance.duty_request';
 
-const hashOf = (entries: readonly OvertimeRegisterEntry[]) =>
-  createHash('sha256').update(JSON.stringify(entries)).digest('hex');
+/**
+ * The hash of a register's lines. The fields are put in a fixed order here: what was verified is read
+ * back from `jsonb`, which keeps no key order, and must hash as it did when it was written.
+ */
+export const registerHash = (entries: readonly OvertimeRegisterEntry[]) =>
+  createHash('sha256')
+    .update(
+      JSON.stringify(
+        entries.map((e) => [
+          e.personId,
+          e.date,
+          e.normalMinutes,
+          e.overtimeMinutes,
+          e.statutoryMinutes,
+          e.basis,
+          e.approvedBy,
+          e.consentAt,
+          e.restDayDueBy,
+          e.restDayTakenOn,
+        ]),
+      ),
+    )
+    .digest('hex');
 
 /** Who approved each request: the approvals given, and the manager for one they proposed. */
 async function approversOf(
@@ -210,7 +231,7 @@ export interface RegisterVerification {
 
 /** The lines without the rest days: after a close only those can still change. */
 const worked = (entries: readonly OvertimeRegisterEntry[]) =>
-  hashOf(entries.map((e) => ({ ...e, restDayDueBy: null, restDayTakenOn: null })));
+  registerHash(entries.map((e) => ({ ...e, restDayDueBy: null, restDayTakenOn: null })));
 
 async function verificationOf(
   t: ScopedSession,
@@ -233,7 +254,7 @@ async function verificationOf(
   const stale =
     period.status === 'closed'
       ? worked(row.entries) !== worked(entries)
-      : row.hash !== hashOf(entries);
+      : row.hash !== registerHash(entries);
   const [who] = await t.tx
     .select({ name: people.fullName })
     .from(people)
@@ -271,6 +292,8 @@ export interface OvertimeRegisterView {
   /** The reader may verify this register: the right, the scope, and nothing of their own in it. */
   canVerify: boolean;
   required: boolean;
+  /** What is shown: sent back on verifying, so that nothing is verified unseen. */
+  hash: string;
 }
 
 /** Why the reader may not verify a register; null when they may. */
@@ -350,6 +373,7 @@ export async function overtimeRegister(
     verification: await verificationOf(t, period, entries),
     canVerify: period.status !== 'closed' && (await whyNotVerify(s, entries)) === null,
     required: rules.registerRequired,
+    hash: registerHash(entries),
   };
 }
 
@@ -375,12 +399,13 @@ export async function closedOvertimeRegister(
 }
 
 /**
- * HR verifies a period's register as it stands: never one that holds their own overtime or extra work
- * they approved, and not once the period is closed. Needs `period.overtime.verify`.
+ * HR verifies a period's register as they were shown it: never one that has changed since, holds their
+ * own overtime or extra work they approved, and not once the period is closed. Needs
+ * `period.overtime.verify`.
  */
 export async function verifyOvertimeRegister(
   s: ScopedSession,
-  input: { periodId: string },
+  input: { periodId: string; hash: string },
   options: { now?: Date } = {},
 ): Promise<void> {
   require_(s, p['period.overtime.verify']);
@@ -395,6 +420,8 @@ export async function verifyOvertimeRegister(
   if (why === 'scope') throw new AccessDeniedError();
   if (why === 'own') throw new ConflictError('errors.periodClose.registerOwn');
   if (why === 'approved') throw new ConflictError('errors.periodClose.registerApprover');
+  if (input.hash !== registerHash(entries))
+    throw new ConflictError('errors.periodClose.registerChanged');
   const [row] = await t.tx
     .insert(periodCloseRegisterVerifications)
     .values({
@@ -402,7 +429,7 @@ export async function verifyOvertimeRegister(
       periodId: period.id,
       verifiedBy: s.actor.userId!,
       entries,
-      hash: hashOf(entries),
+      hash: registerHash(entries),
       createdAt: at,
     })
     .returning({ id: periodCloseRegisterVerifications.id });

@@ -61,6 +61,26 @@ describe('overtime on the payslip', () => {
     expect(compareOvertime(base, priceExtras(base))).toBeNull();
   });
 
+  it('does not let holiday pay for other hours hide a shortfall', () => {
+    // Eight statutory weekday hours: ₹2,000, and ₹1,778 paid. A separate Sunday of eight hours in a
+    // forty-hour week adds no statutory minutes, only holiday pay: ₹222 is still short.
+    const input = {
+      ...base,
+      overtimeMinutes: 480,
+      holidayClaims: 1,
+      weeklyOffClaims: 1,
+      statutory: { ...figures, minutes: 480, offDayMinutes: 0 },
+    };
+    const compared = compareOvertime(input, priceExtras(input))!;
+    expect(compared.weeklyOffHolidayPaise).toBeGreaterThan(0n);
+    expect(compared).toMatchObject({
+      overtimePaise: 177_800n,
+      statutoryPaise: 200_000n,
+      coveredPaise: 0n,
+      differencePaise: 22_200n,
+    });
+  });
+
   it('with the floor on, pays twice the hourly wage where the company figure is under it', () => {
     expect(lines({ ...base, statutory: floored })).toEqual([
       ['ot.overtime', 'Overtime (statutory, daily basis)', 250_000n],

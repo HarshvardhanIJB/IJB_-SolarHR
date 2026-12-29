@@ -37,7 +37,8 @@
     "alreadyRaised": "Loss of pay for that day was already raised.",
     "registerEmpty": "There is no overtime in this period to verify.",
     "registerOwn": "This register holds your own overtime: someone else verifies it.",
-    "registerApprover": "You approved extra work in this register: someone else verifies it."
+    "registerApprover": "You approved extra work in this register: someone else verifies it.",
+    "registerChanged": "The register changed after you opened it. Check it as it is now, then verify."
   },
   "period": {
     "choose": "Attendance period",

@@ -230,9 +230,16 @@ export interface OvertimeComparison {
   statutoryMinutes: number;
   basis: 'daily' | 'weekly';
   overtimePaise: bigint;
-  /** Holiday-work pay for the weekly offs, which pays for some of the same hours. */
+  /** Holiday-work pay for the weekly offs, in full. */
   weeklyOffHolidayPaise: bigint;
+  /**
+   * How much of it pays for hours the statutory figure counts: never more than the statute gives for
+   * the weekly-off minutes, so holiday pay for other hours cannot hide a shortfall.
+   */
+  coveredPaise: bigint;
   statutoryPaise: bigint;
+  /** Statutory less what was paid for those hours; under zero where more was paid. */
+  differencePaise: bigint;
 }
 
 /** The comparison for a priced person; null for anyone with no statutory figures or no wage. */
@@ -242,13 +249,20 @@ export function compareOvertime(
 ): OvertimeComparison | null {
   const figures = input.statutory;
   if (!figures || (input.codeWage ?? 0n) <= 0n) return null;
+  const overtimePaise = priced.find((x) => x.earning.code === 'ot.overtime')?.earning.amount ?? 0n;
+  const weeklyOffHolidayPaise = holidayWork(input, input.weeklyOffClaims ?? 0)?.value ?? 0n;
+  const statutoryPaise = statutoryPay(input, figures, figures.minutes, figures.multipleHundredths);
+  const offDay = statutoryPay(input, figures, figures.offDayMinutes, figures.multipleHundredths);
+  const coveredPaise = weeklyOffHolidayPaise < offDay ? weeklyOffHolidayPaise : offDay;
   return {
     paidMinutes: paidMinutes(input),
     statutoryMinutes: figures.minutes,
     basis: figures.basis,
-    overtimePaise: priced.find((x) => x.earning.code === 'ot.overtime')?.earning.amount ?? 0n,
-    weeklyOffHolidayPaise: holidayWork(input, input.weeklyOffClaims ?? 0)?.value ?? 0n,
-    statutoryPaise: statutoryPay(input, figures, figures.minutes, figures.multipleHundredths),
+    overtimePaise,
+    weeklyOffHolidayPaise,
+    coveredPaise,
+    statutoryPaise,
+    differencePaise: statutoryPaise - overtimePaise - coveredPaise,
   };
 }
 

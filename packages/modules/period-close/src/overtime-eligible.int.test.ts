@@ -5,6 +5,7 @@ import {
   attendanceDailyRecords,
   attendanceDutyRequests,
   companyChangeRequests,
+  periodClosePeriods,
   personOvertimeClasses,
 } from '@solarhr/db';
 import {
@@ -34,6 +35,7 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
+  closedOvertimeRegister,
   overtimeRegister,
   periodsFor,
   preCloseChecks,
@@ -123,6 +125,13 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
         { now: when },
       ),
     );
+  const shown = async () =>
+    (await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }))).hash;
+  /** Verifies what is on the screen at that moment. */
+  const verify = async (actor: Actor, when: Date, hash?: string) => {
+    const seen = hash ?? (await shown());
+    return as(actor, (s) => verifyOvertimeRegister(s, { periodId, hash: seen }, { now: when }));
+  };
   const waiting = async () =>
     (await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }))).checks.find(
       (c) => c.key === 'register_unverified',
@@ -275,10 +284,8 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     await choose({ registerRequired: true });
     expect(await waiting()).toBeGreaterThan(0);
     // HR passed a late request above, so another person verifies.
-    await expect(
-      as(hr, (s) => verifyOvertimeRegister(s, { periodId }, { now: NOW })),
-    ).rejects.toThrow('errors.periodClose.registerApprover');
-    await as(other, (s) => verifyOvertimeRegister(s, { periodId }, { now: NOW }));
+    await expect(verify(hr, NOW)).rejects.toThrow('errors.periodClose.registerApprover');
+    await verify(other, NOW);
     expect(await waiting()).toBe(0);
     const view = await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
     expect(view.verification).toMatchObject({ stale: false });
@@ -288,6 +295,15 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     // Both counts side by side: the week that passed its hours shows the statutory one.
     expect(view.lines.some((l) => (l.statutoryMinutes ?? 0) > l.overtimeMinutes)).toBe(true);
     expect(view.lines.every((l) => l.personId !== fx.persons.bala)).toBe(true);
+    // Closed, it still reads as verified: what was stored hashes as it did when it was written.
+    const open = eq(periodClosePeriods.id, periodId);
+    const [before] = await t.client.db.select().from(periodClosePeriods).where(open);
+    await t.client.db.update(periodClosePeriods).set({ status: 'closed' }).where(open);
+    const closed = await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
+    expect(closed.verification).toMatchObject({ stale: false });
+    const exported = await as(hr, (s) => closedOvertimeRegister(s, { periodId }, { now: NOW }));
+    expect(exported.verification).toMatchObject({ stale: false });
+    await t.client.db.update(periodClosePeriods).set({ status: before!.status }).where(open);
   });
 
   it('owes a rest day for the weekly off worked, given as a day off and never paid', async () => {
@@ -311,6 +327,7 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       as(hr, (s) =>
         giveRestDay(s, { personId: fx.persons.asha, workedOn: SUNDAY, takenOn }, { now: NOW }),
       );
+    const unseen = await shown();
     await expect(give('2026-10-14')).rejects.toThrow('errors.attendance.restDayNotWorkingDay');
     await give('2026-10-27');
     expect(await owed()).toEqual([]);
@@ -327,13 +344,13 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     // The register changed: it says by whom and when it was verified, and is verified again the
     // same way, by someone neither in it nor an approver of it.
     expect(await waiting()).toBeGreaterThan(0);
+    // What was on the screen before the change is not what would be verified: refused.
+    await expect(verify(other, NOW, unseen)).rejects.toThrow('errors.periodClose.registerChanged');
     const changed = await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
     expect(changed.verification).toMatchObject({ stale: true, byName: fx.names.head });
-    await expect(
-      as(hr, (s) => verifyOvertimeRegister(s, { periodId }, { now: NOW })),
-    ).rejects.toThrow('errors.periodClose.registerApprover');
+    await expect(verify(hr, NOW)).rejects.toThrow('errors.periodClose.registerApprover');
     const afterwards = at('2026-10-28', '11:00');
-    await as(other, (s) => verifyOvertimeRegister(s, { periodId }, { now: afterwards }));
+    await verify(other, afterwards);
     expect(await waiting()).toBe(0);
   });
 

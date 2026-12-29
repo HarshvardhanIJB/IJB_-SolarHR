@@ -21,7 +21,11 @@ export function OvertimeRegister({ periodId }: { periodId: string }) {
       toast({ title: t('verifiedToast'), tone: 'positive' });
       void utils.periodClose.invalidate();
     },
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+    onError: (error) => {
+      toast({ title: errorText(error), tone: 'negative' });
+      // Refused because it changed: show it as it is now.
+      void utils.periodClose.invalidate();
+    },
   });
   // A failed refresh is said above what is already loaded, which stays.
   const error = register.isError && (
@@ -55,7 +59,7 @@ export function OvertimeRegister({ periodId }: { periodId: string }) {
           <Button
             variant="primary"
             loading={verify.isPending}
-            onClick={() => verify.mutate({ periodId })}
+            onClick={() => verify.mutate({ periodId, hash: data.hash })}
           >
             {t('verify')}
           </Button>

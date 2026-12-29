@@ -21,9 +21,11 @@ export interface OvertimeComparisonRow {
   paidMinutes: number;
   statutoryMinutes: number;
   basis: 'daily' | 'weekly';
-  /** Paise, as text: the overtime line, and holiday-work pay for the weekly offs. */
+  /** Paise, as text: the overtime line, and holiday-work pay for the weekly offs in full. */
   overtime: string;
   weeklyOffHoliday: string;
+  /** Of the holiday pay, what pays for hours the statutory figure counts. */
+  covered: string;
   statutory: string;
   /** Statutory less what was paid for these hours; under zero where more was paid. */
   difference: string;
@@ -70,12 +72,9 @@ async function rowsOf(
       basis: found.basis,
       overtime: found.overtimePaise.toString(),
       weeklyOffHoliday: found.weeklyOffHolidayPaise.toString(),
+      covered: found.coveredPaise.toString(),
       statutory: found.statutoryPaise.toString(),
-      difference: (
-        found.statutoryPaise -
-        found.overtimePaise -
-        found.weeklyOffHolidayPaise
-      ).toString(),
+      difference: found.differencePaise.toString(),
     });
   }
   return out;
