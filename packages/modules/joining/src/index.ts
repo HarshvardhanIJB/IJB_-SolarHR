@@ -76,6 +76,8 @@ export {
   getWelcome,
   welcomeIsOpenFor,
   setArrangements,
+  fillArrangement,
+  type ArrangementField,
   type WelcomeView,
 } from './welcome';
 export {

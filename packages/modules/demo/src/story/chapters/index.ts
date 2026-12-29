@@ -1,5 +1,6 @@
 import { absenceChapter } from './absence';
 import { accessChapter } from './access';
+import { automationChapter } from './automation';
 import { benefitsChapter } from './benefits';
 import { billPhotosChapter } from './bill-photos';
 import { bonusChapter } from './bonus';
@@ -98,6 +99,8 @@ export const CHAPTERS: Chapter[] = [
   joiningKitChapter,
   // Needs only the people: a checklist, one legal hold and one approved export.
   vaultChapter,
+  // After leave, joiners and help: the rules find what those chapters made.
+  automationChapter,
   // Last: the one access change of the story (the payroll login signed out everywhere).
   accessChapter,
 ];

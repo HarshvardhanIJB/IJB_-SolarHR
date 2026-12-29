@@ -583,3 +583,22 @@ export function engagementRows(work: EngagementFacts, today: string): NeedRow[] 
     })),
   ];
 }
+
+/** Tasks that automation rules made for the person (that module's own count): one row for all. */
+export function automationTaskRows(work: {
+  open: number;
+  overdue: number;
+  nextDue: string | null;
+}): NeedRow[] {
+  if (work.open === 0) return [];
+  return [
+    {
+      id: 'automation_task:mine',
+      kind: 'automation_task',
+      count: work.open,
+      href: '/staff/tasks',
+      dueOn: work.nextDue,
+      overdue: work.overdue > 0,
+    },
+  ];
+}

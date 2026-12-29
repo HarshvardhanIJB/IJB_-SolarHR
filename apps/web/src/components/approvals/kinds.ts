@@ -37,7 +37,8 @@ export type ModuleKey =
   | 'petty_cash'
   | 'benefits'
   | 'engagement'
-  | 'vault';
+  | 'vault'
+  | 'automation';
 
 export interface ApprovalKindDef {
   /** Message key part: `inbox.kinds.<key>.name|needs`. */
@@ -246,6 +247,12 @@ export const APPROVAL_KINDS: Readonly<Record<string, ApprovalKindDef>> = {
     key: 'helpdesk_committee_change',
     module: 'helpdesk',
     screen: to('/staff/settings/committees'),
+  },
+  // A rule that changes a field or calls a webhook: read and decided on the automation screen.
+  'automation.rule_version': {
+    key: 'automation_rule_version',
+    module: 'automation',
+    screen: (id) => `/staff/settings/automation?waiting=${id}`,
   },
   // Petty cash (WP-43) is money: decided on its own screens, never inline or in bulk.
   'pettycash.float_change': {

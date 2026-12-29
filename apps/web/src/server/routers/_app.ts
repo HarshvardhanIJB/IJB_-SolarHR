@@ -9,6 +9,7 @@ import { registerLateCloseItems } from '@solarhr/module-statutory';
 import { router } from '../trpc';
 import { access } from './access';
 import { approvals } from './approvals';
+import { automationRouter } from './automation';
 import { assetsRouter } from './assets';
 import { attendance } from './attendance';
 import { audit } from './audit';
@@ -128,6 +129,7 @@ export const appRouter = router({
   helpdesk: helpdeskRouter,
   performance: performanceRouter,
   engagement: engagementRouter,
+  automation: automationRouter,
   learning: learningRouter,
   reports: reportsRouter,
   search,

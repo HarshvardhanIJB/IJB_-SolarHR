@@ -55,6 +55,7 @@ import {
   MessageCircleQuestion,
   LayoutDashboard,
   Table2,
+  Workflow,
 } from 'lucide-react';
 import type { inferRouterOutputs } from '@trpc/server';
 import { useRouter } from 'next/navigation';
@@ -179,6 +180,7 @@ const ICONS: Record<string, ReactNode> = {
   'help-settings': <LifeBuoy />,
   confidential: <Lock />,
   committees: <Scale />,
+  automation: <Workflow />,
 };
 
 /** What fills a place on the phone's bar when the person does not have the entry meant for it. */

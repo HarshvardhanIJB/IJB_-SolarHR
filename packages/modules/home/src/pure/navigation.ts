@@ -671,6 +671,12 @@ export const NAV_ENTRIES: readonly NavEntryDef[] = [
     href: '/staff/settings/committees',
     anyOf: ['confidential.committee.manage'],
   },
+  {
+    id: 'automation',
+    group: 'settings',
+    href: '/staff/settings/automation',
+    anyOf: ['automation.rule.read'],
+  },
   { id: 'security', group: 'settings', href: '/staff/account/security' },
   { id: 'my-access', group: 'settings', href: '/staff/account/access' },
 ];
