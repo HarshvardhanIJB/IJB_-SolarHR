@@ -6,6 +6,7 @@ import {
   payrollRunPeople,
   settlements,
   type SettlementRow,
+  settlementOvertimeOwed,
 } from '@solarhr/db';
 import { ConflictError, type ScopedSession } from '@solarhr/core';
 import {
@@ -118,6 +119,24 @@ async function employedIn(
 const lockedPeople = (s: ScopedSession, runId: string) =>
   runPeopleLocked(delegated(s, ['payroll.run.read', 'payroll.result.read']), { runId });
 
+/** An approved settlement no run has anything of to pay, with extra work still owed beside it. */
+async function onlyOwedExtraWaits(t: ScopedSession, row: SettlementRow): Promise<boolean> {
+  const [owed] = await t.tx
+    .select({ id: settlementOvertimeOwed.id })
+    .from(settlementOvertimeOwed)
+    .where(
+      and(
+        eq(settlementOvertimeOwed.orgId, t.actor.orgId),
+        eq(settlementOvertimeOwed.settlementId, row.id),
+        isNull(settlementOvertimeOwed.paidRunId),
+      ),
+    )
+    .limit(1);
+  if (!owed) return false;
+  const result = await resultOf(t, row);
+  return result !== null && result.totals.payable === 0n;
+}
+
 /** The key settlements registers its former-payment check under (processes require it by name). */
 export const FORMER_PAYMENT_CHECK = 'settlements';
 
@@ -126,8 +145,10 @@ export const FORMER_PAYMENT_CHECK = 'settlements';
  * cancelled) means the dues go to a nominee or heirs outside payroll, never through payroll after
  * they left; an approved settlement not yet paid is paid by a run of the month they left, with its
  * levies (`carried` only gives a settlement to a run of its leaving month), never as one-off items
- * after exit, and never beside them. Death is final for a person, so any such settlement of theirs
- * counts. `told`: the asking session may read that settlement (its own scope).
+ * after exit, and never beside them. One with nothing left to pay (nothing payable, or only money
+ * due from the person) is never paid by any run, so it does not stand in front of extra work owed to
+ * them: what is due from them is not set against it here. Death is final for a person, so any such
+ * settlement of theirs counts. `told`: the asking session may read that settlement (its own scope).
  */
 export async function settlementFindings(
   s: ScopedSession,
@@ -152,6 +173,7 @@ export async function settlementFindings(
     can(s, p['settlements.settlement.read']) &&
     (await s.allows(settlementsResource, p['settlements.settlement.read'], row));
   for (const row of rows) {
+    if (row.reason !== 'death' && (await onlyOwedExtraWaits(t, row))) continue;
     const reason = row.reason === 'death' ? 'not_through_payroll' : 'settlement_unpaid';
     const had = out.get(row.personId);
     if (had?.reason === 'not_through_payroll' && reason !== 'not_through_payroll') continue;

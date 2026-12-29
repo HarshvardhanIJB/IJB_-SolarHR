@@ -274,6 +274,10 @@
       "leaver_extra_owed": {
         "title": "Extra work owed to people who have left",
         "text": "Their settlements went ahead without it. Once its month is closed, pay it in a supplementary run: add them as former employees."
+      },
+      "owed_overtime_uncomputed": {
+        "title": "Overtime owed to someone who has left is not worked out",
+        "text": "Their settlement went ahead without it. Work out overtime for this month under Overtime, or nothing can be paid to them."
       }
     },
     "itemKind": {
@@ -301,7 +305,8 @@
       "proposal_unanswered": "proposed, not answered",
       "earlier_period_open": "earlier month open",
       "leaver_extra_owed": "owed after exit",
-      "leaver_rehired_owed": "owed; rehired: check their pay, then adjust"
+      "leaver_rehired_owed": "owed; rehired: check their pay, then adjust",
+      "owed_overtime_uncomputed": "owed, not worked out"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",

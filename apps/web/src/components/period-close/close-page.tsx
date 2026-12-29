@@ -243,6 +243,7 @@ const WORDED = new Set([
   'rest_day_overdue',
   'earlier_period_open',
   'leaver_extra_owed',
+  'owed_overtime_uncomputed',
   'proposal_unanswered',
 ]);
 

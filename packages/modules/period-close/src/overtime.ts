@@ -1,7 +1,7 @@
 import { countingDutyRequests } from '@solarhr/module-attendance';
 import { overtimeClassesOn } from '@solarhr/module-people';
 import { createHash } from 'node:crypto';
-import { and, asc, desc, eq, inArray, ne, gte, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, isNull, ne, gte, lte } from '@solarhr/db/orm';
 import {
   approvalRequests,
   attendanceDutyRequests,
@@ -10,6 +10,7 @@ import {
   periodCloseOvertime,
   periodCloseOvertimeRuns,
   periodClosePeriods,
+  settlementOvertimeOwed,
 } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -23,6 +24,7 @@ import {
   loadDirectory,
   policyBook as attendanceBook,
   readGradePolicy,
+  type DailyRecord,
 } from '@solarhr/module-attendance';
 import { personCondition } from '@solarhr/module-people';
 import { AUDIT, OVERTIME_ENTITY } from './constants';
@@ -31,7 +33,7 @@ import { now as clockNow } from './clock';
 import { can, namesOf, require_, today as orgDate, trustedSession } from './context';
 import { periodClosePermissions as p } from './permissions';
 import { policyBook, readOvertimeLimit, readOvertimePolicy } from './policy';
-import { periodRow } from './periods';
+import { periodRow, type PeriodRow } from './periods';
 import { overtimeResource } from './resources';
 import { loadPeriodPeople, loadRecords } from './state';
 import { statutoryPeriod } from './statutory-overtime';
@@ -808,4 +810,69 @@ export async function myOvertimeMinimum(
   if (!seat) return { minutes: null };
   const policy = readOvertimePolicy(await policyBook(s), seat.gradeCode, input.date);
   return { minutes: policy?.minMinutes ?? null };
+}
+
+/**
+ * People whose settlement went ahead without this month's extra work, with approved time over and no
+ * overtime worked out for the month: closed like this, what they are owed would be worth nothing.
+ */
+export async function owedUncomputed(
+  t: ScopedSession,
+  state: { period: PeriodRow; records: ReadonlyMap<string, readonly DailyRecord[]> },
+): Promise<{ personId: string; date: string }[]> {
+  const { period } = state;
+  const orgId = t.actor.orgId;
+  const owed = await t.tx
+    .select({ personId: settlementOvertimeOwed.personId })
+    .from(settlementOvertimeOwed)
+    .where(
+      and(
+        eq(settlementOvertimeOwed.orgId, orgId),
+        eq(settlementOvertimeOwed.legalEntityId, period.legalEntityId),
+        eq(settlementOvertimeOwed.periodFrom, period.fromDate),
+        isNull(settlementOvertimeOwed.paidRunId),
+      ),
+    );
+  if (owed.length === 0) return [];
+  const worked = new Set(
+    (
+      await t.tx
+        .select({ personId: periodCloseOvertime.personId })
+        .from(periodCloseOvertime)
+        .where(
+          and(eq(periodCloseOvertime.orgId, orgId), eq(periodCloseOvertime.periodId, period.id)),
+        )
+    ).map((r) => r.personId),
+  );
+  const waiting = [...new Set(owed.map((o) => o.personId))].filter((id) => !worked.has(id));
+  if (waiting.length === 0) return [];
+  // Only someone eligible for the month gets a row when it is worked out: nobody else is held for.
+  const classes = await overtimeClassesOn(t.tx, orgId, waiting, period.fromDate, {
+    periodTo: period.toDate,
+  });
+  const ids = waiting.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
+  const approvals = await countingDutyRequests(t, ids, period.fromDate, period.toDate);
+  const book = await policyBook(t);
+  const found: { personId: string; date: string }[] = [];
+  for (const personId of ids) {
+    for (const r of state.records.get(personId) ?? []) {
+      const approved = approvals.get(`${personId}|${r.workDate}|overtime`);
+      const policy = readOvertimePolicy(book, r.gradeCode, r.workDate);
+      if (!approved || !policy || r.dayType !== 'working') continue;
+      const { rawMinutes } = computeOvertime(
+        [
+          {
+            date: r.workDate,
+            dayType: 'working',
+            expectedMinutes: r.expectedMinutes,
+            workedMinutes: r.workedMinutes,
+            approvedMinutes: approved.minutes,
+          },
+        ],
+        { ...policy, eligible: true },
+      );
+      if (rawMinutes > 0) found.push({ personId, date: r.workDate });
+    }
+  }
+  return found;
 }

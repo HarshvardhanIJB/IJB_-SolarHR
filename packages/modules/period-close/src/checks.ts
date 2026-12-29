@@ -11,7 +11,7 @@ import { ConflictError, overtimeRulesOn, type ScopedSession } from '@solarhr/cor
 import { recomputeDays, restDaysOwedTo } from '@solarhr/module-attendance';
 import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
-import { approvedUncounted } from './overtime';
+import { approvedUncounted, owedUncomputed } from './overtime';
 import { registerWaits } from './overtime-register';
 import { closedPersonMonth, earlierHolidayWorkOpen, paysExtra } from './snapshot';
 import { require_, trustedSession } from './context';
@@ -47,6 +47,7 @@ export type CheckKey =
   | 'rest_day_overdue'
   | 'earlier_period_open'
   | 'leaver_extra_owed'
+  | 'owed_overtime_uncomputed'
   | 'proposal_unanswered'
   | 'missing_punches'
   | 'joined_or_left';
@@ -102,7 +103,15 @@ export function evaluateChecks(
       date: string;
       rehired: boolean;
     }[];
-  } = { unverified: [], overdueRest: [], unanswered: [], earlierOpen: [], leaversOwed: [] },
+    uncomputed: readonly { personId: string; date: string }[];
+  } = {
+    unverified: [],
+    overdueRest: [],
+    unanswered: [],
+    earlierOpen: [],
+    leaversOwed: [],
+    uncomputed: [],
+  },
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -206,6 +215,18 @@ export function evaluateChecks(
         personName: name(o.personId),
         date: o.date,
         kind: 'earlier_period_open',
+      })),
+    );
+  // Owed after exit and not worked out: a close now would leave nothing to pay them from.
+  if (overtime.uncomputed.length > 0)
+    add(
+      'owed_overtime_uncomputed',
+      true,
+      overtime.uncomputed.map((o) => ({
+        personId: o.personId,
+        personName: name(o.personId),
+        date: o.date,
+        kind: 'owed_overtime_uncomputed',
       })),
     );
   // Listed on every month's close until paid: it must not be forgotten, and holds nothing up.
@@ -399,6 +420,7 @@ async function overtimeHolds(t: ScopedSession, state: PeriodState) {
     unanswered,
     earlierOpen: await earlierHolidayWorkOpen(t, state),
     leaversOwed: await leaversOwed(t, state.period.legalEntityId),
+    uncomputed: await owedUncomputed(t, state),
   };
 }
 
