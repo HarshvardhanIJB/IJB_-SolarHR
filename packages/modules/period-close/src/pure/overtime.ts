@@ -193,3 +193,20 @@ export function needsOvertimeRow(input: {
     input.rawMinutes > 0 || Boolean(s && s.minutes > 0 && (s.statutoryFloor || s.statutoryHours))
   );
 }
+
+/**
+ * Where a month's row stands after being worked out again with new figures. A rejection is reversed
+ * only by a person: a rejected month with something to pay goes back to be decided, and one with
+ * nothing left stays rejected; neither becomes approved by itself.
+ */
+export function recomputedStatus(input: {
+  wasRejected: boolean;
+  requiresApproval: boolean;
+  countedMinutes: number;
+  /** The statutory overtime where the company has made it bind pay; 0 otherwise. */
+  bindingStatutoryMinutes: number;
+}): 'pending' | 'approved' | 'rejected' {
+  if (input.wasRejected)
+    return input.countedMinutes > 0 || input.bindingStatutoryMinutes > 0 ? 'pending' : 'rejected';
+  return input.requiresApproval ? 'pending' : 'approved';
+}

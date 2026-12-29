@@ -51,6 +51,7 @@ export function OvertimeComparison({ periodId }: { periodId: string }) {
                 hours: formatMinutes(row.statutoryMinutes),
               })}{' '}
               {t('difference', { amount: money(row.difference) })}
+              {row.rejected ? ` ${t('rejected')}` : ''}
             </span>
           </li>
         ))}

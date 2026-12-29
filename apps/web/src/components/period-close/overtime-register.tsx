@@ -80,6 +80,7 @@ export function OvertimeRegister({ periodId }: { periodId: string }) {
                 ? ''
                 : ` · ${t('byStatute', { hours: formatMinutes(line.statutoryMinutes) })}`}
               {line.basis ? ` · ${t(line.basis)}` : ''}
+              {line.rejected ? ` · ${t('rejected')}` : ''}
               {line.approvedByNames.length > 0
                 ? ` · ${t('approvedBy', { names: line.approvedByNames.join(', ') })}`
                 : ''}

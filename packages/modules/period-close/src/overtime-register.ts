@@ -58,6 +58,7 @@ export const registerHash = (entries: readonly OvertimeRegisterEntry[]) =>
           e.consentAt,
           e.restDayDueBy,
           e.restDayTakenOn,
+          e.rejected,
         ]),
       ),
     )
@@ -130,14 +131,19 @@ export async function registerEntries(
           new Map(periodPeople.map((x) => [x.personId, x.employedTo])),
         )
       : null;
+  // Only rows waiting, approved or rejected say anything of the month: a withdrawn one does not.
   const counted = await t.tx
-    .select({ personId: periodCloseOvertime.personId, days: periodCloseOvertime.days })
+    .select({
+      personId: periodCloseOvertime.personId,
+      days: periodCloseOvertime.days,
+      status: periodCloseOvertime.status,
+    })
     .from(periodCloseOvertime)
     .where(
       and(
         eq(periodCloseOvertime.orgId, orgId),
         eq(periodCloseOvertime.periodId, period.id),
-        ne(periodCloseOvertime.status, 'rejected'),
+        inArray(periodCloseOvertime.status, ['pending', 'approved', 'rejected']),
         inArray(periodCloseOvertime.personId, ids),
       ),
     );
@@ -184,6 +190,8 @@ export async function registerEntries(
       const own = byStatute.get(day)?.minutes ?? 0;
       byStatute.set(day, { minutes: own + week.topUpMinutes, basis: 'weekly' });
     }
+    const isRejected = counted.some((r) => r.personId === personId && r.status === 'rejected');
+    const binds = Boolean(person?.figures.statutoryFloor || person?.figures.statutoryHours);
     const company = new Map<string, number>();
     for (const row of counted.filter((r) => r.personId === personId))
       for (const day of row.days)
@@ -204,9 +212,11 @@ export async function registerEntries(
     const dates = [...new Set([...company.keys(), ...byStatute.keys(), ...offDays])].sort();
     for (const date of dates) {
       const statute = byStatute.get(date);
-      const paid = person?.figures.statutoryHours
-        ? (statute?.minutes ?? 0)
-        : (company.get(date) ?? 0);
+      const paid = isRejected
+        ? 0
+        : person?.figures.statutoryHours
+          ? (statute?.minutes ?? 0)
+          : (company.get(date) ?? 0);
       const record = records.get(personId)?.find((r) => r.workDate === date);
       const worked = record?.workedMinutes ?? 0;
       const kind = !record || record.dayType === 'working' ? 'overtime' : 'off_day';
@@ -225,6 +235,7 @@ export async function registerEntries(
         restDayDueBy:
           owed.find((o) => o.personId === personId && o.workedOn === date)?.dueBy ?? null,
         restDayTakenOn: rest?.takenOn ?? null,
+        rejected: isRejected && (company.has(date) || (binds && byStatute.has(date))),
       });
     }
   }
@@ -417,7 +428,7 @@ export async function overtimeRegister(
   const hr = can(s, p['period.overtime.verify']);
   const readable = entries
     .filter((e) => visible.has(e.personId))
-    .filter((e) => hr || e.overtimeMinutes > 0 || e.restDayDueBy || e.restDayTakenOn)
+    .filter((e) => hr || e.overtimeMinutes > 0 || e.rejected || e.restDayDueBy || e.restDayTakenOn)
     .map((e) => (hr ? e : { ...e, statutoryMinutes: null, basis: null }));
   return {
     lines: await named(t, readable),

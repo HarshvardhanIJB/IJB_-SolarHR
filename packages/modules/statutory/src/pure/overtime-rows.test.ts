@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { NOT_IN_REGISTER, overtimeRegisterRows, type OvertimePaidPerson } from './overtime-rows';
+import {
+  NOT_IN_REGISTER,
+  overtimeRegisterRows,
+  REJECTED,
+  type OvertimePaidPerson,
+} from './overtime-rows';
 
 const line = (date: string, minutes: number, statutoryMinutes: number) => ({
   date,
@@ -11,6 +16,7 @@ const line = (date: string, minutes: number, statutoryMinutes: number) => ({
   consentAt: null,
   restDayDueBy: null,
   restDayTakenOn: null,
+  rejected: false,
   verifiedBy: 'Invented Verifier, 2026-10-28',
 });
 const person: OvertimePaidPerson = {
@@ -44,6 +50,16 @@ describe('the overtime register rows', () => {
     });
     expect(rows.map((r) => r['amount'])).toEqual([0n, 200_000n]);
     expect(rows[1]).toMatchObject({ rate: 25_000n });
+  });
+
+  it('say of a rejected month’s day that nothing of it is paid', () => {
+    const [row] = overtimeRegisterRows({
+      ...person,
+      paid: 0n,
+      compared: null,
+      lines: [{ ...line('2026-10-05', 0, 120), rejected: true }],
+    });
+    expect(row).toMatchObject({ paid_as: REJECTED, amount: 0n });
   });
 
   it('keep someone paid with no day in the register, and say so', () => {

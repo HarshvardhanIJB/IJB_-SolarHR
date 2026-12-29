@@ -260,6 +260,8 @@ export interface OvertimeComparison {
   differencePaise: bigint;
   /** The overtime paid came of the statutory minutes: the register shares it by those. */
   paidByStatute: boolean;
+  /** The month's overtime was rejected: the difference is what that decision left unpaid. */
+  rejected: boolean;
 }
 
 /**
@@ -316,6 +318,7 @@ export function compareOvertime(
     statutoryPaise,
     differencePaise: statutoryPaise - overtimePaise - coveredPaise,
     paidByStatute: priced.some((x) => x.byStatute === true),
+    rejected: Boolean(figures.rejected),
   };
 }
 

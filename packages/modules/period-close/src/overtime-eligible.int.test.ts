@@ -15,6 +15,7 @@ import {
   approveRequest,
   DEFAULT_OVERTIME_RULES,
   reassignApproval,
+  rejectRequest,
   overtimeRulesOn,
   withScope,
   type Actor,
@@ -528,6 +529,53 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       'errors.attendance.dutyOverQuarter',
     );
     expect((await row(second.id)).status).toBe('pending');
+  });
+
+  it('shows a rejected month as unpaid, and asks again when its statutory hours change', async () => {
+    await choose({ statutoryFloor: true });
+    const rowNow = async () => {
+      await as(hr, (s) => computePeriodOvertime(s, { periodId }, { now: NOW }));
+      return (
+        await t.client.db
+          .select()
+          .from(periodCloseOvertime)
+          .where(
+            and(
+              eq(periodCloseOvertime.periodId, periodId),
+              eq(periodCloseOvertime.personId, fx.persons.asha),
+            ),
+          )
+      )[0]!;
+    };
+    const before = await rowNow();
+    expect(before.status).toBe('pending');
+    const [request] = await t.client.db
+      .select({ id: approvalRequests.id })
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, before.id));
+    await as(lead, (s) =>
+      rejectRequest(s, request!.id, { comment: 'Not this month.' }, { now: NOW }),
+    );
+    const view = await as(hr, (s) => overtimeRegister(s, { periodId }, { now: NOW }));
+    const hers = view.lines.filter((l) => l.personId === fx.persons.asha);
+    expect(hers.some((l) => l.rejected)).toBe(true);
+    expect(hers.every((l) => l.overtimeMinutes === 0)).toBe(true);
+    // Worked out again with nothing new: still rejected.
+    expect((await rowNow()).status).toBe('rejected');
+    // A Sunday approved afterwards changes what the statute gives: a person decides again.
+    const { id } = await propose('2026-10-18', 'off_day', at('2026-10-15', '09:00'));
+    await answer(asha, id, true, at('2026-10-16', '09:00'));
+    await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, '2026-10-18', '09:00', '18:00');
+    await as(hr, (s) =>
+      recomputeForPeople(
+        s,
+        { personIds: [fx.persons.asha], from: '2026-10-18', to: '2026-10-18' },
+        { now: NOW },
+      ),
+    );
+    const after = await rowNow();
+    expect(after.status).toBe('pending');
+    expect(after.statutoryWork!.minutes).toBeGreaterThan(before.statutoryWork!.minutes);
   });
 
   it('keeps whoever decided a month’s overtime figures from verifying its register', async () => {

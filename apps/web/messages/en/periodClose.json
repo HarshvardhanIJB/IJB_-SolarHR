@@ -510,7 +510,8 @@
     "consent": "consented {date}",
     "restDue": "rest day due by {date}",
     "restTaken": "rest day given {date}",
-    "byStatute": "{hours} by the statute"
+    "byStatute": "{hours} by the statute",
+    "rejected": "rejected: not paid"
   },
   "comparison": {
     "title": "Overtime paid and the statutory figure",
@@ -520,6 +521,7 @@
     "holiday": "Holiday-work pay for weekly offs: {amount}.",
     "statutory": "Statutory rule: {amount} for {hours}.",
     "difference": "Difference {amount}.",
-    "notCompared": "{count, plural, one {# person} other {# people}} not compared: {names}."
+    "notCompared": "{count, plural, one {# person} other {# people}} not compared: {names}.",
+    "rejected": "This month’s overtime was rejected."
   }
 }

@@ -31,11 +31,13 @@ export interface OvertimePaidPerson {
     consentAt: string | null;
     restDayDueBy: string | null;
     restDayTakenOn: string | null;
+    rejected: boolean;
     verifiedBy: string;
   }[];
 }
 
 export const NOT_IN_REGISTER = 'Paid, not in the register';
+export const REJECTED = 'Rejected: not paid';
 
 const hours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
 
@@ -94,7 +96,7 @@ export function overtimeRegisterRows(person: OvertimePaidPerson): Record<string,
     overtime_hours: hours(line.overtimeMinutes),
     statutory_hours: line.statutoryMinutes === null ? '' : hours(line.statutoryMinutes),
     basis: line.basis ?? '',
-    paid_as: paidAs,
+    paid_as: line.rejected ? REJECTED : paidAs,
     rate: total === 0 ? 0n : (paid * 60n) / BigInt(total),
     amount: amounts[i]!,
     // Compared only for someone eligible whom a run worked out.

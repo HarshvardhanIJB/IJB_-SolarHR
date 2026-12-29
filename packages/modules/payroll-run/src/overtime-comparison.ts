@@ -32,6 +32,8 @@ export interface OvertimeComparisonRow {
   difference: string;
   /** The overtime paid came of the statutory minutes. */
   paidByStatute: boolean;
+  /** The month's overtime was rejected. */
+  rejected: boolean;
 }
 
 interface Found {
@@ -91,6 +93,7 @@ async function rowsOf(
       statutory: found.statutoryPaise.toString(),
       difference: found.differencePaise.toString(),
       paidByStatute: found.paidByStatute,
+      rejected: found.rejected,
     });
   }
   // Compared by one of the runs is compared.

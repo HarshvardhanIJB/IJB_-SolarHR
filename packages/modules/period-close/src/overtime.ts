@@ -41,6 +41,7 @@ import {
   flagOvertimeLimit,
   limitWindow,
   needsOvertimeRow,
+  recomputedStatus,
   type OvertimeDay,
   type OvertimePolicy,
 } from './pure';
@@ -319,7 +320,12 @@ async function workOutOvertime(
       policyVersionIds,
       inputHash,
     };
-    if (before && before.inputHash === inputHash) {
+    // Statutory hours that change what is paid ask for a rejected month to be decided again.
+    const binds = Boolean(work && (work.statutoryFloor || work.statutoryHours));
+    const wasRejected = before?.status === 'rejected';
+    const decideAgain =
+      wasRejected && binds && (before?.statutoryWork?.minutes ?? 0) !== (work?.minutes ?? 0);
+    if (before && before.inputHash === inputHash && !decideAgain) {
       // The figures did not move; keep the decision, only the statutory standing may have.
       if (
         JSON.stringify(before.statutory) !== JSON.stringify(statutory) ||
@@ -333,7 +339,13 @@ async function workOutOvertime(
       summary.unchanged += 1;
       continue;
     }
-    const status: OvertimeRow['status'] = requiresApproval ? 'pending' : 'approved';
+    const status: OvertimeRow['status'] = recomputedStatus({
+      wasRejected,
+      requiresApproval,
+      countedMinutes: counted,
+      bindingStatutoryMinutes: binds ? work!.minutes : 0,
+    });
+    values.requiresApproval = requiresApproval || (wasRejected && status === 'pending');
     let rowId: string;
     if (before) {
       await t.tx
@@ -341,7 +353,7 @@ async function workOutOvertime(
         .set({
           ...values,
           status,
-          decidedAt: status === 'approved' ? at : null,
+          decidedAt: status === 'approved' ? at : status === 'rejected' ? before.decidedAt : null,
           updatedAt: new Date(),
         })
         .where(eq(periodCloseOvertime.id, before.id));
@@ -377,8 +389,8 @@ async function workOutOvertime(
         after: { status, countedMinutes: counted, periodId: period.id },
       });
     }
-    if (status === 'approved') {
-      summary.autoApproved += 1;
+    if (status !== 'pending') {
+      if (status === 'approved') summary.autoApproved += 1;
       continue;
     }
     // Needs the reporting manager. A request still open (sent back) is resubmitted by its maker.

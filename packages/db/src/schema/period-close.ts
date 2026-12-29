@@ -571,6 +571,8 @@ export interface OvertimeRegisterEntry {
   consentAt: string | null;
   restDayDueBy: string | null;
   restDayTakenOn: string | null;
+  /** The month's overtime was rejected: nothing of it is paid. */
+  rejected: boolean;
 }
 
 /**
