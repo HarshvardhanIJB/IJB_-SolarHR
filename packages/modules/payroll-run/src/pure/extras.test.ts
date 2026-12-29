@@ -162,3 +162,20 @@ describe('a person worked out by two runs of a period', () => {
     expect(latestByRun([...rows].reverse(), ['first', 'second'])).toEqual([rows[0]]);
   });
 });
+
+describe('a month whose overtime figures were rejected', () => {
+  it('pays no overtime by either count, though the statute’s figure is still compared', () => {
+    for (const choice of [
+      floored,
+      { ...figures, statutoryHours: true },
+      { ...floored, statutoryHours: true },
+    ]) {
+      const input = { ...base, overtimeMinutes: 0, statutory: { ...choice, rejected: true } };
+      expect(priceExtras(input)).toEqual([]);
+      expect(compareOvertime(input, [])).toMatchObject({
+        overtimePaise: 0n,
+        statutoryPaise: 250_000n,
+      });
+    }
+  });
+});

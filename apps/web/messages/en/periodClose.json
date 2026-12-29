@@ -477,6 +477,12 @@
       "no_policy": "No policy for the grade",
       "exempt": "Exempt: overtime is not counted",
       "began_first": "Approved after the work began"
+    },
+    "effect": {
+      "company": "Approving pays these hours by the company formula. Rejecting pays no overtime for this month.",
+      "floor": "Approving pays the larger of the company figure and the statutory figure. Rejecting pays no overtime for this month, by either count.",
+      "hours": "Approving pays the hours counted the statutory way, by the company formula. Rejecting pays no overtime for this month, by either count.",
+      "both": "Approving pays at least the statutory figure on the statutory hours. Rejecting pays no overtime for this month, by either count."
     }
   },
   "closedMark": {

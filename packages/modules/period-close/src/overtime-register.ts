@@ -11,6 +11,7 @@ import {
   people,
   periodCloseOvertime,
   periodCloseRegisterVerifications,
+  periodCloseSnapshots,
   type OvertimeRegisterEntry,
 } from '@solarhr/db';
 import {
@@ -237,13 +238,35 @@ export interface RegisterVerification {
   stale: boolean;
 }
 
-/** The lines without the rest days: after a close only those can still change. */
-const worked = (entries: readonly OvertimeRegisterEntry[]) =>
-  registerHash(entries.map((e) => ({ ...e, restDayDueBy: null, restDayTakenOn: null })));
+/**
+ * A period's lines: the ones kept when it closed, never rebuilt from today's records or people; for
+ * a period still open (or closed before registers were kept), worked out from the records.
+ */
+async function linesOf(
+  t: ScopedSession,
+  period: PeriodRow,
+  today: string,
+  at: Date,
+): Promise<OvertimeRegisterEntry[]> {
+  if (period.status === 'closed') {
+    const [snapshot] = await t.tx
+      .select({ register: periodCloseSnapshots.overtimeRegister })
+      .from(periodCloseSnapshots)
+      .where(
+        and(
+          eq(periodCloseSnapshots.orgId, t.actor.orgId),
+          eq(periodCloseSnapshots.periodId, period.id),
+          eq(periodCloseSnapshots.version, period.currentVersion),
+        ),
+      );
+    if (snapshot?.register) return snapshot.register;
+  }
+  return registerEntries(t, period, today, at);
+}
 
 async function verificationOf(
   t: ScopedSession,
-  period: { id: string; status: string },
+  periodId: string,
   entries: readonly OvertimeRegisterEntry[],
 ): Promise<RegisterVerification | null> {
   const [row] = await t.tx
@@ -252,17 +275,13 @@ async function verificationOf(
     .where(
       and(
         eq(periodCloseRegisterVerifications.orgId, t.actor.orgId),
-        eq(periodCloseRegisterVerifications.periodId, period.id),
+        eq(periodCloseRegisterVerifications.periodId, periodId),
       ),
     )
     .orderBy(desc(periodCloseRegisterVerifications.createdAt))
     .limit(1);
   if (!row) return null;
-  // A rest day given after the close does not undo what was verified of the month.
-  const stale =
-    period.status === 'closed'
-      ? worked(row.entries) !== worked(entries)
-      : row.hash !== registerHash(entries);
+  const stale = row.hash !== registerHash(entries);
   const [who] = await t.tx
     .select({ name: people.fullName })
     .from(people)
@@ -284,7 +303,7 @@ export async function registerWaits(
   if (!rules.registerRequired) return [];
   const entries = await registerEntries(t, period, today, at);
   if (entries.length === 0) return [];
-  const verification = await verificationOf(t, period, entries);
+  const verification = await verificationOf(t, period.id, entries);
   if (verification && !verification.stale) return [];
   return [...new Set(entries.map((e) => e.personId))];
 }
@@ -384,7 +403,7 @@ export async function overtimeRegister(
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
   const period = await periodRow(s, input.periodId);
-  const entries = await registerEntries(t, period, await orgDate(s, at), at);
+  const entries = await linesOf(t, period, await orgDate(s, at), at);
   const visible = new Set(
     (
       await s.tx
@@ -402,7 +421,7 @@ export async function overtimeRegister(
     .map((e) => (hr ? e : { ...e, statutoryMinutes: null, basis: null }));
   return {
     lines: await named(t, readable),
-    verification: await verificationOf(t, period, entries),
+    verification: await verificationOf(t, period.id, entries),
     canVerify: period.status !== 'closed' && (await whyNotVerify(s, entries, period.id)) === null,
     required: rules.registerRequired,
     hash: registerHash(entries),
@@ -410,8 +429,8 @@ export async function overtimeRegister(
 }
 
 /**
- * The register a closed period's pay is reported with, and what HR's verification says of it: the
- * closed records give the lines, so a month closed over a changed register says so. Needs
+ * The register a closed period's pay is reported with, as the close kept it, and what HR's
+ * verification says of it: a month closed over a register changed since says so. Needs
  * `period.snapshot.read`.
  */
 export async function closedOvertimeRegister(
@@ -423,10 +442,10 @@ export async function closedOvertimeRegister(
   const at = options.now ?? clockNow();
   const t = trustedSession(s);
   const period = await periodRow(s, input.periodId);
-  const entries = await registerEntries(t, period, await orgDate(s, at), at);
+  const entries = await linesOf(t, period, await orgDate(s, at), at);
   return {
     lines: await named(t, entries),
-    verification: await verificationOf(t, period, entries),
+    verification: await verificationOf(t, period.id, entries),
   };
 }
 

@@ -148,6 +148,11 @@ function rows(f: Facts, t: Say): { label: string; value: string }[] {
             ]
           : []),
       ];
+    case 'period_close_overtime':
+      return [
+        ...line('counted', t('hoursOnly', { hours: hoursOf(f.countedMinutes) })),
+        ...line('payEffect', t(`effect.${f.payRule}`)),
+      ];
     case 'people_overtime_class':
       return [
         ...line('classFrom', f.from ? t(`overtimeClass.${f.from}`) : t('overtimeClass.none')),

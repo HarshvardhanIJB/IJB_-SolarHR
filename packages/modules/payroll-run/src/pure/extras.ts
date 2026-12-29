@@ -270,7 +270,12 @@ export interface OvertimeComparison {
  */
 export function overtimeWageMissing(input: ExtrasInput): boolean {
   const figures = input.statutory;
-  return Boolean(figures?.statutoryFloor && figures.minutes > 0 && (input.codeWage ?? 0n) <= 0n);
+  return Boolean(
+    figures?.statutoryFloor &&
+    !figures.rejected &&
+    figures.minutes > 0 &&
+    (input.codeWage ?? 0n) <= 0n,
+  );
 }
 
 /** Whether a run's row has a comparison, should have one, or has nothing to compare. */
@@ -322,7 +327,9 @@ export function priceExtras(input: ExtrasInput): PricedExtra[] {
   const figures = input.statutory;
   const holiday = holidayWork(input, input.holidayClaims);
 
-  if (figures && (figures.statutoryFloor || figures.statutoryHours)) {
+  if (figures?.rejected) {
+    // The month's overtime figures were rejected: no overtime line, by either count.
+  } else if (figures && (figures.statutoryFloor || figures.statutoryHours)) {
     const line = boundOvertime(input, figures);
     if (line) out.push(line);
   } else {

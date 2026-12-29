@@ -1,6 +1,7 @@
 import { overtimeClassesOn } from '@solarhr/module-people';
 import type { StatutoryWorkFigures } from '@solarhr/db';
 import { policyBook } from './policy';
+import { registerEntries } from './overtime-register';
 import { statutoryPeriod } from './statutory-overtime';
 import { and, asc, desc, eq, gte, inArray, lte, ne } from '@solarhr/db/orm';
 import {
@@ -238,7 +239,8 @@ export async function buildSnapshotFigures(
   const figuresOf = (id: string): StatutoryWorkFigures | null => {
     const person = statutory?.people.get(id);
     if (!person) return null;
-    const { figures, carriedDates } = person;
+    const { carriedDates } = person;
+    const figures = rejected.has(id) ? { ...person.figures, rejected: true } : person.figures;
     if (!figures.carried) return figures;
     const paid = earlierClaims.filter(
       (c) => c.personId === id && carriedDates.includes(c.workDate),
@@ -251,6 +253,21 @@ export async function buildSnapshotFigures(
   const working = await workingDayFlags(t, state);
   // Worked out from the records themselves, so that what the law gives does not depend on anyone
   // having asked for the company's count, or on its approval.
+  // Rejected: no overtime for that month, by the company's count or the statute's.
+  const rejected = new Set(
+    (
+      await t.tx
+        .select({ personId: periodCloseOvertime.personId })
+        .from(periodCloseOvertime)
+        .where(
+          and(
+            eq(periodCloseOvertime.orgId, t.actor.orgId),
+            eq(periodCloseOvertime.periodId, period.id),
+            eq(periodCloseOvertime.status, 'rejected'),
+          ),
+        )
+    ).map((r) => r.personId),
+  );
   const overtimeOf = new Map(overtime.map((o) => [o.personId, o]));
   const carried = await carriedElsewhere(t, period.id, ids);
   const out: BuiltPerson[] = [];
@@ -325,6 +342,8 @@ export async function writeSnapshot(
   const { period } = state;
   const built = await buildSnapshotFigures(t, state);
   const version = period.currentVersion + 1;
+  // The register as it stands now: what is read of this month from here on.
+  const overtimeRegister = await registerEntries(t, period, state.today, clockNow());
   const [snapshot] = await t.tx
     .insert(periodCloseSnapshots)
     .values({
@@ -338,6 +357,7 @@ export async function writeSnapshot(
       toDate: period.toDate,
       legalEntityId: period.legalEntityId,
       personCount: built.length,
+      overtimeRegister,
       ruleVersionIds: unique(built.map((b) => b.ruleVersionIds)),
     })
     .returning();

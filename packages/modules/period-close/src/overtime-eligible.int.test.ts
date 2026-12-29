@@ -55,7 +55,7 @@ import {
 import { registerPeriodCloseLock } from './lock';
 import { overtimeStanding } from './overtime-standing';
 import { periodRow } from './periods';
-import { buildSnapshotFigures } from './snapshot';
+import { buildSnapshotFigures, writeSnapshot } from './snapshot';
 import { loadPeriodState } from './state';
 import {
   addEmployeeLogin,
@@ -483,6 +483,37 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       'errors.attendance.dutyOverQuarter',
     );
     expect((await row(second.id)).status).toBe('pending');
+  });
+
+  it('reads a closed month’s register as the close kept it, not from today’s records', async () => {
+    const open = eq(periodClosePeriods.id, periodId);
+    const [before] = await t.client.db.select().from(periodClosePeriods).where(open);
+    await as(hr, async (s) => {
+      const trusted = trustedSession(s);
+      const state = await loadPeriodState(trusted, await periodRow(s, periodId), NOW);
+      await writeSnapshot(trusted, state, {
+        requestId: null,
+        preparedBy: null,
+        closedBy: hr.userId,
+      });
+    });
+    await t.client.db
+      .update(periodClosePeriods)
+      .set({ status: 'closed', currentVersion: before!.currentVersion + 1 })
+      .where(open);
+    const kept = await as(hr, (s) => closedOvertimeRegister(s, { periodId }, { now: NOW }));
+    expect(kept.lines.length).toBeGreaterThan(0);
+    // A record that changes afterwards (as a move between companies would drop one) changes nothing.
+    await t.client.db
+      .update(attendanceDailyRecords)
+      .set({ workedMinutes: 0 })
+      .where(eq(attendanceDailyRecords.personId, fx.persons.asha));
+    const later = await as(hr, (s) => closedOvertimeRegister(s, { periodId }, { now: NOW }));
+    expect(later.lines).toEqual(kept.lines);
+    await t.client.db
+      .update(periodClosePeriods)
+      .set({ status: before!.status, currentVersion: before!.currentVersion })
+      .where(open);
   });
 
   it('keeps whoever decided a month’s overtime figures from verifying its register', async () => {

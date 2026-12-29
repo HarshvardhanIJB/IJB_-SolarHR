@@ -59,6 +59,7 @@ type Opts = { now?: Date };
 
 export interface OvertimeView extends OvertimeRow {
   personName: string;
+  payRule: OvertimePayRule;
   periodFrom: string;
   periodTo: string;
   approvalRequestId: string | null;
@@ -459,6 +460,7 @@ export async function listOvertime(
     .map((row) => ({
       ...row,
       personName: names.get(row.personId) ?? '',
+      payRule: payRuleOf(row.statutoryWork),
       periodFrom: periodBy.get(row.periodId)?.fromDate ?? '',
       periodTo: periodBy.get(row.periodId)?.toDate ?? '',
       approvalRequestId: requestOf.get(row.id) ?? null,
@@ -529,6 +531,24 @@ export async function overtimeStatus(
     noShiftPeople: canCompute ? run.noShiftPeople : null,
     canCompute,
   };
+}
+
+/** What approving a month's overtime figures pays under the company's choices; rejecting pays none. */
+export type OvertimePayRule = 'company' | 'floor' | 'hours' | 'both';
+
+export function payRuleOf(work: OvertimeRow['statutoryWork']): OvertimePayRule {
+  if (!work) return 'company';
+  if (work.statutoryFloor && work.statutoryHours) return 'both';
+  return work.statutoryFloor ? 'floor' : work.statutoryHours ? 'hours' : 'company';
+}
+
+/** What the inbox shows of a month's overtime figures, for a reader of the person's overtime. */
+export async function overtimeApprovalFacts(
+  s: ScopedSession,
+  id: string,
+): Promise<{ countedMinutes: number; payRule: OvertimePayRule } | null> {
+  const [row] = await s.list(overtimeResource, { where: eq(periodCloseOvertime.id, id), limit: 1 });
+  return row ? { countedMinutes: row.countedMinutes, payRule: payRuleOf(row.statutoryWork) } : null;
 }
 
 /** Declares the approval entity once, at import. */

@@ -49,6 +49,8 @@ export interface StatutoryWorkFigures {
   dayDivisor: number;
   dailyMinutes: number;
   weeklyOffMoney: 'larger' | 'both';
+  /** The month's overtime figures were rejected: no overtime is paid for it, by either count. */
+  rejected?: boolean;
   /** The company pays at least the statutory figure. */
   statutoryFloor: boolean;
   /** The company counts overtime hours the statutory way. */
@@ -403,6 +405,8 @@ export const periodCloseSnapshots = pgTable(
     toDate: date('to_date').notNull(),
     legalEntityId: entityRef(),
     personCount: integer('person_count').notNull(),
+    /** The overtime register as the period closed: a closed period is read from here, never rebuilt. */
+    overtimeRegister: jsonb('overtime_register').$type<OvertimeRegisterEntry[]>(),
     ruleVersionIds: text('rule_version_ids')
       .array()
       .notNull()

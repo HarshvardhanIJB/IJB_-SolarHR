@@ -300,6 +300,11 @@ function OvertimeSheet({ row, onClose }: { row: OvertimeRow; onClose: () => void
               })}
             </Banner>
           )}
+          {row.status === 'pending' && (
+            <p className="text-callout text-text-2" data-testid="pay-effect">
+              {t(`effect.${row.payRule}`)}
+            </p>
+          )}
           {row.approvalRequestId && (
             <ApprovalCard requestId={row.approvalRequestId} texts={texts} />
           )}

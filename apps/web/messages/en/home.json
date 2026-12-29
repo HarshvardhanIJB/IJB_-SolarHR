@@ -1109,7 +1109,15 @@
       "quarter": "Overtime this quarter",
       "ofHours": "{used} of {limit} hours",
       "quarterPast": "{used} of {limit} hours. This would pass the legal limit.",
-      "hoursOnly": "{hours} hours"
+      "hoursOnly": "{hours} hours",
+      "counted": "Overtime counted",
+      "payEffect": "What deciding does",
+      "effect": {
+        "company": "Approving pays these hours by the company formula. Rejecting pays no overtime for this month.",
+        "floor": "Approving pays the larger of the company figure and the statutory figure. Rejecting pays no overtime for this month, by either count.",
+        "hours": "Approving pays the hours counted the statutory way, by the company formula. Rejecting pays no overtime for this month, by either count.",
+        "both": "Approving pays at least the statutory figure on the statutory hours. Rejecting pays no overtime for this month, by either count."
+      }
     }
   }
 }

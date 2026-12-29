@@ -9,6 +9,7 @@ import {
 import { balancesFor, listAdjustments, listLeaveRequests } from '@solarhr/module-leave';
 import { listChangeRequests } from '@solarhr/module-org';
 import { overtimeClassFacts, type OvertimeClassFacts } from '@solarhr/module-people';
+import { overtimeApprovalFacts, type OvertimePayRule } from '@solarhr/module-period-close';
 import { addDays, settle } from './context';
 
 /*
@@ -62,6 +63,7 @@ export type RequestFacts =
       outcome: string;
     }
   | ({ kind: 'attendance_duty_request' } & DutyRequestFacts)
+  | { kind: 'period_close_overtime'; countedMinutes: number; payRule: OvertimePayRule }
   | ({ kind: 'people_overtime_class' } & OvertimeClassFacts)
   | {
       kind: 'org_position_change';
@@ -184,6 +186,10 @@ async function factsOf(
     case 'attendance.duty_request': {
       const found = await dutyRequestFacts(s, entityId);
       return found ? { kind: 'attendance_duty_request', ...found } : null;
+    }
+    case 'period_close.overtime': {
+      const found = await overtimeApprovalFacts(s, entityId);
+      return found ? { kind: 'period_close_overtime', ...found } : null;
     }
     case 'people.overtime_class': {
       const found = await overtimeClassFacts(s, entityId);

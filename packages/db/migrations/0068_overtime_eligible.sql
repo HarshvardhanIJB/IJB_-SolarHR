@@ -36,6 +36,7 @@ ALTER TABLE "attendance_duty_requests" ADD COLUMN "consent_at" timestamp with ti
 ALTER TABLE "attendance_duty_requests" ADD COLUMN "declined_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "period_close_overtime" ADD COLUMN "statutory_work" jsonb DEFAULT null;--> statement-breakpoint
 ALTER TABLE "period_close_snapshot_people" ADD COLUMN "overtime_statutory" jsonb DEFAULT null;--> statement-breakpoint
+ALTER TABLE "period_close_snapshots" ADD COLUMN "overtime_register" jsonb;--> statement-breakpoint
 ALTER TABLE "attendance_rest_days" ADD CONSTRAINT "attendance_rest_days_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attendance_rest_days" ADD CONSTRAINT "attendance_rest_days_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "period_close_register_verifications" ADD CONSTRAINT "period_close_register_verifications_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint

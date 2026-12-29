@@ -118,6 +118,7 @@ registerPeriodCloseModule();
 export { unapprovedWork, type UnapprovedWork, type UnapprovedWorkList } from './unapproved';
 export { openExtraWorkMonths, pendingExtraWork } from './open-extra-work';
 export { periodStartOn, settingMonths } from './setting-months';
+export { overtimeApprovalFacts, payRuleOf, type OvertimePayRule } from './overtime';
 export {
   closedOvertimeRegister,
   overtimeRegister,

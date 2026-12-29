@@ -1,5 +1,5 @@
 {
-  "id": "d7fefbd7-09ba-42c7-86b6-68c2d8fab93b",
+  "id": "7a9a9004-0707-4112-bfbd-ea1386910e65",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -33428,6 +33428,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "overtime_register": {
+          "name": "overtime_register",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "rule_version_ids": {
           "name": "rule_version_ids",
