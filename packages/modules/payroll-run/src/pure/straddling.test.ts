@@ -13,7 +13,7 @@ const input: ExtrasInput = {
   book: statutoryBook(),
   scope: { country: 'IN', state: 'MH' },
   payDate: '2026-11-07',
-  policy: { formulas: { averageDailyWage: 'wage / days' } } as PayrollPolicy,
+  policy: { formulas: { averageDailyWage: 'round_rupee(wage / days)' } } as PayrollPolicy,
   ordinaryWage: 2_600_000n,
   codeWage: 2_600_000n,
   overtimeMinutes: 0,
