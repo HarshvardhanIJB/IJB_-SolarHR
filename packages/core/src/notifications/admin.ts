@@ -15,11 +15,12 @@ import { externalChannels, type ChannelSetup } from './config';
 import {
   EMPTY_VALUE_REASON,
   insideWaitWindow,
+  SENSITIVE_VALUE_REASON,
   NO_TEMPLATE_REASON,
   pauseInForce,
   TEST_EVENT_KEY,
 } from './delivery';
-import { listNotificationEvents, offeredChannels } from './events';
+import { listNotificationEvents, offeredChannels, placeholdersOf } from './events';
 import { resolveText } from './messages';
 import { DELIVERY_MAX_ATTEMPTS, notificationPermissions } from './service';
 
@@ -69,7 +70,12 @@ export function templatableEvents(): TemplatableEvent[] {
             key: event.key,
             title: resolveText(event.titleKey),
             channels,
-            variables: [...event.variables] as string[],
+            // Only what the message's own wording uses: nothing else may be sent out.
+            variables: [
+              ...new Set(
+                placeholdersOf(`${resolveText(event.titleKey)} ${resolveText(event.bodyKey)}`),
+              ),
+            ],
           },
         ]
       : [];
@@ -210,7 +216,7 @@ export interface ChannelOverview {
 const resultOf = (status: 'sent' | 'failed', reason: string | null): DeliveryLine['result'] => {
   if (status === 'sent') return 'sent';
   if (reason?.startsWith('Not sent') || reason === NO_TEMPLATE_REASON) return 'not_sent';
-  if (reason === EMPTY_VALUE_REASON) return 'not_sent';
+  if (reason === EMPTY_VALUE_REASON || reason === SENSITIVE_VALUE_REASON) return 'not_sent';
   return reason?.startsWith('Not confirmed') ? 'unconfirmed' : 'failed';
 };
 

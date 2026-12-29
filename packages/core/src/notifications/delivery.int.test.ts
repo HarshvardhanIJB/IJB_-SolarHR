@@ -8,6 +8,8 @@ import {
   notificationChannelTemplates,
   notificationDeliveries,
   notificationDeliveryExtras,
+  notifications,
+  orgs,
   users,
   type Database,
 } from '@solarhr/db';
@@ -18,6 +20,7 @@ import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } f
 import {
   failedDeliveries,
   messageDeliveryOverview,
+  removeChannelTemplate,
   resendDelivery,
   saveChannelTemplate,
   sendTestMessage,
@@ -44,12 +47,21 @@ import {
   NO_TEMPLATE_REASON,
   notSetUpReason,
   pausedReason,
+  SENSITIVE_VALUE_REASON,
   TEST_EVENT_KEY,
 } from './delivery';
 import { defineNotificationEvent } from './events';
 import { notify } from './service';
 
 const gate = await databaseTestGate();
+
+/** Wording that uses one of its two variables. */
+const partial = defineNotificationEvent({
+  key: 'test.delivery.partial',
+  variables: ['shown', 'hidden'],
+  defaultChannels: ['sms'],
+  english: { title: 'Note', body: '{{shown}}' },
+});
 
 const reminder = defineNotificationEvent({
   key: 'test.delivery.reminder',
@@ -403,7 +415,67 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
           }),
         ),
       ).rejects.toThrow(AccessDeniedError);
+      await expect(
+        as(who, (s) => removeChannelTemplate(s, { eventKey: reminder.key, channel: 'sms' })),
+      ).rejects.toThrow(AccessDeniedError);
     }
+  });
+
+  it('lets no value leave that the message does not use, or that looks sensitive', async () => {
+    const map = (variables: string[]) =>
+      as('hradmin', (s) =>
+        saveChannelTemplate(s, {
+          eventKey: partial.key,
+          channel: 'sms',
+          templateId: 'partial-1',
+          variables,
+        }),
+      );
+    await expect(map(['hidden'])).rejects.toMatchObject({
+      code: 'errors.notifications.unknownVariable',
+    });
+    await map(['shown']);
+    const handed = fake('sms', undefined, true);
+    await system((s) =>
+      notify(s, { event: partial, recipients: [t.userId('hrexec')], vars: { shown: 'Monday' } }),
+    );
+    const { id } = await rowOf('sms');
+    await db
+      .update(notificationDeliveryExtras)
+      .set({ templateVars: { shown: '123456789012' } })
+      .where(eq(notificationDeliveryExtras.deliveryId, id));
+    expect(await deliverNotification(db, id, production)).toBe('not_sent');
+    expect(handed).toEqual([]);
+    expect((await rowOf('sms')).lastError).toBe(SENSITIVE_VALUE_REASON);
+  });
+
+  it('shows another organisation nothing of the new tables', async () => {
+    await as('hradmin', (s) =>
+      saveChannelTemplate(s, {
+        eventKey: reminder.key,
+        channel: 'sms',
+        templateId: 'isolation-1',
+        variables: ['who'],
+      }),
+    );
+    await send('hrexec');
+    await as('hrexec', (s) => issueCalendarFeed(s));
+    await db
+      .insert(notificationChannelPauses)
+      .values({ orgId: t.orgId, channel: 'whatsapp', reason: 'x', pausedAt: new Date() });
+    const [other] = await db
+      .insert(orgs)
+      .values({ slug: 'other-delivery', name: 'Other (invented)', timezone: 'Asia/Kolkata' })
+      .returning();
+    const seenBy = (orgId: string) =>
+      withScope(db, systemActor(orgId), async (s) => [
+        (await s.tx.select().from(notificationChannelTemplates)).length,
+        (await s.tx.select().from(notificationDeliveryExtras)).length,
+        (await s.tx.select().from(notificationChannelPauses)).length,
+        (await s.tx.select().from(calendarFeeds)).length,
+      ]);
+    for (const count of await seenBy(t.orgId)) expect(count).toBeGreaterThan(0);
+    expect(await seenBy(other!.id)).toEqual([0, 0, 0, 0]);
   });
 
   it('leaves messages of a confidential matter off the screen altogether', async () => {
@@ -539,7 +611,7 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
       });
     });
 
-    it('is deleted when the login is disabled, and stays dead when it is enabled again', async () => {
+    it('ends with the login when it is disabled, and stays ended when it is enabled again', async () => {
       const { token } = await issue('employee');
       const other = (await issue('director')).token;
       // Disabled the way the application does it: in a scoped transaction, under row security. An
@@ -553,20 +625,97 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
             .set({ status: value })
             .where(eq(users.id, t.userId('employee')));
         });
-      const rowsOf = (who: string) =>
-        db
-          .select()
-          .from(calendarFeeds)
-          .where(eq(calendarFeeds.userId, t.userId(who)));
+      const rowOfFeed = async () =>
+        (
+          await db
+            .select()
+            .from(calendarFeeds)
+            .where(eq(calendarFeeds.userId, t.userId('employee')))
+        )[0]!;
       await status('active');
-      expect(await rowsOf('employee')).toHaveLength(1);
+      expect((await rowOfFeed()).endedAt).toBeNull();
       await status('disabled');
-      expect(await rowsOf('employee')).toEqual([]);
+      expect(await rowOfFeed()).toMatchObject({ endedBy: 'login_disabled' });
       expect(await find(token)).toBeNull();
       await status('active');
       expect(await find(token)).toBeNull();
+      expect(await as('employee', (s) => calendarFeedStatus(s))).toMatchObject({
+        issuedAt: null,
+        ended: { by: 'disable' },
+      });
       // The trigger does that one thing: nobody else's address is touched.
       expect(await find(other)).not.toBeNull();
+    });
+
+    it.each(['recover', 'disable', 'reset_two_factor', 'change_phone', 'change_email'] as const)(
+      'is not opened after a %s applied to the login, whatever else was missed',
+      async (kind) => {
+        const { token } = await issue('hradmin');
+        expect(await find(token)).not.toBeNull();
+        // Just after the address was made, and so before the next one is.
+        const [feed] = await db
+          .select()
+          .from(calendarFeeds)
+          .where(eq(calendarFeeds.userId, t.userId('hradmin')));
+        await db.insert(accessChanges).values({
+          orgId: t.orgId,
+          targetUserId: t.userId('hradmin'),
+          kind,
+          status: 'applied',
+          proposedBy: t.userId('admin'),
+          appliedAt: new Date(feed!.issuedAt.getTime() + 1),
+          createdAt: new Date(),
+        });
+        expect(await find(token)).toBeNull();
+        expect(await as('hradmin', (s) => calendarFeedStatus(s))).toMatchObject({
+          issuedAt: null,
+          ended: { by: kind },
+        });
+      },
+    );
+
+    it('opens nothing for a candidate or for a login that is not active', async () => {
+      const token = 'c'.repeat(43);
+      await db.insert(calendarFeeds).values({
+        orgId: t.orgId,
+        userId: t.userId('candidate'),
+        tokenHash: hashCalendarToken(token),
+        issuedAt: new Date(),
+      });
+      expect(await find(token)).toBeNull();
+
+      const director = (await issue('director')).token;
+      const status = (value: 'active' | 'disabled') =>
+        db
+          .update(users)
+          .set({ status: value })
+          .where(eq(users.id, t.userId('director')));
+      await status('disabled');
+      // Even with the trigger's mark taken off, the login itself is checked.
+      await db
+        .update(calendarFeeds)
+        .set({ endedAt: null, endedBy: null })
+        .where(eq(calendarFeeds.userId, t.userId('director')));
+      expect(await find(director)).toBeNull();
+      await status('active');
+    });
+
+    it('tells the person in the app every time an address is made', async () => {
+      const told = async () =>
+        (
+          await db
+            .select()
+            .from(notifications)
+            .where(
+              and(
+                eq(notifications.userId, t.userId('manager')),
+                eq(notifications.eventKey, 'core.calendar.feed_issued'),
+              ),
+            )
+        ).length;
+      await issue('manager');
+      await issue('manager');
+      expect(await told()).toBe(2);
     });
   });
 });

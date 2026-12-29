@@ -2,6 +2,7 @@ import { and, eq, sql } from '@solarhr/db/orm';
 import { accounts, orgs, sessions, users, type Executor } from '@solarhr/db';
 import { businessDate, grantsFor, type Actor } from '../../access/actor';
 import { permissionMatches } from '../../access/permissions';
+import { endCalendarFeed, type FeedEndedBy } from '../../notifications/calendar-feed';
 import type { ScopedSession } from '../../access/scope';
 import { AccessDeniedError, NotFoundError } from '../../errors';
 
@@ -151,8 +152,15 @@ export async function isGuarded(tx: Executor, orgId: string, userId: string): Pr
 }
 
 /** Ends every session of a login at once (owner rights: sessions are closed to the application). */
-export async function endSessions(tx: Executor, userId: string): Promise<number> {
+export async function endSessions(
+  tx: Executor,
+  actor: Actor,
+  userId: string,
+  by: FeedEndedBy,
+): Promise<number> {
   return withOwnerRights(tx, async () => {
+    // What ends a person's sessions ends their calendar address with them.
+    await endCalendarFeed(tx, actor, userId, by);
     const ended = await tx
       .delete(sessions)
       .where(eq(sessions.userId, userId))

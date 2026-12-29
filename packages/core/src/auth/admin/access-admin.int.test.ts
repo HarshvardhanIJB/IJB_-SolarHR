@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
 import {
@@ -15,6 +16,7 @@ import {
   sessions,
   twoFactors,
   users,
+  calendarFeeds,
 } from '@solarhr/db';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../../testing';
 import { businessDate, loadActor } from '../../access/actor';
@@ -910,6 +912,35 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     } finally {
       resetChannelSenders();
     }
+  });
+
+  it('ends a calendar address with every act that ends the person’s sessions', async () => {
+    const who = await enrolledLogin('Wasim Feed-Holder');
+    const turnOn = () =>
+      db()
+        .insert(calendarFeeds)
+        .values({ orgId: t.orgId, userId: who, tokenHash: randomUUID(), issuedAt: new Date() })
+        .onConflictDoUpdate({
+          target: [calendarFeeds.orgId, calendarFeeds.userId],
+          set: { endedAt: null, endedBy: null },
+        });
+    const steps = [
+      { action: 'end_sessions', value: null },
+      { action: 'reset_two_factor', value: null },
+      { action: 'change_email', value: 'wasim.changed@demo.solarhr.test' },
+      { action: 'disable', value: null },
+    ] as const;
+    for (const step of steps) {
+      await turnOn();
+      const result = await as(key('hradmin'), (s) =>
+        proposeAccountAction(s, { userId: who, ...step }),
+      );
+      expect(result.status, step.action).toBe('applied');
+      const [feed] = await db().select().from(calendarFeeds).where(eq(calendarFeeds.userId, who));
+      expect(feed!.endedBy, step.action).toBe(step.action);
+      expect(feed!.endedAt, step.action).toBeTruthy();
+    }
+    expect(await audited('calendar.feed.off', who)).toBe(steps.length);
   });
 
   it('lets application code change neither roles nor what they may do', async () => {

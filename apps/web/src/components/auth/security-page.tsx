@@ -17,6 +17,7 @@ import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useState } from 'react';
 import { authClient } from '../../lib/auth-client';
+import { trpc } from '../../trpc/client';
 import { parseUserAgent } from '../../lib/device';
 import { CalendarFeedSection } from '../delivery/calendar-feed-section';
 
@@ -34,6 +35,7 @@ export function SecurityPage() {
   const t = useTranslations('auth.security');
   const td = useTranslations('auth.devices');
   const format = useFormatter();
+  const utils = trpc.useUtils();
   const { data: current, isPending: currentPending } = authClient.useSession();
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -71,6 +73,8 @@ export function SecurityPage() {
           : { title: t('revoked'), tone: 'positive' },
       );
       await load();
+      // Signing a device out ends the calendar address too: show it.
+      await utils.calendarFeed.status.invalidate();
     } catch {
       toast({ title: t('revokeFailed'), tone: 'negative' });
     } finally {
@@ -88,6 +92,8 @@ export function SecurityPage() {
           : { title: t('revokedOthers'), tone: 'positive' },
       );
       await load();
+      // Signing a device out ends the calendar address too: show it.
+      await utils.calendarFeed.status.invalidate();
     } catch {
       toast({ title: t('revokeFailed'), tone: 'negative' });
     } finally {

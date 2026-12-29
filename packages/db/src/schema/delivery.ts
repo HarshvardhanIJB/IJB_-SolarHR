@@ -86,7 +86,8 @@ export const notificationChannelPauses = pgTable(
 
 /**
  * A person's calendar subscription. The address holds a random token; only its hash is stored.
- * No row: the feed is off.
+ * No row: the feed is off. `ended_at` set: something that ended the person's sessions stopped the
+ * address, and the row stays so that they can be told when and by what.
  */
 export const calendarFeeds = pgTable(
   'calendar_feeds',
@@ -101,6 +102,8 @@ export const calendarFeeds = pgTable(
     tokenHash: text('token_hash').notNull(),
     /** When this address was made: a later disabling or recovery of the login kills it. */
     issuedAt: timestamp('issued_at', { withTimezone: true }).notNull(),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    endedBy: text('ended_by'),
     ...timestamps(),
   },
   (t) => [

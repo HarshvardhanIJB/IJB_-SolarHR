@@ -83,13 +83,22 @@
   "feed": {
     "title": "My calendar feed",
     "body": "Add your approved leave, company holidays, interviews you are on and training you are booked on to your own calendar app.",
-    "warning": "Anyone who has this address can read that calendar without signing in. Keep it to yourself; make a new one if it may have been seen. Signing out your other devices does not stop it.",
+    "warning": "Anyone who has this address can read that calendar without signing in. Keep it to yourself; make a new one if it may have been seen.",
     "off": "The feed is off.",
     "ended": {
-      "recover": "Your address stopped on {date}, when your account was recovered. Turn the feed on again for a new one.",
-      "end_sessions": "Your address stopped on {date}, when you were signed out everywhere. Turn the feed on again for a new one.",
-      "disable": "Your address stopped on {date}, when your sign-in was disabled. Turn the feed on again for a new one."
+      "disable": "Your calendar address was ended on {date}, because your sign-in was disabled.",
+      "recover": "Your calendar address was ended on {date}, because your account was recovered.",
+      "end_sessions": "Your calendar address was ended on {date}, because you were signed out everywhere.",
+      "reset_two_factor": "Your calendar address was ended on {date}, because your second factor was reset.",
+      "change_phone": "Your calendar address was ended on {date}, because your phone number was changed.",
+      "change_email": "Your calendar address was ended on {date}, because your e-mail address was changed.",
+      "role_remove": "Your calendar address was ended on {date}, because a role was taken from you.",
+      "password_reset": "Your calendar address was ended on {date}, because your password was changed.",
+      "password_set": "Your calendar address was ended on {date}, because your password was set with an invitation.",
+      "other_devices": "Your calendar address was ended on {date}, because you signed out another device.",
+      "exit": "Your calendar address was ended on {date}, because your employment ended."
     },
+    "turnOnAgain": "Turn on again",
     "on": "The feed is on since {date}.",
     "turnOn": "Turn on",
     "renew": "Make a new address",

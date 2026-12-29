@@ -107,7 +107,7 @@ export function CalendarFeedSection() {
               </>
             ) : (
               <Button variant="primary" onClick={make} loading={newAddress.isPending}>
-                {t('turnOn')}
+                {status.data.ended ? t('turnOnAgain') : t('turnOn')}
               </Button>
             )}
           </div>

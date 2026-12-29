@@ -75,8 +75,7 @@ describe.skipIf(!gate.available)('calendar feed (database)', () => {
     const { url } = await as(key).calendarFeed.newAddress();
     return new URL(url).pathname.split('/')[3]!;
   };
-  const read = (token: string, ipAddress = '10.7.7.7') =>
-    readCalendarFeed(db, { token, orgSlug: 'demo', ipAddress, now: NOW });
+  const read = (token: string) => readCalendarFeed(db, { token, now: NOW });
   const bodyOf = async (token: string) => {
     const reply = await read(token);
     if (reply.status !== 200) throw new Error(`status ${reply.status}`);
@@ -270,12 +269,11 @@ describe.skipIf(!gate.available)('calendar feed (database)', () => {
       await db.update(employments).set({ endDate: null }).where(spell);
     }
     expect((await read(token)).status).toBe(404);
-    expect(
-      await db
-        .select()
-        .from(calendarFeeds)
-        .where(eq(calendarFeeds.userId, t.userId('employee'))),
-    ).toEqual([]);
+    const [feed] = await db
+      .select()
+      .from(calendarFeeds)
+      .where(eq(calendarFeeds.userId, t.userId('employee')));
+    expect(feed).toMatchObject({ endedBy: 'exit' });
     const audited = await db
       .select()
       .from(auditLog)
@@ -285,17 +283,43 @@ describe.skipIf(!gate.available)('calendar feed (database)', () => {
     expect(audited.length).toBeGreaterThan(0);
   });
 
-  it('is rate limited, for an address and for guesses', async () => {
+  it('limits how often one address is read', async () => {
     const token = await newToken();
     expect((await read(token)).status).toBe(200);
     await t.client.pool.query(`update rate_limits set count = 60 where key like 'calendar-feed:%'`);
     const refused = await respondToFeed(contextFor(null), token);
     expect(refused.status).toBe(429);
     expect(Number(refused.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
 
-    const guess = 'z'.repeat(43);
-    for (let i = 0; i < 30; i += 1) expect((await read(guess, '10.9.9.9')).status).toBe(404);
-    expect((await read(guess, '10.9.9.9')).status).toBe(429);
+  it('writes nothing for addresses that are not one, whatever the caller claims to be', async () => {
+    const counters = async () =>
+      (await t.client.pool.query(`select key from rate_limits`)).rows.length;
+    const before = await counters();
+    for (let i = 0; i < 1000; i += 1) {
+      const forged = `10.${i % 250}.${(i * 7) % 250}.${i % 200}`;
+      const response = await respondToFeed(contextFor(null, forged), String(i).padStart(43, 'z'));
+      expect(response.status).toBe(404);
+    }
+    expect(await counters()).toBe(before);
+  }, 60_000);
+
+  it('gives nobody but an administrator the delivery screen or its actions', async () => {
+    const template = { eventKey: 'core.notifications.test', channel: 'sms' as const };
+    for (const who of ['employee', 'manager']) {
+      const d = as(who).notifications.delivery;
+      const calls: [string, () => Promise<unknown>][] = [
+        ['overview', () => d.overview()],
+        ['failed', () => d.failed({ channel: 'sms', reason: 'x' })],
+        ['resend', () => d.resend({ id: '00000000-0000-4000-8000-000000000001' })],
+        ['saveTemplate', () => d.saveTemplate({ ...template, templateId: 'x', variables: [] })],
+        ['removeTemplate', () => d.removeTemplate(template)],
+        ['sendTest', () => d.sendTest({ channel: 'email' })],
+      ];
+      for (const [name, run] of calls) {
+        await expect(run(), `${who} ${name}`).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      }
+    }
   });
 
   it('is not offered to a candidate or a signed-out caller', async () => {

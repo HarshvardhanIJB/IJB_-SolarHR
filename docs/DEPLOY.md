@@ -625,3 +625,5 @@ How delivery behaves (**Settings › Company › Message delivery** shows each c
 **Calendar feed.** A person can turn on a calendar subscription on their Security page. Its address,
 `/api/calendar-feed/<secret>/calendar.ics`, works without sign-in and without the site password, because
 calendar apps can type neither. The host's request log records the address: treat those logs as private.
+Whatever signs a person's other devices out (a password reset, "sign out other devices", a change to their
+access, leaving) ends the address as well; they turn it on again for a new one.

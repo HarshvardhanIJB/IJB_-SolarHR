@@ -777,7 +777,7 @@ async function applyChange(
       });
       metadata['roleAssignmentId'] = assignment.id;
       await tell();
-      await endSessions(tx, change.targetUserId);
+      await endSessions(tx, s.actor, change.targetUserId, 'role_remove');
       break;
     }
     case 'disable': {
@@ -785,7 +785,7 @@ async function applyChange(
       await tell(); // before: a disabled login is not told anything.
       await updateLogin({ status: 'disabled' });
       await cancelInvitations(tx, s.actor, change.targetUserId, 'disabled', now);
-      await endSessions(tx, change.targetUserId);
+      await endSessions(tx, s.actor, change.targetUserId, 'disable');
       break;
     }
     case 'enable': {
@@ -795,7 +795,12 @@ async function applyChange(
     }
     case 'end_sessions': {
       await tell();
-      metadata['sessionsEnded'] = await endSessions(tx, change.targetUserId);
+      metadata['sessionsEnded'] = await endSessions(
+        tx,
+        s.actor,
+        change.targetUserId,
+        'end_sessions',
+      );
       break;
     }
     case 'reset_two_factor': {
@@ -804,7 +809,7 @@ async function applyChange(
       await withOwnerRights(tx, () =>
         tx.delete(twoFactors).where(eq(twoFactors.userId, change.targetUserId)),
       );
-      await endSessions(tx, change.targetUserId);
+      await endSessions(tx, s.actor, change.targetUserId, 'reset_two_factor');
       break;
     }
     case 'change_phone':
@@ -822,7 +827,7 @@ async function applyChange(
       // The trigger marks the new number or address unverified: no phone code reaches it until the
       // person verifies it themselves.
       await updateLogin(phone ? { phoneNumber: value } : { email: value });
-      await endSessions(tx, change.targetUserId);
+      await endSessions(tx, s.actor, change.targetUserId, change.kind);
       break;
     }
     case 'recover': {
@@ -836,7 +841,7 @@ async function applyChange(
           ),
       );
       await cancelInvitations(tx, s.actor, change.targetUserId, 'recovered', now);
-      await endSessions(tx, change.targetUserId);
+      await endSessions(tx, s.actor, change.targetUserId, 'recover');
       break;
     }
     default:

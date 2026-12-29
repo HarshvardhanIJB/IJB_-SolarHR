@@ -46,9 +46,11 @@ CREATE POLICY "org_isolation" ON "calendar_feeds" AS PERMISSIVE FOR ALL TO "sola
 CREATE POLICY "org_isolation" ON "notification_channel_templates" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_channel_templates"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_channel_templates"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "notification_delivery_extras" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("notification_delivery_extras"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("notification_delivery_extras"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- A login that is disabled loses its calendar address for good, by whatever path it was disabled.
+-- The row stays, marked, so the person can be told; the code that disables then records the cause.
 CREATE FUNCTION calendar_feed_dies_with_login() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  DELETE FROM calendar_feeds WHERE org_id = NEW.org_id AND user_id = NEW.id;
+  UPDATE calendar_feeds SET ended_at = now(), ended_by = 'login_disabled'
+   WHERE org_id = NEW.org_id AND user_id = NEW.id AND ended_at IS NULL;
   RETURN NEW;
 END $$;--> statement-breakpoint
 CREATE TRIGGER calendar_feeds_die_with_login AFTER UPDATE OF status ON users

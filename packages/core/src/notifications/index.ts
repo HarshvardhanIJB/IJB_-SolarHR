@@ -15,7 +15,10 @@ export {
 } from './admin';
 export {
   CALENDAR_TOKEN,
+  calendarFeedIssued,
   calendarFeedStatus,
+  endCalendarFeed,
+  type FeedEndedBy,
   findCalendarFeed,
   hashCalendarToken,
   issueCalendarFeed,
@@ -59,6 +62,7 @@ export {
   notSetUpReason,
   pausedReason,
   safeErrorText,
+  SENSITIVE_VALUE_REASON,
   SETUP_WAIT_DAYS,
   TEST_EVENT_KEY,
   type DeliveryOutcome,

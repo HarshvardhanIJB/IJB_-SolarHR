@@ -2,11 +2,10 @@ import {
   AccessDeniedError,
   businessDate,
   consumeRateLimit,
+  endCalendarFeed,
   findCalendarFeed,
-  findOrgIdBySlug,
   hashCalendarToken,
   loadActor,
-  turnOffCalendarFeed,
   withScope,
   type ScopedSession,
 } from '@solarhr/core';
@@ -31,9 +30,11 @@ import { buildFeed, type FeedEvent } from './ics';
  * address needs no sign-in, so the login and the employment are checked on every request.
  */
 
-/** How often one address may be read, and how often one caller may try an address that is not one. */
+/*
+ * How often one address may be read. There is no limit on addresses that are not one: a token of
+ * 256 bits cannot be guessed, and counting guesses would let anybody fill the table of counters.
+ */
 const READS = { window: 3600, max: 60 };
-const MISSES = { window: 900, max: 30 };
 
 /** How far back the feed keeps what has passed. */
 const PAST_DAYS = 90;
@@ -153,21 +154,12 @@ export type FeedReply =
 
 export async function readCalendarFeed(
   db: Database,
-  input: { token: string; orgSlug: string; ipAddress?: string | undefined; now?: Date },
+  input: { token: string; now?: Date },
 ): Promise<FeedReply> {
   const now = input.now ?? new Date();
   const found = await findCalendarFeed(db, input.token);
-  if (!found) {
-    const orgId = await findOrgIdBySlug(db, input.orgSlug);
-    const miss = await consumeRateLimit(
-      db,
-      orgId,
-      // Hashed: the caller chooses the header the address comes from, and its length.
-      `calendar-miss:${hashCalendarToken(input.ipAddress ?? 'none').slice(0, 32)}`,
-      MISSES,
-    );
-    return miss.allowed ? { status: 404 } : { status: 429, retryAfter: miss.retryAfter! };
-  }
+  // One indexed read and nothing written.
+  if (!found) return { status: 404 };
   const limit = await consumeRateLimit(
     db,
     found.orgId,
@@ -195,7 +187,7 @@ export async function readCalendarFeed(
       const left = spells.length > 0 && spells.every((e) => e.end !== null && e.end < today);
       if (!person.active || left) {
         // They have left: the address stops for good, not only while they are away.
-        await turnOffCalendarFeed(s);
+        await endCalendarFeed(s.tx, s.actor, found.userId, 'exit');
         return { status: 404 };
       }
     }

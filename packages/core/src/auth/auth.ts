@@ -1,5 +1,5 @@
 import { betterAuth, type BetterAuthPlugin } from 'better-auth';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { phoneNumber, twoFactor } from 'better-auth/plugins';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { and, eq } from '@solarhr/db/orm';
@@ -16,6 +16,7 @@ import {
 } from '@solarhr/db';
 import { businessDate } from '../access/actor';
 import { writeAudit } from '../audit/audit';
+import { endCalendarFeed } from '../notifications/calendar-feed';
 import type { FieldCipher } from '../crypto/field-cipher';
 import { createHashedOtpVerifier, createOtpHasher, hashOtpValue } from './otp-hash';
 import type { OtpSender } from './otp-sender';
@@ -102,6 +103,14 @@ const TWO_FACTOR_VERIFY_PATHS = new Set([
   '/two-factor/verify-otp',
 ]);
 
+/** Self-service acts that sign a person's other devices out. */
+const ENDS_OTHER_SESSIONS = new Set([
+  '/revoke-session',
+  '/revoke-sessions',
+  '/revoke-other-sessions',
+  '/change-password',
+]);
+
 export function createAuth(options: CreateAuthOptions) {
   const policy = { ...defaultAuthPolicy, ...options.policy };
   const signInPolicy = options.signInPolicy ?? allowAllSignInPolicy;
@@ -113,6 +122,19 @@ export function createAuth(options: CreateAuthOptions) {
   const signInRule = policy.signInPerIp;
   const otpHasher = createOtpHasher(options.cipher, orgId);
   const canResetPassword = (phone: string) => isPasswordResetEligible(db, orgId, phone);
+  /** The person acting on their own login, for the audit. */
+  const self = (userId: string, request?: Request) => ({
+    kind: 'user' as const,
+    orgId,
+    userId,
+    userType: null,
+    active: true,
+    grants: [],
+    request: {
+      ipAddress: request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim(),
+      userAgent: request?.headers.get('user-agent') ?? undefined,
+    },
+  });
 
   return betterAuth({
     appName: 'SolarHR',
@@ -144,27 +166,14 @@ export function createAuth(options: CreateAuthOptions) {
       // A reset signs the user out everywhere (sessions are deleted in the reset transaction).
       revokeSessionsOnPasswordReset: true,
       onPasswordReset: async ({ user }, request) => {
-        await writeAudit(
-          db,
-          {
-            kind: 'user',
-            orgId,
-            userId: user.id,
-            userType: null,
-            active: true,
-            grants: [],
-            request: {
-              ipAddress: request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim(),
-              userAgent: request?.headers.get('user-agent') ?? undefined,
-            },
-          },
-          {
-            action: 'auth.password_reset',
-            entityType: 'core.user',
-            entityId: user.id,
-            metadata: { sessionsRevoked: true },
-          },
-        );
+        const actor = self(user.id, request);
+        await writeAudit(db, actor, {
+          action: 'auth.password_reset',
+          entityType: 'core.user',
+          entityId: user.id,
+          metadata: { sessionsRevoked: true },
+        });
+        await endCalendarFeed(db, actor, user.id, 'password_reset');
       },
     },
     user: {
@@ -196,6 +205,18 @@ export function createAuth(options: CreateAuthOptions) {
     },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        // Before the sessions go, so that the address cannot outlive them.
+        if (ENDS_OTHER_SESSIONS.has(ctx.path)) {
+          const keeps =
+            ctx.path === '/change-password' &&
+            !(ctx.body as { revokeOtherSessions?: unknown } | undefined)?.revokeOtherSessions;
+          const session = keeps ? null : await getSessionFromCtx(ctx);
+          if (session) {
+            const by = ctx.path === '/change-password' ? 'password_reset' : 'other_devices';
+            await endCalendarFeed(db, self(session.user.id, ctx.request), session.user.id, by);
+          }
+          return;
+        }
         // "Trust this device" would let a later sign-in skip the second factor, also after the factor
         // was reset by an administrator: it is not offered, and refused if asked for.
         if (TWO_FACTOR_VERIFY_PATHS.has(ctx.path)) {

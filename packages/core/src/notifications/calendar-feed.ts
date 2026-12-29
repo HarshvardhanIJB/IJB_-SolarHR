@@ -1,21 +1,68 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, eq, gt, inArray, notExists, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from '@solarhr/db/orm';
 import { accessChanges, calendarFeeds, users, type Executor } from '@solarhr/db';
+import type { Actor } from '../access/actor';
 import type { ScopedSession } from '../access/scope';
+import { writeAudit } from '../audit/audit';
 import { AccessDeniedError } from '../errors';
+import { defineNotificationEvent } from './events';
+import { notify } from './service';
 
 /*
  * The secret address of a person's calendar subscription (INT-03). The address works without
  * signing in, so the token in it is 256 random bits, only its hash is stored, and every turning on,
- * renewing and turning off is audited. A login that is disabled loses its feed in the database (a
- * trigger deletes the row), a recovery or a "sign out everywhere" after the address was made stops
- * it too, and the request checks the person again each time.
+ * renewing and ending is audited.
+ *
+ * Whatever ends a person's other sessions ends their feed: a lost phone that subscribes to the
+ * calendar, or somebody who got into the account and made an address, is cut off by the same act.
+ * Each such place calls `endCalendarFeed`. Behind it, a disabled login's feed is ended by a database
+ * trigger, a change to access applied after the address was made stops it, and each request checks
+ * the person again. Turning a feed on tells the person, so one made by somebody else is seen.
  */
 
 export const CALENDAR_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 export const hashCalendarToken = (token: string) =>
   createHash('sha256').update(token).digest('hex');
+
+export const calendarFeedIssued = defineNotificationEvent({
+  key: 'core.calendar.feed_issued',
+  variables: [],
+  defaultChannels: ['in_app'],
+  mandatory: true,
+  english: {
+    title: 'A calendar address was created for your account',
+    body: 'If you did not make it, open your Security page, turn the calendar feed off and tell an administrator.',
+  },
+});
+
+/** What ended an address. */
+export type FeedEndedBy =
+  | 'disable'
+  | 'recover'
+  | 'end_sessions'
+  | 'reset_two_factor'
+  | 'change_phone'
+  | 'change_email'
+  | 'role_remove'
+  | 'password_reset'
+  | 'password_set'
+  | 'other_devices'
+  | 'exit';
+
+/** The mark the database trigger leaves; the code that disabled the login then records the cause. */
+const BY_TRIGGER = 'login_disabled';
+
+/** Changes to access that end a person's sessions, and so stop an address made before them. */
+const STOPPING_CHANGES = [
+  'disable',
+  'recover',
+  'end_sessions',
+  'reset_two_factor',
+  'change_phone',
+  'change_email',
+  'role_remove',
+] as const;
 
 function requireStaffUser(s: ScopedSession): string {
   if (!s.actor.userId || s.actor.userType !== 'staff') throw new AccessDeniedError();
@@ -25,41 +72,64 @@ function requireStaffUser(s: ScopedSession): string {
 const mine = (s: ScopedSession, userId: string) =>
   and(eq(calendarFeeds.orgId, s.actor.orgId), eq(calendarFeeds.userId, userId));
 
-/** Changes to a login that stop an address made before them: somebody may have had the account. */
-const STOPPING_CHANGES = ['disable', 'recover', 'end_sessions'] as const;
-
-const notStopped = (db: Executor) =>
-  notExists(
-    db
-      .select({ id: accessChanges.id })
-      .from(accessChanges)
-      .where(
-        and(
-          eq(accessChanges.orgId, calendarFeeds.orgId),
-          eq(accessChanges.targetUserId, calendarFeeds.userId),
-          inArray(accessChanges.kind, [...STOPPING_CHANGES]),
-          eq(accessChanges.status, 'applied'),
-          gt(accessChanges.appliedAt, calendarFeeds.issuedAt),
-        ),
+/**
+ * Ends a person's address because their other sessions were ended, on the caller's transaction,
+ * and records it. Nothing happens, and nothing is recorded, when they had no address.
+ */
+export async function endCalendarFeed(
+  tx: Executor,
+  actor: Actor,
+  userId: string,
+  by: FeedEndedBy,
+): Promise<void> {
+  const [row] = await tx
+    .update(calendarFeeds)
+    .set({ endedAt: sql`now()`, endedBy: by, updatedAt: sql`now()` })
+    .where(
+      and(
+        eq(calendarFeeds.orgId, actor.orgId),
+        eq(calendarFeeds.userId, userId),
+        or(isNull(calendarFeeds.endedAt), eq(calendarFeeds.endedBy, BY_TRIGGER)),
       ),
-  );
+    )
+    .returning({ id: calendarFeeds.id });
+  if (!row) return;
+  await writeAudit(tx, actor, {
+    action: 'calendar.feed.off',
+    entityType: 'core.user',
+    entityId: userId,
+    metadata: { feedId: row.id, by },
+  });
+}
 
-/** Why a change to the login stopped an address. */
-export type FeedEndedBy = 'recover' | 'end_sessions' | 'disable';
+const stoppedByChange = (db: Executor) =>
+  db
+    .select({ kind: accessChanges.kind, at: accessChanges.appliedAt })
+    .from(accessChanges)
+    .where(
+      and(
+        eq(accessChanges.orgId, calendarFeeds.orgId),
+        eq(accessChanges.targetUserId, calendarFeeds.userId),
+        inArray(accessChanges.kind, [...STOPPING_CHANGES]),
+        eq(accessChanges.status, 'applied'),
+        gt(accessChanges.appliedAt, calendarFeeds.issuedAt),
+      ),
+    );
 
 /**
- * Whether the signed-in person's feed is on, and since when its address has been the same. An
- * address that a change to the login has stopped is not on, and the answer says when and why.
+ * Whether the signed-in person's feed is on, and since when its address has been the same. One
+ * that was ended is not on, and the answer says when and by what.
  */
 export async function calendarFeedStatus(
   s: ScopedSession,
 ): Promise<{ issuedAt: Date | null; ended: { at: Date; by: FeedEndedBy } | null }> {
   const userId = requireStaffUser(s);
-  const [row] = await s.tx
-    .select({ issuedAt: calendarFeeds.issuedAt })
-    .from(calendarFeeds)
-    .where(mine(s, userId));
+  const [row] = await s.tx.select().from(calendarFeeds).where(mine(s, userId));
   if (!row) return { issuedAt: null, ended: null };
+  if (row.endedAt) {
+    const by = row.endedBy === BY_TRIGGER ? 'disable' : (row.endedBy as FeedEndedBy);
+    return { issuedAt: null, ended: { at: row.endedAt, by } };
+  }
   const [stopped] = await s.tx
     .select({ kind: accessChanges.kind, at: accessChanges.appliedAt })
     .from(accessChanges)
@@ -81,7 +151,7 @@ export async function calendarFeedStatus(
 
 /**
  * Turns the feed on, or makes a new address for one already on: the old one stops at once. The
- * token is returned here and never again.
+ * token is returned here and never again. The person is told in the app.
  */
 export async function issueCalendarFeed(
   s: ScopedSession,
@@ -97,14 +167,20 @@ export async function issueCalendarFeed(
     .values({ orgId: s.actor.orgId, userId, tokenHash, issuedAt })
     .onConflictDoUpdate({
       target: [calendarFeeds.orgId, calendarFeeds.userId],
-      set: { tokenHash, issuedAt, updatedAt: sql`now()` },
+      set: { tokenHash, issuedAt, endedAt: null, endedBy: null, updatedAt: sql`now()` },
     })
     .returning({ id: calendarFeeds.id });
   await s.audit({
-    action: before ? 'calendar.feed.renew' : 'calendar.feed.on',
+    action: before && !before.endedAt ? 'calendar.feed.renew' : 'calendar.feed.on',
     entityType: 'core.user',
     entityId: userId,
     metadata: { feedId: row!.id },
+  });
+  await notify(s, {
+    event: calendarFeedIssued,
+    recipients: [userId],
+    vars: {},
+    link: { path: '/staff/account/security' },
   });
   return { token };
 }
@@ -120,13 +196,13 @@ export async function turnOffCalendarFeed(s: ScopedSession): Promise<void> {
     action: 'calendar.feed.off',
     entityType: 'core.user',
     entityId: userId,
-    metadata: { feedId: row.id },
+    metadata: { feedId: row.id, by: 'self' },
   });
 }
 
 /**
  * Whose feed a token opens: null unless the token is current and the login is an active staff
- * login. A trusted read on the owner connection, like loading an actor.
+ * login. One indexed read on the owner connection; an unknown token writes nothing.
  */
 export async function findCalendarFeed(
   db: Executor,
@@ -140,9 +216,10 @@ export async function findCalendarFeed(
     .where(
       and(
         eq(calendarFeeds.tokenHash, hashCalendarToken(token)),
+        isNull(calendarFeeds.endedAt),
         eq(users.status, 'active'),
         eq(users.userType, 'staff'),
-        notStopped(db),
+        notExists(stoppedByChange(db)),
       ),
     );
   return row ?? null;

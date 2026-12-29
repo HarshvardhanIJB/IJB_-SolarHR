@@ -81,6 +81,7 @@ const allChannels = Object.keys(externalChannelLabels) as ExternalChannel[];
 /* Stored reasons. Those beginning "Not sent" never reached a server. */
 export const NO_TEMPLATE_REASON = 'No template registered.';
 export const EMPTY_VALUE_REASON = 'A value the template needs was empty.';
+export const SENSITIVE_VALUE_REASON = 'A value the template needs looked sensitive.';
 export const LOST_JOB_REASON = 'Not confirmed as sent: the job sending it stopped.';
 export const notSetUpReason = (channel: ExternalChannel) =>
   `Not sent: ${externalChannelLabels[channel]} was not set up for ${SETUP_WAIT_DAYS} days.`;
@@ -326,7 +327,10 @@ export async function deliverNotification(
       ? NO_TEMPLATE_REASON
       : values.includes('')
         ? EMPTY_VALUE_REASON
-        : null;
+        : // Checked when the notice was raised, and again for each value that leaves.
+          values.some((value) => findSensitiveValue(value))
+          ? SENSITIVE_VALUE_REASON
+          : null;
     if (missing) {
       await set({ status: 'failed', lastError: missing, updatedAt: now() });
       console.warn(`[delivery] ${channel} not sent: ${missing} (delivery ${delivery.id})`);

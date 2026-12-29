@@ -341,7 +341,19 @@ export async function acceptInvitation(
         password: passwordHash,
       });
     }
-    await endSessions(tx, row!.userId);
+    await endSessions(
+      tx,
+      {
+        kind: 'user',
+        orgId,
+        userId: row!.userId,
+        userType: null,
+        active: true,
+        grants: [],
+      },
+      row!.userId,
+      'password_set',
+    );
     await writeAudit(
       tx,
       {

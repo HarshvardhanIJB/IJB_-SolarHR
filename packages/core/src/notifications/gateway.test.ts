@@ -17,7 +17,8 @@ let folder: string;
 let server: Server;
 let url: string;
 let ca: string;
-let answer: { status: number; body: string; silent?: boolean };
+let answer: { status: number; body: string; silent?: boolean; trickle?: boolean };
+let trickles: NodeJS.Timeout[] = [];
 let seen: { headers: Record<string, unknown>; body: string }[] = [];
 
 const message: OutgoingMessage = {
@@ -50,6 +51,12 @@ beforeAll(async () => {
       seen.push({ headers: request.headers, body });
       // Takes the message and never answers.
       if (answer.silent) return;
+      // Answers a byte at a time and never finishes: the line is never silent.
+      if (answer.trickle) {
+        response.writeHead(200);
+        trickles.push(setInterval(() => response.write(' '), 100));
+        return;
+      }
       response.writeHead(answer.status, { 'content-type': 'application/json' });
       response.end(answer.body);
     });
@@ -59,6 +66,8 @@ beforeAll(async () => {
 }, 60_000);
 
 afterAll(async () => {
+  trickles.forEach(clearInterval);
+  trickles = [];
   server?.closeAllConnections();
   await new Promise((resolve) => server?.close(resolve));
   if (folder) rmSync(folder, { recursive: true, force: true });
@@ -217,6 +226,23 @@ describe('gateway sender', () => {
     const error = await failureOf(sender().send(message));
     expect(seen).toHaveLength(1);
     expect(error.kind).toBe('timeout');
+    clean(error);
+  });
+
+  it.each(['{"id":"1","errors":{}}', '{"id":"1","errors":[]}', '{"id":"1","error":null}'])(
+    'counts %j as sent: an empty error is no refusal',
+    async (body) => {
+      answer = { status: 200, body };
+      await expect(sender().send(message)).resolves.toEqual({ providerMessageId: '1' });
+    },
+  );
+
+  it('ends a call that only trickles, by the clock and not by silence', async () => {
+    answer = { status: 200, body: '', trickle: true };
+    const started = Date.now();
+    const error = await failureOf(sender().send(message));
+    expect(error.kind).toBe('timeout');
+    expect(Date.now() - started).toBeLessThan(4_000);
     clean(error);
   });
 

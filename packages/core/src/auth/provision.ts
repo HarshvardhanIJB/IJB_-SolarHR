@@ -12,6 +12,7 @@ import {
   type ExitAccessRecord,
   type Executor,
 } from '@solarhr/db';
+import { endCalendarFeed } from '../notifications/calendar-feed';
 import type { Actor } from '../access/actor';
 import { writeAudit } from '../audit/audit';
 import { ConflictError, NotFoundError, ValidationError } from '../errors';
@@ -447,6 +448,7 @@ export async function changeExitAccess(
         }
       }
       await tx.delete(sessions).where(eq(sessions.userId, user.id));
+      await endCalendarFeed(tx, actor, user.id, 'exit');
       const until = change.accessUntil;
       if (until !== null) {
         await tx.execute(sql`savepoint exit_former_access`);
@@ -500,6 +502,7 @@ export async function changeExitAccess(
           await tx.update(users).set({ status: 'disabled' }).where(eq(users.id, user.id));
         }
         await tx.delete(sessions).where(eq(sessions.userId, user.id));
+        await endCalendarFeed(tx, actor, user.id, 'exit');
       }
     } else if (change.mode === 'reopen') {
       const formerId = await roleIdOf(change.formerRole.key);
