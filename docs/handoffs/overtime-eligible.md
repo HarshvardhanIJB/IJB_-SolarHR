@@ -51,7 +51,7 @@ A choice applies from the first pay period that starts on or after the day it is
 
 - While the leaving month is open (with approved work, or only a week's extra running into it), or a request or a proposal is undecided, the settlement says so and cannot be sent until HR picks **Close the month first** or **Settle now**.
 - **Settle now:** the settlement goes on without that month's extra work, says so on the screen and on its statement (hours, days, month), and records it as **owed**.
-- Extra work in an attendance month after the one the settlement reads (the days after the 25th) is recorded as owed without asking. On `main` no run pays it.
+- Every attendance month after the one the settlement reads, up to the last day (the days after the 25th), is recorded as owed without asking, so a request raised later is paid too. On `main` no run pays it.
 - **Owed work** is listed on every month's close until paid. Once its month is closed, payroll adds the person to a supplementary run as a former employee; that run pays it, once. The leaving month's own run leaves it out.
 - A week that ends after the last working day is paid with the leaving month.
 - **Undecided work** is recorded as owed by its month with no hours: approved afterwards it is paid after exit, and a month that closes with nothing to pay owes nothing.
@@ -59,6 +59,11 @@ A choice applies from the first pay period that starts on or after the day it is
 - **Taken on again:** the new job's pay is never touched. What was owed cannot be paid as to a former employee; the month's close lists it as "rehired" until HR settles it by an adjustment, after checking what their pay already included (a rehire in the same attendance month is paid that month's hours whole). It stays listed: nothing marks it settled.
 - **No wage to price it** (the floor binds and the pay has no statutory wage): the settlement does not go ahead until the pay structure is put right.
 - Recording, replacing, removing and paying what is owed are each audited (person and month, no amount).
+- **A settlement with nothing left for a run to pay** (nothing payable, with or without money due from the person) stays approved; it does not stop the after-exit payment of owed work.
+- **The close waits** while someone owed a month has approved time over and no overtime worked out for it.
+- A row is marked paid only where the run paid money for it; a month priced at nothing stays listed.
+- A month closed again with more after it was paid is listed as a difference, to be settled by an adjustment.
+- The register, its export and the comparison say "paid after exit"; a run says when owed work waits for its month to close.
 - **Settling now does not by itself pay anyone sooner.** A settlement is paid by the leaving month's pay run, and a run computes only once its attendance month has closed (as on `main`). See question 5.
 - After a death nothing is paid after exit through payroll: the owed work stays listed, to be paid to whoever is entitled outside it.
 
@@ -76,6 +81,7 @@ The 144-hour proviso sits under the sub-rule for dock, mine and construction wor
 
 - **Settling now does not pay sooner.** A settlement is paid by the leaving month's pay run, and that run computes only once the month is closed, as on `main`.
 - **The deadline is two working days.** Code on Wages, 2019, s.17(2): wages are paid within two working days of removal, dismissal, retrenchment or resignation (read in the [PDUNASS copy](https://pdunass.epfo.gov.in/wp-content/uploads/pdunass-documents/research/e-resources/labour-codes/code-on-wages-2019.pdf)); s.17(3) lets the appropriate government set another limit. So a mid-month leaver is normally paid late. How should this be handled? This branch does not try to.
+- **Owed extra work is paid in full, not set against money due from the person.** A settlement with a recoverable balance records both; the after-exit run nets nothing. Should it be set off? This branch does not.
 - **A gap on `main`:** a leaver's extra work after the 25th (after the attendance month their last pay reads) is paid by no run. This branch records it as owed and pays it after exit.
 
 ## For HR, and their adviser if they want one
