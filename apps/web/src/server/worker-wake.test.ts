@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { appRouter } from './routers/_app';
-import { createCallerFactory, type Context } from './trpc';
+import { createCallerFactory, type Context, type ProcedureMeta } from './trpc';
 import { signalWorker } from './worker-signal';
 import type * as WorkerSignalModule from './worker-signal';
 
@@ -34,6 +34,15 @@ const caller = createCallerFactory(appRouter)(context);
 describe('waking the worker', () => {
   beforeEach(() => {
     vi.mocked(signalWorker).mockClear();
+  });
+
+  it('may be declared unneeded by the search alone: it is the one POST that writes nothing', () => {
+    const declared = Object.entries(
+      appRouter._def.procedures as unknown as Record<string, { _def: { meta?: ProcedureMeta } }>,
+    )
+      .filter(([, procedure]) => procedure._def.meta?.writesNothing)
+      .map(([path]) => path);
+    expect(declared).toEqual(['search.query']);
   });
 
   it('is not done by a search, although it goes by POST', async () => {

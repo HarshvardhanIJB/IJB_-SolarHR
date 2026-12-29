@@ -345,7 +345,9 @@ const procedures = (): Procedure[] =>
       ._def;
     return {
       path,
-      mutation: def.type === 'mutation',
+      // A read sent by POST (`writesNothing`) is judged as the read it is: its answer is searched for
+      // other people's records, and the check that no table changed covers its word.
+      mutation: def.type === 'mutation' && !def.meta?.writesNothing,
       inputs: def.inputs ?? [],
       permissions: def.meta?.permissions ?? null,
       kind: OPEN_PROCEDURES[path],

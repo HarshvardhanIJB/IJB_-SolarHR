@@ -665,6 +665,7 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     const nothing = await count(hr, 'zzqqxxnothing');
     for (const q of ['demo', WORD]) expect(await count(hr, q), q).toBe(nothing);
     expect(nothing - bare).toBe(STATEMENTS_FOR_HR);
+    expect((await count(sameer, 'demo')) - bare).toBe(STATEMENTS_FOR_EMPLOYEE);
     // Farhan has approvals waiting: the search does not read them, whatever their number.
     const sent = await statements(() => search(farhan, 'demo'));
     expect(sent.length).toBe(await count(farhan, 'zzqqxxnothing'));
@@ -702,3 +703,5 @@ describe.skipIf(!gate.available)('global search (database)', () => {
  * takes a few more, to work out who they are.
  */
 const STATEMENTS_FOR_HR = 10;
+/** The same for an employee, who reads their own records only. */
+const STATEMENTS_FOR_EMPLOYEE = 14;
