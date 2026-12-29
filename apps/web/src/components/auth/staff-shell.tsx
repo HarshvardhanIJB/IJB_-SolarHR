@@ -5,7 +5,6 @@ import {
   HIRING_LINKS,
   PALETTE_LINKS,
   navigationFromIds,
-  phoneBarIds,
   type NavEntryDef,
 } from '@solarhr/module-home/pure';
 import {
@@ -183,6 +182,23 @@ const ICONS: Record<string, ReactNode> = {
   automation: <Workflow />,
 };
 
+/** What fills a place on the phone's bar when the person does not have the entry meant for it. */
+const PHONE_FALLBACK = ['my-attendance', 'my-leave', 'my-payslips', 'approvals', 'my-claims'];
+
+/**
+ * The phone's bottom bar (docs/DESIGN.md §5): home and the three things this person does most; the rest
+ * is under "More". Someone with a team has the "Team today" entry and gets the inbox and the team first.
+ * `shown` holds only what the person may open, so this chooses among those and grants nothing.
+ */
+function phoneTabs(shown: readonly string[]): string[] {
+  const most = shown.includes('team')
+    ? ['approvals', 'team', 'my-attendance']
+    : ['my-attendance', 'my-leave', 'my-payslips'];
+  return [...new Set(['home', ...most, ...PHONE_FALLBACK])]
+    .filter((id) => shown.includes(id))
+    .slice(0, 4);
+}
+
 /**
  * The staff app frame: a grouped navigation built from what the signed-in person may open (the
  * server worked that out from their permissions and their place in the reporting line), the phone's
@@ -280,7 +296,7 @@ export function StaffShell({
   return (
     <AppShell
       nav={nav}
-      primaryNavIds={phoneBarIds(shown)}
+      primaryNavIds={phoneTabs(shown)}
       commands={commands}
       user={{ name, role: role ?? t('staffRoleFallback') }}
       onSignOut={() => void signOut()}

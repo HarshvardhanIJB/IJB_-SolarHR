@@ -93,7 +93,7 @@ export function OwnerPicker({
                     <button
                       type="button"
                       data-testid="owner-option"
-                      className="flex min-h-10 w-full flex-col items-start justify-center rounded-control px-3 py-1 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+                      className="flex min-h-10 w-full flex-col items-start justify-center rounded-control px-3 py-1 text-left hover:bg-hover focus-ring"
                       onClick={() => {
                         onChange({ personId: person.personId, name: person.name });
                         setText('');

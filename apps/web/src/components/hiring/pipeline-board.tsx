@@ -2,14 +2,16 @@
 
 import {
   Badge,
-  BoardPage,
   Button,
   DecisionBar,
   EmptyState,
   Kanban,
+  Page,
+  PageHeader,
   SearchField,
   Skeleton,
   Tag,
+  cn,
   toast,
   type KanbanMove,
 } from '@solarhr/ui';
@@ -59,11 +61,11 @@ const BoardCard = memo(function BoardCard({
     <div
       data-testid="board-card"
       data-application={card.applicationId}
-      className={`flex flex-col gap-2 rounded-card border bg-surface p-3 text-left shadow-card ${selected ? 'border-accent' : 'border-border'}`}
+      className={`flex flex-col gap-2 rounded-card border p-3 text-left ${selected ? 'border-focus bg-selected' : 'border-border bg-surface'}`}
     >
       <div className="flex items-start gap-2">
         {selecting && !overlay && (
-          <span aria-hidden="true" className="-ml-0.5 mt-0.5 text-accent">
+          <span aria-hidden="true" className="-ml-0.5 mt-0.5 text-text">
             {selected ? (
               <CheckCircle2 className="size-4" />
             ) : (
@@ -284,11 +286,10 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
 
   if (query.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(query.error.data?.code ?? '')) {
     return (
-      <BoardPage header={{ title: t('title') }}>
-        <div className="mx-auto max-w-(--container-content)">
-          <NoAccess />
-        </div>
-      </BoardPage>
+      <Page>
+        <PageHeader title={t('title')} />
+        <NoAccess />
+      </Page>
     );
   }
   const ids = [...selected];
@@ -298,12 +299,13 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
     .map((s) => ({ value: s.id, label: s.name }));
 
   return (
-    <BoardPage
-      header={{
-        title: data ? t('titleFor', { title: data.opening.title }) : t('title'),
-        subtitle: data ? t('subtitle', { count: data.cards.length }) : undefined,
-        back: { href: PIPELINE_PATHS.opening(openingId), label: t('back') },
-        actions: (
+    <Page width="full">
+      {/* The header starts where the first column does: the board uses the whole width. */}
+      <PageHeader
+        title={data ? t('titleFor', { title: data.opening.title }) : t('title')}
+        subtitle={data ? t('subtitle', { count: data.cards.length }) : undefined}
+        back={{ href: PIPELINE_PATHS.opening(openingId), label: t('back') }}
+        actions={
           <>
             <Button asChild>
               <Link href={PIPELINE_PATHS.candidates}>{t('allCandidates')}</Link>
@@ -318,62 +320,57 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
               </Button>
             )}
           </>
-        ),
-      }}
-      toolbar={
-        <>
-          <SearchField
-            aria-label={t('search')}
-            placeholder={t('search')}
-            value={search}
-            onValueChange={setSearch}
-            className="w-64"
-          />
-          {(knockoutOnly || (data?.cards ?? []).some((c) => c.knockout.length > 0)) && (
-            <Button
-              aria-pressed={knockoutOnly}
-              variant={knockoutOnly ? 'primary' : 'secondary'}
-              onClick={() => setKnockoutOnly((on) => !on)}
-            >
-              {ti('filter')}
-            </Button>
-          )}
-          {(movable || data?.can.tag || data?.can.message || data?.can.export) && (
-            <Button
-              aria-pressed={selecting}
-              variant={selecting ? 'primary' : 'secondary'}
-              onClick={() => {
-                setSelecting((on) => !on);
-                setSelected(new Set());
-              }}
-            >
-              {selecting ? t('selectDone') : t('selectMode')}
-            </Button>
-          )}
-          {selecting && <span className="text-callout text-text-2">{t('selectHint')}</span>}
-          {data?.truncated && <Badge tone="warning">{t('truncated')}</Badge>}
-        </>
-      }
-    >
+        }
+      />
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <SearchField
+          aria-label={t('search')}
+          placeholder={t('search')}
+          value={search}
+          onValueChange={setSearch}
+          className="w-64"
+        />
+        {(knockoutOnly || (data?.cards ?? []).some((c) => c.knockout.length > 0)) && (
+          <Button
+            aria-pressed={knockoutOnly}
+            className={cn(knockoutOnly && 'border-focus bg-selected')}
+            onClick={() => setKnockoutOnly((on) => !on)}
+          >
+            {ti('filter')}
+          </Button>
+        )}
+        {(movable || data?.can.tag || data?.can.message || data?.can.export) && (
+          <Button
+            aria-pressed={selecting}
+            className={cn(selecting && 'border-focus bg-selected')}
+            onClick={() => {
+              setSelecting((on) => !on);
+              setSelected(new Set());
+            }}
+          >
+            {selecting ? t('selectDone') : t('selectMode')}
+          </Button>
+        )}
+        {selecting && <span className="text-callout text-text-2">{t('selectHint')}</span>}
+        {data?.truncated && <Badge tone="warning">{t('truncated')}</Badge>}
+      </div>
       {query.isError && !['FORBIDDEN', 'NOT_FOUND'].includes(query.error.data?.code ?? '') && (
         <LoadError query={query} title={t('loadFailed')}>
           {errorText(query.error)}
         </LoadError>
       )}
       {query.isLoading && (
-        <div className="flex gap-3 px-4 md:px-8">
+        <div className="flex gap-3 overflow-hidden">
           {Array.from({ length: 4 }, (_, i) => (
             <Skeleton key={i} className="h-96 w-64 shrink-0" rounded="card" />
           ))}
         </div>
       )}
       {data && data.cards.length === 0 && !deferredSearch && (
-        <div className="mx-auto max-w-(--container-content)">
-          <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
-        </div>
+        <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
       )}
       {data && (data.cards.length > 0 || deferredSearch) && (
-        <div className="px-4 md:px-8" data-testid="pipeline-board">
+        <div data-testid="pipeline-board">
           <Kanban<Card>
             label={t('boardLabel')}
             columns={data.stages.map((s) => ({
@@ -421,7 +418,7 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
                 </Button>
                 <Button
                   size="sm"
-                  variant="destructive"
+                  variant="destructive-quiet"
                   onClick={() => setReject({ ids, stageId: null })}
                 >
                   {t('bulk.reject')}
@@ -507,6 +504,6 @@ export function PipelineBoard({ openingId }: { openingId: string }) {
           refresh();
         }}
       />
-    </BoardPage>
+    </Page>
   );
 }

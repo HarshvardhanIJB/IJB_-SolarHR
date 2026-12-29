@@ -60,7 +60,7 @@ function TreeNode({
         <Link
           href={`/staff/performance/goals/${goal.id}`}
           data-testid="tree-goal"
-          className="inline-block min-h-6 break-words text-body font-medium hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+          className="inline-block min-h-6 break-words text-body font-medium hover:underline focus-ring"
         >
           {goal.title}
         </Link>
@@ -106,7 +106,7 @@ function TreeNode({
           aria-expanded={open}
           aria-label={t('toggle', { title: goal.title })}
           onClick={() => onToggle(goal.id, !open)}
-          className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-control text-text-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+          className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-control text-text-2 hover:bg-hover focus-ring"
         >
           <ChevronRight aria-hidden="true" className={cn('size-5', open && 'rotate-90')} />
         </button>

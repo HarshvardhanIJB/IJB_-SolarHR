@@ -36,7 +36,7 @@ export function GradesPage() {
       helper.accessor('rank', {
         header: t('cols.rank'),
         meta: { label: t('cols.rank'), align: 'right' },
-        cell: (c) => <span className="num">{c.getValue()}</span>,
+        cell: (c) => <span className="code">{c.getValue()}</span>,
       }),
       helper.accessor('active', {
         header: t('cols.status'),
@@ -115,7 +115,7 @@ export function DesignationsPage() {
       helper.accessor('code', {
         header: t('cols.code'),
         meta: { label: t('cols.code') },
-        cell: (c) => <span className="num">{c.getValue()}</span>,
+        cell: (c) => <span className="code">{c.getValue()}</span>,
       }),
       helper.accessor('active', {
         header: t('cols.status'),
@@ -166,7 +166,7 @@ export function CostCentresPage() {
         header: t('cols.code'),
         meta: { label: t('cols.code'), primary: true },
         enableHiding: false,
-        cell: (c) => <span className="num font-medium">{c.getValue()}</span>,
+        cell: (c) => <span className="code font-medium">{c.getValue()}</span>,
       }),
       helper.accessor('name', { header: t('cols.name'), meta: { label: t('cols.name') } }),
       helper.accessor('active', {
@@ -223,7 +223,7 @@ export function DepartmentsPage() {
       helper.accessor('code', {
         header: t('cols.code'),
         meta: { label: t('cols.code') },
-        cell: (c) => <span className="num">{c.getValue()}</span>,
+        cell: (c) => <span className="code">{c.getValue()}</span>,
       }),
       helper.accessor('parentId', {
         header: t('cols.parent'),

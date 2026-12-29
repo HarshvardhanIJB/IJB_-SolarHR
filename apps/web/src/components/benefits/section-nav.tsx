@@ -1,9 +1,8 @@
 'use client';
 
-import { cn } from '@solarhr/ui';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { SectionSideNav, SectionTabs } from '../section-tabs';
 import { useBenefitAccess } from './hooks';
 
 const items = [
@@ -14,8 +13,14 @@ const items = [
   { id: 'claims', href: '/staff/benefits/claims', needs: 'claimRead' },
 ] as const;
 
-/** Links between the benefits screens (one row, scrolls on phones). */
-export function BenefitsNav() {
+/** Links between the benefits screens: one row, or `side` for the column beside a record. */
+export function BenefitsNav({
+  inHeader = false,
+  side = false,
+}: {
+  inHeader?: boolean;
+  side?: boolean;
+}) {
   const t = useTranslations('benefits.nav');
   const pathname = usePathname();
   const access = useBenefitAccess();
@@ -23,23 +28,17 @@ export function BenefitsNav() {
     href === '/staff/benefits'
       ? pathname === href || pathname.startsWith('/staff/benefits/policies')
       : pathname.startsWith(href);
-  return (
-    <nav aria-label={t('section')} className="scrollbar-none -mx-1 flex gap-1 overflow-x-auto px-1">
-      {items
-        .filter((item) => access[item.needs])
-        .map((item) => (
-          <Link
-            key={item.id}
-            href={item.href}
-            aria-current={active(item.href) ? 'page' : undefined}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
-              active(item.href) ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
-            )}
-          >
-            {t(item.id)}
-          </Link>
-        ))}
-    </nav>
+  const links = items
+    .filter((item) => access[item.needs])
+    .map((item) => ({
+      id: item.id,
+      href: item.href,
+      label: t(item.id),
+      active: active(item.href),
+    }));
+  return side ? (
+    <SectionSideNav label={t('section')} items={links} />
+  ) : (
+    <SectionTabs label={t('section')} inHeader={inHeader} items={links} />
   );
 }

@@ -1,19 +1,11 @@
 'use client';
 
-import {
-  cn,
-  DatePicker,
-  FileUploader,
-  formatDate,
-  formatMoney,
-  SearchField,
-  toast,
-} from '@solarhr/ui';
+import { DatePicker, FileUploader, formatDate, formatMoney, SearchField, toast } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { SectionTabs } from '../section-tabs';
 import { putToSignedUrl } from '../documents';
 import { useOrgToday } from '../org-today';
 
@@ -89,32 +81,26 @@ export const money = (paise: string | bigint) => formatMoney(BigInt(paise));
 export function SectionLinks({
   label,
   items,
+  inHeader = false,
 }: {
   label: string;
   items: { href: string; label: string; exact?: boolean }[];
+  inHeader?: boolean;
 }) {
   const pathname = usePathname();
   return (
-    <nav aria-label={label} className="mb-6 flex flex-wrap gap-1">
-      {items.map((item) => {
-        const active = item.exact
+    <SectionTabs
+      label={label}
+      inHeader={inHeader}
+      items={items.map((item) => ({
+        id: item.href,
+        href: item.href,
+        label: item.label,
+        active: item.exact
           ? pathname === item.href
-          : pathname === item.href || pathname.startsWith(`${item.href}/`);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
-              active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
-            )}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
-    </nav>
+          : pathname === item.href || pathname.startsWith(`${item.href}/`),
+      }))}
+    />
   );
 }
 
@@ -165,7 +151,7 @@ export function PersonPicker({
             <button
               type="button"
               onClick={() => onPick(person.personId)}
-              className="flex w-full flex-col items-start rounded-control px-3 py-2 text-left outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft"
+              className="flex w-full flex-col items-start rounded-control px-3 py-2 text-left focus-ring hover:bg-hover"
               data-testid="person-option"
             >
               <span className="text-body">{person.name}</span>

@@ -7,7 +7,6 @@ import {
   EmptyState,
   LoadingRegion,
   SkeletonRow,
-  Stagger,
   cn,
   formatDate,
 } from '@solarhr/ui';
@@ -116,11 +115,13 @@ export function NeedsList({ needs }: { needs: HomeData['needs'] }) {
         </Card>
       ) : (
         <Card padding="none">
-          <Stagger as="ul" className="divide-y divide-border">
+          <ul className="divide-y divide-border">
             {rows.map((row) => (
-              <NeedRowLink key={row.id} row={row} urgent={needs.now.includes(row)} />
+              <li key={row.id}>
+                <NeedRowLink row={row} urgent={needs.now.includes(row)} />
+              </li>
             ))}
-          </Stagger>
+          </ul>
         </Card>
       )}
     </section>
@@ -166,12 +167,12 @@ function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
     <Link
       href={row.href}
       data-testid={`need-${row.kind}`}
-      className="group flex min-h-16 items-center gap-4 px-5 py-4 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      className="group flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-row-hover focus-visible:-outline-offset-2"
     >
       <span
         className={cn(
           'grid size-10 shrink-0 place-items-center rounded-card [&_svg]:size-5',
-          urgent ? 'bg-warning-soft text-warning-ink' : 'bg-accent-soft text-accent',
+          urgent ? 'bg-warning-wash text-warning-ink' : 'bg-surface-2 text-text-2',
         )}
       >
         {ICONS[row.kind]}
@@ -194,7 +195,7 @@ function NeedRowLink({ row, urgent }: { row: Need; urgent: boolean }) {
       </span>
       <ChevronRight
         aria-hidden="true"
-        className="size-4 text-text-3 transition-transform group-hover:translate-x-0.5"
+        className="size-4 shrink-0 text-text-2 transition-transform group-hover:translate-x-0.5"
       />
     </Link>
   );

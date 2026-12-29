@@ -1,53 +1,45 @@
 'use client';
 
-import { cn } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { SectionTabs } from '../org/section-tabs';
 import { useOutputsAccess } from '../payroll-outputs/hooks';
 import { useRunAccess } from './hooks';
 
-/** Links between the sections of payroll: pay runs, pay groups and settings (one row, scrolls on phones). */
-export function PayrollSectionNav() {
+/**
+ * The sections of payroll as one tab row of links: pay runs, pay groups, settings and cost reports.
+ * `inHeader` when it is the page header's own tab row, which brings the line and the space.
+ */
+export function PayrollSectionNav({ inHeader = false }: { inHeader?: boolean }) {
   const t = useTranslations('payrollRun.nav');
   const pathname = usePathname();
   const access = useRunAccess();
   const to = useTranslations('payrollOutputs.nav');
   const outputs = useOutputsAccess();
   const items = [
-    { id: 'runs', href: '/staff/payroll', exact: false, show: access.read },
-    { id: 'groups', href: '/staff/payroll/groups', exact: false, show: access.groupRead },
+    { id: 'runs', href: '/staff/payroll', show: access.read },
+    { id: 'groups', href: '/staff/payroll/groups', show: access.groupRead },
     {
       id: 'settings',
       href: '/staff/payroll/settings',
-      exact: false,
       show: access.adjustmentRead || access.groupRead,
     },
-    { id: 'reports', href: '/staff/payroll/reports', exact: false, show: outputs.cost },
+    { id: 'reports', href: '/staff/payroll/reports', show: outputs.cost },
   ].filter((item) => item.show);
+  // The header keeps the row's height while it is not known yet what the person may open.
+  if (inHeader && !access.ready) return <div aria-hidden="true" className="h-[40px]" />;
   if (items.length < 2) return null;
-  const other = items.filter((i) => i.id !== 'runs').some((i) => pathname.startsWith(i.href));
+  const other = items.some((i) => i.id !== 'runs' && pathname.startsWith(i.href));
   return (
-    <nav
-      aria-label={t('label')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
-    >
-      {items.map((item) => {
-        const active = item.id === 'runs' ? !other : pathname.startsWith(item.href);
-        return (
-          <Link
-            key={item.id}
-            href={item.href}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent',
-              active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
-            )}
-          >
-            {item.id === 'reports' ? to('reports') : t(item.id as 'runs')}
-          </Link>
-        );
-      })}
-    </nav>
+    <SectionTabs
+      label={t('label')}
+      inHeader={inHeader}
+      items={items.map((item) => ({
+        id: item.id,
+        href: item.href,
+        label: item.id === 'reports' ? to('reports') : t(item.id as 'runs'),
+        active: item.id === 'runs' ? !other : pathname.startsWith(item.href),
+      }))}
+    />
   );
 }

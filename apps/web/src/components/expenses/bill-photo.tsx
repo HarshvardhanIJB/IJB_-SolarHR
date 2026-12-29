@@ -40,7 +40,7 @@ export function ReadingNote({ photo }: { photo: BillPhoto | null }) {
   return (
     <div className="mt-2 flex flex-col gap-1" data-testid="reading-note">
       <div>
-        <Badge tone="accent" icon={false}>
+        <Badge tone="neutral" icon={false}>
           {t('readLabel')}
         </Badge>
       </div>
@@ -157,7 +157,7 @@ export function DuplicateNote({
   if (bill.duplicates.length === 0) return null;
   return (
     <div
-      className="mt-2 flex flex-col gap-2 rounded-card border border-warning bg-surface-2 p-3"
+      className="mt-2 flex flex-col gap-2 rounded-control bg-surface-2 p-3"
       data-testid="duplicate-note"
     >
       <p className="flex items-center gap-2 text-callout text-warning-ink">

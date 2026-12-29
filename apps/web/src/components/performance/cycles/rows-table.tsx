@@ -1,6 +1,15 @@
 'use client';
 
-import { EmptyState, SearchField } from '@solarhr/ui';
+import {
+  EmptyState,
+  SearchField,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '@solarhr/ui';
 import { useState, type ReactNode } from 'react';
 
 export interface RowColumn<T> {
@@ -67,44 +76,33 @@ export function RowsTable<T>({
               </li>
             ))}
           </ul>
-          <div className="hidden overflow-x-auto rounded-card border border-border bg-surface shadow-card md:block">
-            <table aria-label={label} className="w-full border-separate border-spacing-0 text-left">
-              <thead>
-                <tr>
+          <div className="hidden min-w-0 md:block">
+            <Table label={label} pinFirstColumn>
+              <TableHead>
+                <TableRow>
                   {columns.map((column) => (
-                    <th
-                      key={column.id}
-                      scope="col"
-                      className={
-                        column.align === 'right'
-                          ? 'h-9 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-right text-caption font-medium text-text-2 first:pl-4 last:pr-4'
-                          : 'h-9 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-caption font-medium text-text-2 first:pl-4 last:pr-4'
-                      }
-                    >
+                    <TableHeaderCell key={column.id} align={column.align}>
                       {column.header}
-                    </th>
+                    </TableHeaderCell>
                   ))}
-                </tr>
-              </thead>
-              <tbody>
+                </TableRow>
+              </TableHead>
+              <TableBody>
                 {shown.map((row) => (
-                  <tr key={getRowId(row)} data-testid={`${testId}-row`} data-id={getRowId(row)}>
+                  <TableRow
+                    key={getRowId(row)}
+                    data-testid={`${testId}-row`}
+                    data-id={getRowId(row)}
+                  >
                     {columns.map((column) => (
-                      <td
-                        key={column.id}
-                        className={
-                          column.align === 'right'
-                            ? 'num border-b border-border px-3 py-3 text-right text-body first:pl-4 last:pr-4'
-                            : 'border-b border-border px-3 py-3 text-body first:pl-4 last:pr-4'
-                        }
-                      >
+                      <TableCell key={column.id} align={column.align} className="whitespace-normal">
                         {column.cell(row)}
-                      </td>
+                      </TableCell>
                     ))}
-                  </tr>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         </>
       )}

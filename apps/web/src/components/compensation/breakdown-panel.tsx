@@ -36,7 +36,7 @@ export function BandBar({
         aria-label={t(`state.${band.state}` as never)}
       >
         <span
-          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-fill ring-2 ring-surface"
+          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-fill ring-2 ring-surface"
           style={{ left: `${pct}%` }}
         />
       </div>
@@ -168,12 +168,12 @@ export function BreakdownPanel({
                 <h4 className="mb-1 text-callout font-medium text-text-2">
                   {t(`sections.${section}` as never)}
                 </h4>
-                <ul className="divide-y divide-border rounded-control border border-border">
+                <ul className="divide-y divide-border border-y border-border">
                   {lines.map((l) => (
-                    <li key={l.code} className="p-3" data-testid={`line-${l.code}`}>
+                    <li key={l.code} className="py-2" data-testid={`line-${l.code}`}>
                       <div className="flex items-baseline justify-between gap-3">
                         <span className="min-w-0 truncate">{lineLabel(t, l)}</span>
-                        <span className="num shrink-0 font-medium">{rupees(l.amount)}</span>
+                        <span className="num shrink-0">{rupees(l.amount)}</span>
                       </div>
                       {l.explain.length > 0 && (
                         <details className="mt-1">
@@ -189,7 +189,7 @@ export function BreakdownPanel({
                               ))}
                             </span>
                           )}
-                          <pre className="mt-1 overflow-x-auto rounded-control bg-surface-2 p-2 font-mono text-caption">
+                          <pre className="num mt-1 whitespace-pre-wrap rounded-control bg-surface-2 p-2 font-sans text-caption">
                             {l.explain.join('\n')}
                           </pre>
                         </details>

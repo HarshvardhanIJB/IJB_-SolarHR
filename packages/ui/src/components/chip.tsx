@@ -39,7 +39,7 @@ export function Chip({
         if (!e.defaultPrevented) onSelectedChange?.(!selected);
       }}
       className={cn(
-        'inline-flex h-full items-center gap-1.5 rounded-full pl-3 outline-none focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-3.5',
+        'inline-flex h-full items-center gap-1.5 rounded-control pl-3 focus-visible:outline-2 focus-visible:outline-focus [&_svg]:size-3.5',
         onRemove ? 'pr-1' : 'pr-3',
       )}
       {...rest}
@@ -47,17 +47,15 @@ export function Chip({
       {selected && !icon && !onRemove && <Check aria-hidden="true" strokeWidth={2.5} />}
       {icon}
       {children}
-      {count !== undefined && (
-        <span className={cn('num', selected ? 'text-accent-ink' : 'text-text-2')}>{count}</span>
-      )}
+      {count !== undefined && <span className={cn('num', 'text-text-2')}>{count}</span>}
     </button>
   );
   return (
     <span
       className={cn(
-        'inline-flex h-8 items-center rounded-full border text-callout transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]',
+        'inline-flex h-(--sh-control-sm) items-center rounded-control border text-callout transition-[background-color,border-color,transform] duration-150 active:scale-[0.97]',
         selected
-          ? 'border-transparent bg-accent-soft text-accent-ink'
+          ? 'border-border-strong bg-surface-3 text-text'
           : 'border-border bg-surface text-text hover:border-border-strong',
         className,
       )}
@@ -68,7 +66,7 @@ export function Chip({
           type="button"
           onClick={onRemove}
           aria-label={t('removeFilter')}
-          className="mr-0.5 grid size-7 shrink-0 place-items-center rounded-full hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-3.5"
+          className="mr-0.5 grid size-[24px] shrink-0 place-items-center rounded-xs hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus [&_svg]:size-3.5"
         >
           <X aria-hidden="true" />
         </button>
@@ -123,5 +121,17 @@ export function Tag({
     </span>
   );
 }
+
+/** Secondary text on a tinted surface: the tint's own ink, never `text-2`, which misses 4.5:1 there. */
+export const tintInk: Record<TagTint, string> = {
+  1: 'text-tint-1-ink',
+  2: 'text-tint-2-ink',
+  3: 'text-tint-3-ink',
+  4: 'text-tint-4-ink',
+  5: 'text-tint-5-ink',
+  6: 'text-tint-6-ink',
+  7: 'text-tint-7-ink',
+  8: 'text-tint-8-ink',
+};
 
 export { tintDot };

@@ -96,3 +96,18 @@ describe('shortcut hint in menus', () => {
     expect(contrast(token(dark, 'text'), token(dark, 'surface-2'))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
+describe('the dark accent fill', () => {
+  const css = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  const blocks = [":root[data-theme='dark'] {", ':root:not([data-theme]) {'].map((start) =>
+    css.slice(css.indexOf(start), css.indexOf('}', css.indexOf(start))),
+  );
+
+  it('carries white text at 4.5:1 and stands out from the surface at 3:1', () => {
+    for (const block of blocks)
+      for (const name of ['accent-fill', 'accent-fill-hover']) {
+        expect(contrast(token(block, name), token(block, 'on-accent'))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(token(block, name), token(block, 'surface'))).toBeGreaterThanOrEqual(3);
+      }
+  });
+});

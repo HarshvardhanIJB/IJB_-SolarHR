@@ -85,20 +85,20 @@ export function PunchCard({
   return (
     <section aria-labelledby="home-punch-title">
       <Card padding="lg" className="flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="home-punch-title" className="text-callout font-medium text-text-2">
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <h2 id="home-punch-title" className="text-title-2">
               {t('title')}
             </h2>
-            <p className="mt-1 text-title-2" data-testid="home-punch-state">
-              {inNow && punch.firstIn
-                ? t('inSince', { time: formatTimeOfDay(punch.firstIn, timeZone) })
-                : punch.count > 0 && punch.lastAt
-                  ? t('outAt', { time: formatTimeOfDay(punch.lastAt, timeZone) })
-                  : t('notYet')}
-            </p>
+            <Badge tone={inNow ? 'positive' : 'neutral'}>{inNow ? t('in') : t('out')}</Badge>
           </div>
-          <Badge tone={inNow ? 'positive' : 'neutral'}>{inNow ? t('in') : t('out')}</Badge>
+          <p className="num mt-1" data-testid="home-punch-state">
+            {inNow && punch.firstIn
+              ? t('inSince', { time: formatTimeOfDay(punch.firstIn, timeZone) })
+              : punch.count > 0 && punch.lastAt
+                ? t('outAt', { time: formatTimeOfDay(punch.lastAt, timeZone) })
+                : t('notYet')}
+          </p>
         </div>
         {punch.selfieRequired || punch.noticeRequired ? (
           <Button asChild variant="primary" size="lg" className="w-full" leading={<Fingerprint />}>
@@ -113,14 +113,22 @@ export function PunchCard({
             className="w-full"
             loading={pressing}
             onClick={() => void press()}
-            leading={done ? <CheckDraw size={20} tone="accent" /> : inNow ? <LogOut /> : <LogIn />}
+            leading={
+              done ? (
+                <CheckDraw size={20} className="text-on-primary" />
+              ) : inNow ? (
+                <LogOut />
+              ) : (
+                <LogIn />
+              )
+            }
             data-testid="home-punch-button"
           >
             {inNow ? t('punchOut') : t('punchIn')}
           </Button>
         )}
         <LocationWait waiting={locating} />
-        <p className="text-caption font-normal text-text-2">
+        <p className="text-callout text-text-2">
           {punch.noticeRequired
             ? t('noticeHint')
             : punch.selfieRequired

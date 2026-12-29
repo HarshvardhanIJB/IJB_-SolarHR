@@ -132,7 +132,7 @@ function MonthGrid({
                 aria-selected={selected || undefined}
                 className={cn(
                   'relative grid h-9 place-items-center',
-                  inRange && 'bg-accent-soft',
+                  inRange && 'bg-surface-2',
                   edge === 'start' && 'rounded-l-full',
                   edge === 'end' && 'rounded-r-full',
                   edge === 'both' && 'rounded-full',
@@ -153,7 +153,7 @@ function MonthGrid({
                     outside ? 'text-text-2' : 'text-text',
                     !selected && 'hover:bg-hover',
                     d === today && !selected && 'font-semibold text-accent',
-                    selected && 'bg-accent-fill font-semibold text-on-accent',
+                    selected && 'bg-primary-fill font-semibold text-on-primary',
                     disabled && 'pointer-events-none opacity-30',
                   )}
                 >
@@ -169,7 +169,7 @@ function MonthGrid({
 }
 
 const headerButton =
-  'rounded-control px-1.5 outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft';
+  'rounded-control px-1.5 outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus';
 
 function MonthNav({
   month,
@@ -300,9 +300,9 @@ function MonthList({
               aria-label={formatMonth(value, locale, true)}
               onClick={() => onPick(i + 1)}
               className={cn(
-                'grid h-10 place-items-center rounded-control text-body outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
+                'grid h-10 place-items-center rounded-control text-body outline-none focus-visible:ring-2 focus-visible:ring-focus',
                 selected
-                  ? 'bg-accent-fill font-semibold text-on-accent'
+                  ? 'bg-primary-fill font-semibold text-on-primary'
                   : 'text-text hover:bg-hover',
                 isDisabled(value) && 'pointer-events-none opacity-30',
               )}
@@ -453,7 +453,7 @@ export function DatePicker({
           }}
           className={cn(
             controlClass,
-            'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft',
+            'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus-soft',
             className,
           )}
         >
@@ -710,7 +710,7 @@ export function DateRangePicker({
           aria-haspopup="dialog"
           className={cn(
             controlClass,
-            'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft',
+            'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus-soft',
             className,
           )}
         >

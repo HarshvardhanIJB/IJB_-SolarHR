@@ -37,7 +37,7 @@ const BAND_TONE = {
 } as const;
 const LETTER_TONE = {
   waiting_approval: 'neutral',
-  queued: 'accent',
+  queued: 'neutral',
   waiting_for_template: 'warning',
   ready: 'accent',
   acknowledged: 'positive',
@@ -59,7 +59,7 @@ export function RevisionsPage() {
       helper.accessor('personName', {
         header: t('cols.person'),
         cell: (c) => (
-          <span className="flex flex-col">
+          <span className="flex items-baseline gap-2">
             <span className="font-medium">{c.getValue()}</span>
             <span className="text-caption text-text-2">
               {[c.row.original.employeeCode, c.row.original.title].filter(Boolean).join(' · ')}
@@ -71,7 +71,7 @@ export function RevisionsPage() {
       helper.accessor('effectiveFrom', {
         header: t('cols.effective'),
         cell: (c) => <span className="num">{formatDate(c.getValue())}</span>,
-        meta: { label: t('cols.effective') },
+        meta: { label: t('cols.effective'), align: 'right' },
       }),
       helper.accessor('reason', {
         header: t('cols.reason'),
@@ -122,6 +122,7 @@ export function RevisionsPage() {
 
   if (list.isLoadingError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   const rows = list.data ?? [];
+  const failedRefresh = list.isError && !list.isLoadingError;
   const canPropose = can('compensation.revision.propose');
   const outside = rows.filter(
     (r) => r.status === 'pending' && (r.bandState === 'below' || r.bandState === 'above'),
@@ -131,6 +132,7 @@ export function RevisionsPage() {
       <CollectionPage
         header={{
           title: t('title'),
+          tabs: <CompensationSectionNav inHeader />,
           subtitle: t('subtitle'),
           actions: canPropose ? (
             <Button
@@ -144,13 +146,14 @@ export function RevisionsPage() {
           ) : undefined,
         }}
         above={
-          <div className="flex flex-col gap-4">
-            <CompensationSectionNav />
-            {list.isError && !list.isLoadingError && <LoadError query={list} />}
-            {outside > 0 && (
-              <Banner tone="warning" title={t('outsideWaiting', { count: outside })} />
-            )}
-          </div>
+          failedRefresh || outside > 0 ? (
+            <div className="flex flex-col gap-4">
+              {failedRefresh && <LoadError query={list} />}
+              {outside > 0 && (
+                <Banner tone="warning" title={t('outsideWaiting', { count: outside })} />
+              )}
+            </div>
+          ) : undefined
         }
         table={
           list.isLoadingError ? (

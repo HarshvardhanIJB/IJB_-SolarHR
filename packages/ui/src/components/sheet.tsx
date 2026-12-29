@@ -24,8 +24,8 @@ export interface SheetProps {
 }
 
 /**
- * Sheet: slides from the right with the page dimming 8%; swipe or Esc to dismiss.
- * On phones it becomes a full-height sheet from the bottom.
+ * Sheet: an opaque drawer against the right edge; slides in with the page dimming 8%, swipe or Esc
+ * to dismiss. On phones it takes the whole screen and rises from the bottom.
  */
 export function Sheet({ open, defaultOpen = false, onOpenChange, children }: SheetProps) {
   const [isOpen, setOpen] = useControllableState(open, defaultOpen, onOpenChange);
@@ -39,6 +39,15 @@ export function Sheet({ open, defaultOpen = false, onOpenChange, children }: She
 export const SheetTrigger = D.Trigger;
 export const SheetClose = D.Close;
 
+export type SheetSize = 'sm' | 'md' | 'lg' | 'xl';
+
+const sizes: Record<SheetSize, string> = {
+  sm: 'max-w-[400px]',
+  md: 'max-w-[480px]',
+  lg: 'max-w-[640px]',
+  xl: 'max-w-[800px]',
+};
+
 export interface SheetContentProps {
   title: ReactNode;
   description?: ReactNode;
@@ -46,7 +55,10 @@ export interface SheetContentProps {
   footer?: ReactNode;
   /** Extra header content (e.g. actions) shown before the close button. */
   actions?: ReactNode;
+  /** Older name for the width: 440 or 640 px. `size` wins when both are given. */
   width?: 'md' | 'lg';
+  /** 400, 480, 640 or 800 px. Full screen on phones whatever the size. */
+  size?: SheetSize;
   className?: string | undefined;
 }
 
@@ -57,6 +69,7 @@ export function SheetContent({
   footer,
   actions,
   width = 'md',
+  size,
   className,
 }: SheetContentProps) {
   const { open, setOpen } = useContext(SheetCtx);
@@ -92,9 +105,9 @@ export function SheetContent({
               className={cn(
                 'material fixed z-50 flex flex-col border-border text-text shadow-modal outline-none',
                 phone
-                  ? 'inset-x-0 bottom-0 top-3 rounded-t-sheet border-t'
-                  : 'bottom-2 right-2 top-2 w-[calc(100vw-16px)] rounded-sheet border',
-                !phone && (width === 'lg' ? 'max-w-[640px]' : 'max-w-[440px]'),
+                  ? 'inset-0 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]'
+                  : 'inset-y-0 right-0 w-full border-l',
+                !phone && (size ? sizes[size] : width === 'lg' ? 'max-w-[640px]' : 'max-w-[440px]'),
                 className,
               )}
               initial={hidden}

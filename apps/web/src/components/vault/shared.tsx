@@ -36,7 +36,13 @@ export function useVaultFail() {
   return useCallback((error: unknown) => toast({ title: text(error), tone: 'negative' }), [text]);
 }
 
-export function VaultLinks({ can }: { can: (permission: string) => boolean }) {
+export function VaultLinks({
+  can,
+  inHeader = false,
+}: {
+  can: (permission: string) => boolean;
+  inHeader?: boolean;
+}) {
   const t = useNs('vault.nav');
   const items = [
     ...(can('vault.file.read')
@@ -52,7 +58,7 @@ export function VaultLinks({ can }: { can: (permission: string) => boolean }) {
       ? [{ href: '/staff/vault/settings', label: t('settings') }]
       : []),
   ];
-  return <SectionLinks label={t('label')} items={items} />;
+  return <SectionLinks label={t('label')} items={items} inHeader={inHeader} />;
 }
 
 const tones = {

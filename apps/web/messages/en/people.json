@@ -121,6 +121,7 @@
     },
     "cols": {
       "person": "Person",
+      "code": "Code",
       "title": "Title",
       "department": "Department",
       "grade": "Grade",

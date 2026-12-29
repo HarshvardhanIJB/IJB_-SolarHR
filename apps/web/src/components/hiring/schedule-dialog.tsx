@@ -5,11 +5,11 @@ import {
   Button,
   Combobox,
   DatePicker,
-  Dialog,
-  DialogContent,
   Field,
   Input,
   SegmentedControl,
+  Sheet,
+  SheetContent,
   Select,
   Switch,
   Textarea,
@@ -18,6 +18,7 @@ import {
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
+import { useEscapeClose } from '../org-chart/use-escape';
 import { useOrgToday } from '../org-today';
 import {
   clock,
@@ -56,6 +57,7 @@ export function ScheduleDialog({
   interview?: View | undefined;
   onDone?: () => void;
 }) {
+  useEscapeClose(open, () => onOpenChange(false));
   const t = useTranslations('interviews.schedule');
   const tm = useTranslations('interviews.mode');
   const tc = useTranslations('interviews.common');
@@ -225,8 +227,8 @@ export function ScheduleDialog({
     (mode === 'in_person' && !location.trim()) || (mode === 'video' && !link.trim());
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
         title={moving ? t('titleMove') : t('title')}
         description={moving ? t('bodyMove') : t('body')}
         size="lg"
@@ -414,7 +416,7 @@ export function ScheduleDialog({
             description={t('notifyHint')}
           />
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

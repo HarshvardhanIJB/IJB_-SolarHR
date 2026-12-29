@@ -1,6 +1,18 @@
 'use client';
 
-import { Card, CardHeader, StatTile, TileGrid, formatMoney } from '@solarhr/ui';
+import {
+  Card,
+  CardHeader,
+  StatTile,
+  TileGrid,
+  formatMoney,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '@solarhr/ui';
 import { BarChart } from '@solarhr/ui/charts';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -42,14 +54,14 @@ function Figure({
       scroll={false}
       aria-label={label}
       aria-current={picks.chosen === pick ? 'true' : undefined}
-      className="num rounded-control px-1 font-medium text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-accent-soft aria-[current]:bg-accent-soft"
+      className="num rounded-control px-1 font-medium text-accent-ink underline-offset-2 focus-ring hover:underline aria-[current]:bg-selected"
     >
       {children}
     </Link>
   );
 }
 
-function Table({
+function BreakdownTable({
   title,
   columns,
   rows,
@@ -63,38 +75,35 @@ function Table({
   return (
     <Card>
       <CardHeader title={title} />
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}>
-        <table className="w-full text-left text-body" data-testid={testId}>
-          <caption className="sr-only">{title}</caption>
-          <thead>
-            <tr className="border-b border-border text-callout text-text-2">
-              {columns.map((column, i) => (
-                <th
-                  key={column}
-                  scope="col"
-                  className={i === 0 ? 'py-2 pr-4 font-medium' : 'px-2 py-2 text-right font-medium'}
-                >
-                  {column}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.key} className="border-b border-border last:border-0">
-                <th scope="row" className="py-2 pr-4 font-normal">
-                  {row.name}
-                </th>
-                {row.cells.map((cell, i) => (
-                  <td key={columns[i + 1]} className="px-2 py-2 text-right">
-                    {cell}
-                  </td>
-                ))}
-              </tr>
+      <Table
+        label={title}
+        pinFirstColumn
+        bordered={false}
+        className="-mx-4 max-w-none"
+        data-testid={testId}
+      >
+        <TableHead>
+          <TableRow>
+            {columns.map((column, i) => (
+              <TableHeaderCell key={column} align={i === 0 ? 'left' : 'right'}>
+                {column}
+              </TableHeaderCell>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((row) => (
+            <TableRow key={row.key}>
+              <TableCell header>{row.name}</TableCell>
+              {row.cells.map((cell, i) => (
+                <TableCell key={columns[i + 1]} align="right">
+                  {cell}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </Card>
   );
 }
@@ -154,7 +163,7 @@ export function TimeBreakdown({ report, picks }: Props) {
         />
       </TileGrid>
       {departments.length > 0 && (
-        <Table
+        <BreakdownTable
           title={t('time.byDepartment')}
           testId="table-time"
           columns={[t('time.department'), t('time.hires'), t('time.median')]}
@@ -199,7 +208,7 @@ export function ConversionBreakdown({ report, picks }: Props) {
           height={220}
         />
       </Card>
-      <Table
+      <BreakdownTable
         title={t('measures.conversion')}
         testId="table-conversion"
         columns={[
@@ -271,7 +280,7 @@ export function SourceBreakdown({ report, picks }: Props) {
           height={240}
         />
       </Card>
-      <Table
+      <BreakdownTable
         title={t('measures.sources')}
         testId="table-sources"
         columns={[
@@ -389,7 +398,7 @@ export function CostBreakdown({ report, picks }: Props) {
           pick="cost:none"
         />
       </TileGrid>
-      <Table
+      <BreakdownTable
         title={t('cost.byKind')}
         testId="table-cost-kinds"
         columns={[t('cost.kind'), t('cost.amount')]}

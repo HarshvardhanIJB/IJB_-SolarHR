@@ -18,6 +18,12 @@ import {
   StatTile,
   Textarea,
   toast,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
@@ -64,8 +70,11 @@ export function GratuityPage() {
   const eligible = overview.data?.totals.eligible ?? 0;
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <SettlementsSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<SettlementsSectionNav inHeader />}
+      />
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label={t('asOf')}>
           <DatePicker
@@ -119,74 +128,57 @@ export function GratuityPage() {
                 />
               )}
               <Card padding="none" data-testid="gratuity-table">
-                <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
-                  <table className="w-full min-w-[640px] text-callout">
-                    <caption className="sr-only">{t('title')}</caption>
-                    <thead>
-                      <tr className="border-b border-border text-left text-text-2">
-                        <th scope="col" className="px-4 py-2 font-medium">
-                          {t('name')}
-                        </th>
-                        <th scope="col" className="px-4 py-2 font-medium">
-                          {t('service')}
-                        </th>
-                        <th scope="col" className="px-4 py-2 font-medium">
-                          {t('status')}
-                        </th>
-                        <th scope="col" className="px-4 py-2 text-right font-medium">
-                          {t('lastWage')}
-                        </th>
-                        <th scope="col" className="px-4 py-2 text-right font-medium">
-                          {t('liabilityColumn')}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border">
-                      {rows.map((r) => (
-                        <tr key={r.personId} data-testid="gratuity-row" data-eligible={r.eligible}>
-                          <th scope="row" className="px-4 py-2 text-left font-normal">
-                            <span className="block">{r.name}</span>
-                            {r.employeeCode && (
-                              <span className="block text-caption text-text-2">
-                                {r.employeeCode}
-                              </span>
-                            )}
-                          </th>
-                          <td className="px-4 py-2">
-                            {t('serviceValue', { years: r.completedYears, months: r.extraMonths })}
-                            {r.fixedTerm && (
-                              <span className="block text-caption text-text-2">
-                                {t('fixedTerm')}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-2">
-                            <Badge tone={r.eligible ? 'positive' : 'neutral'}>
-                              {r.eligible ? t('eligible') : t('notYet')}
-                            </Badge>
-                          </td>
-                          <td className="num px-4 py-2 text-right">
-                            {!r.hasWage
-                              ? t('noWage')
-                              : r.lastWage
-                                ? money(r.lastWage)
-                                : t('masked')}
-                          </td>
-                          <td className="num px-4 py-2 text-right">
-                            {!r.hasWage
-                              ? t('noWage')
-                              : r.liability
-                                ? money(r.liability)
-                                : t('masked')}
-                            {r.ceilingReached && (
-                              <span className="block text-caption text-text-2">{t('ceiling')}</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <Table label={t('title')} pinFirstColumn bordered={false}>
+                  <TableHead>
+                    <TableRow>
+                      <TableHeaderCell>{t('name')}</TableHeaderCell>
+                      <TableHeaderCell>{t('service')}</TableHeaderCell>
+                      <TableHeaderCell>{t('status')}</TableHeaderCell>
+                      <TableHeaderCell align="right">{t('lastWage')}</TableHeaderCell>
+                      <TableHeaderCell align="right">{t('liabilityColumn')}</TableHeaderCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {rows.map((r) => (
+                      <TableRow
+                        key={r.personId}
+                        data-testid="gratuity-row"
+                        data-eligible={r.eligible}
+                      >
+                        <TableCell header>
+                          <span className="block">{r.name}</span>
+                          {r.employeeCode && (
+                            <span className="block text-caption text-text-2">{r.employeeCode}</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          {t('serviceValue', { years: r.completedYears, months: r.extraMonths })}
+                          {r.fixedTerm && (
+                            <span className="block text-caption text-text-2">{t('fixedTerm')}</span>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Badge tone={r.eligible ? 'positive' : 'neutral'}>
+                            {r.eligible ? t('eligible') : t('notYet')}
+                          </Badge>
+                        </TableCell>
+                        <TableCell align="right">
+                          {!r.hasWage ? t('noWage') : r.lastWage ? money(r.lastWage) : t('masked')}
+                        </TableCell>
+                        <TableCell align="right">
+                          {!r.hasWage
+                            ? t('noWage')
+                            : r.liability
+                              ? money(r.liability)
+                              : t('masked')}
+                          {r.ceilingReached && (
+                            <span className="block text-caption text-text-2">{t('ceiling')}</span>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </Card>
             </>
           )}

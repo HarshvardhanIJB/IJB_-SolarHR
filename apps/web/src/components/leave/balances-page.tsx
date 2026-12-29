@@ -21,6 +21,12 @@ import {
   Textarea,
   createDataTableColumns,
   toast,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { parseDays } from '@solarhr/module-leave/client';
 import { Scale } from 'lucide-react';
@@ -56,9 +62,14 @@ export function BalancesPage() {
   const current = tabs.some((x) => x.value === tab) ? tab : (tabs[0]?.value ?? 'balances');
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <LeaveSectionNav />
-      <Tabs items={tabs} value={current} onValueChange={setTab} aria-label={t('title')}>
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<LeaveSectionNav inHeader />} />
+      <Tabs
+        items={tabs}
+        variant="segmented"
+        value={current}
+        onValueChange={setTab}
+        aria-label={t('title')}
+      >
         <TabPanel value="balances">
           <OverviewTab />
         </TabPanel>
@@ -89,6 +100,7 @@ function OverviewTab() {
           cell: (c) => <span className="num">{toDays(c.row.original.balances[type.id] ?? 0)}</span>,
           meta: {
             label: type.name,
+            align: 'right',
             exportValue: (r) => String(toDays((r as OverviewRow).balances[type.id] ?? 0)),
           },
         }),
@@ -151,6 +163,7 @@ function AdjustmentsTab() {
         ),
         meta: {
           label: t('days'),
+          align: 'right',
           exportValue: (r) => String(toDays((r as AdjustmentRow).milliDays)),
         },
       }),
@@ -424,41 +437,32 @@ function PolicyTab() {
             />
           </Field>
           {chosen && (
-            <div
-              className="overflow-x-auto rounded-card border border-border outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
-              role="region"
-              aria-label={chosen.label}
-              tabIndex={0}
-            >
-              <table className="w-full text-callout" aria-label={chosen.label}>
-                <thead>
-                  <tr className="border-b border-border text-left text-text-2">
-                    <th scope="col" className="px-3 py-2 font-medium">
-                      {t('grade')}
-                    </th>
-                    {matrix.types.map((code) => (
-                      <th key={code} scope="col" className="px-3 py-2 font-medium">
-                        {code}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {matrix.grades.map((grade) => (
-                    <tr key={grade} className="border-b border-border last:border-0">
-                      <th scope="row" className="px-3 py-2 text-left font-medium">
-                        {grade}
-                      </th>
-                      {matrix.types.map((code) => (
-                        <td key={code} className="num px-3 py-2">
-                          {chosen.values[grade]?.[code] ?? ''}
-                        </td>
-                      ))}
-                    </tr>
+            <Table label={chosen.label} pinFirstColumn>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>{t('grade')}</TableHeaderCell>
+                  {matrix.types.map((code) => (
+                    <TableHeaderCell key={code} align="right">
+                      {code}
+                    </TableHeaderCell>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {matrix.grades.map((grade) => (
+                  <TableRow key={grade}>
+                    <TableCell header className="font-medium">
+                      {grade}
+                    </TableCell>
+                    {matrix.types.map((code) => (
+                      <TableCell key={code} align="right">
+                        {chosen.values[grade]?.[code] ?? ''}
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )}
         </>
       )}

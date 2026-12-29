@@ -257,7 +257,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
   return (
     <div
       className={cn(
-        'relative flex flex-col overflow-hidden rounded-hero border border-border bg-surface-2/50',
+        'relative flex flex-col overflow-hidden rounded-card border border-border bg-bg',
         className,
       )}
     >
@@ -323,7 +323,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
             y.set(drag.current.y + e.clientY - drag.current.py);
           }}
           onPointerUp={() => (drag.current = null)}
-          className="relative h-full min-h-[420px] cursor-grab touch-none overscroll-contain outline-none select-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+          className="relative h-full min-h-[420px] cursor-grab touch-none overscroll-contain outline-none select-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
           style={{
             backgroundImage: 'radial-gradient(var(--sh-border) 1px, transparent 1px)',
             backgroundSize: '24px 24px',
@@ -362,7 +362,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
                   className={cn(
                     m.kind === 'cluster' && 'fill-surface-3',
                     m.kind === 'filled' && 'fill-text-3',
-                    m.kind === 'vacant' && 'fill-accent',
+                    m.kind === 'vacant' && 'fill-signal',
                   )}
                 />
               ))}
@@ -373,7 +373,7 @@ export const Canvas = forwardRef<CanvasHandle, CanvasProps>(function Canvas(
                   width={vp.w}
                   height={vp.h}
                   rx={2}
-                  className="fill-accent/10 stroke-accent"
+                  className="fill-focus/10 stroke-focus"
                   strokeWidth={1.5}
                 />
               )}

@@ -217,7 +217,8 @@ export function OtpInput({
             className={cn(
               controlClass,
               'num min-w-0 flex-1 justify-center px-0 text-center font-semibold',
-              size === 'lg' ? 'h-14 text-title-1' : 'h-12 text-title-2',
+              size === 'lg' ? 'h-[60px] text-title-1' : 'h-12 text-title-2',
+              // `controlClass` draws the focus: an inked border and a ring in the focus tone.
               'outline-none',
             )}
           />

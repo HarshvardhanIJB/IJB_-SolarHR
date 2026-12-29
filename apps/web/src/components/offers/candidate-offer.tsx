@@ -4,28 +4,26 @@ import {
   Banner,
   Button,
   Card,
-  CardHeader,
   Checkbox,
   CheckDraw,
-  CountUp,
   Dialog,
   DialogContent,
   Field,
   Input,
   SegmentedControl,
   Skeleton,
-  SolarBloom,
   Textarea,
   formatDate,
   formatMoney,
   toast,
 } from '@solarhr/ui';
-import { ChevronLeft, FileText } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { failedToLoad } from '../../lib/load-error-kind';
+import { BackLink } from '../careers/back-link';
 import { LoadError } from '../load-error';
 import { OnboardingEntry } from '../onboarding/candidate-entry';
 import { BreakdownTable } from './breakdown-table';
@@ -47,7 +45,6 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   const utils = trpc.useUtils();
   const query = trpc.offers.candidate.get.useQuery({ offerId }, { retry: false });
   const [dialog, setDialog] = useState<Dialogs>(null);
-  const [celebrate, setCelebrate] = useState(false);
   const { method, setMethod, offered } = useSignatureMethods();
   const [typed, setTyped] = useState('');
   const [consent, setConsent] = useState(false);
@@ -64,10 +61,7 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   };
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
   const accept = trpc.offers.candidate.accept.useMutation({
-    onSuccess: () => {
-      done();
-      setCelebrate(true);
-    },
+    onSuccess: done,
     onError: (error) => {
       fail(error);
       // The letter may have been issued again while this page was open: show the new one.
@@ -98,9 +92,10 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
 
   if (query.isLoading) {
     return (
-      <div className="flex flex-col gap-4">
-        <Skeleton className="h-10 w-2/3" />
-        <Skeleton className="h-64 w-full" rounded="card" />
+      <div className="flex flex-col gap-8">
+        <Skeleton className="h-[38px] w-2/3" />
+        <Skeleton className="h-[220px] w-full" rounded="card" />
+        <Skeleton className="h-[180px] w-full" rounded="card" />
       </div>
     );
   }
@@ -108,19 +103,23 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   if (failedToLoad(query)) return <LoadError query={query} />;
   if (query.isLoadingError || !query.data) {
     return (
-      <Card>
+      <div className="flex flex-col items-start gap-4">
         <p className="text-body" role="alert" data-testid="offer-not-found">
           {t('notFound')}
         </p>
-        <Button asChild className="mt-4">
+        <Button asChild>
           <Link href="/candidate/applications">{t('backToApplications')}</Link>
         </Button>
-      </Card>
+      </div>
     );
   }
   const o = query.data;
   const accepted = o.state === 'accepted' || o.state === 'withdrawal_pending';
-  const money = (n: number | bigint) => formatMoney(BigInt(n), { paise: 'auto' });
+  // One format for the two figures: paise on both as soon as either has any.
+  const annual = BigInt(o.annualPayPaise);
+  const net = BigInt(o.breakdown.totals.net);
+  const paise = annual % 100n !== 0n || net % 100n !== 0n ? 'always' : 'auto';
+  const money = (n: bigint) => formatMoney(n, { paise });
 
   // A letter issued again with a new date is opened before it can be signed.
   const mustRead = o.extendedFrom !== null && openedRef === null;
@@ -139,59 +138,28 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
   };
 
   return (
-    <div
-      className="relative flex flex-col gap-5 pb-28"
-      data-testid="candidate-offer"
-      data-state={o.state}
-    >
+    <div className="flex flex-col gap-8 pb-8" data-testid="candidate-offer" data-state={o.state}>
       {/* A refresh that failed leaves the offer on screen with the error above it. */}
       {query.isError && <LoadError query={query} />}
-      <Link
-        href="/candidate/applications"
-        className="-ml-1 inline-flex items-center gap-0.5 self-start rounded-control px-1 text-callout text-accent hover:underline"
-      >
-        <ChevronLeft aria-hidden="true" className="size-4" />
-        {t('backToApplications')}
-      </Link>
-
-      <section className="relative overflow-hidden rounded-hero border border-border bg-surface p-5 shadow-card md:p-8">
-        <SolarBloom show={celebrate} />
-        <div className="relative flex flex-col gap-4">
-          <p className="text-callout font-medium text-text-2">{o.companyName}</p>
+      <div className="flex flex-col gap-2">
+        <BackLink href="/candidate/applications">{t('backToApplications')}</BackLink>
+        <header className="flex flex-col gap-2">
           <h1 className="text-title-1 md:text-display" data-testid="offer-title">
             {accepted ? t('titleAccepted') : t('title')}
           </h1>
-          <p className="text-headline font-normal text-text-2">{o.positionTitle}</p>
-          {accepted && (
-            <div className="flex items-center gap-3" data-testid="offer-accepted">
-              <CheckDraw size={40} />
-              <p className="text-body">
-                {o.signedAt ? t('signedOn', { date: formatDate(o.signedAt) }) : t('signed')}
-              </p>
-            </div>
-          )}
-          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3">
-            <Fact label={t('joiningDate')} value={formatDate(o.joiningDate)} />
-            <Fact label={t('department')} value={o.department} />
-            <Fact label={t('location')} value={o.location ?? t('notSet')} />
-            <Fact
-              label={t('probation')}
-              value={
-                o.probationMonths === null
-                  ? t('perPolicy')
-                  : t('months', { count: o.probationMonths })
-              }
-            />
-            <Fact
-              label={t('notice')}
-              value={o.noticeDays === null ? t('perPolicy') : t('days', { count: o.noticeDays })}
-            />
-            {o.state === 'sent' && (
-              <Fact label={t('validUntil')} value={formatDate(o.validUntil)} />
-            )}
-          </dl>
-        </div>
-      </section>
+          <p className="text-headline font-normal text-text-2">
+            {t('roleAt', { position: o.positionTitle, company: o.companyName })}
+          </p>
+        </header>
+        {accepted && (
+          <div className="mt-2 flex items-center gap-3" data-testid="offer-accepted">
+            <CheckDraw size={40} />
+            <p className="num text-body">
+              {o.signedAt ? t('signedOn', { date: formatDate(o.signedAt) }) : t('signed')}
+            </p>
+          </div>
+        )}
+      </div>
 
       {accepted && <OnboardingEntry compact />}
 
@@ -205,75 +173,121 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
       )}
 
       {o.state !== 'sent' && !accepted && (
-        <Banner
-          tone={o.state === 'revision_requested' ? 'info' : 'warning'}
-          title={ts(`${o.state}.title`)}
-        >
+        <Banner tone={o.state === 'expired' ? 'warning' : 'info'} title={ts(`${o.state}.title`)}>
           {ts(`${o.state}.body`)}
         </Banner>
       )}
 
-      <Card>
-        <CardHeader title={t('pay')} subtitle={t('payHint')} />
-        <p className="text-caption text-text-2">{t('annualPay')}</p>
-        <p className="text-display font-semibold" data-testid="offer-annual">
-          <CountUp value={BigInt(o.annualPayPaise)} format={money} />
-        </p>
-        <p className="mt-2 text-callout text-text-2">
+      <Card as="section" aria-labelledby="offer-pay">
+        <h2 id="offer-pay" className="text-title-2">
+          {t('pay')}
+        </h2>
+        <p className="mt-1 text-body text-text-2">{t('payHint')}</p>
+        <dl className="mt-5 flex flex-col gap-4">
+          <div>
+            <dt className="text-callout text-text-2">{t('annualPay')}</dt>
+            <dd className="num break-words text-hero" data-testid="offer-annual">
+              {money(annual)}
+            </dd>
+          </div>
+        </dl>
+        <p className="mt-2 text-body text-text-2">
           {t('inHand')}{' '}
-          <span className="num font-medium text-text" data-testid="offer-net">
-            {money(BigInt(o.breakdown.totals.net))}
+          <span className="num font-semibold text-text" data-testid="offer-net">
+            {money(net)}
           </span>{' '}
           {t('perMonth')}
         </p>
-        <details
-          className="mt-4 rounded-control border border-border"
-          data-testid="offer-breakdown-details"
-        >
-          <summary className="cursor-pointer px-3 py-3 text-callout font-medium">
+        <details className="mt-5 border-t border-border pt-2" data-testid="offer-breakdown-details">
+          <summary className="min-h-[44px] cursor-pointer rounded-control py-[10px] text-body font-medium">
             {t('seeBreakdown')}
           </summary>
-          <div className="p-3 pt-0">
+          <div className="pt-2">
             <BreakdownTable data={o.breakdown} testId="candidate-breakdown" />
           </div>
         </details>
       </Card>
 
-      {o.hasLetter && (
-        <Button
-          leading={<FileText />}
-          onClick={() => letter.mutate({ offerId })}
-          loading={letter.isPending}
-          data-testid="read-letter"
-        >
-          {o.signedAt ? t('openSigned') : t('readLetter')}
-        </Button>
-      )}
-
-      {o.canRespond && mustRead && (
-        <p className="text-callout text-text-2" role="status">
-          {t('readFirst')}
-        </p>
-      )}
+      <section
+        className="flex flex-col gap-4 border-t border-border pt-8"
+        aria-labelledby="offer-terms"
+      >
+        <h2 id="offer-terms" className="text-title-2">
+          {t('terms')}
+        </h2>
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3">
+          <Fact label={t('joiningDate')} value={formatDate(o.joiningDate)} />
+          <Fact label={t('department')} value={o.department} />
+          <Fact label={t('location')} value={o.location ?? t('notSet')} />
+          <Fact
+            label={t('probation')}
+            value={
+              o.probationMonths === null
+                ? t('perPolicy')
+                : t('months', { count: o.probationMonths })
+            }
+          />
+          <Fact
+            label={t('notice')}
+            value={o.noticeDays === null ? t('perPolicy') : t('days', { count: o.noticeDays })}
+          />
+          {o.state === 'sent' && <Fact label={t('validUntil')} value={formatDate(o.validUntil)} />}
+        </dl>
+        {o.hasLetter && (
+          <Button
+            className="w-full sm:w-auto sm:self-start"
+            leading={<FileText />}
+            onClick={() => letter.mutate({ offerId })}
+            loading={letter.isPending}
+            data-testid="read-letter"
+          >
+            {o.signedAt ? t('openSigned') : t('readLetter')}
+          </Button>
+        )}
+      </section>
 
       {o.canRespond && (
-        <div className="material fixed inset-x-3 bottom-[calc(16px+env(safe-area-inset-bottom))] z-20 mx-auto flex max-w-[620px] flex-col gap-2 rounded-sheet border border-border p-3 shadow-modal sm:flex-row sm:items-center">
-          <Button
-            variant="primary"
-            className="sm:flex-1"
-            onClick={() => setDialog('accept')}
-            disabled={mustRead}
-            data-testid="accept-offer"
-          >
-            {t('accept')}
-          </Button>
-          <Button onClick={() => setDialog('revision')} data-testid="ask-change">
-            {t('askChange')}
-          </Button>
-          <Button variant="ghost" onClick={() => setDialog('decline')} data-testid="decline-offer">
-            {t('decline')}
-          </Button>
-        </div>
+        <section
+          className="flex flex-col gap-4 border-t border-border pt-8"
+          aria-labelledby="offer-answer"
+        >
+          <div>
+            <h2 id="offer-answer" className="text-title-2">
+              {t('answerTitle')}
+            </h2>
+            {mustRead ? (
+              <p className="mt-1 text-body text-text-2" role="status">
+                {t('readFirst')}
+              </p>
+            ) : (
+              <p className="num mt-1 text-body text-text-2">
+                {t('answerBody', { date: formatDate(o.validUntil) })}
+              </p>
+            )}
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={() => setDialog('accept')}
+              disabled={mustRead}
+              data-testid="accept-offer"
+            >
+              {t('accept')}
+            </Button>
+            <Button size="lg" onClick={() => setDialog('revision')} data-testid="ask-change">
+              {t('askChange')}
+            </Button>
+            <Button
+              variant="ghost"
+              size="lg"
+              onClick={() => setDialog('decline')}
+              data-testid="decline-offer"
+            >
+              {t('decline')}
+            </Button>
+          </div>
+        </section>
       )}
 
       <Dialog open={dialog === 'accept'} onOpenChange={(open) => !open && setDialog(null)}>
@@ -407,9 +421,9 @@ export function CandidateOfferPage({ offerId }: { offerId: string }) {
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div>
-      <dt className="text-caption text-text-2">{label}</dt>
-      <dd className="mt-0.5 text-body font-medium">{value}</dd>
+    <div className="min-w-0">
+      <dt className="text-callout text-text-2">{label}</dt>
+      <dd className="num break-words text-body font-medium">{value}</dd>
     </div>
   );
 }

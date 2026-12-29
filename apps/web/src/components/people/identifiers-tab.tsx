@@ -4,8 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   Checkbox,
   DatePicker,
   DescriptionList,
@@ -24,6 +22,7 @@ import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
 import { LoadError } from '../load-error';
+import { RECORD_COLUMNS, RecordSection } from '../org/record-section';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useFormState, IFSC } from './form';
 import { useErrorText, type BankOverview, type IdentifiersOverview } from './hooks';
@@ -50,7 +49,8 @@ const statusTone = {
   pending: 'warning',
   active: 'positive',
   superseded: 'neutral',
-  rejected: 'negative',
+  // In the history: decided, and nobody has to act on it.
+  rejected: 'neutral',
   withdrawn: 'neutral',
 } as const;
 
@@ -84,23 +84,25 @@ export function IdentifiersTab({
     );
   }
   return (
-    <div className="flex flex-col gap-4">
+    <div>
       {(identifiers.isError || bank.isError) && (
-        <LoadError
-          query={{
-            // Only what failed is asked for again.
-            refetch: () =>
-              Promise.all([
-                identifiers.isError ? identifiers.refetch() : null,
-                bank.isError ? bank.refetch() : null,
-              ]),
-          }}
-          title={t('loadFailed')}
-        >
-          {errorText(identifiers.error ?? bank.error)}
-        </LoadError>
+        <div className="mb-4">
+          <LoadError
+            query={{
+              // Only what failed is asked for again.
+              refetch: () =>
+                Promise.all([
+                  identifiers.isError ? identifiers.refetch() : null,
+                  bank.isError ? bank.refetch() : null,
+                ]),
+            }}
+            title={t('loadFailed')}
+          >
+            {errorText(identifiers.error ?? bank.error)}
+          </LoadError>
+        </div>
       )}
-      <p className="text-callout text-text-2">{t('intro')}</p>
+      <p className="mb-4 text-callout text-text-2">{t('intro')}</p>
       {identifiers.data &&
         KINDS.map((kind) => (
           <IdentifierCard
@@ -136,28 +138,27 @@ function IdentifierCard({
   const reveal = trpc.people.identifiers.reveal.useMutation();
   const label = t(`kinds.${kind}`);
   return (
-    <Card>
-      <CardHeader
-        title={label}
-        subtitle={t(`hints.${kind}`)}
-        action={
-          overview.canManage ? (
-            <Button
-              size="sm"
-              leading={data.current ? <Pencil /> : <Plus />}
-              onClick={() => setEditing(true)}
-              disabled={data.pending !== null}
-            >
-              {data.current ? t('change') : t('add')}
-              <span className="sr-only"> {label}</span>
-            </Button>
-          ) : undefined
-        }
-      />
+    <RecordSection
+      title={label}
+      subtitle={t(`hints.${kind}`)}
+      action={
+        overview.canManage ? (
+          <Button
+            size="sm"
+            leading={data.current ? <Pencil /> : <Plus />}
+            onClick={() => setEditing(true)}
+            disabled={data.pending !== null}
+          >
+            {data.current ? t('change') : t('add')}
+            <span className="sr-only"> {label}</span>
+          </Button>
+        ) : undefined
+      }
+    >
       {data.current ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="num text-title-2" data-testid={`masked-${kind}`}>
+            <p className="code text-headline" data-testid={`masked-${kind}`}>
               {data.current.masked}
             </p>
             <p className="text-callout text-text-2">
@@ -218,7 +219,7 @@ function IdentifierCard({
         personId={personId}
         consentGiven={overview.aadhaarConsent}
       />
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -236,13 +237,13 @@ function History({
   const t = useTranslations('people.identifiers');
   return (
     <details className="mt-4 text-callout">
-      <summary className="cursor-pointer rounded-control py-1 font-medium text-text-2 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+      <summary className="cursor-pointer rounded-control py-1 font-medium text-text-2">
         {t('history', { count: rows.length })}
       </summary>
       <ul className="mt-2 flex flex-col gap-2">
         {rows.map((row) => (
           <li key={row.id} className="flex flex-wrap items-center justify-between gap-2">
-            <span className="num">{row.masked}</span>
+            <span className="code">{row.masked}</span>
             <span className="flex items-center gap-2 text-text-2">
               <span className="num">
                 {formatDate(row.effectiveFrom)}
@@ -396,61 +397,59 @@ function BankCard({
   const [editing, setEditing] = useState(false);
   const reveal = trpc.people.bank.reveal.useMutation();
   return (
-    <Card>
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle')}
-        action={
-          overview.canManage ? (
-            <Button
-              size="sm"
-              leading={overview.current ? <Pencil /> : <Plus />}
-              onClick={() => setEditing(true)}
-              disabled={overview.pending !== null}
-            >
-              {overview.current ? t('change') : t('add')}
-            </Button>
-          ) : undefined
-        }
-      />
+    <RecordSection
+      title={t('title')}
+      subtitle={t('subtitle')}
+      action={
+        overview.canManage ? (
+          <Button
+            size="sm"
+            leading={overview.current ? <Pencil /> : <Plus />}
+            onClick={() => setEditing(true)}
+            disabled={overview.pending !== null}
+          >
+            {overview.current ? t('change') : t('add')}
+          </Button>
+        ) : undefined
+      }
+    >
       {overview.current ? (
-        <div className="flex flex-col gap-4">
-          <DescriptionList
-            columns={2}
-            items={[
-              { label: t('holder'), value: overview.current.accountHolderName },
-              { label: t('bankName'), value: overview.current.bankName },
-              { label: t('ifsc'), value: <span className="num">{overview.current.ifsc}</span> },
-              {
-                label: t('accountType'),
-                value: t(`types.${overview.current.accountType}` as never),
-              },
-              {
-                label: t('account'),
-                value: (
-                  <span className="flex items-center gap-3">
-                    <span className="num" data-testid="masked-bank">
-                      {overview.current.masked}
-                    </span>
-                    {overview.canReveal && (
-                      <Button
-                        size="sm"
-                        leading={<Eye />}
-                        onClick={() => setRevealing(overview.current)}
-                      >
-                        {t('reveal')}
-                      </Button>
-                    )}
+        <DescriptionList
+          columns={2}
+          className={RECORD_COLUMNS}
+          items={[
+            { label: t('holder'), value: overview.current.accountHolderName },
+            { label: t('bankName'), value: overview.current.bankName },
+            { label: t('ifsc'), value: <span className="code">{overview.current.ifsc}</span> },
+            {
+              label: t('accountType'),
+              value: t(`types.${overview.current.accountType}` as never),
+            },
+            {
+              label: t('account'),
+              value: (
+                <span className="flex items-center gap-3">
+                  <span className="code" data-testid="masked-bank">
+                    {overview.current.masked}
                   </span>
-                ),
-              },
-              {
-                label: t('effectiveFrom'),
-                value: <span className="num">{formatDate(overview.current.effectiveFrom)}</span>,
-              },
-            ]}
-          />
-        </div>
+                  {overview.canReveal && (
+                    <Button
+                      size="sm"
+                      leading={<Eye />}
+                      onClick={() => setRevealing(overview.current)}
+                    >
+                      {t('reveal')}
+                    </Button>
+                  )}
+                </span>
+              ),
+            },
+            {
+              label: t('effectiveFrom'),
+              value: <span className="num">{formatDate(overview.current.effectiveFrom)}</span>,
+            },
+          ]}
+        />
       ) : (
         <p className="text-body text-text-2">{t('notOnFile')}</p>
       )}
@@ -473,14 +472,14 @@ function BankCard({
       )}
       {overview.history.length > 0 && (
         <details className="mt-4 text-callout">
-          <summary className="cursor-pointer rounded-control py-1 font-medium text-text-2 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+          <summary className="cursor-pointer rounded-control py-1 font-medium text-text-2">
             {t('history', { count: overview.history.length })}
           </summary>
           <ul className="mt-2 flex flex-col gap-2">
             {overview.history.map((row) => (
               <li key={row.id} className="flex flex-wrap items-center justify-between gap-2">
                 <span>
-                  {row.bankName} · <span className="num">{row.masked}</span>
+                  {row.bankName} · <span className="code">{row.masked}</span>
                 </span>
                 <span className="flex items-center gap-2 text-text-2">
                   <span className="num">
@@ -512,7 +511,7 @@ function BankCard({
         personId={personId}
         defaultHolder={personName}
       />
-    </Card>
+    </RecordSection>
   );
 }
 

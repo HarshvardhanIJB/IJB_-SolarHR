@@ -145,7 +145,7 @@ export function DocumentViewerPanel({
                       disabled={version.purged}
                       aria-current={version.id === shown.versionId ? 'true' : undefined}
                       onClick={() => void open(document.id, shown.versions, version.id)}
-                      className="flex w-full items-center justify-between gap-3 rounded-control px-3 py-2 text-left text-callout outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft aria-[current=true]:bg-accent-soft disabled:opacity-50"
+                      className="flex w-full items-center justify-between gap-3 rounded-control px-3 py-2 text-left text-callout focus-ring hover:bg-hover aria-[current=true]:bg-selected disabled:opacity-50"
                     >
                       <span className="min-w-0 break-all">
                         {t('version', { number: version.versionNo })} · {version.fileName}

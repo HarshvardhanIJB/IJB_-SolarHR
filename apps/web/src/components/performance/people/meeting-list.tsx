@@ -176,7 +176,7 @@ function PersonName({ personId, name }: { personId: string; name: string }) {
     <Link
       href={personHref(personId)}
       aria-label={t('openPerson', { name })}
-      className="rounded-xs text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+      className="rounded-xs text-accent hover:underline focus-ring"
     >
       {name}
     </Link>

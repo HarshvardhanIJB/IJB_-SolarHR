@@ -45,8 +45,11 @@ export function LocationsPage() {
 
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <AttendanceSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<AttendanceSectionNav inHeader />}
+      />
       {sites.isError && <LoadError query={sites} title={errorText(sites.error)} />}
       <form
         className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end"

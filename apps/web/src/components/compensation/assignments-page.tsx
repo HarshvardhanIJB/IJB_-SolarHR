@@ -36,7 +36,7 @@ export function AssignmentsPage() {
       helper.accessor('personName', {
         header: t('cols.person'),
         cell: (c) => (
-          <span className="flex flex-col">
+          <span className="flex items-baseline gap-2">
             <span className="font-medium">{c.getValue()}</span>
             <span className="text-caption text-text-2">
               {[c.row.original.employeeCode, c.row.original.title].filter(Boolean).join(' · ')}
@@ -93,7 +93,7 @@ export function AssignmentsPage() {
         id: 'effective',
         header: t('cols.effective'),
         cell: (c) => (c.getValue() ? <span className="num">{formatDate(c.getValue())}</span> : '—'),
-        meta: { label: t('cols.effective') },
+        meta: { label: t('cols.effective'), align: 'right' },
       }),
       helper.accessor((r) => r.current?.place?.fifth ?? 0, {
         id: 'band',
@@ -121,22 +121,28 @@ export function AssignmentsPage() {
 
   if (list.isError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
   const rows = list.data ?? [];
+  const failedRefresh = list.isError && !list.isLoadingError;
   const unassigned = rows.filter((r) => !r.current && !r.pending).length;
   return (
     <>
       <CollectionPage
-        header={{ title: t('title'), subtitle: t('subtitle') }}
+        header={{
+          title: t('title'),
+          subtitle: t('subtitle'),
+          tabs: <CompensationSectionNav inHeader />,
+        }}
         above={
-          <div className="flex flex-col gap-4">
-            <CompensationSectionNav />
-            {/* A refresh that failed leaves the list on screen with the error above it. */}
-            {list.isError && !list.isLoadingError && <LoadError query={list} />}
-            {list.data && unassigned > 0 && (
-              <Banner tone="warning" title={t('unassignedTitle', { count: unassigned })}>
-                {t('unassignedBody')}
-              </Banner>
-            )}
-          </div>
+          failedRefresh || unassigned > 0 ? (
+            <div className="flex flex-col gap-4">
+              {/* A refresh that failed leaves the list on screen with the error above it. */}
+              {failedRefresh && <LoadError query={list} />}
+              {unassigned > 0 && (
+                <Banner tone="warning" title={t('unassignedTitle', { count: unassigned })}>
+                  {t('unassignedBody')}
+                </Banner>
+              )}
+            </div>
+          ) : undefined
         }
         table={
           list.isLoadingError ? (
@@ -179,7 +185,7 @@ export function AssignmentsPage() {
           actions={
             open && (
               <Link
-                className="text-callout text-accent-ink"
+                className="text-callout text-accent-ink hover:underline"
                 href={`/staff/people/${open.personId}`}
               >
                 {t('openRecord')}

@@ -75,7 +75,7 @@ export function Section({
   return (
     <section className="mb-8" data-testid={testId}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-title-3 font-semibold text-text">{title}</h2>
+        <h2 className="text-title-2 font-semibold text-text">{title}</h2>
         {action}
       </div>
       {children}
@@ -94,7 +94,7 @@ export function SessionCard({ session }: { session: SessionSummary }) {
     <li>
       <Link
         href={`/staff/learning/sessions/${session.id}`}
-        className="block rounded-card focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+        className="block rounded-card focus-ring"
         data-testid="session-row"
       >
         <Card interactive className="flex flex-col gap-1">

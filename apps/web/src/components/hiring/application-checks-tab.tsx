@@ -4,8 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   Checkbox,
   DatePicker,
   Dialog,
@@ -29,6 +27,7 @@ import {
 } from './interviews-hooks';
 import { loadErrorKind } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 
 type Reference = RouterOutputs['interviews']['checks']['references']['list']['items'][number];
 type Check = RouterOutputs['interviews']['checks']['background']['list']['items'][number];
@@ -53,7 +52,7 @@ function readBase64(file: File): Promise<string> {
  */
 export function ApplicationChecksTab({ applicationId }: { applicationId: string }) {
   return (
-    <div className="flex flex-col gap-6">
+    <div>
       <ScreeningCard applicationId={applicationId} />
       <AssessmentsCard applicationId={applicationId} />
       <ReferencesCard applicationId={applicationId} />
@@ -71,16 +70,22 @@ function ScreeningCard({ applicationId }: { applicationId: string }) {
   // A person who may not see these answers gets no card; any other failure says so, with a retry.
   if (q.isLoadingError && loadErrorKind(q.error) !== 'noAccess') {
     return (
-      <Card data-testid="screening-answers">
-        <CardHeader title={t('answersTitle')} subtitle={t('answersSubtitle')} />
+      <RecordSection
+        data-testid="screening-answers"
+        title={t('answersTitle')}
+        subtitle={t('answersSubtitle')}
+      >
         <LoadError query={q} />
-      </Card>
+      </RecordSection>
     );
   }
   if (!q.data) return null;
   return (
-    <Card data-testid="screening-answers">
-      <CardHeader title={t('answersTitle')} subtitle={t('answersSubtitle')} />
+    <RecordSection
+      data-testid="screening-answers"
+      title={t('answersTitle')}
+      subtitle={t('answersSubtitle')}
+    >
       {q.isError && (
         <div className="mb-4">
           <LoadError query={q} />
@@ -106,7 +111,7 @@ function ScreeningCard({ applicationId }: { applicationId: string }) {
           </div>
         ))}
       </dl>
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -132,23 +137,22 @@ function AssessmentsCard({ applicationId }: { applicationId: string }) {
   // A refresh that fails keeps the card, with the error above the list.
   if (q.isLoadingError) {
     return loadErrorKind(q.error) === 'noAccess' ? null : (
-      <Card data-testid="assessments">
-        <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      <RecordSection data-testid="assessments" title={t('title')} subtitle={t('subtitle')}>
         <LoadError query={q} />
-      </Card>
+      </RecordSection>
     );
   }
   return (
-    <Card data-testid="assessments">
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle')}
-        action={
-          q.data?.can.manage ? (
-            <Button onClick={() => setSending(true)}>{t('send')}</Button>
-          ) : undefined
-        }
-      />
+    <RecordSection
+      data-testid="assessments"
+      title={t('title')}
+      subtitle={t('subtitle')}
+      action={
+        q.data?.can.manage ? (
+          <Button onClick={() => setSending(true)}>{t('send')}</Button>
+        ) : undefined
+      }
+    >
       {q.isError && (
         <div className="mb-4">
           <LoadError query={q} />
@@ -180,7 +184,7 @@ function AssessmentsCard({ applicationId }: { applicationId: string }) {
                       ? 'neutral'
                       : a.overdue
                         ? 'warning'
-                        : 'accent'
+                        : 'neutral'
                 }
               >
                 {a.overdue ? t('overdue') : t(`status.${a.status}`)}
@@ -210,7 +214,7 @@ function AssessmentsCard({ applicationId }: { applicationId: string }) {
         onOpenChange={setSending}
       />
       <ResultDialog id={recording} onClose={() => setRecording(null)} />
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -429,24 +433,23 @@ function ReferencesCard({ applicationId }: { applicationId: string }) {
   });
   if (q.isLoadingError) {
     return loadErrorKind(q.error) === 'noAccess' ? null : (
-      <Card data-testid="references">
-        <CardHeader title={t('title')} />
+      <RecordSection data-testid="references" title={t('title')}>
         <LoadError query={q} />
-      </Card>
+      </RecordSection>
     );
   }
   const data = q.data;
   return (
-    <Card data-testid="references">
-      <CardHeader
-        title={t('title')}
-        subtitle={
-          data ? t('counted', { obtained: data.obtained, required: data.required }) : undefined
-        }
-        action={
-          data?.can.manage ? <Button onClick={() => setAdding(true)}>{t('add')}</Button> : undefined
-        }
-      />
+    <RecordSection
+      data-testid="references"
+      title={t('title')}
+      subtitle={
+        data ? t('counted', { obtained: data.obtained, required: data.required }) : undefined
+      }
+      action={
+        data?.can.manage ? <Button onClick={() => setAdding(true)}>{t('add')}</Button> : undefined
+      }
+    >
       {q.isError && (
         <div className="mb-4">
           <LoadError query={q} />
@@ -511,7 +514,7 @@ function ReferencesCard({ applicationId }: { applicationId: string }) {
       )}
       <AddReferenceDialog applicationId={applicationId} open={adding} onOpenChange={setAdding} />
       <OutcomeDialog reference={editing} onClose={() => setEditing(null)} />
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -707,26 +710,25 @@ function BackgroundCard({ applicationId }: { applicationId: string }) {
   });
   if (q.isLoadingError) {
     return loadErrorKind(q.error) === 'noAccess' ? null : (
-      <Card data-testid="background-checks">
-        <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      <RecordSection data-testid="background-checks" title={t('title')} subtitle={t('subtitle')}>
         <LoadError query={q} />
-      </Card>
+      </RecordSection>
     );
   }
   const data = q.data;
   return (
-    <Card data-testid="background-checks">
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle')}
-        action={
-          data?.can.manage ? (
-            <Button onClick={() => setStarting(true)} disabled={!data.consent.recorded}>
-              {t('start')}
-            </Button>
-          ) : undefined
-        }
-      />
+    <RecordSection
+      data-testid="background-checks"
+      title={t('title')}
+      subtitle={t('subtitle')}
+      action={
+        data?.can.manage ? (
+          <Button onClick={() => setStarting(true)} disabled={!data.consent.recorded}>
+            {t('start')}
+          </Button>
+        ) : undefined
+      }
+    >
       {q.isError && (
         <div className="mb-4">
           <LoadError query={q} />
@@ -777,15 +779,7 @@ function BackgroundCard({ applicationId }: { applicationId: string }) {
                   {t(`result.${c.result}`)}
                 </Badge>
               )}
-              <Badge
-                tone={
-                  c.status === 'completed'
-                    ? 'positive'
-                    : c.status === 'cancelled'
-                      ? 'neutral'
-                      : 'accent'
-                }
-              >
+              <Badge tone={c.status === 'completed' ? 'positive' : 'neutral'}>
                 {t(`status.${c.status}`)}
               </Badge>
               {c.hasReport && (
@@ -827,7 +821,7 @@ function BackgroundCard({ applicationId }: { applicationId: string }) {
       />
       <StartDialog applicationId={applicationId} open={starting} onOpenChange={setStarting} />
       <FinishDialog check={finishing} onClose={() => setFinishing(null)} />
-    </Card>
+    </RecordSection>
   );
 }
 

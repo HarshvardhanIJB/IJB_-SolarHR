@@ -480,7 +480,18 @@
       "allKinds": "All kinds",
       "age": "Waiting time",
       "anyAge": "Any time",
-      "olderThan": "{days, plural, one {Over # day} other {Over # days}}"
+      "olderThan": "{days, plural, one {Over # day} other {Over # days}}",
+      "clear": "Show all"
+    },
+    "columns": {
+      "pick": "Select",
+      "request": "Request",
+      "kind": "Kind",
+      "askedBy": "Asked by",
+      "step": "Step",
+      "since": "Waiting time",
+      "status": "Status",
+      "askedOn": "Asked on"
     },
     "row": {
       "askedBy": "Asked by {name}",
@@ -996,6 +1007,14 @@
         "active": "Active",
         "ended": "Ended",
         "revoked": "Revoked"
+      },
+      "columns": {
+        "who": "Delegation",
+        "dates": "Dates",
+        "kinds": "Covers",
+        "reason": "Reason",
+        "state": "Status",
+        "actions": "Actions"
       },
       "revoke": "Revoke",
       "revoked": "Delegation revoked",

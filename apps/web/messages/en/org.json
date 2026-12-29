@@ -162,6 +162,7 @@
     },
     "cols": {
       "position": "Position",
+      "code": "Code",
       "department": "Department",
       "grade": "Grade",
       "entity": "Entity",
@@ -307,6 +308,7 @@
     },
     "cols": {
       "change": "Change",
+      "kind": "Kind",
       "department": "Department",
       "status": "Status",
       "effective": "Effective",

@@ -29,7 +29,7 @@ import { useDay, useErrorText, useMoney } from './hooks';
 import type { TripDetail } from './hooks';
 import { PaymentForm } from './payment-form';
 import { SettlementPanel } from './settlement-panel';
-import { TripStatusBadge } from './status';
+import { OwnTrips, TripStatusBadge } from './status';
 
 const AMOUNT_KEYS = [
   'amount',
@@ -287,13 +287,19 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
     </Card>
   ));
 
+  // A person's own trip is read on a phone; staff read the same record in the operational scale.
   return (
     <RecordPage
+      register={base === 'me' ? 'personal' : undefined}
       header={{
         title: c.serial ?? t('draftTitle'),
         subtitle: c.purpose,
         back: { href: listHref, label: t('back') },
-        meta: <TripStatusBadge status={c.status} settlementOpen={c.settlementOpen} />,
+        meta: (
+          <OwnTrips.Provider value={base === 'me'}>
+            <TripStatusBadge status={c.status} settlementOpen={c.settlementOpen} />
+          </OwnTrips.Provider>
+        ),
         actions: can.edit ? (
           <Button asChild variant="primary" leading={<Pencil />}>
             <Link href={`/staff/me/trips/${c.id}/edit`} data-testid="edit-trip">
@@ -360,7 +366,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
               {t('sendBack')}
             </Button>
             <Button
-              variant="destructive"
+              variant="destructive-quiet"
               leading={<X />}
               disabled={comment.trim().length < 3}
               loading={reject.isPending}
@@ -537,7 +543,7 @@ export function TripRecord({ tripId, base }: { tripId: string; base: 'me' | 'sta
               </Field>
               <div className="mt-3">
                 <Button
-                  variant="destructive"
+                  variant="destructive-quiet"
                   loading={cancel.isPending}
                   disabled={c.status !== 'draft' && reason.trim().length < 3}
                   onClick={() => cancel.mutate({ id: tripId, reason })}

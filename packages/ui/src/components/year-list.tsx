@@ -72,9 +72,9 @@ export function YearList({
             aria-pressed={y === year}
             onClick={() => onPick(y)}
             className={cn(
-              'num grid h-9 place-items-center rounded-control text-body outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
+              'num grid h-9 place-items-center rounded-control text-body outline-none focus-visible:ring-2 focus-visible:ring-focus',
               y === year
-                ? 'bg-accent-fill font-semibold text-on-accent'
+                ? 'bg-primary-fill font-semibold text-on-primary'
                 : 'text-text hover:bg-hover',
             )}
           >
