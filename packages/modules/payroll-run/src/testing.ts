@@ -27,7 +27,7 @@ export async function seedPayrollRunForTest(
 // other modules' services and testing exports, under a prefix of the test's own.
 
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
-import { approvalRequests, employments, type Database } from '@solarhr/db';
+import { approvalAssignments, approvalRequests, employments, type Database } from '@solarhr/db';
 import { approveRequest, withScope, type Actor } from '@solarhr/core';
 import {
   actorByEmail,
@@ -246,10 +246,26 @@ export async function closeAttendancePeriod(
             eq(approvalRequests.entityId, row.id),
           ),
         );
-      if (request)
-        await as(db, team.managers.lead, (s) =>
+      if (request) {
+        // Whoever it is assigned to: not everyone reports to the lead, and someone who has left
+        // by the close has no reporting manager, so HR's fallback decides theirs.
+        const [assigned] = await db
+          .select({ userId: approvalAssignments.approverId })
+          .from(approvalAssignments)
+          .where(
+            and(
+              eq(approvalAssignments.requestId, request.id),
+              eq(approvalAssignments.status, 'pending'),
+            ),
+          );
+        const approver =
+          [...Object.values(team.managers), team.reviewer, team.admin, team.hr].find(
+            (m) => m.userId === assigned?.userId,
+          ) ?? team.managers.lead;
+        await as(db, approver, (s) =>
           approveRequest(s, request.id, { comment: null }, { now: options.now }),
         );
+      }
     }
   }
   const request = await as(db, team.hr, (s) => prepareClose(s, { periodId }, { now: options.now }));

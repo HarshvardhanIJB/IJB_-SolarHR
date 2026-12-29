@@ -157,8 +157,13 @@ describe.skipIf(!gate.available)('a leaver with approved overtime (database)', (
     const [snapshot] = await t.client.db
       .select({ statutory: periodCloseSnapshotPeople.overtimeStatutory })
       .from(periodCloseSnapshotPeople)
-      .where(eq(periodCloseSnapshotPeople.personId, chetanId))
-      .orderBy(periodCloseSnapshotPeople.createdAt);
+      // August is closed too: September's.
+      .where(
+        and(
+          eq(periodCloseSnapshotPeople.personId, chetanId),
+          eq(periodCloseSnapshotPeople.periodId, st.periods.sep!),
+        ),
+      );
     expect(snapshot!.statutory).toMatchObject({ minutes: 120, basis: 'daily' });
 
     await as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));

@@ -65,7 +65,10 @@ import {
 const gate = await databaseTestGate();
 const at = (date: string, hhmm: string) => new Date(zonedMs(date, hhmm, 'Asia/Kolkata'));
 const NOW = at('2026-10-28', '10:00');
-const SUNDAY = '2026-10-04';
+// Followed by six working days: the week passes its hours.
+const SUNDAY = '2026-10-11';
+// Worked long, so that the late request HR passes has overtime behind it.
+const LONG = '2026-10-08';
 
 describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   let t: SeededTestDatabase;
@@ -182,9 +185,10 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     for (const key of ['asha', 'bala', 'chetan'] as const)
       for (const date of workingDays(TEST_PERIOD.from, TEST_PERIOD.to)) {
         if (key === 'chetan' && date < '2026-10-12') continue;
-        await addWorkedDay(t.client.db, t.orgId, fx.persons[key], date, '09:00', '18:00');
+        const out = key === 'asha' && date === LONG ? '20:00' : '18:00';
+        await addWorkedDay(t.client.db, t.orgId, fx.persons[key], date, '09:00', out);
       }
-    await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, SUNDAY, '09:00', '17:00');
+    await addWorkedDay(t.client.db, t.orgId, fx.persons.asha, SUNDAY, '09:00', '18:00');
     const [period] = await as(hr, (s) =>
       periodsFor(s, { legalEntityId: fx.entityId, from: TEST_PERIOD.from, to: TEST_PERIOD.from }),
     );
@@ -350,7 +354,8 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
     const first = await ask('2026-11-09', NOW, 60);
     const facts = await as(hr, (s) => dutyRequestFacts(s, first.id, { now: NOW }));
     expect(facts!.standing!.quarterUsedMinutes).toBeGreaterThanOrEqual(8640);
-    expect(facts!.standing).toMatchObject({ quarterLimitMinutes: 8640, ceilingBinds: false });
+    // Maharashtra's 125 hours a quarter, under the central 144.
+    expect(facts!.standing).toMatchObject({ quarterLimitMinutes: 7500, ceilingBinds: false });
     await approve(lead, first.id, NOW);
     expect((await row(first.id)).status).toBe('approved');
     await choose({ ceilingBinds: true });

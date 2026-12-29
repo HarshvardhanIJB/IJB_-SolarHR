@@ -171,8 +171,11 @@ export async function unapprovedWork(
     seen.add(key);
     line.week = { workedMinutes: week.workedMinutes, pastStatutory: week.past };
   }
+  // A list cut to its newest days leaves older weeks out with them.
+  const oldest = truncated ? records.at(-1)?.workDate : undefined;
   for (const [key, week] of weeks) {
     if (seen.has(key) || week.unapprovedMinutes <= 0) continue;
+    if (oldest && week.date < oldest) continue;
     listed.push({
       personId: week.personId,
       date: week.date,
