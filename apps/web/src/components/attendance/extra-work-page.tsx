@@ -72,8 +72,11 @@ export function ExtraWorkPage() {
   const ready = workDate !== null && minutes >= 1 && minutes <= 1440 && reason.trim().length >= 3;
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <AttendanceSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<AttendanceSectionNav inHeader />}
+      />
       {access.punch && (
         <Card>
           <CardHeader title={t('askTitle')} subtitle={t('askNote')} />

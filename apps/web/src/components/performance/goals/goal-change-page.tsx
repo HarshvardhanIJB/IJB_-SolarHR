@@ -131,7 +131,7 @@ export function GoalChangePage({ changeId }: { changeId: string }) {
               <Link
                 href={`/staff/performance/goals/${c.goalId}`}
                 data-testid="change-goal"
-                className="text-accent-ink hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                className="text-accent-ink hover:underline focus-ring"
               >
                 {t('openGoal', { title: c.goalTitle })}
               </Link>

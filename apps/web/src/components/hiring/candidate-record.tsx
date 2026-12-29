@@ -5,8 +5,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   Combobox,
   ConfirmDialog,
   DescriptionList,
@@ -20,6 +18,7 @@ import {
   TabPanel,
   Textarea,
   Timeline,
+  cn,
   formatDate,
   toast,
   type TimelineItem,
@@ -56,6 +55,7 @@ import {
   type FieldKey,
 } from './profile-fields';
 import { LoadError } from '../load-error';
+import { RECORD_COLUMNS, RecordSection } from '../org/record-section';
 
 type Record_ = RouterOutputs['pipeline']['candidates']['get'];
 type TimelineRow = RouterOutputs['pipeline']['candidates']['timeline'][number];
@@ -217,12 +217,20 @@ export function CandidateRecord({ id }: { id: string }) {
         notice={record.isError ? <LoadError query={record} /> : undefined}
         header={{
           title: c.fullName,
-          subtitle: c.applications[0] ? c.applications[0].openingTitle : undefined,
-          back: { href: PIPELINE_PATHS.candidates, label: t('back') },
-          leading: <Avatar name={c.fullName} size="xl" />,
-          meta: (
+          subtitle: (
             <>
-              {summary && <Badge tone={kindTone[summary.stageKind]}>{summary.stageName}</Badge>}
+              {summary && (
+                <span className="mr-2">
+                  <Badge tone={kindTone[summary.stageKind]}>{summary.stageName}</Badge>
+                </span>
+              )}
+              {c.applications[0]?.openingTitle}
+            </>
+          ),
+          back: { href: PIPELINE_PATHS.candidates, label: t('back') },
+          leading: <Avatar name={c.fullName} size="lg" />,
+          meta: (c.tags.length > 0 || c.possibleDuplicate || c.consentWithdrawnAt) && (
+            <>
               {c.tags.map((tag) => (
                 <Tag key={tag.id} {...(tag.tint ? { tint: tag.tint as 1 } : {})}>
                   {tag.name}
@@ -271,8 +279,8 @@ export function CandidateRecord({ id }: { id: string }) {
             : []),
         ]}
         aside={
-          <Card data-testid="candidate-timeline">
-            <CardHeader title={t('timeline')} />
+          <RecordSection data-testid="candidate-timeline" title={t('timeline')}>
+            {timeline.isError && !timeline.isLoadingError && <LoadError query={timeline} />}
             {timeline.isLoadingError ? (
               <LoadError query={timeline} />
             ) : timeline.isLoading ? (
@@ -282,7 +290,7 @@ export function CandidateRecord({ id }: { id: string }) {
             ) : (
               <Timeline items={timelineItems} />
             )}
-          </Card>
+          </RecordSection>
         }
         decisionBar={
           data.can.move && selected && currentStage && currentStage.kind !== 'hired' ? (
@@ -323,7 +331,7 @@ export function CandidateRecord({ id }: { id: string }) {
                 {t('move')}
               </Button>
               {currentStage.kind !== 'rejected' && currentStage.kind !== 'withdrawn' && (
-                <Button variant="destructive" onClick={() => setDialog('reject')}>
+                <Button variant="destructive-quiet" onClick={() => setDialog('reject')}>
                   {t('reject')}
                 </Button>
               )}
@@ -355,39 +363,38 @@ export function CandidateRecord({ id }: { id: string }) {
           />
         </TabPanel>
         <TabPanel value="resume">
-          <div className="flex flex-col gap-4">
+          <div>
             {selected ? (
               <>
-                <Card>
-                  <CardHeader
-                    title={t('resumeTitle')}
-                    subtitle={`${selected.number} · ${selected.openingTitle}`}
-                    action={
-                      selected.resumeDocumentId ? (
-                        <Button
-                          leading={<FileText />}
-                          onClick={() =>
-                            setViewing({
-                              id: selected.id,
-                              title: t('resumeOf', { name: selected.fullName }),
-                              typeKey: 'resume',
-                              typeName: selected.number,
-                              expiresOn: null,
-                              expiry: 'none',
-                              daysLeft: null,
-                              uploadedAt: selected.submittedAt,
-                            })
-                          }
-                        >
-                          {t('openResume')}
-                        </Button>
-                      ) : undefined
-                    }
-                  />
+                <RecordSection
+                  title={t('resumeTitle')}
+                  subtitle={`${selected.number} · ${selected.openingTitle}`}
+                  action={
+                    selected.resumeDocumentId ? (
+                      <Button
+                        leading={<FileText />}
+                        onClick={() =>
+                          setViewing({
+                            id: selected.id,
+                            title: t('resumeOf', { name: selected.fullName }),
+                            typeKey: 'resume',
+                            typeName: selected.number,
+                            expiresOn: null,
+                            expiry: 'none',
+                            daysLeft: null,
+                            uploadedAt: selected.submittedAt,
+                          })
+                        }
+                      >
+                        {t('openResume')}
+                      </Button>
+                    ) : undefined
+                  }
+                >
                   {!selected.resumeDocumentId && (
                     <p className="text-callout text-text-2">{t('noResume')}</p>
                   )}
-                </Card>
+                </RecordSection>
                 <ExtractionPanel
                   applicationId={selected.id}
                   canManage={data.can.manage}
@@ -554,11 +561,12 @@ function Overview({
   const c = data.candidate;
   const p = data.profile;
   return (
-    <div className="flex flex-col gap-4">
+    <div>
       {data.duplicates.map((d) =>
         d.other ? (
           <Banner
             key={d.id}
+            className="mb-4"
             tone="warning"
             title={t('duplicateTitle', { name: d.other.fullName })}
             action={
@@ -575,7 +583,7 @@ function Overview({
             }
           >
             <Link
-              className="text-accent hover:underline"
+              className="text-accent-ink hover:underline"
               href={PIPELINE_PATHS.candidate(d.other.id)}
             >
               {t('duplicateReason', { reason: t(`reasons.${d.reason as 'emailVariant'}`) })}
@@ -583,13 +591,13 @@ function Overview({
           </Banner>
         ) : null,
       )}
-      <Card>
-        <CardHeader
-          title={t('contact')}
-          subtitle={c.contactMasked ? t('contactMasked') : undefined}
-        />
+      <RecordSection
+        title={t('contact')}
+        subtitle={c.contactMasked ? t('contactMasked') : undefined}
+      >
         <DescriptionList
           columns={2}
+          className={RECORD_COLUMNS}
           items={[
             {
               label: t('phone'),
@@ -607,20 +615,23 @@ function Overview({
             { label: t('account'), value: c.hasAccount ? t('hasAccount') : t('noAccount') },
           ]}
         />
-      </Card>
-      <Card>
-        <CardHeader
-          title={t('applications')}
-          subtitle={t('applicationsSub', { count: data.applications.length })}
-        />
-        <ul className="flex flex-col gap-3">
+      </RecordSection>
+      <RecordSection
+        title={t('applications')}
+        subtitle={t('applicationsSub', { count: data.applications.length })}
+      >
+        <ul className="divide-y divide-border">
           {data.applications.map((a) => {
             const s = c.applications.find((x) => x.id === a.id);
             const on = a.id === selectedId;
             return (
-              <li key={a.id}>
+              <li key={a.id} className="py-3 first:pt-0 last:pb-0">
+                {/* With more than one, the tint says which application the record is showing. */}
                 <div
-                  className={`flex flex-col gap-3 rounded-card border p-4 ${on ? 'border-accent' : 'border-border'}`}
+                  className={cn(
+                    'flex flex-col gap-3 rounded-control',
+                    on && data.applications.length > 1 && 'bg-selected p-3',
+                  )}
                   data-testid="candidate-application"
                 >
                   <div className="flex flex-wrap items-center gap-2">
@@ -628,12 +639,12 @@ function Overview({
                       type="button"
                       aria-pressed={on}
                       onClick={() => onSelect(a.id)}
-                      className="rounded-control text-left text-callout font-semibold outline-none hover:underline focus-visible:ring-3 focus-visible:ring-accent-soft"
+                      className="rounded-control text-left text-callout font-semibold hover:underline"
                     >
                       {a.openingTitle}
                     </button>
                     {s && <Badge tone={kindTone[s.stageKind]}>{s.stageName}</Badge>}
-                    <span className="num text-caption text-text-2">{a.number}</span>
+                    <span className="code text-callout text-text-2">{a.number}</span>
                     <span className="ml-auto flex gap-2">
                       <Button size="sm" asChild>
                         <Link href={PIPELINE_PATHS.board(a.openingId)}>{t('openBoard')}</Link>
@@ -647,6 +658,7 @@ function Overview({
                   </div>
                   <DescriptionList
                     columns={2}
+                    className={RECORD_COLUMNS}
                     items={[
                       {
                         label: t('answers.experience'),
@@ -691,21 +703,16 @@ function Overview({
             );
           })}
         </ul>
-      </Card>
-      <Card>
-        <CardHeader
-          title={t('profile')}
-          subtitle={
-            p.updatedAt
-              ? t('profileConfirmed', { date: formatDate(p.updatedAt) })
-              : t('profileEmpty')
-          }
-          action={
-            data.can.manage ? (
-              <Button onClick={onEditProfile}>{t('editProfile')}</Button>
-            ) : undefined
-          }
-        />
+      </RecordSection>
+      <RecordSection
+        title={t('profile')}
+        subtitle={
+          p.updatedAt ? t('profileConfirmed', { date: formatDate(p.updatedAt) }) : t('profileEmpty')
+        }
+        action={
+          data.can.manage ? <Button onClick={onEditProfile}>{t('editProfile')}</Button> : undefined
+        }
+      >
         <DescriptionList
           items={FIELD_KEYS.map((key) => ({
             label: tf(`fields.${key}`),
@@ -731,7 +738,7 @@ function Overview({
             ),
           }))}
         />
-      </Card>
+      </RecordSection>
     </div>
   );
 }
@@ -766,8 +773,7 @@ function NotesPanel({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
-    <Card>
-      <CardHeader title={t('notes')} subtitle={t('notesSub')} />
+    <RecordSection title={t('notes')} subtitle={t('notesSub')}>
       {canWrite && (
         <div className="mb-4 flex flex-col gap-3">
           <Textarea
@@ -845,7 +851,7 @@ function NotesPanel({
           ))}
         </ul>
       )}
-    </Card>
+    </RecordSection>
   );
 }
 

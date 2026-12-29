@@ -513,7 +513,24 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     await expect(drop()).rejects.toThrow(ConflictError);
     const sentBack = await requestOf(weekId);
     await as(login.lead, (s) => sendBackRequest(s, sentBack.id, { comment: 'Why?' }, at));
-    expect((await drop()).status).toBe('approved');
+    // Someone acting on the request holds it: the drop waits there, holding the week back from
+    // nobody. The other way round the two would wait for each other.
+    const { release, reached, held, arrived } = gatePair();
+    const deciding = db().transaction(async (tx) => {
+      await tx.execute(sql`select id from approval_requests where id = ${sentBack.id} for update`);
+      reached();
+      await held;
+    });
+    await Promise.race([arrived, deciding]);
+    const dropping = outcomeOf(drop());
+    await pause();
+    await db().transaction((tx) =>
+      tx.execute(sql`select id from timesheet_weeks where id = ${weekId} for update nowait`),
+    );
+    release();
+    await deciding;
+    expect(await dropping).toBe('done');
+    expect((await week(login.asha, '2026-10-19')).status).toBe('approved');
 
     await correct();
     await change();
@@ -774,6 +791,13 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
       ),
     ).rejects.toThrow(ConflictError);
 
+    // Thirty more were typed on a closed day of the sent-back week and set aside.
+    await db().execute(sql`
+      update timesheet_versions
+         set sent = jsonb_set(sent, '{unsent}', ${JSON.stringify([
+           { ...line('2026-10-13', 30), leftOut: true },
+         ])}::jsonb)
+       where week_id = ${sentBack.weekId!}`);
     // Reports count the unsent weeks as such, with what was typed.
     const report = await as(login.lead, (s) =>
       productivity(s, { from: '2026-09-28', to: '2026-10-25' }, at),
@@ -784,7 +808,7 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
         .map((r) => [r.weekFrom, r.typedMinutes]),
     ).toEqual([
       ['2026-10-05', 120],
-      ['2026-10-12', 90],
+      ['2026-10-12', 120],
     ]);
 
     // The straddling draft: the closed day's hours were not sent in time; the open days go.
@@ -1036,6 +1060,21 @@ describe.skipIf(!gate.available)('timesheets (database)', () => {
     expect(stored).toMatchObject({ status: 'approved', totals: { loggedMinutes: 120 } });
     expect(figures(stored)).toEqual(kept);
     expect(await leftOut()).toEqual([75]);
+
+    // The days reopen. A correction sent as it stands sends the hours the cells show, set-aside
+    // ones too.
+    await setPeriod('reopened');
+    await as(login.bala, (s) =>
+      startCorrection(s, { weekId: theirs.weekId!, reason: 'Send the site hours' }, at),
+    );
+    const again = await submit(login.bala, weekOf);
+    expect(again).toMatchObject({ status: 'submitted', totals: { loggedMinutes: 195 } });
+    expect(figures(again)).toEqual([
+      [90, 0],
+      [45, 0],
+    ]);
+    await approve(login.lead, theirs.weekId!);
+    await setPeriod('closed');
   });
 
   it('reminds once: those who have not sent a week, and whoever holds a waiting one', async () => {

@@ -4,8 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   Combobox,
   EmptyState,
   Field,
@@ -50,6 +48,7 @@ import {
 } from './settings-forms';
 import { loadErrorKind } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 
 type Template = RouterOutputs['pipeline']['settings']['templates']['list']['templates'][number];
 
@@ -62,13 +61,17 @@ export function PipelineSettingsPage() {
   const tab = params.get('tab') ?? 'stages';
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <HiringSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<HiringSectionNav inHeader />}
+      />
       {!allowed ? (
         <NoAccess />
       ) : (
         <Tabs
           aria-label={t('title')}
+          variant="segmented"
           defaultValue={
             ['stages', 'reasons', 'tags', 'messages', 'status', 'extraction'].includes(tab)
               ? tab
@@ -134,11 +137,11 @@ function StageSets() {
   const [editing, setEditing] = useState<Template | 'new' | null>(null);
   const grades = list.data?.grades ?? [];
   return (
-    <div className="flex flex-col gap-4">
-      <Banner tone="info" title={t('copyTitle')}>
+    <div>
+      <Banner tone="info" title={t('copyTitle')} className="mb-4">
         {t('copyBody')}
       </Banner>
-      <div className="flex justify-end">
+      <div className="mb-4 flex justify-end">
         <Button variant="primary" leading={<Plus />} onClick={() => setEditing('new')}>
           {t('new')}
         </Button>
@@ -146,22 +149,23 @@ function StageSets() {
       {list.isLoading && <Skeleton className="h-40" rounded="card" />}
       {list.isError && <LoadError query={list} />}
       {(list.data?.templates ?? []).map((tpl) => (
-        <Card key={tpl.id} data-testid="stage-set">
-          <CardHeader
-            title={tpl.name}
-            subtitle={
-              tpl.isDefault
-                ? t('defaultFor')
-                : tpl.gradeIds.length
-                  ? t('forGrades', {
-                      grades: tpl.gradeIds
-                        .map((g) => grades.find((x) => x.id === g)?.name.split(' · ')[0] ?? '')
-                        .join(', '),
-                    })
-                  : t('noGrades')
-            }
-            action={<Button onClick={() => setEditing(tpl)}>{t('edit')}</Button>}
-          />
+        <RecordSection
+          key={tpl.id}
+          data-testid="stage-set"
+          title={tpl.name}
+          subtitle={
+            tpl.isDefault
+              ? t('defaultFor')
+              : tpl.gradeIds.length
+                ? t('forGrades', {
+                    grades: tpl.gradeIds
+                      .map((g) => grades.find((x) => x.id === g)?.name.split(' · ')[0] ?? '')
+                      .join(', '),
+                  })
+                : t('noGrades')
+          }
+          action={<Button onClick={() => setEditing(tpl)}>{t('edit')}</Button>}
+        >
           <ol className="flex flex-wrap items-center gap-2">
             {tpl.stages.map((s) => (
               <li key={s.key}>
@@ -175,7 +179,7 @@ function StageSets() {
             {t('usedBy', { count: tpl.openingsUsing })}
             {!tpl.active ? ` · ${t('inactive')}` : ''}
           </p>
-        </Card>
+        </RecordSection>
       ))}
       <StageSetSheet
         template={editing === 'new' ? null : editing}
@@ -435,8 +439,7 @@ function ListEditor({
   const [draft, setDraft] = useState('');
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
   return (
-    <Card>
-      <CardHeader title={title} subtitle={subtitle} />
+    <RecordSection title={title} subtitle={subtitle} className="max-w-3xl">
       <form
         className="mb-4 flex gap-2"
         onSubmit={(e) => {
@@ -521,7 +524,7 @@ function ListEditor({
           ))}
         </ul>
       )}
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -613,15 +616,14 @@ function MessageTemplates() {
       </div>
       {list.isLoading && <Skeleton className="h-32" rounded="card" />}
       {list.isError && <LoadError query={list} />}
-      <ul className="flex flex-col gap-3" data-testid="message-templates">
+      <ul className="divide-y divide-border" data-testid="message-templates">
         {(list.data ?? []).map((tpl) => (
-          <li key={tpl.id}>
-            <Card>
-              <CardHeader
-                title={tpl.name}
-                subtitle={`${tm(`channel.${tpl.channel}`)} · ${t(`purposes.${tpl.purpose as 'general'}`)}`}
-                action={<Button onClick={() => setEditing(tpl)}>{t('edit')}</Button>}
-              />
+          <li key={tpl.id} className="py-4 first:pt-0">
+            <RecordSection
+              title={tpl.name}
+              subtitle={`${tm(`channel.${tpl.channel}`)} · ${t(`purposes.${tpl.purpose as 'general'}`)}`}
+              action={<Button onClick={() => setEditing(tpl)}>{t('edit')}</Button>}
+            >
               {tpl.subject && <p className="text-callout font-medium">{tpl.subject}</p>}
               <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-callout text-text-2">
                 {tpl.body}
@@ -631,7 +633,7 @@ function MessageTemplates() {
                   {t('inactive')}
                 </Badge>
               )}
-            </Card>
+            </RecordSection>
           </li>
         ))}
       </ul>
@@ -808,8 +810,7 @@ function StatusMap() {
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
-    <Card>
-      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+    <RecordSection title={t('title')} subtitle={t('subtitle')} className="max-w-3xl">
       {query.isError && !query.isLoadingError && <LoadError query={query} />}
       {query.isLoadingError ? (
         <LoadError query={query} />
@@ -846,7 +847,7 @@ function StatusMap() {
           {t('save')}
         </Button>
       </div>
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -883,10 +884,13 @@ function Organisation() {
     );
   }
   return (
-    <div className="flex flex-col gap-4">
-      {query.isError && <LoadError query={query} />}
-      <Card>
-        <CardHeader title={t('title')} subtitle={t('subtitle')} />
+    <div className="max-w-3xl">
+      {query.isError && (
+        <div className="mb-4">
+          <LoadError query={query} />
+        </div>
+      )}
+      <RecordSection title={t('title')} subtitle={t('subtitle')}>
         {d.availability === 'not_configured' && (
           <Banner tone="info" title={t('notConfigured')}>
             {t('notConfiguredBody')}
@@ -905,9 +909,8 @@ function Organisation() {
             {t('consentBody')}
           </Banner>
         </div>
-      </Card>
-      <Card>
-        <CardHeader title={t('retentionTitle')} subtitle={t('retentionSubtitle')} />
+      </RecordSection>
+      <RecordSection title={t('retentionTitle')} subtitle={t('retentionSubtitle')}>
         <div className="flex items-end gap-3">
           <Field label={t('retentionMonths')} hint={t('retentionHint')} className="w-56">
             <Input
@@ -928,7 +931,7 @@ function Organisation() {
             {t('saveRetention')}
           </Button>
         </div>
-      </Card>
+      </RecordSection>
     </div>
   );
 }

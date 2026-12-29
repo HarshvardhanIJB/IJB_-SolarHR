@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MENU_SHORTCUT_CLASS } from '../components/menu';
-import { WIZARD_FOOTER_CLASS } from './layouts';
+import { revealStep, WIZARD_FOOTER_CLASS } from './layouts';
 
 /** A relative colour value from tokens.css, read from the block that starts with `selector`. */
 function token(block: string, name: string): string {
@@ -29,6 +29,35 @@ describe('wizard footer at 360 px', () => {
     // has 360 - 2 * 16 (page) - 2 * 20 (card padding) = 288 px.
     expect(WIZARD_FOOTER_CLASS).toContain('flex-wrap-reverse');
     expect(WIZARD_FOOTER_CLASS).toContain('[&>:last-child]:ml-auto');
+  });
+});
+
+describe('a new wizard step', () => {
+  const card = (top: number) => ({
+    getBoundingClientRect: () => ({ top }) as DOMRect,
+    scrollIntoView: vi.fn(),
+  });
+
+  it('is scrolled back into view when its top is above the screen or under the header', () => {
+    for (const top of [-600, 40]) {
+      const c = card(top);
+      revealStep(c);
+      expect(c.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    }
+  });
+
+  it('is brought into view also when the step has taken the focus itself', () => {
+    const source = readFileSync(new URL('./layouts.tsx', import.meta.url), 'utf8');
+    const reveal = source.indexOf('revealStep(card.current);');
+    // Before the early return that leaves the focus alone.
+    expect(reveal).toBeGreaterThan(0);
+    expect(reveal).toBeLessThan(source.indexOf("!at.closest('footer')) return;"));
+  });
+
+  it('leaves the page where it is when the top already shows', () => {
+    const c = card(200);
+    revealStep(c);
+    expect(c.scrollIntoView).not.toHaveBeenCalled();
   });
 });
 
@@ -65,5 +94,20 @@ describe('shortcut hint in menus', () => {
   it('reaches 4.5:1 on the key background in light and dark', () => {
     expect(contrast(token(light, 'text'), token(light, 'surface-2'))).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token(dark, 'text'), token(dark, 'surface-2'))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('the dark accent fill', () => {
+  const css = readFileSync(new URL('../styles/tokens.css', import.meta.url), 'utf8');
+  const blocks = [":root[data-theme='dark'] {", ':root:not([data-theme]) {'].map((start) =>
+    css.slice(css.indexOf(start), css.indexOf('}', css.indexOf(start))),
+  );
+
+  it('carries white text at 4.5:1 and stands out from the surface at 3:1', () => {
+    for (const block of blocks)
+      for (const name of ['accent-fill', 'accent-fill-hover']) {
+        expect(contrast(token(block, name), token(block, 'on-accent'))).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(token(block, name), token(block, 'surface'))).toBeGreaterThanOrEqual(3);
+      }
   });
 });

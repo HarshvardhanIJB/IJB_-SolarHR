@@ -2,21 +2,28 @@
 
 import { Check, CloudOff, LayoutGrid, List } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Children, useEffect, useRef, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { useControllableState } from '../lib/use-controllable';
 import { usePreset } from '../motion/provider';
-import { Stagger } from '../motion/primitives';
 import { useUiT } from '../i18n/use-ui-t';
 import { SegmentedControl } from '../components/segmented-control';
-import { Skeleton, SkeletonRow, SkeletonText, LoadingRegion } from '../components/skeleton';
+import {
+  Skeleton,
+  SkeletonRow,
+  SkeletonTable,
+  SkeletonText,
+  LoadingRegion,
+} from '../components/skeleton';
 import { Tabs, type TabItem } from '../components/tabs';
 import { EmptyState, type EmptyStateProps } from '../components/empty-state';
-import { Page, PageHeader, type PageHeaderProps } from './page';
+import { Page, PageHeader, type PageHeaderProps, type PageProps } from './page';
 
 /* ======================================================================================== Collection */
 export interface CollectionPageProps {
   header: PageHeaderProps;
+  /** Overrides the shell's register, as on `Page`. */
+  register?: PageProps['register'];
   /** Table view (usually <DataTable>). */
   table: ReactNode;
   /** Optional card view; when present a Table/Cards switch appears. */
@@ -32,6 +39,7 @@ export interface CollectionPageProps {
 /** Collection: people, candidates, requests. Table or cards, saved views and filters live in the table. */
 export function CollectionPage({
   header,
+  register,
   table,
   cards,
   defaultMode = 'table',
@@ -42,7 +50,7 @@ export function CollectionPage({
   const t = useUiT();
   const [mode, setMode] = useControllableState(modeProp, defaultMode, onModeChange);
   return (
-    <Page>
+    <Page register={register}>
       <PageHeader
         {...header}
         actions={
@@ -79,7 +87,7 @@ export function CollectionPage({
   );
 }
 
-/** Responsive card grid with list-load stagger. */
+/** Responsive card grid. */
 export function CardGrid({
   children,
   className,
@@ -94,9 +102,11 @@ export function CardGrid({
       style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${min}px), 1fr))` }}
       className={cn('grid gap-3', className)}
     >
-      <Stagger className="contents" itemClassName="min-w-0">
-        {children}
-      </Stagger>
+      {Children.toArray(children).map((child, i) => (
+        <div key={i} className="min-w-0">
+          {child}
+        </div>
+      ))}
     </div>
   );
 }
@@ -104,6 +114,8 @@ export function CardGrid({
 /* ============================================================================================ Record */
 export interface RecordPageProps {
   header: PageHeaderProps;
+  /** Overrides the shell's register, as on `Page`. */
+  register?: PageProps['register'];
   tabs: TabItem[];
   defaultTab?: string;
   /** Controlled tab, e.g. kept in the URL so it can be linked to. */
@@ -119,9 +131,10 @@ export interface RecordPageProps {
   notice?: ReactNode;
 }
 
-/** Record: large header, segmented tabs, timeline on the right; optional pinned decision bar. */
+/** Record: compact header, one tab row, timeline on the right; optional pinned decision bar. */
 export function RecordPage({
   header,
+  register,
   tabs,
   defaultTab,
   tab,
@@ -132,7 +145,7 @@ export function RecordPage({
   notice,
 }: RecordPageProps) {
   return (
-    <Page className={cn(decisionBar && 'pb-32')}>
+    <Page register={register} className={cn(decisionBar && 'pb-32')}>
       <PageHeader {...header} />
       {notice && <div className="mb-6">{notice}</div>}
       <div
@@ -186,15 +199,18 @@ export function DecisionBar({
 /* ============================================================================================= Board */
 export function BoardPage({
   header,
+  register,
   children,
   toolbar,
 }: {
   header: PageHeaderProps;
+  /** Overrides the shell's register, as on `Page`. */
+  register?: PageProps['register'];
   children: ReactNode;
   toolbar?: ReactNode;
 }) {
   return (
-    <Page width="full">
+    <Page width="full" register={register}>
       <div className="mx-auto max-w-(--container-content)">
         <PageHeader {...header} />
         {toolbar && <div className="mb-4 flex flex-wrap items-center gap-2">{toolbar}</div>}
@@ -207,6 +223,8 @@ export function BoardPage({
 /* ============================================================================================ Wizard */
 export interface WizardPageProps {
   header: PageHeaderProps;
+  /** Overrides the shell's register, as on `Page`. */
+  register?: PageProps['register'];
   stepper: ReactNode;
   /** Changes on each step; animates with direction. */
   stepKey: string;
@@ -227,9 +245,20 @@ export const WIZARD_FOOTER_CLASS =
   'flex flex-wrap-reverse items-center justify-between gap-2 border-t border-border px-5 py-4 md:px-8 ' +
   '[&>:last-child]:ml-auto';
 
+/** The sticky header's height: a card whose top is above this line is hidden under it. */
+const HEADER_PX = 80;
+
+/** Scrolls a new step's top into view when the one before it left the page further down. */
+export function revealStep(
+  card: Pick<HTMLElement, 'getBoundingClientRect' | 'scrollIntoView'> | null,
+) {
+  if (card && card.getBoundingClientRect().top < HEADER_PX) card.scrollIntoView({ block: 'start' });
+}
+
 /** Wizard: stepper, one decision per step, live summary alongside. */
 export function WizardPage({
   header,
+  register,
   stepper,
   stepKey,
   direction,
@@ -244,6 +273,8 @@ export function WizardPage({
   useEffect(() => {
     if (shownStep.current === stepKey) return;
     shownStep.current = stepKey;
+    // Also when the new step has already taken the focus: focusing need not bring its top into view.
+    revealStep(card.current);
     const at = document.activeElement;
     // Leave focus alone when the new step has already taken it, or it is elsewhere on the page.
     if (at && at !== document.body && !at.closest('footer')) return;
@@ -252,13 +283,13 @@ export function WizardPage({
       ?.focus({ preventScroll: true });
   }, [stepKey]);
   return (
-    <Page>
+    <Page register={register}>
       <PageHeader {...header} size="medium" />
       <div className="mb-6">{stepper}</div>
       <div className={cn('grid gap-6', summary && 'lg:grid-cols-[minmax(0,1fr)_380px]')}>
         <section
           ref={card}
-          className="flex min-w-0 flex-col rounded-hero border border-border bg-surface shadow-card"
+          className="flex min-w-0 scroll-mt-20 flex-col rounded-card border border-border bg-surface"
         >
           <div className="relative min-h-[360px] overflow-hidden p-5 md:p-8">
             <AnimatePresence mode="popLayout" initial={false} custom={direction}>
@@ -414,7 +445,7 @@ export function AutosaveStatus({
 /* ===================================================================================== Empty / first */
 export function FirstRun(props: EmptyStateProps) {
   return (
-    <div className="rounded-hero border border-border bg-surface px-6 shadow-card">
+    <div className="rounded-card border border-border bg-surface px-6">
       <EmptyState {...props} />
     </div>
   );
@@ -431,15 +462,14 @@ export function PageSkeleton({
   return (
     <LoadingRegion label={label}>
       <Page>
-        <div className="mb-8 flex flex-col gap-3">
-          <Skeleton className="h-10 w-72" />
-          <Skeleton className="h-4 w-48" rounded="xs" />
+        {/* The page header's own two lines. */}
+        <div className="mb-(--sh-header-gap) flex flex-col gap-[4px]">
+          <Skeleton className="h-(--sh-page-title-lh) w-72 max-w-full" />
+          <Skeleton className="h-[14px] w-48" rounded="xs" />
         </div>
         {kind === 'collection' && (
-          <div className="rounded-card border border-border bg-surface px-4 shadow-card">
-            {Array.from({ length: 8 }, (_, i) => (
-              <SkeletonRow key={i} className="border-b border-border last:border-0" />
-            ))}
+          <div className="rounded-card border border-border bg-surface">
+            <SkeletonTable />
           </div>
         )}
         {kind === 'dashboard' && (
@@ -472,7 +502,7 @@ export function PageSkeleton({
             {Array.from({ length: 4 }, (_, c) => (
               <div
                 key={c}
-                className="flex w-[280px] shrink-0 flex-col gap-2 rounded-sheet bg-surface-2/70 p-2"
+                className="flex w-[280px] shrink-0 flex-col gap-2 rounded-card bg-surface-2 p-2"
               >
                 <Skeleton className="m-1 h-4 w-24" rounded="xs" />
                 {Array.from({ length: 4 - (c % 3) }, (_, i) => (

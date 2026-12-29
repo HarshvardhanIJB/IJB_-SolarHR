@@ -98,7 +98,7 @@ export function ProbationTrackerPage() {
       helper.accessor('extensions', {
         header: t('cols.extended'),
         cell: (c) => (c.getValue() > 0 ? t('times', { count: c.getValue() }) : '—'),
-        meta: { label: t('cols.extended') },
+        meta: { label: t('cols.extended'), align: 'right' },
       }),
     ],
     [t, ts, tr],
@@ -143,6 +143,7 @@ export function ProbationTrackerPage() {
             searchPlaceholder={t('search')}
             exportFileName="probation"
             selectable={false}
+            rowHref={(r) => JOINING_PATHS.probationRecord(r.employmentId)}
             onRowOpen={(r) => router.push(JOINING_PATHS.probationRecord(r.employmentId))}
             renderMobileRow={(r) => (
               <span className="flex items-center gap-3">

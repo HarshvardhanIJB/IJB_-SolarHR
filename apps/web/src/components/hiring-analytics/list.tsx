@@ -99,6 +99,7 @@ function Requisitions({ rows, pick }: { rows: RowsOf<'requisitions'>; pick: stri
       data={rows}
       getRowId={(r) => r.requisitionId}
       selectable={false}
+      rowHref={(r) => requisitionPath(r.requisitionId)}
       onRowOpen={(r) => router.push(requisitionPath(r.requisitionId))}
       columns={[
         helper.accessor('number', {
@@ -114,7 +115,7 @@ function Requisitions({ rows, pick }: { rows: RowsOf<'requisitions'>; pick: stri
         helper.accessor('days', {
           header: t('cols.days'),
           cell: (c) => <span className="num">{f.days(c.getValue())}</span>,
-          meta: { label: t('cols.days') },
+          meta: { label: t('cols.days'), align: 'right' },
         }),
         helper.accessor('endedOn', {
           header: ended,
@@ -129,7 +130,7 @@ function Requisitions({ rows, pick }: { rows: RowsOf<'requisitions'>; pick: stri
         helper.accessor('heldDays', {
           header: t('cols.held'),
           cell: (c) => <span className="num">{c.getValue()}</span>,
-          meta: { label: t('cols.held') },
+          meta: { label: t('cols.held'), align: 'right' },
         }),
       ]}
     />
@@ -147,6 +148,7 @@ function Applications({ rows }: { rows: RowsOf<'applications'> }) {
       data={rows}
       getRowId={(r) => r.key}
       selectable={false}
+      rowHref={(r) => (r.candidateId ? `/staff/hiring/candidates/${r.candidateId}` : null)}
       onRowOpen={(r) => {
         if (r.candidateId) router.push(`/staff/hiring/candidates/${r.candidateId}`);
       }}
@@ -204,7 +206,7 @@ function Applications({ rows }: { rows: RowsOf<'applications'> }) {
               helper.accessor('days', {
                 header: t('cols.daysInStage'),
                 cell: (c) => <span className="num">{f.days(c.getValue())}</span>,
-                meta: { label: t('cols.daysInStage') },
+                meta: { label: t('cols.daysInStage'), align: 'right' },
               }),
             ]
           : []),
@@ -224,6 +226,7 @@ function Costs({ rows }: { rows: RowsOf<'costs'> }) {
       data={rows}
       getRowId={(r) => r.requisitionId}
       selectable={false}
+      rowHref={(r) => requisitionPath(r.requisitionId)}
       onRowOpen={(r) => router.push(requisitionPath(r.requisitionId))}
       columns={[
         helper.accessor('number', {
@@ -239,7 +242,7 @@ function Costs({ rows }: { rows: RowsOf<'costs'> }) {
         helper.accessor('costPaise', {
           header: t('cols.cost'),
           cell: (c) => <span className="num">{f.money(c.getValue())}</span>,
-          meta: { label: t('cols.cost') },
+          meta: { label: t('cols.cost'), align: 'right' },
         }),
         helper.accessor('filledOn', {
           header: t('cols.filled'),

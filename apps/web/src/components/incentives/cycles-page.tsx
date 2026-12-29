@@ -136,6 +136,7 @@ export function CyclesPage() {
               getRowId={(r) => r.id}
               label={t('title')}
               selectable={false}
+              rowHref={(r) => `/staff/incentives/cycles/${r.id}`}
               onRowOpen={(r) => router.push(`/staff/incentives/cycles/${r.id}`)}
               empty={
                 <EmptyState

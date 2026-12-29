@@ -79,6 +79,12 @@ describe('a failed refresh is said, not only survived', () => {
     );
   });
 
+  it('on the candidate timeline, above what was loaded', () => {
+    expect(read('hiring/candidate-record.tsx')).toContain(
+      '{timeline.isError && !timeline.isLoadingError && <LoadError query={timeline} />}',
+    );
+  });
+
   it('in the hiring settings lists, above the rows that stay', () => {
     expect(read('hiring/pipeline-settings-page.tsx')).not.toContain('failure={list.isLoadingError');
     for (const name of ['rounds', 'settings'])

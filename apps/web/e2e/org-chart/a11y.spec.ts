@@ -1,5 +1,5 @@
 import { expect, expectNoAxeViolations, setTheme, test } from '../auth/fixtures';
-import { openChart, ready, rowsSettled } from './helpers';
+import { openChart, ready } from './helpers';
 
 /*
  * WCAG 2.2 AA (axe) on the chart, its outline and the headcount page, both themes, at 1440 and
@@ -43,8 +43,8 @@ for (const theme of ['light', 'dark'] as const) {
     await page.goto(`/staff/organisation/headcount/seats?show=open&asOf=${AS_OF}`);
     await page.getByRole('heading', { name: 'Open positions' }).waitFor();
     await ready(page);
-    // The rows fade in one after another; axe reads their colours only once they have settled.
-    await rowsSettled(page);
+    // The sweep must not pass on a list that has no rows yet.
+    await expect(page.locator('[data-row-enter]').filter({ visible: true }).first()).toBeVisible();
     await expectNoAxeViolations(page, `headcount list ${theme}`);
   });
 

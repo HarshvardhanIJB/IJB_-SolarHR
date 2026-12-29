@@ -1,13 +1,12 @@
 'use client';
 
-import { Button, Card } from '@solarhr/ui';
-import { ArrowRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
 import { JOINING_PATHS, useT } from './hooks';
 
 /**
- * A card on the candidate's home that leads them to their welcome page once their joining exists. It
+ * A quiet row on the candidate's home that leads them to their welcome page once their joining exists. It
  * shows nothing for someone who has none (the server says "not found"), so it is safe to place anywhere.
  */
 export function JoiningEntry() {
@@ -17,24 +16,20 @@ export function JoiningEntry() {
   if (!view) return null;
   const unsigned = view.policies.filter((p) => p.status !== 'signed').length;
   return (
-    <Card className="flex flex-col gap-3" data-testid="joining-entry">
-      <div>
-        <h2 className="text-title-3">{t('title')}</h2>
-        <p className="mt-1 text-callout text-text-2">
-          {unsigned > 0 ? t('bodyPolicies', { count: unsigned }) : t('body')}
-        </p>
-      </div>
-      <Button
-        asChild
-        variant="secondary"
-        trailing={<ArrowRight aria-hidden="true" />}
-        className="self-start"
+    <div className="border-y border-border py-4" data-testid="joining-entry">
+      <h2 className="text-headline">{t('title')}</h2>
+      <p className="mt-1 text-body text-text-2">
+        {unsigned > 0 ? t('bodyPolicies', { count: unsigned }) : t('body')}
+      </p>
+      <Link
+        href={JOINING_PATHS.candidateWelcome}
+        className="mt-1 inline-flex min-h-[44px] items-center gap-1 rounded-control text-body font-medium text-text underline-offset-4 hover:underline"
+        data-testid="joining-entry-link"
       >
-        <Link href={JOINING_PATHS.candidateWelcome} data-testid="joining-entry-link">
-          {t('open')}
-        </Link>
-      </Button>
-    </Card>
+        {t('open')}
+        <ChevronRight aria-hidden="true" className="size-[20px] shrink-0 text-text-2" />
+      </Link>
+    </div>
   );
 }
 

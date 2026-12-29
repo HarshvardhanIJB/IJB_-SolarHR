@@ -1,20 +1,11 @@
 'use client';
 
-import {
-  Button,
-  Card,
-  CardHeader,
-  Field,
-  Input,
-  Select,
-  Skeleton,
-  formatDate,
-  toast,
-} from '@solarhr/ui';
+import { Button, Field, Input, Select, Skeleton, formatDate, toast } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 import { useErrorText } from './hooks';
 
 type Class = 'eligible' | 'exempt';
@@ -47,8 +38,7 @@ export function OvertimeClassCard({ personId }: { personId: string }) {
   const start = from ?? data.next ?? data.starts[0] ?? null;
   const pending = data.history.some((h) => h.status === 'pending');
   return (
-    <Card>
-      <CardHeader title={t('title')} subtitle={t('decides')} />
+    <RecordSection title={t('title')} subtitle={t('decides')}>
       <p className="mb-3 text-body" data-testid="overtime-class">
         {data.current ? t(data.current.overtimeClass) : t('none')}
         {data.current?.source === 'default' && (
@@ -71,7 +61,7 @@ export function OvertimeClassCard({ personId }: { personId: string }) {
       )}
       {start && !pending && (
         <form
-          className="flex flex-col gap-4"
+          className="flex max-w-xl flex-col gap-4"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
@@ -120,6 +110,6 @@ export function OvertimeClassCard({ personId }: { personId: string }) {
           </div>
         </form>
       )}
-    </Card>
+    </RecordSection>
   );
 }

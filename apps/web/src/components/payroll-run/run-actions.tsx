@@ -285,11 +285,11 @@ export function RunActions({
               aria-describedby="hold-hint"
               disabled={lock.isPending}
               data-testid="lock"
-              className="relative h-14 w-full max-w-sm select-none overflow-hidden rounded-sheet bg-text text-headline text-bg shadow-card outline-none transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent active:scale-[0.98] disabled:opacity-60"
+              className="relative h-[48px] w-full max-w-sm select-none overflow-hidden rounded-card bg-primary-fill text-headline text-on-primary transition-transform focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:scale-[0.98] disabled:opacity-60"
             >
               <m.span
                 aria-hidden="true"
-                className="absolute inset-0 origin-left bg-accent-fill"
+                className="absolute inset-0 origin-left bg-on-primary opacity-30"
                 style={{ scaleX: hold.progress }}
               />
               <span className="relative inline-flex items-center gap-2">
@@ -392,22 +392,19 @@ type Asked = 'send' | 'verify' | 'approve' | 'sendBack' | 'pay' | 'cancel';
 function PaidPanel({ run, day }: { run: RunDetail; day: (d: string) => string }) {
   const t = useTranslations('payrollRun.run');
   return (
-    <Card padding="lg" className="relative overflow-hidden" data-testid="paid-panel">
-      <SolarBloom show />
-      <div className="relative flex flex-col items-center gap-3 py-4 text-center">
-        <CheckDraw size={72} label={t('paid.title')} />
+    <Card padding="md" className="flex items-start gap-4" data-testid="paid-panel">
+      <CheckDraw size={32} label={t('paid.title')} className="shrink-0" />
+      <div className="min-w-0">
         <h2 className="text-title-2">{t('paid.title')}</h2>
         {run.paid && (
           <>
-            <p className="max-w-md text-body text-text-2">
-              {t('paid.on', { date: day(run.paid.on) })}
-            </p>
-            <p className="max-w-md text-callout text-text-2" data-testid="bank-reference">
+            <p className="text-body">{t('paid.on', { date: day(run.paid.on) })}</p>
+            <p className="text-callout text-text-2" data-testid="bank-reference">
               {t('paid.reference', { reference: run.paid.reference })}
             </p>
           </>
         )}
-        <p className="max-w-md text-callout text-text-2">{t('locked.text')}</p>
+        <p className="mt-1 text-callout text-text-2">{t('locked.text')}</p>
       </div>
     </Card>
   );

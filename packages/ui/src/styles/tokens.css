@@ -1,5 +1,5 @@
 /*
- * SolarHR design tokens (docs/DESIGN.md §2).
+ * SolarHR design tokens (docs/DESIGN.md §3).
  * Raw values live here and nowhere else. Components and feature code use the semantic
  * Tailwind utilities generated from these variables (bg-surface, text-text-2, shadow-card …).
  */
@@ -8,36 +8,49 @@
   color-scheme: light;
 
   /* Colour — light */
-  --sh-bg: #fbfbfd;
+  --sh-bg: #f6f7f9;
   --sh-surface: #ffffff;
-  --sh-surface-2: #f5f5f7;
-  --sh-surface-3: #ebebef;
-  --sh-border: rgba(0, 0, 0, 0.08);
-  --sh-border-strong: rgba(0, 0, 0, 0.16);
-  --sh-text: #1d1d1f;
-  --sh-text-2: #6e6e73;
-  --sh-text-3: #86868b;
-  --sh-accent: #0071e3;
-  --sh-accent-fill: #0071e3;
-  /* Hover goes darker, not lighter: white labels keep ≥ 4.5:1 (#0071e3 is 4.7:1, #0064d2 5.5:1). */
-  --sh-accent-fill-hover: #0064d2;
+  --sh-surface-2: #f0f2f5;
+  --sh-surface-3: #e6e9ee;
+  --sh-border: rgba(20, 26, 34, 0.1);
+  --sh-border-strong: rgba(20, 26, 34, 0.22);
+  /* Resting outline of a control: at least 3.1:1 on `surface` and on `bg`. */
+  --sh-border-control: #858d9b;
+  --sh-text: #141a22;
+  --sh-text-2: #56606e;
+  --sh-text-3: #6b7482;
+  /* The primary button and checked controls. */
+  --sh-primary-fill: #141a22;
+  --sh-primary-fill-hover: #2b3440;
+  --sh-on-primary: #ffffff;
+  /* The one signal: active, needs you, progress. Never under white text. */
+  --sh-signal: #f5a300;
+  --sh-on-signal: #141a22;
+  --sh-signal-ink: #8f5200;
+  --sh-focus: #141a22;
+  /* Amber ink: links and selected text. */
+  --sh-accent: #8f5200;
+  /* Compatibility pair for screens written before `primary-fill`: always carries white text. */
+  --sh-accent-fill: #141a22;
+  --sh-accent-fill-hover: #2b3440;
   --sh-on-accent: #ffffff;
-  --sh-positive: #1e8e3e;
-  --sh-warning: #b25e00;
-  --sh-negative: #d70015;
-  --sh-negative-fill: #d70015;
+  --sh-positive: #1a7f46;
+  --sh-warning: #8f5200;
+  --sh-negative: #c4281c;
+  --sh-negative-fill: #c4281c;
+  --sh-on-negative: #ffffff;
   --sh-solar-from: #ff9f0a;
   --sh-solar-to: #ff6a00;
-  --sh-scrim: rgba(0, 0, 0, 0.08);
-  --sh-scrim-modal: rgba(0, 0, 0, 0.24);
-  --sh-skeleton: rgba(0, 0, 0, 0.06);
+  --sh-scrim: rgba(20, 26, 34, 0.08);
+  --sh-scrim-modal: rgba(20, 26, 34, 0.32);
+  --sh-skeleton: rgba(20, 26, 34, 0.07);
   --sh-skeleton-shine: rgba(255, 255, 255, 0.7);
 
-  /* Depth: hairline + soft two-layer shadow, three levels only */
-  --sh-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
-  --sh-shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.06), 0 16px 40px rgba(0, 0, 0, 0.12);
-  --sh-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.1), 0 32px 80px rgba(0, 0, 0, 0.18);
-  --sh-shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+  /* Depth: surfaces are flat and divided by hairlines. Only what floats has a shadow. */
+  --sh-shadow-card: 0 0 #0000;
+  --sh-shadow-popover: 0 2px 6px rgba(20, 26, 34, 0.08), 0 12px 32px rgba(20, 26, 34, 0.14);
+  --sh-shadow-modal: 0 8px 24px rgba(20, 26, 34, 0.12), 0 24px 64px rgba(20, 26, 34, 0.2);
+  --sh-shadow-lift: 0 2px 6px rgba(20, 26, 34, 0.1), 0 12px 28px rgba(20, 26, 34, 0.18);
 
   /* Chart series: categorical order, validated for CVD separation (dataviz validator, light on #fff) */
   --sh-series-1: #0071e3;
@@ -56,36 +69,50 @@
   --sh-tint-6: #ff375f;
   --sh-tint-7: #bf5af2;
   --sh-tint-8: #ac8e68;
+
+  /* The face of letters, payslips and PDF previews. Screens use --font-sans. */
+  --font-paper:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI',
+    'Inter Variable', Inter, system-ui, sans-serif;
 }
 
 /* Dark theme: designed, not inverted. Applied by data-theme, or by the system when no choice is stored. */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --sh-bg: #000000;
-  --sh-surface: #1c1c1e;
-  --sh-surface-2: #2c2c2e;
-  --sh-surface-3: #3a3a3c;
+  --sh-bg: #0d1117;
+  --sh-surface: #151b23;
+  --sh-surface-2: #1c232d;
+  --sh-surface-3: #262f3b;
   --sh-border: rgba(255, 255, 255, 0.1);
   --sh-border-strong: rgba(255, 255, 255, 0.2);
-  --sh-text: #f5f5f7;
-  --sh-text-2: #a1a1a6;
-  --sh-text-3: #6e6e73;
-  --sh-accent: #2997ff;
-  --sh-accent-fill: #0071e3;
-  --sh-accent-fill-hover: #0064d2;
+  --sh-border-control: #5f6976;
+  --sh-text: #e8ecf1;
+  --sh-text-2: #a3adba;
+  --sh-text-3: #7c8796;
+  --sh-primary-fill: #e8ecf1;
+  --sh-primary-fill-hover: #ffffff;
+  --sh-on-primary: #141a22;
+  --sh-signal: #ffb625;
+  --sh-on-signal: #141a22;
+  --sh-signal-ink: #ffb625;
+  --sh-focus: #ffb625;
+  --sh-accent: #ffb625;
+  --sh-accent-fill: #5e6b80;
+  --sh-accent-fill-hover: #69768c;
   --sh-on-accent: #ffffff;
-  --sh-positive: #30d158;
-  --sh-warning: #ffd60a;
-  --sh-negative: #ff453a;
-  --sh-negative-fill: #d70015;
+  --sh-positive: #3dd68c;
+  --sh-warning: #ffb625;
+  --sh-negative: #ff6b5e;
+  --sh-negative-fill: #c4281c;
+  --sh-on-negative: #ffffff;
   --sh-scrim: rgba(0, 0, 0, 0.24);
-  --sh-scrim-modal: rgba(0, 0, 0, 0.5);
-  --sh-skeleton: rgba(255, 255, 255, 0.07);
-  --sh-skeleton-shine: rgba(255, 255, 255, 0.08);
-  --sh-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 4px 16px rgba(0, 0, 0, 0.3);
-  --sh-shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.5);
-  --sh-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.5), 0 32px 80px rgba(0, 0, 0, 0.6);
-  --sh-shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  --sh-scrim-modal: rgba(0, 0, 0, 0.56);
+  --sh-skeleton: rgba(232, 236, 241, 0.07);
+  --sh-skeleton-shine: rgba(232, 236, 241, 0.07);
+  --sh-shadow-card: 0 0 #0000;
+  --sh-shadow-popover: 0 2px 6px rgba(1, 4, 9, 0.5), 0 12px 32px rgba(1, 4, 9, 0.55);
+  --sh-shadow-modal: 0 8px 24px rgba(1, 4, 9, 0.5), 0 24px 64px rgba(1, 4, 9, 0.65);
+  --sh-shadow-lift: 0 2px 6px rgba(1, 4, 9, 0.45), 0 12px 28px rgba(1, 4, 9, 0.6);
   --sh-series-1: #2997ff;
   --sh-series-2: #d95926;
   --sh-series-3: #199e70;
@@ -105,18 +132,27 @@
 /* Derived tokens: computed from the base palette so both themes stay in step. */
 :root {
   /* Soft fills for selection and status backgrounds */
-  --sh-accent-soft: color-mix(in srgb, var(--sh-accent) 12%, transparent);
+  --sh-accent-soft: color-mix(in srgb, var(--sh-signal) 14%, transparent);
   --sh-positive-soft: color-mix(in srgb, var(--sh-positive) 13%, transparent);
-  --sh-warning-soft: color-mix(in srgb, var(--sh-warning) 14%, transparent);
+  --sh-warning-soft: color-mix(in srgb, var(--sh-signal) 18%, transparent);
   --sh-negative-soft: color-mix(in srgb, var(--sh-negative) 12%, transparent);
   /* "Ink" variants keep text on soft fills at 4.5:1 or better */
   --sh-accent-ink: color-mix(in srgb, var(--sh-accent) 82%, var(--sh-text));
   --sh-positive-ink: color-mix(in srgb, var(--sh-positive) 78%, var(--sh-text));
   --sh-warning-ink: color-mix(in srgb, var(--sh-warning) 80%, var(--sh-text));
   --sh-negative-ink: color-mix(in srgb, var(--sh-negative) 84%, var(--sh-text));
-  /* Translucent material: 72% surface + blur(20) saturate(180%) */
-  --sh-material: color-mix(in srgb, var(--sh-surface) 72%, transparent);
-  --sh-material-bg: color-mix(in srgb, var(--sh-bg) 72%, transparent);
+  /* Opaque washes in the signal hue: pale amber, and amber cream for warnings. */
+  --sh-accent-wash: color-mix(in srgb, var(--sh-signal) 12%, var(--sh-surface));
+  --sh-warning-wash: color-mix(in srgb, var(--sh-signal) 18%, var(--sh-surface));
+  --sh-signal-wash: var(--sh-warning-wash);
+  /* Row states: opaque, so a pinned cell hides what scrolls under it. */
+  --sh-row-hover: color-mix(in srgb, var(--sh-text) 3%, var(--sh-surface));
+  --sh-selected: color-mix(in srgb, var(--sh-text) 5%, var(--sh-surface));
+  /* Soft ring around a focused field; its border takes the full focus colour. */
+  --sh-focus-soft: color-mix(in srgb, var(--sh-focus) 16%, transparent);
+  /* Kept for existing screens. No surface is translucent any more. */
+  --sh-material: var(--sh-surface);
+  --sh-material-bg: var(--sh-bg);
   --sh-hover: color-mix(in srgb, var(--sh-text) 5%, transparent);
   --sh-pressed: color-mix(in srgb, var(--sh-text) 9%, transparent);
   --sh-solar: linear-gradient(135deg, var(--sh-solar-from), var(--sh-solar-to));
@@ -126,19 +162,54 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme]) {
     color-scheme: dark;
-    --sh-bg: #000000;
-    --sh-surface: #1c1c1e;
-    --sh-surface-2: #2c2c2e;
-    --sh-surface-3: #3a3a3c;
+    --sh-bg: #0d1117;
+    --sh-surface: #151b23;
+    --sh-surface-2: #1c232d;
+    --sh-surface-3: #262f3b;
     --sh-border: rgba(255, 255, 255, 0.1);
     --sh-border-strong: rgba(255, 255, 255, 0.2);
-    --sh-text: #f5f5f7;
-    --sh-text-2: #a1a1a6;
-    --sh-text-3: #6e6e73;
-    --sh-accent: #2997ff;
-    --sh-positive: #30d158;
-    --sh-warning: #ffd60a;
-    --sh-negative: #ff453a;
+    --sh-border-control: #5f6976;
+    --sh-text: #e8ecf1;
+    --sh-text-2: #a3adba;
+    --sh-text-3: #7c8796;
+    --sh-primary-fill: #e8ecf1;
+    --sh-primary-fill-hover: #ffffff;
+    --sh-on-primary: #141a22;
+    --sh-signal: #ffb625;
+    --sh-on-signal: #141a22;
+    --sh-signal-ink: #ffb625;
+    --sh-focus: #ffb625;
+    --sh-accent: #ffb625;
+    --sh-accent-fill: #5e6b80;
+    --sh-accent-fill-hover: #69768c;
+    --sh-on-accent: #ffffff;
+    --sh-positive: #3dd68c;
+    --sh-warning: #ffb625;
+    --sh-negative: #ff6b5e;
+    --sh-negative-fill: #c4281c;
+    --sh-on-negative: #ffffff;
+    --sh-scrim: rgba(0, 0, 0, 0.24);
+    --sh-scrim-modal: rgba(0, 0, 0, 0.56);
+    --sh-skeleton: rgba(232, 236, 241, 0.07);
+    --sh-skeleton-shine: rgba(232, 236, 241, 0.07);
+    --sh-shadow-card: 0 0 #0000;
+    --sh-shadow-popover: 0 2px 6px rgba(1, 4, 9, 0.5), 0 12px 32px rgba(1, 4, 9, 0.55);
+    --sh-shadow-modal: 0 8px 24px rgba(1, 4, 9, 0.5), 0 24px 64px rgba(1, 4, 9, 0.65);
+    --sh-shadow-lift: 0 2px 6px rgba(1, 4, 9, 0.45), 0 12px 28px rgba(1, 4, 9, 0.6);
+    --sh-series-1: #2997ff;
+    --sh-series-2: #d95926;
+    --sh-series-3: #199e70;
+    --sh-series-4: #9085e9;
+    --sh-series-5: #d55181;
+    --sh-series-6: #c98500;
+    --sh-tint-1: #7d7aff;
+    --sh-tint-2: #409cff;
+    --sh-tint-3: #5ac8e0;
+    --sh-tint-4: #4cd964;
+    --sh-tint-5: #ffb340;
+    --sh-tint-6: #ff6482;
+    --sh-tint-7: #da8fff;
+    --sh-tint-8: #c4a77d;
   }
 }
 
@@ -151,6 +222,7 @@
   --sh-surface-3: #ebebef;
   --sh-border: rgba(0, 0, 0, 0.1);
   --sh-border-strong: rgba(0, 0, 0, 0.16);
+  --sh-border-control: var(--sh-border-strong);
   --sh-text: #1d1d1f;
   --sh-text-2: #5e5e63;
   --sh-text-3: #86868b;
@@ -160,6 +232,95 @@
   --sh-accent-soft: rgba(0, 113, 227, 0.1);
   --sh-positive-ink: #1b6f33;
   --sh-negative-ink: #b0000f;
+  /*
+   * Paper keeps its own face, type scale, corners and status colours whatever the screen around it
+   * uses (docs/DESIGN.md §3). These are the values the documents were drawn with; do not retune them
+   * with the screen tokens.
+   */
+  --font-sans: var(--font-paper);
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --text-display: 40px;
+  --text-display--line-height: 44px;
+  --text-display--font-weight: 600;
+  --text-display--letter-spacing: -0.02em;
+  --text-title-1: 28px;
+  --text-title-1--line-height: 34px;
+  --text-title-1--font-weight: 600;
+  --text-title-1--letter-spacing: -0.015em;
+  --text-title-2: 22px;
+  --text-title-2--line-height: 28px;
+  --text-title-2--font-weight: 600;
+  --text-title-2--letter-spacing: -0.01em;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
+  --text-headline--font-weight: 600;
+  --text-headline--letter-spacing: -0.005em;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-callout: 13px;
+  --text-callout--line-height: 18px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-caption--font-weight: 500;
+  --text-caption--letter-spacing: 0.01em;
+  --text-hero: 56px;
+  --text-hero--line-height: 60px;
+  --text-hero--font-weight: 600;
+  --text-hero--letter-spacing: -0.03em;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-sheet: 16px;
+  --radius-hero: 24px;
+  --sh-accent-fill: #0071e3;
+  --sh-accent-fill-hover: #0064d2;
+  --sh-on-accent: #ffffff;
+  --sh-warning: #b25e00;
+  --sh-negative-fill: #d70015;
+  --sh-accent-ink: color-mix(in srgb, #0071e3 82%, #1d1d1f);
+  --sh-warning-ink: color-mix(in srgb, #b25e00 80%, #1d1d1f);
+  --sh-positive-soft: color-mix(in srgb, #1e8e3e 13%, transparent);
+  --sh-warning-soft: color-mix(in srgb, #b25e00 14%, transparent);
+  --sh-negative-soft: color-mix(in srgb, #d70015 12%, transparent);
+  --sh-accent-wash: color-mix(in srgb, var(--sh-accent) 12%, var(--sh-surface));
+  --sh-warning-wash: color-mix(in srgb, var(--sh-warning) 14%, var(--sh-surface));
+  --sh-selected: color-mix(in srgb, var(--sh-accent) 8%, var(--sh-surface));
+  --sh-hover: color-mix(in srgb, #1d1d1f 5%, transparent);
+  --sh-pressed: color-mix(in srgb, #1d1d1f 9%, transparent);
   background-color: #ffffff;
   color: #1d1d1f;
+}
+
+/* The page and the frame that crops it share one corner. */
+.sh-paper,
+.sh-pdf-wrap {
+  --radius-xs: 4px;
+}
+
+/* What paper took from the dark theme around it, unchanged. */
+:root[data-theme='dark'] .sh-paper {
+  --sh-warning: #ffd60a;
+  --sh-accent-ink: color-mix(in srgb, #2997ff 82%, #f5f5f7);
+  --sh-warning-ink: color-mix(in srgb, #ffd60a 80%, #f5f5f7);
+  --sh-positive-soft: color-mix(in srgb, #30d158 13%, transparent);
+  --sh-warning-soft: color-mix(in srgb, #ffd60a 14%, transparent);
+  --sh-negative-soft: color-mix(in srgb, #ff453a 12%, transparent);
+  --sh-hover: color-mix(in srgb, #f5f5f7 5%, transparent);
+  --sh-pressed: color-mix(in srgb, #f5f5f7 9%, transparent);
+}
+
+/* The page's own shadow on screen. In print it has none (print.css). */
+@media screen {
+  .sh-paper,
+  .sh-pdf-wrap {
+    --sh-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04);
+    --sh-shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.06), 0 16px 40px rgba(0, 0, 0, 0.12);
+    --sh-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.1), 0 32px 80px rgba(0, 0, 0, 0.18);
+    --sh-shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.08);
+  }
+  :root[data-theme='dark'] :is(.sh-paper, .sh-pdf-wrap) {
+    --sh-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.5), 0 4px 16px rgba(0, 0, 0, 0.3);
+    --sh-shadow-popover: 0 2px 8px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.5);
+    --sh-shadow-modal: 0 8px 24px rgba(0, 0, 0, 0.5), 0 32px 80px rgba(0, 0, 0, 0.6);
+    --sh-shadow-lift: 0 12px 32px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.4);
+  }
 }

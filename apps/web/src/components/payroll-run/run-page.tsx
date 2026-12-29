@@ -4,7 +4,7 @@ import {
   Badge,
   Banner,
   Button,
-  CountUp,
+  LoadingRegion,
   Page,
   PageHeader,
   Skeleton,
@@ -13,7 +13,6 @@ import {
   Timeline,
   cn,
   formatDate,
-  formatMoney,
 } from '@solarhr/ui';
 import { CheckCircle2, Clock, Lock } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -27,6 +26,7 @@ import {
   STATUS_TONE,
   useDayLabel,
   useErrorText,
+  useMoney,
   usePeriodLabel,
   useRunAccess,
   useRunTitle,
@@ -35,7 +35,6 @@ import {
 import { FormerPanel } from './former-panel';
 import { PeoplePanel } from './people-panel';
 import { RunActions } from './run-actions';
-import { PayrollSectionNav } from './section-nav';
 import { StageRail } from './stage-rail';
 import { RunOutputsNav } from '../payroll-outputs/run-outputs-nav';
 import { UnverifiedRulesBanner } from './unverified-banner';
@@ -46,7 +45,7 @@ import { LoadError } from '../load-error';
 const TABS = ['overview', 'people', 'variance', 'adjustments'] as const;
 type Tab = (typeof TABS)[number];
 
-/** One pay run: where it stands on the stage rail, what stops it, what to do next, the people, the change from last month. */
+/** One pay run: where it stands on the trail of stages, what stops it, what to do next, the people, the change from last month. */
 export function RunPage({ runId }: { runId: string }) {
   const t = useTranslations('payrollRun.run');
   const ts = useTranslations('payrollRun.status');
@@ -101,29 +100,29 @@ export function RunPage({ runId }: { runId: string }) {
               <span data-testid="run-status">
                 <Badge tone={STATUS_TONE[data.status]}>{ts(data.status)}</Badge>
               </span>
-              <Badge tone="neutral" icon={false}>
-                {tr(`kind.${data.kind}`)}
-              </Badge>
+              <span className="text-callout text-text-2">{tr(`kind.${data.kind}`)}</span>
             </>
           ) : undefined
         }
+        tabs={
+          data && (data.status === 'locked' || data.status === 'paid') ? (
+            <RunOutputsNav runId={runId} inHeader />
+          ) : undefined
+        }
       />
-      <PayrollSectionNav />
-      {data && (data.status === 'locked' || data.status === 'paid') && (
-        <RunOutputsNav runId={runId} />
-      )}
-      {run.isLoading && <Skeleton className="h-96" rounded="card" />}
+      {run.isLoading && <RunLoading />}
       {run.isError && <LoadError query={run} title={errorText(run.error)} />}
       {data && (
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-5">
           <StageRail run={data} />
           <Tabs
             aria-label={t('tabs.label')}
+            variant="segmented"
             items={tabs.map((value) => ({ value, label: t(`tabs.${value}`) }))}
             value={tab}
             onValueChange={choose}
           >
-            <TabPanel value="overview" className="pt-6">
+            <TabPanel value="overview">
               <Overview
                 run={data}
                 blocking={checks.data?.blocking ?? 0}
@@ -132,7 +131,7 @@ export function RunPage({ runId }: { runId: string }) {
                 onTab={choose}
               />
             </TabPanel>
-            <TabPanel value="people" className="pt-6">
+            <TabPanel value="people">
               <div className="flex flex-col gap-6">
                 {access.prepare && data.kind === 'supplementary' && data.status === 'draft' && (
                   <FormerPanel run={data} />
@@ -141,12 +140,12 @@ export function RunPage({ runId }: { runId: string }) {
               </div>
             </TabPanel>
             {showVariance && (
-              <TabPanel value="variance" className="pt-6">
+              <TabPanel value="variance">
                 <VariancePanel run={data} />
               </TabPanel>
             )}
             {showAdjustments && (
-              <TabPanel value="adjustments" className="pt-6">
+              <TabPanel value="adjustments">
                 <AdjustmentsPanel run={data} />
               </TabPanel>
             )}
@@ -154,6 +153,19 @@ export function RunPage({ runId }: { runId: string }) {
         </div>
       )}
     </Page>
+  );
+}
+
+/** The run's own shape while it is read: the trail, the view switch, the figures. */
+function RunLoading() {
+  const t = useTranslations('app');
+  return (
+    <LoadingRegion label={t('loading')} className="flex flex-col gap-5">
+      <Skeleton className="h-[20px] w-full max-w-[720px]" rounded="xs" />
+      <Skeleton className="h-(--sh-control-md) w-full max-w-[420px]" rounded="card" />
+      <Skeleton className="h-[20px] w-full max-w-[640px]" rounded="xs" />
+      <Skeleton className="h-40" rounded="card" />
+    </LoadingRegion>
   );
 }
 
@@ -259,7 +271,11 @@ function ComputeState({ run }: { run: RunDetail }) {
   if (c.state === 'failed')
     return (
       <Banner tone="negative" title={t('computeFailed.title')}>
-        {t('computeFailed.text')}
+        {t(
+          c.error === 'errors.payrollRun.computeStopped'
+            ? 'computeFailed.stopped'
+            : 'computeFailed.text',
+        )}
       </Banner>
     );
   if (c.state === 'idle')
@@ -271,45 +287,38 @@ function ComputeState({ run }: { run: RunDetail }) {
   return null;
 }
 
+/** The run's figures as the server worked them out, on one line in one format. */
 function Totals({ run }: { run: RunDetail }) {
   const t = useTranslations('payrollRun.run.tiles');
+  const money = useMoney();
   const totals = run.totals!;
-  const format = (n: number | bigint) => formatMoney(n);
-  const tiles: { key: string; value: string; strong?: boolean }[] = [
-    { key: 'gross', value: totals.gross },
-    { key: 'deductions', value: totals.deductions },
-    { key: 'net', value: totals.net, strong: true },
-    { key: 'employerCost', value: totals.employerCost },
-  ];
-  const extra: { key: string; value: string; strong?: boolean }[] = [
-    ...(BigInt(totals.heldNet) > 0n ? [{ key: 'heldNet', value: totals.heldNet }] : []),
-    ...(BigInt(totals.releasedNet) > 0n ? [{ key: 'released', value: totals.releasedNet }] : []),
-    ...(BigInt(totals.heldNet) > 0n || BigInt(totals.releasedNet) > 0n
-      ? [{ key: 'payNet', value: totals.payNet }]
-      : []),
+  const held = BigInt(totals.heldNet) > 0n;
+  const released = BigInt(totals.releasedNet) > 0n;
+  const figures: { key: string; value: string; strong?: boolean }[] = [
+    { key: 'gross', value: money(totals.gross) },
+    { key: 'deductions', value: money(totals.deductions) },
+    { key: 'net', value: money(totals.net), strong: true },
+    { key: 'employerCost', value: money(totals.employerCost) },
+    ...(held ? [{ key: 'heldNet', value: money(totals.heldNet) }] : []),
+    ...(released ? [{ key: 'released', value: money(totals.releasedNet) }] : []),
+    ...(held || released ? [{ key: 'payNet', value: money(totals.payNet) }] : []),
+    { key: 'people', value: String(totals.people) },
+    ...(totals.blocked > 0 ? [{ key: 'blocked', value: String(totals.blocked) }] : []),
   ];
   return (
     <section aria-label={t('label')} data-testid="totals">
-      <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[...tiles, ...extra].map((x) => (
+      <dl className="flex flex-col gap-y-1 text-body sm:flex-row sm:flex-wrap sm:gap-x-6">
+        {figures.map((x) => (
           <div
             key={x.key}
-            className={cn('rounded-card p-5', x.strong ? 'bg-accent-soft' : 'bg-surface-2')}
+            className="flex items-baseline justify-between gap-2 sm:justify-start"
             data-testid={`tile-${x.key}`}
           >
-            <dt className={cn('text-callout font-medium', x.strong ? 'text-text' : 'text-text-2')}>
-              {t(x.key as never)}
-            </dt>
-            <dd className="mt-2 text-title-1">
-              <CountUp value={BigInt(x.value)} format={format} />
-            </dd>
+            <dt className="text-text-2">{t(x.key as never)}</dt>
+            <dd className={cn('num', x.strong && 'font-semibold')}>{x.value}</dd>
           </div>
         ))}
       </dl>
-      <p className="mt-2 text-callout text-text-2">
-        {t('people')}: {totals.people}
-        {totals.blocked > 0 ? ` · ${t('blocked')}: ${totals.blocked}` : ''}
-      </p>
     </section>
   );
 }
@@ -324,7 +333,7 @@ function History({ run }: { run: RunDetail }) {
     `${formatDate(iso, locale)}, ${new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(new Date(iso))}`;
   return (
     <section aria-labelledby="history-heading" className="flex flex-col gap-3">
-      <h2 id="history-heading" className="text-title-3">
+      <h2 id="history-heading" className="text-title-2">
         {t('title')}
       </h2>
       <div data-testid="history">

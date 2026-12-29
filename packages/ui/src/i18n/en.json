@@ -94,6 +94,24 @@
     "download": "Download PDF",
     "print": "Print"
   },
+  "signedDocument": {
+    "download": "Download",
+    "downloadHint": "Save or print the document.",
+    "sign": "Sign by hand",
+    "signHint": "Sign the printed copy with a pen.",
+    "upload": "Upload a photo or scan",
+    "uploadHint": "Every page, in focus, with the signature in view.",
+    "downloadAction": "Download document",
+    "downloadAgain": "Download again",
+    "todo": "To do",
+    "done": "Done",
+    "checking": "Uploaded, being checked",
+    "accepted": "Accepted",
+    "sentBack": "Sent back",
+    "sentBackReason": "Sent back: {reason}",
+    "sentBackNoReason": "Sent back. Sign a fresh copy and upload it again.",
+    "steps": "Steps for {title}"
+  },
   "shell": {
     "appearance": "Appearance",
     "light": "Light",
@@ -103,6 +121,9 @@
     "expandSidebar": "Expand sidebar",
     "inspector": "Details",
     "more": "More",
+    "moreAttention": "Something in this list needs you",
+    "moreEmpty": "No page is called “{query}”.",
+    "moreSearch": "Find a page",
     "navigation": "Main navigation",
     "noNotifications": "You're all caught up.",
     "notifications": "Notifications",
@@ -112,6 +133,7 @@
     "search": "Search",
     "searchPlaceholder": "Search or jump to…",
     "shortcuts": "Keyboard shortcuts",
+    "sectionCount": "{count} waiting in this section",
     "signOut": "Sign out",
     "skipToContent": "Skip to content",
     "unread": "{count} unread"
@@ -148,6 +170,8 @@
     "selectAll": "Select all rows",
     "selectRow": "Select row",
     "selected": "{count} selected",
+    "showAll": "Show all rows",
+    "total": "Total",
     "views": "Saved views"
   },
   "unsaved": {

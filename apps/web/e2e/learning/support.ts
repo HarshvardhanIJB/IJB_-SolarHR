@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { businessDate, findOrgIdBySlug, getEnv, loadActor, withScope } from '@solarhr/core';
-import { createDb } from '@solarhr/db';
+import { createTestClient } from '@solarhr/db/testing';
 import {
   addDays,
   addRequirement,
@@ -27,9 +27,9 @@ import { IDS_FILE, PEOPLE, PREFIX, STORY, SUFFIX, type Ids } from './env';
  * finds exactly those. The story is made through the module's own services.
  */
 
-let client: ReturnType<typeof createDb> | undefined;
+let client: ReturnType<typeof createTestClient> | undefined;
 function database() {
-  client ??= createDb(getEnv().DATABASE_URL, { max: 3 });
+  client ??= createTestClient(getEnv().DATABASE_URL, { max: 3 });
   return client;
 }
 export async function closeLearningDb(): Promise<void> {

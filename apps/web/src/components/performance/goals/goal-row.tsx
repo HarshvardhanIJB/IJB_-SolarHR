@@ -40,7 +40,7 @@ export function GoalRow({
           <Link
             href={`/staff/performance/goals/${goal.id}`}
             data-testid="goal-title"
-            className="break-words text-headline hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+            className="break-words text-headline hover:underline focus-ring"
           >
             {goal.title}
           </Link>

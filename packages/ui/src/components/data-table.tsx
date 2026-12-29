@@ -47,11 +47,14 @@ import {
   useId,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
 import { cn } from '../lib/cn';
-import { staggerDelay } from '../motion/presets';
+import { newTabHref } from '../lib/row-link';
+import { clearPinnedColumns, useFillHeight } from '../lib/table-box';
+import { tableCsv } from '../lib/table-csv';
 import { usePreset } from '../motion/provider';
 import { useThemeOptional } from '../theme/theme-provider';
 import { useUiT } from '../i18n/use-ui-t';
@@ -62,8 +65,9 @@ import { SearchField } from './input';
 import { Menu, MenuCheckboxItem, MenuContent, MenuLabel, MenuSeparator, MenuTrigger } from './menu';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 import { Checkbox } from './selection';
-import { SkeletonRow } from './skeleton';
+import { SkeletonTable } from './skeleton';
 import { SwipeRow, type SwipeAction } from './swipe-row';
+import { BODY_CELL, FOOT_CELL, HEAD_CELL, NUMBER_CELL } from './table-classes';
 
 /* ------------------------------------------------------------------------------------------------
  * Features & column helper
@@ -83,6 +87,8 @@ export interface DataTableColumnMeta {
     options?: { value: string; label: string }[];
     onCommit: (rowId: string, value: string) => void;
   };
+  /** `false` leaves the column out of the CSV export: no head, no value. Default true. */
+  export?: boolean | undefined;
   /** Value used for CSV export (defaults to the cell value). */
   exportValue?: (row: unknown) => string;
   /** Primary column: used as the title in phone cards. */
@@ -167,6 +173,11 @@ export interface DataTableProps<T extends RowData> {
   bulkActions?: (selectedIds: string[], clear: () => void) => ReactNode;
   /** Open a row (Enter / click). Usually opens the inspector. */
   onRowOpen?: (row: T) => void;
+  /**
+   * The page a row stands for: Cmd, Ctrl, Shift or the middle button then open it in a new tab, as
+   * on a link. A plain click and Enter still go to `onRowOpen`.
+   */
+  rowHref?: (row: T) => string | null;
   activeRowId?: string | null;
   searchPlaceholder?: string;
   /** File name for CSV export (without extension). Omit to hide export. */
@@ -177,12 +188,53 @@ export interface DataTableProps<T extends RowData> {
   renderMobileRow?: (row: T) => ReactNode;
   /** Phone: swipe actions for a row. */
   mobileActions?: (row: T) => SwipeAction[];
-  /** Extra toolbar controls (right side). */
+  /**
+   * Extra toolbar controls (right side). `false` leaves the whole toolbar out: no search, filters,
+   * saved views, density, columns or export, only the table and the phone's list.
+   */
   toolbar?: ReactNode;
   className?: string | undefined;
   /** Hide selection checkboxes. */
   selectable?: boolean;
+  /**
+   * Keep the first column (and the checkboxes before it) in view while the table scrolls sideways.
+   * Default true.
+   */
+  pinFirstColumn?: boolean;
+  /**
+   * Tallest the table's own box may be, as a CSS length. Default: the window below the top bar, so
+   * the column heads and totals stay in view while the rows scroll. `none` lets the table run its
+   * full height and scroll with the page. `fill` lets it reach the bottom of the window from wherever
+   * it starts on the page, and never less than 320 px.
+   */
+  maxHeight?: string;
+  /**
+   * A totals row pinned under the rows, by column id. The table never adds anything up: pass the
+   * figures the server sent, in the column's own format (for example with `<Money>`).
+   */
+  totals?: Partial<Record<string, ReactNode>>;
+  /** First cell of the totals row; default "Total". */
+  totalsLabel?: ReactNode;
+  /** Phone: the one figure that matters in a row (net pay on a register), shown on the right. */
+  mobileValue?: (row: T) => ReactNode;
 }
+
+/** The checkbox column's width: the first data column is pinned right after it. */
+const SELECT_WIDTH = 40;
+
+/** Classes of a cell that stays put sideways. Its background is the row's own, so nothing shows through. */
+const PINNED =
+  'sticky z-10 bg-inherit ' +
+  // The hairline on the right edge appears only once the table has moved.
+  'after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-border-strong after:opacity-0 group-data-[scrolled=true]/table:after:opacity-100';
+
+/**
+ * Space left under a table that fills the window, the least height it keeps in a short one, and about
+ * where it starts under a header and tabs.
+ */
+const FILL = { gap: 16, floor: 320, guess: 304 };
+
+const openInNewTab = (href: string) => void window.open(href, '_blank', 'noopener');
 
 export function DataTable<T extends RowData>({
   data,
@@ -194,6 +246,7 @@ export function DataTable<T extends RowData>({
   onSaveView,
   bulkActions,
   onRowOpen,
+  rowHref,
   activeRowId,
   searchPlaceholder,
   exportFileName,
@@ -204,10 +257,16 @@ export function DataTable<T extends RowData>({
   toolbar,
   className,
   selectable = true,
+  pinFirstColumn = true,
+  maxHeight = 'calc(100dvh - 72px)',
+  totals,
+  totalsLabel,
+  mobileValue,
 }: DataTableProps<T>) {
   const t = useUiT();
   const theme = useThemeOptional();
   const spring = usePreset('smooth');
+  const fill = useFillHeight(maxHeight === 'fill', FILL);
 
   const initialView = views?.find((v) => v.id === defaultViewId) ?? views?.[0];
   const [viewId, setViewId] = useState<string | null>(initialView?.id ?? null);
@@ -300,10 +359,13 @@ export function DataTable<T extends RowData>({
         e.preventDefault();
         focusRow(rows.length - 1);
         break;
-      case 'Enter':
+      case 'Enter': {
         e.preventDefault();
-        onRowOpen?.(row.original);
+        const href = newTabHref({ ...e, button: 0 }, rowHref?.(row.original));
+        if (href) openInNewTab(href);
+        else onRowOpen?.(row.original);
         break;
+      }
       case ' ':
       case 'x':
         if (!selectable) break;
@@ -320,21 +382,7 @@ export function DataTable<T extends RowData>({
   };
 
   const exportCsv = () => {
-    const cols = table.getVisibleLeafColumns();
-    const esc = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const header = cols.map((c) => esc(c.columnDef.meta?.label ?? c.id)).join(',');
-    const lines = rows.map((r) =>
-      cols
-        .map((c) => {
-          const meta = c.columnDef.meta;
-          const v = meta?.exportValue
-            ? meta.exportValue(r.original)
-            : String(r.getValue(c.id) ?? '');
-          return esc(v);
-        })
-        .join(','),
-    );
-    const blob = new Blob(['﻿' + [header, ...lines].join('\n')], {
+    const blob = new Blob(['﻿' + tableCsv(table.getVisibleLeafColumns(), rows)], {
       type: 'text/csv;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -346,6 +394,14 @@ export function DataTable<T extends RowData>({
   };
 
   const compact = theme?.density === 'compact';
+  const filtered = columnFilters.length > 0 || globalFilter !== '';
+
+  /** Pins the first data column. The hairline belongs to it, the last pinned one. */
+  const pin = (index: number) =>
+    index === 0 && pinFirstColumn
+      ? { className: PINNED, style: { left: selectable ? SELECT_WIDTH : 0 } }
+      : { className: '', style: undefined };
+  const pinSelect = pinFirstColumn ? 'sticky left-0 z-10 bg-inherit' : 'relative';
 
   /* ----------------------------------------------------------------- toolbar */
   const toolbarEl = (
@@ -373,9 +429,9 @@ export function DataTable<T extends RowData>({
                 tabIndex={v.id === viewId ? 0 : -1}
                 onClick={() => applyView(v)}
                 className={cn(
-                  'h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-callout font-medium transition-colors duration-150',
+                  'h-(--sh-control-sm) shrink-0 whitespace-nowrap rounded-control px-3 text-callout font-medium transition-colors duration-150',
                   v.id === viewId
-                    ? 'bg-text text-bg'
+                    ? 'bg-surface-3 text-text'
                     : 'text-text-2 hover:bg-hover hover:text-text',
                 )}
               >
@@ -488,47 +544,60 @@ export function DataTable<T extends RowData>({
 
   /* ----------------------------------------------------------------- body */
   const body = loading ? (
-    <div className="px-4">
-      {Array.from({ length: 8 }, (_, i) => (
-        <SkeletonRow key={i} className="border-b border-border last:border-0" />
-      ))}
-    </div>
+    <SkeletonTable />
   ) : rows.length === 0 ? (
     (empty ?? (
       <EmptyState
         illustration="search"
         title={t('table.noMatches')}
-        description={t('table.noMatchesHint')}
+        // One sentence and one action; with nothing to clear there is nothing to do here.
+        {...(filtered
+          ? {
+              action: (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setGlobalFilter('');
+                    setColumnFilters([]);
+                  }}
+                >
+                  {t('table.showAll')}
+                </Button>
+              ),
+            }
+          : {})}
         compact
       />
     ))
   ) : (
     <>
       <ul className="divide-y divide-border md:hidden" aria-label={label}>
-        {rows.map((row, i) => {
+        {rows.map((row) => {
+          const summary = renderMobileRow ? (
+            renderMobileRow(row.original)
+          ) : (
+            <DefaultMobileRow row={row} renderCell={(cell) => <table.FlexRender cell={cell} />} />
+          );
           const content = (
             <button
               type="button"
               onClick={() => onRowOpen?.(row.original)}
               className="block w-full px-4 py-3 text-left active:bg-hover"
             >
-              {renderMobileRow ? (
-                renderMobileRow(row.original)
+              {mobileValue ? (
+                <span className="flex items-center justify-between gap-3">
+                  <span className="min-w-0 flex-1">{summary}</span>
+                  <span className="num shrink-0 text-right text-body font-medium">
+                    {mobileValue(row.original)}
+                  </span>
+                </span>
               ) : (
-                <DefaultMobileRow
-                  row={row}
-                  renderCell={(cell) => <table.FlexRender cell={cell} />}
-                />
+                summary
               )}
             </button>
           );
           return (
-            <m.li
-              key={row.id}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ ...spring, delay: staggerDelay(i) }}
-            >
+            <li key={row.id} data-row-enter>
               {mobileActions ? (
                 <SwipeRow actions={mobileActions(row.original)} label={rowName(row)}>
                   {content}
@@ -536,23 +605,41 @@ export function DataTable<T extends RowData>({
               ) : (
                 content
               )}
-            </m.li>
+            </li>
           );
         })}
       </ul>
-      <div className="hidden overflow-x-auto md:block">
+      {/* The table scrolls in its own box, both ways, so its heads can stay at the top of it. A short
+          table is shorter than the box and has nothing to scroll; at either end the wheel goes on
+          to the page. Focus stops clear of the heads and the totals. */}
+      <div
+        ref={fill.ref}
+        onScroll={(e) => {
+          const box = e.currentTarget;
+          box.dataset.scrolled = String(box.scrollLeft > 0);
+        }}
+        onFocus={pinFirstColumn ? clearPinnedColumns : undefined}
+        style={
+          { '--dt-max-height': maxHeight === 'fill' ? fill.height : maxHeight } as CSSProperties
+        }
+        className={cn(
+          'group/table isolate hidden max-h-(--dt-max-height) overflow-x-auto overflow-y-auto rounded-card scroll-pt-[40px] md:block print:max-h-none print:overflow-visible',
+          totals && 'scroll-pb-[48px]',
+        )}
+      >
         <table
           aria-label={label}
           aria-rowcount={rows.length}
           className="w-full border-separate border-spacing-0 text-left"
         >
-          <thead className="sticky top-0 z-10">
+          <thead className="sticky top-0 z-20 print:static">
             {table.getHeaderGroups().map((hg) => (
-              <tr key={hg.id}>
+              <tr key={hg.id} className="bg-surface-2">
                 {selectable && (
                   <th
                     scope="col"
-                    className="w-10 border-b border-border bg-surface-2 pl-4 first:rounded-tl-card"
+                    style={{ width: SELECT_WIDTH }}
+                    className={cn('border-b border-border pl-4', pinSelect)}
                   >
                     <Checkbox
                       aria-label={t('table.selectAll')}
@@ -567,7 +654,8 @@ export function DataTable<T extends RowData>({
                     />
                   </th>
                 )}
-                {hg.headers.map((header) => {
+                {hg.headers.map((header, column) => {
+                  const pinned = pin(column);
                   const meta = header.column.columnDef.meta;
                   const sorted = header.column.getIsSorted();
                   const canSort = header.column.getCanSort();
@@ -582,10 +670,11 @@ export function DataTable<T extends RowData>({
                             ? 'descending'
                             : undefined
                       }
-                      style={meta?.width ? { width: meta.width } : undefined}
+                      style={{ ...pinned.style, ...(meta?.width ? { width: meta.width } : {}) }}
                       className={cn(
-                        'h-9 whitespace-nowrap border-b border-border bg-surface-2 px-3 text-caption font-medium text-text-2 first:pl-4 last:pr-4 first:rounded-tl-card last:rounded-tr-card',
-                        meta?.align === 'right' && 'text-right',
+                        HEAD_CELL,
+                        meta?.align === 'right' && NUMBER_CELL,
+                        pinned.className,
                       )}
                     >
                       {header.isPlaceholder ? null : canSort ? (
@@ -622,32 +711,52 @@ export function DataTable<T extends RowData>({
               </tr>
             ))}
           </thead>
-          <tbody ref={bodyRef}>
+          <tbody ref={bodyRef} className="[&>tr:last-child>td]:border-b-0">
             {rows.map((row, i) => {
               const selected = row.getIsSelected();
               const active = activeRowId === row.id;
               return (
-                <m.tr
+                <tr
                   key={row.id}
                   data-row
+                  data-row-enter
                   tabIndex={i === focusIndex ? 0 : -1}
                   aria-selected={selectable ? selected : undefined}
                   onFocus={() => setFocusIndex(i)}
                   onKeyDown={(e) => onRowKeyDown(e, row, i)}
-                  onClick={() => onRowOpen?.(row.original)}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ ...spring, delay: staggerDelay(i) }}
+                  onClick={(e) => {
+                    const href = newTabHref(e, rowHref?.(row.original));
+                    if (href) openInNewTab(href);
+                    else onRowOpen?.(row.original);
+                  }}
+                  onAuxClick={(e) => {
+                    const href = e.button === 1 && newTabHref(e, rowHref?.(row.original));
+                    if (href) openInNewTab(href);
+                  }}
+                  // The middle button would start the browser's scroll mode instead of clicking.
+                  onMouseDown={(e) => {
+                    if (e.button === 1 && newTabHref(e, rowHref?.(row.original)))
+                      e.preventDefault();
+                  }}
                   className={cn(
-                    'group/row outline-none transition-colors duration-100',
+                    // Opaque in every state: the pinned cells take this background.
+                    'group/row outline-none',
                     onRowOpen && 'cursor-pointer',
-                    selected ? 'bg-selected' : active ? 'bg-hover' : 'hover:bg-hover',
-                    'focus-visible:bg-hover focus-visible:[&>td:first-child]:shadow-[inset_2px_0_0_var(--sh-accent)]',
+                    selected || active
+                      ? 'bg-selected'
+                      : 'bg-surface hover:bg-row-hover focus-visible:bg-selected',
+                    // The amber marker, in the first cell so it stays in view.
+                    '[&>td:first-child]:before:absolute [&>td:first-child]:before:inset-y-0 [&>td:first-child]:before:left-0 [&>td:first-child]:before:w-[3px]',
+                    selected || active
+                      ? '[&>td:first-child]:before:bg-signal'
+                      : 'focus-visible:[&>td:first-child]:before:bg-signal',
+                    // The focus ring runs along the row, cell by cell, so pinned cells do not cover it.
+                    'focus-visible:[&>td]:shadow-[inset_0_2px_0_var(--sh-focus),inset_0_-2px_0_var(--sh-focus)]',
                   )}
                 >
                   {selectable && (
                     <td
-                      className="w-10 border-b border-border pl-4"
+                      className={cn('border-b border-border pl-4', pinSelect)}
                       onClick={(e) => e.stopPropagation()}
                     >
                       <Checkbox
@@ -660,16 +769,19 @@ export function DataTable<T extends RowData>({
                       />
                     </td>
                   )}
-                  {row.getVisibleCells().map((cell) => {
+                  {row.getVisibleCells().map((cell, column) => {
+                    const pinned = pin(column);
                     const meta = cell.column.columnDef.meta;
                     return (
                       <td
                         key={cell.id}
                         id={cell === primaryCell(row) ? `${uid}-row-${i}` : undefined}
+                        style={pinned.style}
                         className={cn(
-                          'whitespace-nowrap border-b border-border px-3 text-body first:pl-4 last:pr-4',
-                          compact ? 'h-10' : 'h-14',
-                          meta?.align === 'right' && 'num text-right',
+                          BODY_CELL,
+                          !pinFirstColumn && 'first:relative',
+                          meta?.align === 'right' && NUMBER_CELL,
+                          pinned.className,
                         )}
                       >
                         {meta?.editable ? (
@@ -686,10 +798,35 @@ export function DataTable<T extends RowData>({
                       </td>
                     );
                   })}
-                </m.tr>
+                </tr>
               );
             })}
           </tbody>
+          {totals && (
+            <tfoot className="sticky bottom-0 z-20 print:static">
+              <tr className="bg-surface">
+                {selectable && <td className={cn('border-t border-border-strong', pinSelect)} />}
+                {table.getVisibleLeafColumns().map((col, column) => {
+                  const pinned = pin(column);
+                  const Cell = column === 0 ? 'th' : 'td';
+                  return (
+                    <Cell
+                      key={col.id}
+                      {...(column === 0 ? { scope: 'row' as const } : {})}
+                      style={pinned.style}
+                      className={cn(
+                        FOOT_CELL,
+                        col.columnDef.meta?.align === 'right' && NUMBER_CELL,
+                        pinned.className,
+                      )}
+                    >
+                      {totals[col.id] ?? (column === 0 ? (totalsLabel ?? t('table.total')) : null)}
+                    </Cell>
+                  );
+                })}
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     </>
@@ -697,8 +834,8 @@ export function DataTable<T extends RowData>({
 
   return (
     <div className={cn('flex flex-col gap-4', className)}>
-      {toolbarEl}
-      <div className="rounded-card border border-border bg-surface shadow-card">{body}</div>
+      {toolbar !== false && toolbarEl}
+      <div className="rounded-card border border-border bg-surface">{body}</div>
       <p className="sr-only" aria-live="polite">
         {t('table.rowCount', { count: rows.length })}
       </p>
@@ -878,7 +1015,7 @@ function EditableCell({
           setEditing(true);
         }}
         onKeyDown={(e) => e.stopPropagation()}
-        className="-mx-1.5 rounded-control px-1.5 py-1 text-left underline decoration-border-strong decoration-dashed underline-offset-4 hover:bg-surface-2 hover:decoration-text-3 focus-visible:decoration-text-3"
+        className="-mx-1.5 rounded-control px-1.5 py-0.5 text-left underline decoration-border-strong decoration-dashed underline-offset-4 hover:bg-surface-2 hover:decoration-text-3 focus-visible:decoration-text-3"
       >
         {display}
       </button>
@@ -904,7 +1041,7 @@ function EditableCell({
     },
     'aria-label': label,
     className:
-      'h-8 w-full min-w-24 rounded-control border border-accent bg-surface px-2 text-body outline-none ring-3 ring-accent-soft',
+      'h-[28px] w-full min-w-24 rounded-control border border-focus bg-surface px-2 text-callout outline-none ring-3 ring-focus-soft',
   };
 
   return editable.kind === 'select' ? (
@@ -993,7 +1130,7 @@ function SaveViewButton({ onSave }: { onSave: (name: string) => void }) {
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="h-9 rounded-control border border-border bg-surface px-3 text-body font-normal outline-none focus:border-accent focus:ring-3 focus:ring-accent-soft"
+              className="h-(--sh-control-md) rounded-control border border-border-control bg-surface px-3 text-body font-normal outline-none focus:border-focus focus:ring-3 focus:ring-focus-soft"
             />
           </label>
           <Button type="submit" variant="primary" size="sm">

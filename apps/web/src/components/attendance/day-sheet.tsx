@@ -161,7 +161,7 @@ export function DaySheet({
             role="region"
             aria-label={t('regionLabel')}
             tabIndex={0}
-            className="flex flex-col gap-6 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+            className="flex flex-col gap-6 focus-ring"
           >
             <div className="flex flex-wrap items-center gap-2">
               {record ? (

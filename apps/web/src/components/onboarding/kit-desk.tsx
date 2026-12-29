@@ -17,6 +17,12 @@ import {
   Skeleton,
   formatDate,
   toast,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { useCallback, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -109,45 +115,44 @@ function Kit({ caseId, view }: { caseId: string; view: KitView }) {
       )}
       <Card className="flex flex-col gap-3">
         <CardHeader title={t('indexTitle')} subtitle={t('progress', view.progress)} />
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-callout" data-testid="kit-index">
-            <thead>
-              <tr className="text-caption text-text-2">
-                <th className="py-2 pr-4 font-medium">{t('code')}</th>
-                <th className="py-2 pr-4 font-medium">{t('form')}</th>
-                <th className="py-2 pr-4 font-medium">{t('applicability')}</th>
-                <th className="py-2 pr-4 font-medium">{t('status')}</th>
-                <th className="py-2 font-medium">{t('missingCount')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {view.forms.map((f) => (
-                <tr
-                  key={f.code}
-                  className={`border-t border-border ${f.code === selected ? 'bg-accent-soft' : ''}`}
-                  data-testid={`index-${f.code}`}
-                >
-                  <td className="py-2 pr-4 whitespace-nowrap">{f.code}</td>
-                  <td className="py-2 pr-4">
-                    <button
-                      type="button"
-                      className="text-left font-medium text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-accent-soft"
-                      onClick={() => setSelected(f.code)}
-                      aria-pressed={f.code === selected}
-                    >
-                      {f.title}
-                    </button>
-                  </td>
-                  <td className="py-2 pr-4">{f.applicability}</td>
-                  <td className="py-2 pr-4">
-                    <KitStatusBadge status={f.status} />
-                  </td>
-                  <td className="py-2">{f.applies === 'not' ? '' : f.missing.length}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table
+          label={t('indexTitle')}
+          bordered={false}
+          className="-mx-4 max-w-none"
+          data-testid="kit-index"
+        >
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('code')}</TableHeaderCell>
+              <TableHeaderCell>{t('form')}</TableHeaderCell>
+              <TableHeaderCell>{t('applicability')}</TableHeaderCell>
+              <TableHeaderCell>{t('status')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('missingCount')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {view.forms.map((f) => (
+              <TableRow key={f.code} selected={f.code === selected} data-testid={`index-${f.code}`}>
+                <TableCell>{f.code}</TableCell>
+                <TableCell className="whitespace-normal">
+                  <button
+                    type="button"
+                    className="text-left font-medium text-accent-ink underline-offset-2 focus-ring hover:underline"
+                    onClick={() => setSelected(f.code)}
+                    aria-pressed={f.code === selected}
+                  >
+                    {f.title}
+                  </button>
+                </TableCell>
+                <TableCell className="whitespace-normal">{f.applicability}</TableCell>
+                <TableCell>
+                  <KitStatusBadge status={f.status} />
+                </TableCell>
+                <TableCell align="right">{f.applies === 'not' ? '' : f.missing.length}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       </Card>
       <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
         <div className="flex flex-col gap-6">
@@ -273,7 +278,7 @@ function FormPanel({ caseId, form }: { caseId: string; form: KitForm }) {
             {form.code}
             {form.revision ? ` · ${t('revision', { revision: form.revision })}` : ''}
           </p>
-          <h2 className="text-title-3">{form.title}</h2>
+          <h2 className="text-headline">{form.title}</h2>
           <p className="text-caption text-text-2">
             {t('fingerprint', { fingerprint: form.fingerprint })}
           </p>

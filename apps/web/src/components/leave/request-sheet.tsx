@@ -166,7 +166,14 @@ export function RequestSheet({
         <div className="flex flex-col gap-6">
           {failure && <Banner tone="negative" title={failure} />}
           <div className="flex flex-wrap items-center gap-2">
-            <Badge tone={STATUS_TONE[request.status as keyof typeof STATUS_TONE]}>
+            {/* A person's own waiting request is not theirs to act on: quiet. */}
+            <Badge
+              tone={
+                own && request.status === 'pending'
+                  ? 'neutral'
+                  : STATUS_TONE[request.status as keyof typeof STATUS_TONE]
+              }
+            >
               {t(`states.${request.status as 'pending'}`)}
             </Badge>
             {!request.paid && (
@@ -513,7 +520,7 @@ export function RequestSheet({
             )}
             {canCancel && (
               <Button
-                variant="destructive"
+                variant="destructive-quiet"
                 loading={cancel.isPending}
                 onClick={() =>
                   run(() => cancel.mutateAsync({ requestId: request.id }), t('cancelled'))

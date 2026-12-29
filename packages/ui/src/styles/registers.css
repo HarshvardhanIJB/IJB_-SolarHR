@@ -1,0 +1,113 @@
+/*
+ * The two registers (docs/DESIGN.md §2). One identity, two scales: `operational` for scanning many
+ * rows at 768 px and wider, `personal` for one task on a phone. A register only re-declares the type
+ * and size variables, so every component follows without a class of its own, and the nearest
+ * `data-register` wins because custom properties inherit.
+ *
+ * Set by the shells on their root (and on <body>, for what opens in a portal), or by <Page register>.
+ */
+
+/* Defaults: no register, and the staff shell below 768 px. The type scale itself is in index.css. */
+:root,
+[data-register='operational'] {
+  --sh-control-sm: 32px;
+  --sh-control-md: 36px;
+  --sh-control-lg: 48px;
+  /* What a segment gives up of the control's height to the frame around it. */
+  --sh-segment-inset: 4px;
+  --sh-pill: 24px;
+  --sh-page-title: 24px;
+  --sh-page-title-lh: 30px;
+  --sh-header-gap: 16px;
+  --sh-title-lines: none;
+  --sh-empty-art: block;
+}
+
+/* An operational block inside a personal page returns to the defaults on a phone. */
+[data-register='personal'] [data-register='operational'] {
+  --text-display: 32px;
+  --text-display--line-height: 38px;
+  --text-title-1: 24px;
+  --text-title-1--line-height: 30px;
+  --text-title-2: 20px;
+  --text-title-2--line-height: 26px;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-callout: 13px;
+  --text-callout--line-height: 18px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-hero: 40px;
+  --text-hero--line-height: 44px;
+}
+
+[data-register='personal'] {
+  --text-display: 32px;
+  --text-display--line-height: 38px;
+  --text-title-1: 24px;
+  --text-title-1--line-height: 30px;
+  --text-title-2: 20px;
+  --text-title-2--line-height: 26px;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
+  --text-body: 16px;
+  --text-body--line-height: 24px;
+  --text-callout: 14px;
+  --text-callout--line-height: 20px;
+  --text-caption: 13px;
+  --text-caption--line-height: 18px;
+  --text-hero: 40px;
+  --text-hero--line-height: 44px;
+
+  --sh-control-sm: 44px;
+  --sh-control-md: 44px;
+  --sh-control-lg: 48px;
+  /* None: each segment is a full 44 px target, and the frame goes around it. */
+  --sh-segment-inset: 0px;
+  --sh-pill: 24px;
+  --sh-page-title: 24px;
+  --sh-page-title-lh: 30px;
+  --sh-header-gap: 24px;
+  --sh-title-lines: none;
+  --sh-empty-art: block;
+}
+
+@media screen and (min-width: 768px) {
+  [data-register='personal'] {
+    --sh-page-title: 32px;
+    --sh-page-title-lh: 38px;
+    --sh-header-gap: 32px;
+  }
+
+  [data-register='operational'],
+  [data-register='personal'] [data-register='operational'] {
+    --text-display: 24px;
+    --text-display--line-height: 30px;
+    --text-title-1: 20px;
+    --text-title-1--line-height: 26px;
+    --text-title-2: 16px;
+    --text-title-2--line-height: 22px;
+    --text-headline: 14px;
+    --text-headline--line-height: 20px;
+    --text-body: 14px;
+    --text-body--line-height: 20px;
+    --text-callout: 13px;
+    --text-callout--line-height: 18px;
+    --text-caption: 12px;
+    --text-caption--line-height: 16px;
+    --text-hero: 32px;
+    --text-hero--line-height: 38px;
+
+    --sh-control-sm: 28px;
+    --sh-control-md: 32px;
+    --sh-control-lg: 40px;
+    --sh-pill: 20px;
+    --sh-page-title: 20px;
+    --sh-page-title-lh: 26px;
+    --sh-header-gap: 16px;
+    --sh-title-lines: 2;
+    --sh-empty-art: none;
+  }
+}

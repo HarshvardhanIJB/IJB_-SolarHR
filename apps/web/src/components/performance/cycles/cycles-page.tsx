@@ -92,7 +92,7 @@ export function CyclesPage() {
         col.accessor((r) => r.progress?.selfSubmitted ?? 0, {
           id: 'progress',
           header: t('colProgress'),
-          meta: { label: t('colProgress') },
+          meta: { label: t('colProgress'), align: 'right' },
           cell: (info) => {
             const progress = info.row.original.progress;
             return (

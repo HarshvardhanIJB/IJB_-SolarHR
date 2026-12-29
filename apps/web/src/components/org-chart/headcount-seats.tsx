@@ -96,17 +96,18 @@ export function HeadcountSeats() {
         meta: { label: tp('cols.position'), primary: true },
         enableHiding: false,
         cell: (c) => (
-          <span className="block min-w-0">
-            <span className="block truncate font-medium">
-              <RowLink href={`/staff/organisation/positions/${c.row.original.positionId}`}>
-                {c.getValue()}
-              </RowLink>
-            </span>
-            <span className="num block truncate text-callout text-text-2">
-              {c.row.original.code}
-            </span>
-          </span>
+          <RowLink
+            href={`/staff/organisation/positions/${c.row.original.positionId}`}
+            className="font-medium"
+          >
+            {c.getValue()}
+          </RowLink>
         ),
+      }),
+      helper.accessor('code', {
+        header: tp('cols.code'),
+        meta: { label: tp('cols.code'), export: false },
+        cell: (c) => <span className="code text-text-2">{c.getValue()}</span>,
       }),
       helper.accessor('departmentName', {
         header: tp('cols.department'),
@@ -123,9 +124,7 @@ export function HeadcountSeats() {
           const row = c.row.original;
           const status = row.status === 'active' ? (row.filled ? 'filled' : 'vacant') : row.status;
           return (
-            <Badge
-              tone={status === 'filled' ? 'positive' : status === 'vacant' ? 'warning' : 'neutral'}
-            >
+            <Badge tone={status === 'filled' ? 'positive' : 'neutral'}>
               {tp(`status.${status}`)}
             </Badge>
           );
@@ -161,16 +160,14 @@ export function HeadcountSeats() {
             </Link>
           </Button>
         ),
+        tabs: <OrgSectionNav inHeader />,
       }}
       above={
-        <>
-          <OrgSectionNav />
-          {query.isError && (
-            <LoadError query={query} title={t('loadFailed')}>
-              {errorText(query.error)}
-            </LoadError>
-          )}
-        </>
+        query.isError ? (
+          <LoadError query={query} title={t('loadFailed')}>
+            {errorText(query.error)}
+          </LoadError>
+        ) : undefined
       }
       table={
         query.isLoadingError ? null : (
@@ -181,8 +178,10 @@ export function HeadcountSeats() {
             getRowId={(r) => r.positionId}
             loading={query.isLoading || params === null}
             selectable={false}
+            maxHeight="fill"
             searchPlaceholder={tp('search')}
             exportFileName="headcount-positions"
+            rowHref={(p) => `/staff/organisation/positions/${p.positionId}`}
             onRowOpen={(p) => router.push(`/staff/organisation/positions/${p.positionId}`)}
             renderMobileRow={(p) => (
               <span className="flex items-center gap-3">

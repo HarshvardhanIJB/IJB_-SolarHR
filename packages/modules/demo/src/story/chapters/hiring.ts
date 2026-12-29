@@ -2,6 +2,7 @@ import { businessDate, loadActor, sendBackRequest } from '@solarhr/core';
 import { salaryBandFor } from '@solarhr/module-compensation';
 import { storeDocument } from '@solarhr/core/documents';
 import { createChromiumPdfRenderer } from '@solarhr/core/pdf';
+import { simplePdf } from '@solarhr/module-joining';
 import { and, eq, like } from '@solarhr/db/orm';
 import {
   applicationPipeline,
@@ -37,6 +38,7 @@ import {
   recordCost,
   recordReferenceOutcome,
   RESUME_OWNER_TYPE,
+  createTrackingLink,
   scheduleInterview,
   submitApplication,
   submitRequisition,
@@ -59,6 +61,7 @@ import {
 import { getMyCase, saveMySection, submitMyItem } from '@solarhr/module-onboarding';
 import { addDays, weekday } from '../clock';
 import { DEMO_DOMAIN, type StoryContext, type Tally } from '../context';
+import { realTimeStore } from './joiners';
 import { HR, HR_CHECKER, part, personByName, type Chapter } from './shared';
 
 /*
@@ -271,9 +274,44 @@ async function designOpening(ctx: StoryContext, tally: Tally): Promise<string | 
       }),
     );
     await ctx.as(HR, (s) => publishOpening(s, openingId!));
+    // Links are added while an opening is open: this is the first one an owner opens.
+    await ctx.as(HR, (s) =>
+      createTrackingLink(s, {
+        openingId: openingId!,
+        sourceTypeKey: 'job_board',
+        label: 'Job board listing',
+      }),
+    );
     tally.add('openings published');
   }
   return openingId;
+}
+
+/** The resume HR received and filed with the application: invented. */
+async function resumeOf(ctx: StoryContext, name: string): Promise<string> {
+  const bytes = Buffer.from(
+    simplePdf(`Demo resume: ${name}`, [
+      `Resume of ${name}.`,
+      'Invented for the SolarHR demo. It belongs to no real person.',
+    ]),
+  );
+  return ctx.as(HR, async (s) => {
+    const { document } = await storeDocument(
+      s,
+      {
+        source: 'upload',
+        typeKey: 'resume',
+        ownerEntityType: RESUME_OWNER_TYPE,
+        ownerEntityId: s.actor.userId!,
+        title: 'Resume',
+        fileName: 'resume.pdf',
+        mediaType: 'application/pdf',
+        bytes,
+      },
+      { store: realTimeStore() },
+    );
+    return document.id;
+  });
 }
 
 async function enter(ctx: StoryContext, tally: Tally, openingId: string, person: Applicant) {
@@ -283,9 +321,11 @@ async function enter(ctx: StoryContext, tally: Tally, openingId: string, person:
   }
   const referrer = person.referrer ? await personByName(ctx, person.referrer) : null;
   const referrerPersonId = referrer?.personId ?? null;
+  const resumeDocumentId = await resumeOf(ctx, person.name);
   const application = await ctx.as(HR, (s) =>
     enterApplication(s, {
       openingId,
+      resumeDocumentId,
       fullName: person.name,
       phone: person.phone,
       email: `${person.name.split(' ')[0]!.toLowerCase()}.candidate@example.test`,
@@ -470,8 +510,13 @@ async function interviewedAndDecided(
   });
 }
 
-/** What HR keeps on a candidate with an offer: confirmed details, a note and two references. */
-async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: string) {
+/** The details HR has confirmed on a candidate's record, and a note, each written once. */
+async function detailsAndNote(
+  ctx: StoryContext,
+  applicationId: string,
+  details: Parameters<typeof updateCandidateProfile>[2],
+  body: string,
+) {
   const [row] = await ctx.db
     .select({ candidateId: candidates.id, confirmed: candidates.profileUpdatedAt })
     .from(applicationPipeline)
@@ -479,48 +524,71 @@ async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: str
     .where(eq(applicationPipeline.applicationId, applicationId));
   if (!row) return;
   const { candidateId } = row;
-  if (!row.confirmed)
-    await ctx.as(HR, (s) =>
-      updateCandidateProfile(s, candidateId, {
-        totalYears: 4,
-        location: 'Pune',
-        skills: ['PVsyst', 'AutoCAD', 'String sizing', 'Earthing design'],
-        solarExperience: {
-          has: true,
-          years: 3,
-          projectKinds: ['Rooftop', 'Ground mount'],
-          evidence: 'Designed rooftop plants up to 2 MW. Invented for the demo.',
-        },
-        education: [
-          {
-            institution: 'Demo College of Engineering',
-            degree: 'B.E.',
-            fieldOfStudy: 'Electrical Engineering',
-            year: '2022',
-          },
-        ],
-        experience: [
-          {
-            employer: 'Demo Rooftop Designs (invented)',
-            title: 'Design Engineer',
-            from: '2022-07',
-            to: null,
-          },
-        ],
-      }),
-    );
+  if (!row.confirmed) await ctx.as(HR, (s) => updateCandidateProfile(s, candidateId, details));
   const [note] = await ctx.db
     .select({ id: candidateNotes.id })
     .from(candidateNotes)
     .where(eq(candidateNotes.candidateId, candidateId));
-  if (!note)
-    await ctx.as(HR, (s) =>
-      addNote(s, {
-        candidateId,
-        applicationId,
-        body: 'Can join in 30 days. Asked about site travel: about one week a month is fine.',
-      }),
-    );
+  if (!note) await ctx.as(HR, (s) => addNote(s, { candidateId, applicationId, body }));
+}
+
+/**
+ * The candidate at the top of HR's list, still in the interview stage: the interview is ahead, so
+ * there is no decision, assessment, check or reference yet, and HR's own file is started.
+ */
+async function beforeTheInterview(ctx: StoryContext, applicationId: string) {
+  await schedule(ctx, applicationId, {
+    date: workingDayAhead(ctx.today, 6),
+    time: '15:00',
+    roundName: 'Technical interview',
+    panel: ['manager', 'interviewer'],
+  });
+  await detailsAndNote(
+    ctx,
+    applicationId,
+    {
+      totalYears: 2,
+      location: 'Mumbai',
+      skills: ['AutoCAD', 'Single-line diagrams', 'Shading analysis'],
+    },
+    'Spoke on the phone: can join in 30 days and is willing to move to Pune.',
+  );
+}
+
+/** What HR keeps on a candidate with an offer: confirmed details, a note and two references. */
+async function candidateFile(ctx: StoryContext, tally: Tally, applicationId: string) {
+  await detailsAndNote(
+    ctx,
+    applicationId,
+    {
+      totalYears: 4,
+      location: 'Pune',
+      skills: ['PVsyst', 'AutoCAD', 'String sizing', 'Earthing design'],
+      solarExperience: {
+        has: true,
+        years: 3,
+        projectKinds: ['Rooftop', 'Ground mount'],
+        evidence: 'Designed rooftop plants up to 2 MW. Invented for the demo.',
+      },
+      education: [
+        {
+          institution: 'Demo College of Engineering',
+          degree: 'B.E.',
+          fieldOfStudy: 'Electrical Engineering',
+          year: '2022',
+        },
+      ],
+      experience: [
+        {
+          employer: 'Demo Rooftop Designs (invented)',
+          title: 'Design Engineer',
+          from: '2022-07',
+          to: null,
+        },
+      ],
+    },
+    'Can join in 30 days. Asked about site travel: about one week a month is fine.',
+  );
   const [reference] = await ctx.db
     .select({ id: candidateReferences.id })
     .from(candidateReferences)
@@ -777,8 +845,9 @@ async function hiringCosts(ctx: StoryContext, tally: Tally) {
 
 export const hiringChapter: Chapter = {
   key: 'hiring',
-  // 2167 counted with the second round of an offer (sent back, reworded, sent again).
-  statementBudget: 2390,
+  // A deliberate guess with a resume for each applicant and a tracking link (2282 counted before
+  // them), to be set from GitHub's printed count.
+  statementBudget: 2700,
   dependsOn: ['people'],
   order: [
     'candidates added',
@@ -831,6 +900,9 @@ export const hiringChapter: Chapter = {
       const openingId = await designOpening(ctx, tally);
       if (!openingId) return;
       for (const person of DESIGN_APPLICANTS) await enter(ctx, tally, openingId, person);
+      const hema = await applicationOf(ctx, openingId, 'Hema Demo-Iyengar');
+      if (hema)
+        await part(tally, "Hema's interview and file", () => beforeTheInterview(ctx, hema.id));
       const gaurav = await applicationOf(ctx, openingId, 'Gaurav Demo-Bhatt');
       if (!gaurav) return;
       await interviewedAndDecided(ctx, tally, gaurav.id, 'Gaurav Demo-Bhatt', PUNE);

@@ -42,7 +42,7 @@ export function CollectionPattern() {
               <Link
                 key={p.id}
                 href={`/showcase/patterns/record?id=${p.id}`}
-                className="block rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="block rounded-card focus-ring"
               >
                 <Card interactive className="flex h-full flex-col items-center gap-3 text-center">
                   <SharedElement name={sharedName('person', p.id)}>

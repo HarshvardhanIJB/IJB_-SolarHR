@@ -4,7 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   CardHeader,
   DatePicker,
   DescriptionList,
@@ -48,7 +47,7 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
   const c = q.data.current;
   const refresh = () => void utils.compensation.contributions.invalidate();
   return (
-    <Card data-testid="contribution-card">
+    <section data-testid="contribution-card">
       {/* A refresh that failed leaves the settings on screen with the error above them. */}
       {q.isError && (
         <div className="mb-4">
@@ -124,7 +123,7 @@ export function ContributionCard({ employmentId }: { employmentId: string }) {
         base={c}
         seatState={q.data.seatState}
       />
-    </Card>
+    </section>
   );
 }
 

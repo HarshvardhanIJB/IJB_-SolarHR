@@ -100,8 +100,11 @@ export function DocumentsPage() {
 
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <PayrollSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<PayrollSectionNav inHeader />}
+      />
       <SettingsLinks />
       {(setup.isLoading || pending.isLoading) && <Skeleton className="h-48" rounded="card" />}
       {setup.isError && <LoadError query={setup} title={t('loadFailed')} />}

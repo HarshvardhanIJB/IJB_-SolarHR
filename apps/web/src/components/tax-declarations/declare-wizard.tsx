@@ -355,7 +355,7 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 0 && (
         <div className="flex flex-col gap-4" data-testid="step-regime">
-          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+          <h2 ref={arrive} tabIndex={-1} className="text-title-2 outline-none">
             {t('regimeQuestion')}
           </h2>
           <RadioGroup
@@ -382,7 +382,7 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 1 && (
         <div className="flex flex-col gap-4" data-testid="step-investments">
-          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+          <h2 ref={arrive} tabIndex={-1} className="text-title-2 outline-none">
             {t('investmentsTitle')}
           </h2>
           <p className="text-callout text-text-2">{t('investmentsText')}</p>
@@ -430,7 +430,7 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 2 && (
         <div className="flex flex-col gap-4" data-testid="step-rent">
-          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+          <h2 ref={arrive} tabIndex={-1} className="text-title-2 outline-none">
             {t('rentTitle')}
           </h2>
           <p className="text-callout text-text-2">{t('rentText')}</p>
@@ -561,7 +561,7 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 3 && (
         <div className="flex flex-col gap-5" data-testid="step-other">
-          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+          <h2 ref={arrive} tabIndex={-1} className="text-title-2 outline-none">
             {t('homeLoanTitle')}
           </h2>
           <Field
@@ -580,7 +580,7 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
               onValueChange={(v) => set('homeLoan', v)}
             />
           </Field>
-          <h2 className="text-title-3">{t('previousTitle')}</h2>
+          <h2 className="text-title-2">{t('previousTitle')}</h2>
           <p className="text-callout text-text-2">{t('previousText')}</p>
           <Switch
             label={t('previousToggle')}
@@ -624,7 +624,7 @@ function Steps({ data, title }: { data: MyTax; title: string }) {
 
       {step === 4 && (
         <div className="flex flex-col gap-4" data-testid="step-review">
-          <h2 ref={arrive} tabIndex={-1} className="text-title-3 outline-none">
+          <h2 ref={arrive} tabIndex={-1} className="text-title-2 outline-none">
             {t('reviewTitle')}
           </h2>
           <ul className="flex flex-col gap-1 text-callout">

@@ -66,15 +66,24 @@ export function watchOverlappingQueries(pool: pg.Pool): () => readonly string[] 
       const done = () => {
         running.shift();
       };
+      // A query the driver refuses on the spot was never sent: it is not left counted as running.
+      const send = (): unknown => {
+        try {
+          return prototype.query.apply(this, args);
+        } catch (error) {
+          done();
+          throw error;
+        }
+      };
       const last = args.at(-1);
       if (typeof last === 'function') {
         args[args.length - 1] = (...result: unknown[]) => {
           done();
           (last as Query)(...result);
         };
-        return prototype.query.apply(this, args);
+        return send();
       }
-      const result = prototype.query.apply(this, args);
+      const result = send();
       const promise = result as Partial<PromiseLike<unknown>> | undefined;
       // A submittable (a cursor or a stream) is handed back as it is: it cannot be followed.
       if (typeof promise?.then === 'function') void promise.then(done, done);

@@ -163,8 +163,11 @@ export function ApprovalLimitsPage() {
   }
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <CompanySectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<CompanySectionNav inHeader />}
+      />
       {sent && <SentBanner onDismiss={() => setSent(false)} />}
       <NoApproverNotice />
       <PendingChanges

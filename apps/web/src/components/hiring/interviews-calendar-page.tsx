@@ -6,8 +6,6 @@ import {
   AvatarStack,
   Button,
   Calendar,
-  Card,
-  CardHeader,
   ConfirmDialog,
   DescriptionList,
   Dialog,
@@ -32,6 +30,7 @@ import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 import { trpc } from '../../trpc/client';
 import { useEscapeClose } from '../org-chart/use-escape';
 import { NoAccess } from './no-access';
@@ -134,8 +133,8 @@ export function InterviewsCalendarPage() {
               </Button>
             ) : undefined
           }
+          tabs={<HiringSectionNav inHeader />}
         />
-        <HiringSectionNav />
         {list.isError && <LoadError query={list} />}
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <h2 className="mr-2 text-title-2" aria-live="polite">
@@ -179,8 +178,11 @@ export function InterviewsCalendarPage() {
           dayStartHour={8}
           dayEndHour={20}
         />
-        <Card className="mt-6" data-testid="interview-agenda">
-          <CardHeader title={view === 'month' ? t('agendaMonth') : t('agendaWeek')} />
+        <RecordSection
+          className="mt-6"
+          data-testid="interview-agenda"
+          title={view === 'month' ? t('agendaMonth') : t('agendaWeek')}
+        >
           {list.isLoading ? (
             <Skeleton className="h-24" />
           ) : agenda.length === 0 ? (
@@ -197,7 +199,7 @@ export function InterviewsCalendarPage() {
                   <button
                     type="button"
                     onClick={() => setOpen(i.id)}
-                    className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-control px-1 py-3 text-left outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft"
+                    className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1 rounded-control px-1 py-2 text-left hover:bg-hover"
                   >
                     <span className="w-28 shrink-0 text-callout text-text-2 num">
                       {shortDate(i.localDate)}
@@ -225,7 +227,7 @@ export function InterviewsCalendarPage() {
               ))}
             </ul>
           )}
-        </Card>
+        </RecordSection>
       </Page>
       <InterviewSheet interview={selected} onClose={() => setOpen(null)} />
       <ScheduleDialog open={scheduling} onOpenChange={setScheduling} />
@@ -289,7 +291,7 @@ export function InterviewSheet({
             i && manage ? (
               <>
                 {i.actions.includes('cancel') && (
-                  <Button variant="destructive" onClick={() => setCancelling(true)}>
+                  <Button variant="destructive-quiet" onClick={() => setCancelling(true)}>
                     {t('cancel')}
                   </Button>
                 )}

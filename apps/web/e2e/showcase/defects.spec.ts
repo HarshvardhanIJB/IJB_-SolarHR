@@ -1,11 +1,13 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { rowsEntered } from '../shared/rows';
 import { open, type Theme } from './helpers';
 
 /** Regression tests for the six design-system defects reported after WP-03 (one test each). */
 
 async function contrast(page: Page, scope: string) {
   await page.waitForTimeout(250);
+  await rowsEntered(page);
   const r = await new AxeBuilder({ page }).withRules(['color-contrast']).include(scope).analyze();
   return r.violations.flatMap((v) =>
     v.nodes.map((n) => `${n.html.slice(0, 100)} ${n.any[0]?.message}`),

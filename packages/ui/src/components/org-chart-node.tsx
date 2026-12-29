@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { Avatar } from './avatar';
 import { GradePill } from './badge';
+import { tintInk } from './chip';
 
 export interface OrgSeatProps {
   /** Position title. */
@@ -82,12 +83,12 @@ export function OrgSeat({
   return (
     <div
       className={cn(
-        'relative flex w-[212px] items-center gap-2 rounded-card p-3 text-left transition-[transform,box-shadow,border-color] ease-smooth',
+        'relative flex w-[212px] items-center gap-2 rounded-card p-3 text-left transition-[transform,border-color] ease-smooth',
         vacant
-          ? 'sh-pulse border-[1.5px] border-dashed border-border-strong bg-surface/60'
-          : 'border border-border bg-surface shadow-card',
-        onOpen && 'hover:shadow-popover',
-        selected && 'border-accent ring-3 ring-accent-soft',
+          ? 'sh-pulse border-[1.5px] border-dashed border-border-strong bg-surface'
+          : 'border border-border bg-surface',
+        onOpen && 'hover:border-border-strong',
+        selected && 'border-focus ring-1 ring-focus',
         className,
       )}
     >
@@ -95,7 +96,7 @@ export function OrgSeat({
         <button
           type="button"
           onClick={onOpen}
-          className="-m-1 flex min-w-0 flex-1 items-center gap-3 rounded-control p-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          className="-m-1 flex min-w-0 flex-1 items-center gap-3 rounded-control p-1 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           {identity}
         </button>
@@ -107,7 +108,7 @@ export function OrgSeat({
           type="button"
           onClick={onHire}
           // Secondary on purpose: a chart has many vacancies, and a view has one filled button.
-          className="hairline inline-flex h-7 shrink-0 items-center self-end rounded-full bg-surface px-3 text-caption font-medium text-accent-ink transition-transform hover:bg-surface-2 active:scale-95"
+          className="hairline inline-flex h-7 shrink-0 items-center self-end rounded-control bg-surface px-3 text-caption font-medium text-accent-ink transition-transform hover:bg-surface-2 active:scale-95"
         >
           {hireLabel}
         </button>
@@ -168,7 +169,7 @@ export function OrgCluster({
       <header className={cn('mb-3 flex items-center gap-2 px-1', condensed && 'invisible')}>
         <span aria-hidden="true" className={cn('size-2 rounded-full', dot[tint])} />
         <h3 className="text-callout font-semibold">{name}</h3>
-        <span className="num text-caption font-normal text-text-2">{meta}</span>
+        <span className={cn('num text-caption font-normal', tintInk[tint])}>{meta}</span>
       </header>
       {condensed && headcount !== undefined ? (
         <div className="flex h-full flex-col justify-end gap-3 px-1 pb-2">

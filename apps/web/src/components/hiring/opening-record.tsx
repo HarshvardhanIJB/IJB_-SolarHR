@@ -5,7 +5,6 @@ import {
   Banner,
   Button,
   Card,
-  CardHeader,
   ConfirmDialog,
   DatePicker,
   EmptyState,
@@ -17,7 +16,6 @@ import {
   Select,
   Switch,
   TabPanel,
-  Tag,
   Textarea,
   formatDate,
   toast,
@@ -29,6 +27,7 @@ import { useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { failedToLoad } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 import { OpeningDetail } from '../careers/opening-detail';
 import { OpeningApplications } from './opening-applications';
 import { OpeningLinks } from './opening-links';
@@ -42,6 +41,7 @@ import {
   type RouterOutputs,
 } from './hooks';
 import { NoAccess } from './no-access';
+import { openingTabs } from './opening-tabs';
 
 type Opening = RouterOutputs['hiring']['openings']['get'];
 
@@ -125,17 +125,28 @@ export function OpeningRecord({ id }: { id: string }) {
         notice={query.isError ? <LoadError query={query} /> : undefined}
         header={{
           title: o.publicTitle,
-          subtitle: `${o.requisitionNumber} · ${o.departmentName}`,
-          back: { href: SECTION_PATHS.openings, label: t('back') },
+          subtitle: (
+            <>
+              <span className="code">{o.requisitionNumber}</span>
+              {o.departmentName && ` · ${o.departmentName}`}
+            </>
+          ),
           meta: (
             <>
               <span data-testid="opening-status">
                 <Badge tone={openingTone[o.status]}>{to(`status.${o.status}`)}</Badge>
               </span>
-              {o.closesOn && <Tag>{t('closesOn', { date: formatDate(o.closesOn) })}</Tag>}
-              <Tag>{to('applicationsCount', { count: o.applicationCount })}</Tag>
+              {o.closesOn && (
+                <span className="num text-callout text-text-2">
+                  {t('closesOn', { date: formatDate(o.closesOn) })}
+                </span>
+              )}
+              <span className="num text-callout text-text-2">
+                {to('applicationsCount', { count: o.applicationCount })}
+              </span>
             </>
           ),
+          back: { href: SECTION_PATHS.openings, label: t('back') },
           actions: manage ? (
             <>
               {(o.status === 'draft' || o.status === 'unpublished') && (
@@ -160,24 +171,19 @@ export function OpeningRecord({ id }: { id: string }) {
                 </Button>
               )}
               {o.status !== 'closed' && (
-                <Button variant="destructive" onClick={() => setAsk('close')}>
+                <Button variant="destructive-quiet" onClick={() => setAsk('close')}>
                   {t('close')}
                 </Button>
               )}
             </>
           ) : undefined,
         }}
-        tabs={[
-          { value: 'content', label: t('tabs.content') },
-          { value: 'preview', label: t('tabs.preview') },
-          { value: 'links', label: t('tabs.links') },
-          { value: 'applications', label: t('tabs.applications') },
-        ]}
+        tabs={openingTabs(can).map((value) => ({ value, label: t(`tabs.${value}`) }))}
       >
         <TabPanel value="content">
-          <div className="flex flex-col gap-4">
+          <div className="max-w-3xl">
             {o.blockers.length > 0 && manage && (
-              <Banner tone="warning" title={t('blockersTitle')}>
+              <Banner tone="warning" title={t('blockersTitle')} className="mb-4">
                 <ul className="list-disc pl-5">
                   {o.blockers.map((b) => (
                     <li key={b}>{t(`blockers.${b as 'title'}`)}</li>
@@ -186,12 +192,12 @@ export function OpeningRecord({ id }: { id: string }) {
               </Banner>
             )}
             {o.status === 'published' && (
-              <Banner tone="info" title={t('frozenTitle')}>
+              <Banner tone="info" title={t('frozenTitle')} className="mb-4">
                 {t('frozenBody')}
               </Banner>
             )}
             {o.status === 'closed' && (
-              <Banner tone="info" title={t('closedTitle')}>
+              <Banner tone="info" title={t('closedTitle')} className="mb-4">
                 {o.closeReason ?? t('closedBody')}
               </Banner>
             )}
@@ -204,8 +210,7 @@ export function OpeningRecord({ id }: { id: string }) {
           </div>
         </TabPanel>
         <TabPanel value="preview">
-          <Card>
-            <CardHeader title={t('previewTitle')} subtitle={t('previewNote')} />
+          <RecordSection title={t('previewTitle')} subtitle={t('previewNote')}>
             <div className="rounded-card border border-border bg-bg p-5 md:p-8">
               <OpeningDetail
                 opening={{
@@ -228,7 +233,7 @@ export function OpeningRecord({ id }: { id: string }) {
                 }}
               />
             </div>
-          </Card>
+          </RecordSection>
         </TabPanel>
         <TabPanel value="links">
           <OpeningLinks opening={o} canManage={manage} />
@@ -344,8 +349,7 @@ function ContentForm({
 
   return (
     <>
-      <Card>
-        <CardHeader title={t('content.title')} subtitle={t('content.subtitle')} />
+      <RecordSection title={t('content.title')} subtitle={t('content.subtitle')}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('content.publicTitle')} required className="sm:col-span-2">
             <Input
@@ -473,13 +477,12 @@ function ContentForm({
             </Button>
           </div>
         )}
-      </Card>
+      </RecordSection>
 
-      <Card>
-        <CardHeader
-          title={t('jd.title')}
-          subtitle={o.jdSource ? t('jd.source', { source: o.jdSource }) : t('jd.none')}
-        />
+      <RecordSection
+        title={t('jd.title')}
+        subtitle={o.jdSource ? t('jd.source', { source: o.jdSource }) : t('jd.none')}
+      >
         {o.jdSummary && <p className="text-body">{o.jdSummary}</p>}
         {o.jdResponsibilities.length > 0 && (
           <ul className="mt-2 list-disc space-y-1 pl-5 text-body">
@@ -517,7 +520,7 @@ function ContentForm({
             </Button>
           </div>
         )}
-      </Card>
+      </RecordSection>
     </>
   );
 }
