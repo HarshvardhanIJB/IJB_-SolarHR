@@ -1422,6 +1422,73 @@ describe.skipIf(!gate.available)('learning (database)', () => {
         }),
       );
       expect((await rowOf('chetan', pulley)).cancelledOn).toBeNull();
+
+      // A later round closed by the system does not lift one a person took back before it.
+      await as(hr, async (s) => cancelAssignment(s, (await rowOf('chetan', pulley)).id));
+      await as(hr, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.chetan],
+          trainingId: pulley,
+          dueOn: '2029-09-30',
+        }),
+      );
+      const later = await rowOf('chetan', pulley);
+      await db()
+        .update(learningAssignments)
+        .set({ cancelledOn: '2029-07-02', cancelledWhy: 'rule' })
+        .where(eq(learningAssignments.id, later.id));
+      const selfAssign = () =>
+        as(own, (s) =>
+          assignTraining(s, {
+            personIds: [team.persons.chetan],
+            trainingId: pulley,
+            dueOn: '2029-10-31',
+          }),
+        );
+      expect(await refusal(selfAssign())).toBe('errors.learning.ownAssignment');
+    });
+
+    it('lets nobody clear a round of their own by ending the rule that asked for it', async () => {
+      pin('2029-07-02');
+      const own = await addEmployeeLogin(t, {
+        name: team.names.head,
+        personId: team.persons.head,
+        roleKey: 'hr_admin',
+      });
+      const ladder = await training('Ladder care');
+      await assign('head', ladder, '2029-07-31');
+      const rule = await as(own, (s) =>
+        saveRule(s, {
+          name: 'Ladder care for all',
+          trainingId: ladder,
+          gradeIds: [],
+          departmentIds: [],
+          positionIds: [],
+          locationIds: [],
+          legalEntityIds: [team.entityId],
+          joinersOnly: false,
+          dueDays: 30,
+          joinerDueDays: null,
+          repeatMonths: null,
+          effectiveFrom: '2029-07-02',
+        }),
+      );
+      await as(own, (s) => endRule(s, rule.id, '2029-07-02'));
+      // As the job leaves a round whose rule no longer asks.
+      await db()
+        .update(learningAssignments)
+        .set({ cancelledOn: '2029-07-02', cancelledWhy: 'rule', ruleId: rule.id, source: 'rule' })
+        .where(eq(learningAssignments.id, (await rowOf('head', ladder)).id));
+      const selfAssign = as(own, (s) =>
+        assignTraining(s, {
+          personIds: [team.persons.head],
+          trainingId: ladder,
+          dueOn: '2029-08-31',
+        }),
+      );
+      expect(await refusal(selfAssign)).toBe('errors.learning.ownAssignment');
+      // Anyone else may still give it.
+      await assign('head', ladder, '2029-08-31');
     });
 
     it('never opens a second round beside one opened again', async () => {

@@ -29,8 +29,11 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import {
+  addOneOffPeople,
   cancelRun,
   createRun,
+  listAdjustmentTypes,
+  requestAdjustment,
   runChecks,
   markReviewed,
   getVariance,
@@ -1337,17 +1340,22 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
       await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
       const { chetan: personId, bala } = team.fx.persons;
 
+      // Chetan is left out of the regular run; Bala's pay is held in it, to be released later.
       const regular = await open('regular');
       await leaveOut(regular, personId);
-      await leaveOut(regular, bala);
+      const hold = await as(preparer, (s) =>
+        requestHold(s, { runId: regular, personId: bala, reason: 'Held for the test.' }),
+      );
+      await decide(runApprover, 'payroll.hold', hold.id);
       await compute(regular);
       await payComputed(regular, 'UTR-EXP-regular');
       expect(await claimRow(id)).toMatchObject({ status: 'approved', paidPaise: null });
 
-      // Included and computed, so the run holds the claim; then left out again. Bala keeps the
-      // run from being empty, so it can still be locked and paid.
+      // Included and computed, so the run holds the claim; then left out again. Only the release of
+      // Bala's held pay is left, so nobody is calculated and the run can still be locked and paid.
       const first = await open('supplementary', 'Left out of September');
-      await includeListed(db(), preparer, first, [personId, bala]);
+      await as(preparer, (s) => selectRelease(s, { runId: first, holdId: hold.id }));
+      await includeListed(db(), preparer, first, [personId]);
       await compute(first);
       expect(await holders(id)).toEqual([first]);
       // While that run holds the claim, another of the month says so.
@@ -1384,6 +1392,40 @@ describe.skipIf(!gate.available)('expenses (database)', () => {
         .from(expensePayments)
         .where(eq(expensePayments.claimId, id));
       expect(payments.map((x) => [x.payrollRunId, x.amountPaise])).toEqual([[second, 85_000n]]);
+
+      // A one-off for days worked pays that and nothing else: the next claim waits for a month.
+      const later = await fileClaim(chetan, 'Cab back from the site office', [
+        bill({ billDate: '2026-09-24', vendor: 'Demo Cabs', amountPaise: 60_000n }),
+      ]);
+      await verifyAll(later.id);
+      await decide(lead, 'expenses.claim', later.id);
+      await as(payer, (s) => chooseRoute(s, later.id, 'salary'));
+      const oneOff = await open('supplementary', 'September, days worked');
+      expect(
+        await as(preparer, (s) => addOneOffPeople(s, { runId: oneOff, personIds: [personId] })),
+      ).toBe(1);
+      const type = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
+        (x) => x.key === 'salary_days_worked',
+      )!;
+      const entered = await as(preparer, (s) =>
+        requestAdjustment(s, {
+          runId: oneOff,
+          personId,
+          typeId: type.id,
+          amount: '200000',
+          reason: 'Days worked and not paid.',
+        }),
+      );
+      await decide(runApprover, 'payroll.adjustment', entered.id);
+      await compute(oneOff);
+      await payComputed(oneOff, 'UTR-EXP-oneoff');
+      const sheet = await as(preparer, (s) => getPersonSheet(s, { runId: oneOff, personId }));
+      expect(sheet.totals.gross).toBe('200000');
+      expect(sheet.sections.flatMap((x) => x.lines).filter((l) => l.code.includes('src.'))).toEqual(
+        [],
+      );
+      expect(await claimRow(later.id)).toMatchObject({ status: 'approved', paidPaise: null });
+      expect(await holders(later.id)).toEqual([]);
     }, 600_000);
   });
 });

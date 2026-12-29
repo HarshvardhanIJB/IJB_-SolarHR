@@ -139,4 +139,5 @@ export type StaleReason =
   | 'declaration_changed'
   | 'absence_changed'
   | 'people_changed'
-  | 'policy_changed';
+  | 'policy_changed'
+  | 'supplementary_rule_changed';

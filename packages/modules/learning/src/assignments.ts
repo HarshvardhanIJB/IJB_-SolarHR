@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte } from '@solarhr/db/orm';
 import {
   departments,
   learningAssessments,
@@ -365,9 +365,8 @@ export async function assignTraining(
       continue;
     }
     const latest = rows[0];
-    // Given again after a person took it back is somebody else's decision, never one's own. What
-    // the system closed (the person left, no rule asked, two rounds folded) took nobody's decision.
-    if (own?.personId === personId && latest?.cancelledWhy === 'hand') {
+    // Given again after a person's decision took it back is somebody else's to do, never one's own.
+    if (own?.personId === personId && (await takenBack(s, rows))) {
       throw new AccessDeniedError('errors.learning.ownAssignment');
     }
     // Always a new row, also after one that was closed: its own dates, attempts and progress.
@@ -402,6 +401,35 @@ export async function assignTraining(
     }
   }
   return { assigned, skipped };
+}
+
+/**
+ * Whether a person's decision stands against a round since the last completed one (newest first):
+ * it was taken back by hand, or closed for a rule the viewer themself ended. What the system closed
+ * otherwise (the person left, no rule asked, two rounds folded) took nobody's decision.
+ */
+async function takenBack(
+  s: ScopedSession,
+  rounds: readonly (typeof learningAssignments.$inferSelect)[],
+): Promise<boolean> {
+  const done = rounds.findIndex((r) => r.completedOn);
+  const closed = (done === -1 ? rounds : rounds.slice(0, done)).filter((r) => r.cancelledOn);
+  if (closed.some((r) => r.cancelledWhy === 'hand' || r.cancelledWhy === null)) return true;
+  const ruleIds = closed.flatMap((r) => (r.cancelledWhy === 'rule' && r.ruleId ? [r.ruleId] : []));
+  if (ruleIds.length === 0 || !s.actor.userId) return false;
+  const ended = await s.tx
+    .select({ id: learningRules.id })
+    .from(learningRules)
+    .where(
+      and(
+        eq(learningRules.orgId, s.actor.orgId),
+        inArray(learningRules.id, ruleIds),
+        isNotNull(learningRules.effectiveTo),
+        eq(learningRules.updatedBy, s.actor.userId),
+      ),
+    )
+    .limit(1);
+  return ended.length > 0;
 }
 
 /** Takes back a hand-made assignment that is still open (a rule's ends by ending the rule). */

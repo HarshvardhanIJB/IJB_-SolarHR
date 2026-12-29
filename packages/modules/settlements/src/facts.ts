@@ -869,13 +869,19 @@ export async function deadlineOf(
 }
 
 /**
- * The pay group whose run would take this person in the leaving month, by the rule a run uses. Where
- * several would, the one that last paid them. Null where none would: the settlement then says there
+ * The pay group whose run would take this job of the person in the leaving month, by the rule a run
+ * uses. Where several would, the one that last paid them, else the first by code. Null where none would: the settlement then says there
  * is no pay group, and asks again at its next computation.
  */
 export async function payGroupForLeaving(
   s: ScopedSession,
-  input: { personId: string; legalEntityId: string; lastWorkingDay: string },
+  input: {
+    personId: string;
+    /** The job being settled. */
+    employmentId?: string | undefined;
+    legalEntityId: string;
+    lastWorkingDay: string;
+  },
 ): Promise<string | null> {
   const month = input.lastWorkingDay.slice(0, 7);
   const last = parseDate(input.lastWorkingDay);
@@ -887,6 +893,7 @@ export async function payGroupForLeaving(
         periodFrom: `${month}-01`,
         periodTo: `${month}-${String(daysInMonth(last.year, last.month)).padStart(2, '0')}`,
         personIds: [input.personId],
+        employmentId: input.employmentId,
       })
     ).get(input.personId) ?? [];
   if (matches.length < 2) return matches[0] ?? null;
@@ -904,7 +911,13 @@ export async function payGroupForLeaving(
  */
 export async function noticeAmount(
   s: ScopedSession,
-  input: { personId: string; legalEntityId: string; lastWorkingDay: string; days: number },
+  input: {
+    personId: string;
+    employmentId?: string | undefined;
+    legalEntityId: string;
+    lastWorkingDay: string;
+    days: number;
+  },
 ): Promise<bigint | null> {
   // The person's own pay group, as that month's run would take them.
   const month = input.lastWorkingDay.slice(0, 7);

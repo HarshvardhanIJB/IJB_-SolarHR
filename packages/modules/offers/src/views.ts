@@ -445,7 +445,7 @@ export async function buildOfferView(s: ScopedSession, offer: OfferRow): Promise
       annualPay: PAY_MASK,
       currentPay: v.currentPayEnc ? PAY_MASK : null,
       approvalRequestId: approval && openable.has(approval.id) ? approval.id : null,
-      approvalStatus: approval?.status ?? null,
+      approvalStatus: approval && openable.has(approval.id) ? approval.status : null,
     };
   });
 

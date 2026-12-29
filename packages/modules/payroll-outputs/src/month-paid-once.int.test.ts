@@ -29,9 +29,9 @@ import {
 } from './testing';
 
 /*
- * A supplementary run lists whoever no locked run had paid when it was made, and HR includes the ones
- * to pay, so two made for the same month can both pay a person. Only one of them may be locked with a
- * full row for them.
+ * A supplementary run takes in whoever no locked run had paid when it was made (HR includes anyone
+ * left out on purpose), so two made for the same month can both hold a person. Only one of them may
+ * be locked with a full row for them.
  * Invented people.
  */
 

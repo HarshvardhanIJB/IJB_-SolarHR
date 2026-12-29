@@ -10,16 +10,18 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
-import { approvalRequests } from '@solarhr/db';
-import { eq } from '@solarhr/db/orm';
+import { absenceCases, absencePayChoices, approvalRequests, employments } from '@solarhr/db';
+import { eq, sql } from '@solarhr/db/orm';
 import { setPayrollRunClockOverride } from './clock';
 import { SALARY_DAYS_WORKED } from './constants';
 import {
   addOneOffPeople,
   approveRun,
+  createPayGroup,
   createRun,
   excludePerson,
   getPersonSheet,
+  getRun,
   getVariance,
   includePerson,
   listAdjustmentTypes,
@@ -44,8 +46,10 @@ import {
 } from './testing';
 
 /*
- * HR leaves two people out of August's regular run. A supplementary run of August lists them as left
- * out, with why, and pays only the one HR includes; the other is listed again the next time.
+ * HR leaves two people out of August's regular run; a third has an approved choice, on their absence
+ * case, to be left out of August; and Asha's joining is not on record when the run is made. A
+ * supplementary run of August takes Asha in by itself, and lists the other three as left out, with
+ * why and who decided, until HR includes one.
  */
 
 const gate = await databaseTestGate();
@@ -87,9 +91,15 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
       net: r.net,
     }));
 
-  async function finish(runId: string): Promise<void> {
+  const compute = async (runId: string) => {
     await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
     expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+  };
+  const states = async (runId: string) =>
+    (await rows(runId)).map((r) => [r.personId, r.state]).sort();
+
+  async function finish(runId: string): Promise<void> {
+    await compute(runId);
     await as(preparer, (s) => sendForVerification(s, { runId }));
     const variance = await as(verifier, (s) => getVariance(s, { runId }));
     const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
@@ -117,6 +127,14 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
       holidays: ['2026-08-15'],
       now: clock,
     });
+    // Asha and Head are not there when August is run: their joining is not yet on record.
+    const late = [team.employments.asha, team.employments.head];
+    const starts = await db()
+      .select({ id: employments.id, start: employments.startDate })
+      .from(employments)
+      .where(sql`${employments.id} in (${late[0]}, ${late[1]})`);
+    for (const id of late)
+      await db().update(employments).set({ startDate: '2026-09-01' }).where(eq(employments.id, id));
     const regular = await open('regular');
     for (const [key, reason] of [
       ['bala', 'Unpaid on purpose for the test.'],
@@ -126,6 +144,34 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
         excludePerson(s, { runId: regular, personId: team.fx.persons[key], reason }),
       );
     await finish(regular);
+    for (const { id, start } of starts)
+      await db().update(employments).set({ startDate: start }).where(eq(employments.id, id));
+    // Head is kept out of August by the approved choice on an absence case.
+    const [absence] = await db()
+      .insert(absenceCases)
+      .values({
+        orgId: t.orgId,
+        personId: team.fx.persons.head,
+        employmentId: team.employments.head,
+        source: 'manual',
+        openedOn: '2026-08-20',
+        lastAttendedOn: '2026-08-05',
+        absentFrom: '2026-08-06',
+        noticePlan: [],
+        policyVersionId: 'test',
+        terms: {} as never,
+      })
+      .returning({ id: absenceCases.id });
+    await db().insert(absencePayChoices).values({
+      orgId: t.orgId,
+      caseId: absence!.id,
+      personId: team.fx.persons.head,
+      month: '2026-08-01',
+      choice: 'leave_out',
+      reason: 'Not heard from.',
+      status: 'approved',
+      decidedBy: team.reviewer.userId,
+    });
   }, 900_000);
 
   afterAll(async () => {
@@ -133,36 +179,59 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     await t?.drop();
   });
 
-  it('lists them as left out with why, pays the one included, and only once', async () => {
-    const { bala, dev } = team.fx.persons;
+  it('takes in whoever was not there, lists whoever was left out on purpose, and pays in rupees', async () => {
+    const { asha, bala, dev, head } = team.fx.persons;
     const first = await open('supplementary', 'August, the person whose papers came');
-    const listed = await rows(first);
-    expect(listed.map((r) => r.personId).sort()).toEqual([bala, dev].sort());
-    expect(listed.map((r) => r.state)).toEqual(['excluded', 'excluded']);
-    expect(listed.find((r) => r.personId === bala)!.reason).toBe(
-      'Left out of the regular run: Unpaid on purpose for the test.',
+    expect(await states(first)).toEqual(
+      [
+        [asha, 'included'],
+        [bala, 'excluded'],
+        [dev, 'excluded'],
+        [head, 'excluded'],
+      ].sort(),
     );
+    const listed = await rows(first);
+    const why = (personId: string) => listed.find((r) => r.personId === personId)!.reason;
+    expect(why(bala)).toMatch(
+      /^Left out of the regular run by .+: Unpaid on purpose for the test\.$/,
+    );
+    expect(why(head)).toMatch(/^Left out for their absence, approved by .+: Not heard from\.$/);
+
     // Whoever verifies or approves is told whom the month still owes and this run leaves out.
-    const named = async () =>
+    const named = async (key: 'left_unpaid' | 'left_out_paid') =>
       (await as(preparer, (s) => runChecks(s, { runId: first }))).checks
-        .find((c) => c.key === 'left_unpaid')
+        .find((c) => c.key === key)
         ?.items.map((i) => i.personId)
         .sort();
-    expect(await named()).toEqual([bala, dev].sort());
+    expect(await named('left_unpaid')).toEqual([bala, dev, head].sort());
     await as(preparer, (s) => includePerson(s, { runId: first, personId: dev }));
-    expect(await named()).toEqual([bala]);
+    expect(await named('left_unpaid')).toEqual([bala, head].sort());
+    expect(await named('left_out_paid')).toEqual([dev]);
     await finish(first);
+
+    // A full August is a twelfth of the year's pay, less provident fund on the ₹15,000 ceiling
+    // (₹1,800) and professional tax (₹200): Dev ₹6,00,000 a year, Asha ₹7,20,000.
+    const totals = async (personId: string) =>
+      (await as(preparer, (s) => getPersonSheet(s, { runId: first, personId }))).totals;
+    expect(await totals(dev)).toMatchObject({ gross: '5000000', net: '4800000' });
+    expect(await totals(asha)).toMatchObject({ gross: '6000000', net: '5800000' });
+    expect((await as(preparer, (s) => getRun(s, { runId: first }))).totals).toMatchObject({
+      gross: '11000000',
+      net: '10600000',
+    });
+
     // Once locked the checks are gone from the screen: the payroll home still says who is owed.
     const owed = await as(preparer, (s) => monthsStillUnpaid(s, { now: clock }));
-    expect(owed.map((m) => [m.periodFrom, m.runId, m.people.map((x) => x.id)])).toEqual([
-      ['2026-08-01', first, [bala]],
+    expect(owed.map((m) => [m.periodFrom, m.runId, m.people.map((x) => x.id).sort()])).toEqual([
+      ['2026-08-01', first, [bala, head].sort()],
     ]);
-    const paid = await rows(first);
-    expect(Number(paid.find((r) => r.personId === dev)!.net)).toBeGreaterThan(0);
-    expect(paid.find((r) => r.personId === bala)).toMatchObject({ state: 'excluded', net: null });
-
     const second = await open('supplementary', 'August, again');
-    expect((await rows(second)).map((r) => [r.personId, r.state])).toEqual([[bala, 'excluded']]);
+    expect(await states(second)).toEqual(
+      [
+        [bala, 'excluded'],
+        [head, 'excluded'],
+      ].sort(),
+    );
   }, 900_000);
 
   it('pays someone already paid the difference as days worked, and nobody left out with it', async () => {
@@ -208,5 +277,47 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     const next = await rows(await open('supplementary', 'August, after the difference'));
     expect(next).toContainEqual(expect.objectContaining({ personId: bala, state: 'excluded' }));
     expect(next.map((r) => r.personId)).not.toContain(asha);
+  }, 900_000);
+
+  it('says which pay group paid someone, rather than paying them twice', async () => {
+    const { asha, bala } = team.fx.persons;
+    const other = await as(team.hr, (s) =>
+      createPayGroup(s, {
+        legalEntityId: team.fx.entityId,
+        code: 'WSU-OTHER',
+        name: 'WSU second payroll',
+        settings: {
+          effectiveFrom: '2026-01-01',
+          payDate: { kind: 'last_day' },
+          attendanceRule: 'period_ending_in_month',
+        },
+      }),
+    );
+    const run = await as(preparer, (s) =>
+      createRun(s, {
+        payGroupId: other.id,
+        kind: 'supplementary',
+        month: '2026-08',
+        label: 'The second group',
+      }),
+    );
+    const listed = await rows(run.id);
+    expect(listed.find((r) => r.personId === asha)).toMatchObject({
+      state: 'excluded',
+      reason: 'Paid by WSU monthly payroll for this month',
+    });
+    expect(listed.find((r) => r.personId === bala)!.reason).toMatch(/^Left out of the regular run/);
+    expect(listed.filter((r) => r.state !== 'excluded')).toEqual([]);
+  }, 900_000);
+
+  it('finds a draft calculated before the rule out of date', async () => {
+    const run = await open('supplementary', 'August, drafted before');
+    await compute(run);
+    // As a run calculated before the rule recorded it.
+    await db().execute(
+      sql`update payroll_runs set fingerprint = fingerprint - 'supplementaryRule' where id = ${run}::uuid`,
+    );
+    const view = await as(preparer, (s) => getRun(s, { runId: run }));
+    expect(view.stale.map((x) => x.reason)).toContain('supplementary_rule_changed');
   }, 900_000);
 });

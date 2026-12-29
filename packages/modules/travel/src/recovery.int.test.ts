@@ -19,15 +19,18 @@ import { setExpensesClockOverride } from '@solarhr/module-expenses';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
 import {
+  addOneOffPeople,
   approveRun,
   cancelRun,
   createRun,
   excludePerson,
   getVariance,
+  listAdjustmentTypes,
   lockRun,
   markReviewed,
   queueCompute,
   recordPayment,
+  requestAdjustment,
   runChecks,
   runComputeSweep,
   runPeopleLocked,
@@ -403,5 +406,43 @@ describe.skipIf(!gate.available)('travel recovery over two payroll runs (databas
     const line = row.lines.find((l) => l.code === `recovery.src.travel.${itemCode(tripId)}`)!;
     expect(line.amount).toBe(owed.toString());
     expect((await recovered()).map((p) => p.amountPaise)).toEqual([owed]);
+  }, 300_000);
+
+  it('takes nothing on a one-off for days worked to someone who owes a trip and is paid the month', async () => {
+    clock = at('2027-01-01');
+    tripId = await owedBack(
+      'A fourth visit that was called off',
+      '2027-01-14',
+      '2027-01-16',
+      500_000n,
+    );
+    const personId = team.fx.persons.asha;
+    // Asha is paid December already (above): this adds two thousand rupees and nothing else.
+    const runId = await openRun('2026-12', 'December, days worked');
+    expect(await as(preparer, (s) => addOneOffPeople(s, { runId, personIds: [personId] }))).toBe(1);
+    const type = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
+      (x) => x.key === 'salary_days_worked',
+    )!;
+    const entered = await as(preparer, (s) =>
+      requestAdjustment(s, {
+        runId,
+        personId,
+        typeId: type.id,
+        amount: '200000',
+        reason: 'Days worked and not paid.',
+      }),
+    );
+    const [request] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, entered.id));
+    await as(team.reviewer, (s) =>
+      approveRequest(s, request!.id, { comment: null }, { now: clock }),
+    );
+    await compute(runId);
+    const row = await finish(runId, '2027-01-01');
+    expect(row.lines.filter((l) => l.code.includes('src.travel.'))).toEqual([]);
+    expect(row.lines.find((l) => l.code.includes('salary_days_worked'))?.amount).toBe('200000');
+    expect(await recovered()).toEqual([]);
   }, 300_000);
 });

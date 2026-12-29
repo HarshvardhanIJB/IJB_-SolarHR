@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { asc, eq } from '@solarhr/db/orm';
-import { loanInstalments } from '@solarhr/db';
+import { approvalRequests, loanInstalments } from '@solarhr/db';
 import { approveRequest, withScope, type Actor } from '@solarhr/core';
 import {
   databaseTestGate,
@@ -12,15 +12,18 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import {
+  addOneOffPeople,
   approveRun,
   createRun,
   excludePerson,
   getPersonSheet,
   getVariance,
+  listAdjustmentTypes,
   listRunPeople,
   lockRun,
   markReviewed,
   queueCompute,
+  requestAdjustment,
   runComputeSweep,
   sendForVerification,
   setPayrollRunClockOverride,
@@ -63,6 +66,7 @@ describe.skipIf(!gate.available)('a loan of someone the regular run left out (da
   let team: PayrollTeam;
   let preparer: Actor;
   let verifier: Actor;
+  let payer: Actor;
   let loanId = '';
   const db = () => t.client.db;
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
@@ -73,6 +77,20 @@ describe.skipIf(!gate.available)('a loan of someone the regular run left out (da
       .from(loanInstalments)
       .where(eq(loanInstalments.loanId, loanId))
       .orderBy(asc(loanInstalments.no));
+
+  /** A run from computing to locked. */
+  async function finish(runId: string): Promise<void> {
+    await as(preparer, (s) => queueCompute(s, { runId }, { now: clock }));
+    expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
+    await as(preparer, (s) => sendForVerification(s, { runId }));
+    const variance = await as(verifier, (s) => getVariance(s, { runId }));
+    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
+    if (flagged.length > 0)
+      await as(verifier, (s) => markReviewed(s, { runId, personIds: flagged }));
+    await as(verifier, (s) => verifyRun(s, { runId }));
+    await as(team.reviewer, (s) => approveRun(s, { runId }));
+    await as(preparer, (s) => lockRun(s, { runId }));
+  }
 
   async function run(
     month: string,
@@ -101,16 +119,7 @@ describe.skipIf(!gate.available)('a loan of someone the regular run left out (da
       expect(listed.map((p) => [p.personId, p.state])).toEqual([[team.fx.persons.dev, 'excluded']]);
       await includeListed(db(), preparer, made.id, [team.fx.persons.dev]);
     }
-    await as(preparer, (s) => queueCompute(s, { runId: made.id }, { now: clock }));
-    expect((await runComputeSweep(db(), { now: clock })).failed).toBe(0);
-    await as(preparer, (s) => sendForVerification(s, { runId: made.id }));
-    const variance = await as(verifier, (s) => getVariance(s, { runId: made.id }));
-    const flagged = variance.people.filter((p) => p.flagged).map((p) => p.personId);
-    if (flagged.length > 0)
-      await as(verifier, (s) => markReviewed(s, { runId: made.id, personIds: flagged }));
-    await as(verifier, (s) => verifyRun(s, { runId: made.id }));
-    await as(team.reviewer, (s) => approveRun(s, { runId: made.id }));
-    await as(preparer, (s) => lockRun(s, { runId: made.id }));
+    await finish(made.id);
     return made.id;
   }
 
@@ -125,7 +134,7 @@ describe.skipIf(!gate.available)('a loan of someone the regular run left out (da
       createCompStaff(t, { name, roleKey }).then((x) => x.actor());
     preparer = await staff('Parul Preparer Demo-Out', 'payroll');
     verifier = await staff('Vinay Verifier Demo-Out', 'payroll');
-    const payer = await staff('Palak Payer Demo-Out', 'payroll');
+    payer = await staff('Palak Payer Demo-Out', 'payroll');
     const asked = await as(team.hr, (s) =>
       requestLoan(s, {
         personId: team.fx.persons.dev,
@@ -182,5 +191,62 @@ describe.skipIf(!gate.available)('a loan of someone the regular run left out (da
     const [, second, third] = await parts();
     expect(second).toMatchObject({ status: 'recovered', runId: september });
     expect(third!.status).toBe('scheduled');
+  }, 900_000);
+
+  it('takes nothing on a one-off for days worked to someone already paid the month', async () => {
+    // Lead has been paid September; a loan paid out since has September's instalment due.
+    const personId = team.fx.persons.lead;
+    const asked = await as(team.hr, (s) =>
+      requestLoan(s, {
+        personId,
+        kind: 'loan',
+        principal: (3n * INSTALMENT).toString(),
+        instalments: 3,
+        startMonth: '2026-09-01',
+        purpose: 'Invented purpose for the test.',
+      }),
+    );
+    loanId = asked.id;
+    await as(team.reviewer, (s) =>
+      approveRequest(s, asked.approvalRequestId, { comment: null }, { now: clock }),
+    );
+    await as(payer, (s) =>
+      disburseLoan(s, loanId, { reference: 'NEFT-DEMO-LEAD', paidOn: '2026-08-03' }),
+    );
+    const { id: runId } = await as(preparer, (s) =>
+      createRun(s, {
+        payGroupId: team.payGroupId,
+        kind: 'supplementary',
+        month: '2026-09',
+        label: 'Days worked, not paid',
+      }),
+    );
+    expect(await as(preparer, (s) => addOneOffPeople(s, { runId, personIds: [personId] }))).toBe(1);
+    const type = (await as(preparer, (s) => listAdjustmentTypes(s))).find(
+      (x) => x.key === 'salary_days_worked',
+    )!;
+    const entered = await as(preparer, (s) =>
+      requestAdjustment(s, {
+        runId,
+        personId,
+        typeId: type.id,
+        amount: '200000',
+        reason: 'Days worked and not paid.',
+      }),
+    );
+    const [request] = await db()
+      .select()
+      .from(approvalRequests)
+      .where(eq(approvalRequests.entityId, entered.id));
+    await as(team.reviewer, (s) =>
+      approveRequest(s, request!.id, { comment: null }, { now: clock }),
+    );
+    await finish(runId);
+    const sheet = await as(preparer, (s) => getPersonSheet(s, { runId, personId }));
+    expect(sheet.totals.gross).toBe('200000');
+    expect(
+      sheet.sections.flatMap((x) => x.lines).filter((l) => l.code.includes('src.loans.')),
+    ).toEqual([]);
+    expect((await parts()).map((p) => p.status)).toEqual(['scheduled', 'scheduled', 'scheduled']);
   }, 900_000);
 });

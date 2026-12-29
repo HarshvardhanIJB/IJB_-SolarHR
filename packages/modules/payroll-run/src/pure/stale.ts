@@ -27,6 +27,8 @@ export interface Fingerprint {
   opening?: Record<string, string>;
   /** Person → their open absence case and approved pay choice (absent in runs with none). */
   absences?: Record<string, string>;
+  /** Supplementary runs only: the rule that decided who was taken in (absent before it had one). */
+  supplementaryRule?: number;
 }
 
 export interface StaleFinding {
@@ -44,6 +46,8 @@ function differing(a: Record<string, string>, b: Record<string, string>): string
 
 export function staleFindings(stored: Fingerprint, current: Fingerprint): StaleFinding[] {
   const out: StaleFinding[] = [];
+  if (stored.supplementaryRule !== current.supplementaryRule)
+    out.push({ reason: 'supplementary_rule_changed', personIds: [] });
   if (stored.snapshot.status !== current.snapshot.status && current.snapshot.status !== 'closed')
     out.push({ reason: 'period_reopened', personIds: [] });
   else if (

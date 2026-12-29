@@ -1674,8 +1674,8 @@ describe.skipIf(!gate.available)('absence without notice (database)', { timeout:
         payDate: '2027-01-04',
       }),
     );
-    // It lists everyone not paid for December as left out. HR includes Head; Chetan's December is
-    // the settlement's, so he stays left out.
+    // Both were left out of December's run by hand, so both are listed. HR includes Head; Chetan's
+    // December is the settlement's, so he stays left out.
     const listed = async () =>
       new Map(
         (await as(st.preparer, (s) => listRunPeople(s, { runId: supplementary.id }))).map((r) => [

@@ -937,7 +937,9 @@ describe.skipIf(!gate.available)('offers (database)', () => {
     const read = await as(reader, (s) => getOfferById(s, offer.id));
     expect(read.approval).toBeNull();
     // Nor by way of a version's row.
-    expect(read.versions.map((v) => v.approvalRequestId)).toEqual(read.versions.map(() => null));
+    expect(read.versions.map((v) => [v.approvalRequestId, v.approvalStatus])).toEqual(
+      read.versions.map(() => [null, null]),
+    );
     const seen = await as(approver, (s) => getOfferById(s, offer.id));
     expect(seen.versions.map((v) => v.approvalRequestId)).toContain(request);
     expect(await codeOf(as(reader, (s) => getRequestDetail(s, request)))).toBe(

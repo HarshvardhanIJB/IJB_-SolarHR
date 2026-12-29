@@ -43,6 +43,7 @@ import { pdfImages, pdfPages, pdfText, testPng } from '@solarhr/module-payroll-o
 import { seedPeopleRequests } from '@solarhr/module-people/seed';
 import {
   createPayGroup,
+  payGroupsOfPeople,
   approveRun,
   createRun,
   getVariance,
@@ -96,6 +97,7 @@ import {
   verifySettlement,
 } from './index';
 import { payGroupForLeaving } from './facts';
+import { moveSeat } from '@solarhr/module-org';
 import {
   addBank,
   as,
@@ -308,13 +310,7 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     expect(
       await refusal(as(st, st.preparer, (s) => sendForVerification(s, { id: settlementId }))),
     ).toMatch(/errors\.settlements\.stale/);
-    // As if opened when no group would take him: the next computation asks again.
-    await db()
-      .update(settlements)
-      .set({ payGroupId: null })
-      .where(eq(settlements.id, settlementId));
-    const again = await as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));
-    expect(again.payGroupId).toBe(st.team.payGroupId);
+    await as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));
     const fresh = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
     expect(fresh.stale).toEqual([]);
     const { result } = await as(st, st.preparer, (s) =>
@@ -322,6 +318,19 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     );
     expect(result!.encashment.find((e) => e.code === 'EL')?.days).toBe('6');
     expect(result!.items.some((i) => i.group === 'encashment')).toBe(true);
+    // As if opened when no group would take him: the next computation asks again, and comes to the
+    // same rupees with the group it finds.
+    await db()
+      .update(settlements)
+      .set({ payGroupId: null })
+      .where(eq(settlements.id, settlementId));
+    const again = await as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));
+    expect(again.payGroupId).toBe(st.team.payGroupId);
+    const redone = await as(st, st.preparer, (s) =>
+      getSettlementFigures(s, { id: settlementId, reason: 'Settlement test check' }),
+    );
+    expect(redone.result!.totals).toEqual(result!.totals);
+    expect(redone.result!.totals.payable).toBeGreaterThan(0n);
     // Chetan has no overtime class: nothing is held back, and nothing says it is.
     expect(
       await db()
@@ -1458,30 +1467,75 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
     ).toMatch(/AccessDenied|accessDenied|errors\.core/i);
   });
 
-  // Last: the group it adds would take everyone a second time.
-  it('takes the group that last paid them where several would, and none where none would', async () => {
-    await as(st, st.team.hr, (s) =>
-      createPayGroup(s, {
-        legalEntityId: st.team.fx.entityId,
-        code: 'AAA-ALL',
-        name: 'Everyone, a second time',
-        settings: {
-          effectiveFrom: '2026-04-01',
-          payDate: { kind: 'last_day' },
-          attendanceRule: 'period_ending_in_month',
-        },
+  // Last: the groups it adds take people a second time.
+  it('counts only the groups of the job being settled, and prefers the one that last paid', async () => {
+    const { bala, lead } = st.team.fx.persons;
+    const job = st.team.employments.bala;
+    const group = (code: string, narrowing?: { gradeCodes: string[] }) =>
+      as(st, st.team.hr, (s) =>
+        createPayGroup(s, {
+          legalEntityId: st.team.fx.entityId,
+          code,
+          name: `Invented group ${code}`,
+          settings: {
+            effectiveFrom: '2026-04-01',
+            payDate: { kind: 'last_day' },
+            attendanceRule: 'period_ending_in_month',
+            ...(narrowing ? { narrowing } : {}),
+          },
+        }),
+      );
+    const staff = await group('AAA-STAFF', { gradeCodes: ['L7'] });
+    const groupsOf = (employmentId?: string) =>
+      as(st, st.preparer, async (s) =>
+        (
+          await payGroupsOfPeople(s, {
+            legalEntityId: st.team.fx.entityId,
+            periodFrom: '2026-10-01',
+            periodTo: '2026-10-31',
+            personIds: [bala],
+            employmentId,
+          })
+        ).get(bala),
+      );
+    const team = st.team.payGroupId;
+    expect(await groupsOf(job)).toEqual([staff.id, team]);
+    // Promoted into a manager's seat in October: still one job, and only the new seat counts.
+    await withScope(db(), systemActor(t.orgId), (s) =>
+      moveSeat(s, {
+        employmentId: job,
+        toPositionId: st.team.fx.seats.vacant,
+        onDate: '2026-10-10',
+        reason: 'Promoted (invented).',
       }),
     );
+    expect(await groupsOf()).toEqual([team]);
+    // As two jobs in the company instead (the earlier one ended, not continued): the groups of the
+    // other job are not this settlement's.
+    const [earlier] = await db()
+      .select({ id: employments.id })
+      .from(employments)
+      .where(eq(employments.continuedByEmploymentId, job));
+    await db()
+      .update(employments)
+      .set({ continuedByEmploymentId: null })
+      .where(eq(employments.id, earlier!.id));
+    expect(await groupsOf()).toEqual([staff.id, team]);
+    expect(await groupsOf(job)).toEqual([team]);
+    expect(await groupsOf(earlier!.id)).toEqual([staff.id, team]);
+
+    // Two groups that overlap altogether.
+    await group('AAA-ALL');
     const ask = (lastWorkingDay: string) =>
       as(st, st.preparer, (s) =>
         payGroupForLeaving(s, {
-          personId: st.team.fx.persons.lead,
+          personId: lead,
           legalEntityId: st.team.fx.entityId,
           lastWorkingDay,
         }),
       );
     // AAA-ALL comes first by its code; the team's group paid August.
-    expect(await ask('2026-09-18')).toBe(st.team.payGroupId);
+    expect(await ask('2026-09-18')).toBe(team);
     // Before any group's settings begin, none would take them.
     expect(await ask('2026-03-18')).toBeNull();
   });

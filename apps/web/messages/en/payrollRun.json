@@ -99,7 +99,8 @@
         "declaration_changed": "The tax declaration changed for {names}.",
         "absence_changed": "The absence case or the pay choice changed for {names}.",
         "people_changed": "The people in the run changed.",
-        "policy_changed": "The payroll policy changed."
+        "policy_changed": "The payroll policy changed.",
+        "supplementary_rule_changed": "Who a supplementary run takes in by itself has changed. Check who is in this one, then calculate again."
       }
     },
     "sentBack": {
@@ -304,13 +305,17 @@
         "title": "Still unpaid for this month and left out of this run",
         "text": "No run has paid these people the month, and this one does not either. Include on the People tab whoever should be paid by it."
       },
+      "left_out_paid": {
+        "title": "Left out on purpose before, and paid by this run",
+        "text": "Each of these was left out of the month by a decision, and this run pays them. Leave out on the People tab anyone it should not."
+      },
       "held_by_other_run": {
         "title": "Claims and recoveries held by another run",
         "text": "Another run that is not yet locked holds these, so this run leaves them out. Finish or cancel that run, then calculate again."
       },
       "absence_owed": {
         "title": "After an absence: months still unpaid",
-        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which lists everyone not paid for the month as left out: include the ones to pay. The days are counted over the attendance dates shown; the payslip counts the days of the month itself, so the two can differ."
+        "text": "Months of an absence nothing has paid yet. A month whose run is not locked is for that run; one locked without them is paid by a supplementary run of it, which takes in everyone not paid for the month except those left out on purpose, who are listed: include the ones to pay. The days are counted over the attendance dates shown; the payslip counts the days of the month itself, so the two can differ."
       },
       "absence_days_undecided": {
         "title": "Absent days not yet recorded",

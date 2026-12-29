@@ -64,6 +64,7 @@ import {
   type RunRow,
 } from './gather';
 import { payrollRunPermissions as p } from './permissions';
+import { leftOutOnPurpose, monthPaidBy, paidByWords, SUPPLEMENTARY_RULE } from './supplementary';
 import { lockRunRow, paysRelease } from './release-check';
 import {
   assembleInput,
@@ -122,28 +123,6 @@ async function event(
 }
 export { event as writeRunEvent };
 
-/** Who a locked run of the pay group has already paid the run's month in full. */
-export async function paidInFull(
-  s: ScopedSession,
-  run: Pick<RunRow, 'payGroupId' | 'periodFrom'>,
-): Promise<Set<string>> {
-  const rows = await s.tx
-    .select({ personId: payrollRunPeople.personId })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(
-      and(
-        eq(payrollRunPeople.orgId, s.actor.orgId),
-        eq(payrollRuns.payGroupId, run.payGroupId),
-        eq(payrollRuns.periodFrom, run.periodFrom),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        eq(payrollRunPeople.mode, 'full'),
-        sql`${payrollRunPeople.state} <> 'excluded'`,
-      ),
-    );
-  return new Set(rows.map((r) => r.personId));
-}
-
 /** Adds the people the pay group pays for this period who are not yet in the run (new joiners, late additions). */
 export async function syncRunPeople(s: ScopedSession, run: RunRow): Promise<number> {
   if (run.kind === 'off_cycle') return 0;
@@ -153,51 +132,58 @@ export async function syncRunPeople(s: ScopedSession, run: RunRow): Promise<numb
     .from(payrollRunPeople)
     .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
   const haveIds = new Set(have.map((h) => h.personId));
-  const paidBefore = run.kind === 'supplementary' ? await paidInFull(s, run) : new Set<string>();
-  const fresh = members.filter((m) => !haveIds.has(m.personId) && !paidBefore.has(m.personId));
+  const supplementary = run.kind === 'supplementary';
+  // Paid by this group's run: not this run's at all.
+  const paid = supplementary
+    ? await monthPaidBy(
+        s,
+        run,
+        members.map((m) => m.personId),
+      )
+    : new Map<string, string>();
+  const fresh = members.filter(
+    (m) => !haveIds.has(m.personId) && paid.get(m.personId) !== run.payGroupId,
+  );
   if (fresh.length === 0) return 0;
-  if (run.kind === 'supplementary') await listAsLeftOut(s, run, fresh);
+  if (supplementary) await takeIn(s, run, fresh, paid);
   else await trustedInsert(s, run, fresh, 'full');
   return fresh.length;
 }
 
-/**
- * A supplementary run lists whoever no run has paid the month yet and pays none of them until HR
- * includes them, so someone left out on purpose stays left out. Each row says why it is there.
- */
-async function listAsLeftOut(s: ScopedSession, run: RunRow, members: readonly Member[]) {
-  const left = await s.tx
-    .select({ personId: payrollRunPeople.personId, reason: payrollRunPeople.reason })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(
-      and(
-        eq(payrollRunPeople.orgId, s.actor.orgId),
-        eq(payrollRuns.payGroupId, run.payGroupId),
-        eq(payrollRuns.periodFrom, run.periodFrom),
-        eq(payrollRuns.kind, 'regular'),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        eq(payrollRunPeople.state, 'excluded'),
-      ),
-    );
-  const why = new Map(left.map((r) => [r.personId, r.reason]));
+/** A supplementary run's new people: in, or listed as left out with why (`supplementary.ts`). */
+async function takeIn(
+  s: ScopedSession,
+  run: RunRow,
+  members: readonly Member[],
+  paid: ReadonlyMap<string, string>,
+) {
+  const why = await leftOutOnPurpose(
+    s,
+    run,
+    members.map((m) => m.personId),
+  );
+  // Paid the month by another pay group: including them would pay it twice.
+  const words = await paidByWords(s, [...paid.values()]);
+  for (const [personId, payGroupId] of paid) why.set(personId, words.get(payGroupId) ?? '');
+  await trustedInsert(
+    s,
+    run,
+    members.filter((m) => !why.has(m.personId)),
+    'full',
+  );
+  const out = members.filter((m) => why.has(m.personId));
+  if (out.length === 0) return;
   await s.tx.insert(payrollRunPeople).values(
-    members.map((m) => {
-      const said = why.get(m.personId);
-      return {
-        orgId: s.actor.orgId,
-        runId: run.id,
-        personId: m.personId,
-        employmentId: m.employmentId,
-        legalEntityId: run.legalEntityId,
-        state: 'excluded' as const,
-        reason: (said
-          ? `Left out of the regular run: ${said}`
-          : 'Not in the regular run of this month'
-        ).slice(0, 300),
-        mode: 'full' as const,
-      };
-    }),
+    out.map((m) => ({
+      orgId: s.actor.orgId,
+      runId: run.id,
+      personId: m.personId,
+      employmentId: m.employmentId,
+      legalEntityId: run.legalEntityId,
+      state: 'excluded' as const,
+      reason: why.get(m.personId)!,
+      mode: 'full' as const,
+    })),
   );
 }
 
@@ -214,26 +200,11 @@ export async function paidElsewhere(
   const full = rows.filter((r) => r.mode === 'full' && r.state !== 'excluded');
   if (full.length === 0) return [];
   // By person: a seat move between two runs of a month changes the employment row, not who is paid.
-  const paid = await s.tx
-    .select({ personId: payrollRunPeople.personId })
-    .from(payrollRunPeople)
-    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
-    .where(
-      and(
-        eq(payrollRunPeople.orgId, s.actor.orgId),
-        inArray(
-          payrollRunPeople.personId,
-          full.map((r) => r.personId),
-        ),
-        ne(payrollRuns.id, run.id),
-        eq(payrollRuns.legalEntityId, run.legalEntityId),
-        eq(payrollRuns.periodFrom, run.periodFrom),
-        inArray(payrollRuns.status, ['locked', 'paid']),
-        eq(payrollRunPeople.mode, 'full'),
-        ne(payrollRunPeople.state, 'excluded'),
-      ),
-    );
-  const done = new Set(paid.map((r) => r.personId));
+  const done = await monthPaidBy(
+    s,
+    run,
+    full.map((r) => r.personId),
+  );
   return full.filter((r) => done.has(r.personId)).map((r) => r.personId);
 }
 
@@ -771,6 +742,7 @@ export async function fingerprintOf(
     .where(and(eq(payrollHolds.runId, run.id), eq(payrollHolds.status, 'approved')));
   return {
     v: 1,
+    ...(run.kind === 'supplementary' ? { supplementaryRule: SUPPLEMENTARY_RULE } : {}),
     snapshot: {
       periodId: env.attendance.period?.id ?? null,
       version: env.attendance.period?.currentVersion ?? null,

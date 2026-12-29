@@ -327,6 +327,7 @@ export async function openSettlement(
     .where(eq(employmentDetails.employmentId, input.employmentId));
   const payGroupId = await payGroupForLeaving(s, {
     personId: input.personId,
+    employmentId: input.employmentId,
     legalEntityId: facts.legalEntityId,
     lastWorkingDay: input.lastWorkingDay,
   });

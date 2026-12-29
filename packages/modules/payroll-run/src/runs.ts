@@ -914,6 +914,8 @@ export async function payGroupsOfPeople(
     periodFrom: string;
     periodTo: string;
     personIds: readonly string[];
+    /** Only the groups that take this job of the person (someone may hold another in the month). */
+    employmentId?: string | undefined;
   },
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
@@ -939,8 +941,12 @@ export async function payGroupsOfPeople(
       periodFrom: input.periodFrom,
       periodTo: input.periodTo,
     });
-    for (const m of members)
-      if (wanted.has(m.personId)) out.set(m.personId, [...(out.get(m.personId) ?? []), group.id]);
+    for (const m of members) {
+      if (!wanted.has(m.personId)) continue;
+      if (input.employmentId && m.employmentId !== input.employmentId) continue;
+      const taken = out.get(m.personId) ?? [];
+      if (!taken.includes(group.id)) out.set(m.personId, [...taken, group.id]);
+    }
   }
   return out;
 }

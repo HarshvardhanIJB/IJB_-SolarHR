@@ -376,7 +376,7 @@ export async function removePayrollTeam(
 }
 
 /**
- * A supplementary run lists whoever no run has paid the month as left out. This takes them in, as HR
+ * A supplementary run lists whoever was left out of the month on purpose. This takes them in, as HR
  * would: everyone listed, or the people named.
  */
 export async function includeListed(

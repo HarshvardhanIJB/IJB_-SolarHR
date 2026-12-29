@@ -173,7 +173,7 @@ async function runStory(
           payDate: '2027-01-28',
         }),
       );
-      // HR includes everyone the new run lists as left out; the `exclude` step takes people out.
+      // HR includes whoever the new run lists as left out; the `exclude` step takes people out.
       await includeListed(db, k.st.preparer, run.id);
     },
     hold: async () => {

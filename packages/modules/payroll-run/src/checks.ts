@@ -17,7 +17,7 @@ import { joiningDeclarationYears } from '@solarhr/module-onboarding';
 import { computeCompleteness } from '@solarhr/module-people';
 import { fromJson, type EmployeeResult } from '@solarhr/payroll';
 import { COUNTRY, SEAL } from './constants';
-import { afterExitBasis, currentFingerprint, paidElsewhere, paidInFull } from './compute';
+import { afterExitBasis, currentFingerprint, paidElsewhere } from './compute';
 import { delegated, namesOf, require_, today } from './context';
 import {
   attendancePeriodOf,
@@ -33,6 +33,7 @@ import { payrollRunPermissions as p } from './permissions';
 import { paysRelease } from './release-check';
 import { runsResource } from './resources';
 import { listPayrollInputSources, type HeldElsewhere } from './sources';
+import { leftOutOnPurpose, monthPaidBy } from './supplementary';
 import { monthOf, staleFindings, type Fingerprint } from './pure';
 
 /*
@@ -80,6 +81,8 @@ export type CheckKey =
   | 'nobody'
   // A supplementary run leaves out someone the month still owes.
   | 'left_unpaid'
+  // A supplementary run pays someone who had been left out on purpose.
+  | 'left_out_paid'
   // A claim or a recovery of someone here is held by another unfinished run.
   | 'held_by_other_run';
 
@@ -254,11 +257,28 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
   // Nobody is paid by being listed: whoever verifies or approves is told who the month still owes.
   if (run.kind === 'supplementary') {
     const listed = rows.filter((r) => r.state === 'excluded' && r.mode === 'full');
-    const paid = listed.length ? await paidInFull(s, run) : new Set<string>();
+    const paid = await monthPaidBy(
+      s,
+      run,
+      listed.map((r) => r.personId),
+    );
     out({
       key: 'left_unpaid',
       severity: 'warning',
       items: listed.filter((r) => !paid.has(r.personId)).map((r) => item(r.personId, names)),
+      count: 0,
+      link: { kind: 'person', section: 'pay' },
+    });
+    // Included by HR, or in the run since before such people were listed: said either way.
+    const why = await leftOutOnPurpose(
+      s,
+      run,
+      live.filter((r) => r.mode === 'full').map((r) => r.personId),
+    );
+    out({
+      key: 'left_out_paid',
+      severity: 'warning',
+      items: [...why].map(([personId, words]) => item(personId, names, words)),
       count: 0,
       link: { kind: 'person', section: 'pay' },
     });

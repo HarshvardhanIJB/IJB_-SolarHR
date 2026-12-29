@@ -138,6 +138,7 @@ export async function exitAbsence(s: ScopedSession, row: ExitCaseRow): Promise<E
     if (wanted && reveals && row.legalEntityId) {
       amount = await noticeAmount(s, {
         personId: row.personId,
+        employmentId: row.employmentId,
         legalEntityId: row.legalEntityId,
         lastWorkingDay: lastDay,
         days: row.noticeRequiredDays,
