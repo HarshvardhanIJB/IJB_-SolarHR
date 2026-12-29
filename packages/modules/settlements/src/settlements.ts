@@ -691,7 +691,7 @@ export async function settleOwedByAdjustment(
     ...(amount === null
       ? {}
       : {
-          amountEnc: await sealText(s, `${SEAL.overtimeSettled}:${item.id}`, amount.toString()),
+          amountEnc: await sealText(s, `${SEAL.overtimeSettled}:${row.id}`, amount.toString()),
         }),
   });
   await s.audit({
@@ -729,7 +729,8 @@ export async function owedFigure(
     metadata: { personId: row.personId, periodFrom: item.periodFrom },
   });
   return {
-    amount: amount === null ? null : amount.toString(),
+    amount:
+      amount === null || !can(s, p['settlements.settlement.figures']) ? null : amount.toString(),
     adjustments: await adjustmentsFor(s, row.personId, item),
   };
 }
@@ -1888,6 +1889,11 @@ export async function getSettlementFigures(
   /** What is still to be received from the person, and what was. */
   amountDue: string;
   receipts: { receivedOn: string; reference: string; amount: string }[];
+  /**
+   * Extra work closed by hand as settled by adjustment: the history's words, and what the closed
+   * month came to at this settlement's wages (null where it could not be worked out).
+   */
+  handClosed: { id: string; text: string; amount: string | null }[];
   /** Approved after the figures were fixed: not in them. */
   lateRecoveries: {
     id: string;
@@ -1935,8 +1941,27 @@ export async function getSettlementFigures(
     amount: String(l.amount),
     recorded: l.recorded,
   }));
+  const handClosed = [];
+  for (const e of await s.tx
+    .select()
+    .from(settlementEvents)
+    .where(
+      and(
+        eq(settlementEvents.settlementId, row.id),
+        eq(settlementEvents.action, 'overtime_settled_by_adjustment'),
+      ),
+    )
+    .orderBy(asc(settlementEvents.at)))
+    handClosed.push({
+      id: e.id,
+      text: e.comment ?? '',
+      amount: e.amountEnc
+        ? await unsealText(s, `${SEAL.overtimeSettled}:${row.id}`, e.amountEnc)
+        : null,
+    });
   const account = await recoveryAccount(s, row);
   return {
+    handClosed,
     amountDue: account.due.toString(),
     receipts: account.receipts.map((r) => ({
       receivedOn: r.receivedOn,

@@ -337,7 +337,10 @@
     "leftOut": "Not taken for the leaving month",
     "leftOutText": "The month was brought in from before this product paid, so these were left out. Payroll adds as a recovery whatever the earlier payroll tool did not take.",
     "unbalancedShort": "With what was already paid for the leaving month, these figures come to {amount} less than is due. The settlement cannot go on until this is put right.",
-    "unbalancedOver": "With what was already paid for the leaving month, these figures come to {amount} more than is due. The settlement cannot go on until this is put right."
+    "unbalancedOver": "With what was already paid for the leaving month, these figures come to {amount} more than is due. The settlement cannot go on until this is put right.",
+    "handClosed": "Extra work settled by adjustment",
+    "handClosedText": "What each closed month came to at this settlement’s wages. Not part of the figures of the settlement.",
+    "handClosedNoAmount": "Not worked out"
   },
   "parts": {
     "title": "Parts of the settlement",

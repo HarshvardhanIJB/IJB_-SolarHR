@@ -34,6 +34,7 @@ describe('the words for extra work owed after exit', () => {
     has(settlements.errors, 'adjustmentRefRequired', 'closerActedBefore');
     has(settlements.byHand, 'reference', 'referenceHelp', 'use');
     has(settlements.trail, 'overtime_settled_by_adjustment');
+    has(settlements.figures, 'handClosed', 'handClosedText', 'handClosedNoAmount');
   });
 
   it('never read as no hours on no days', () => {

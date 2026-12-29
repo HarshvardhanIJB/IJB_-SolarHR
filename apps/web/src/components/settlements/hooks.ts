@@ -86,6 +86,8 @@ export interface WireFigures {
   /** Lines of the asset register's approved exit clearance, by clearance line id (WP-54). */
   assetRecoveries?: { id: string; label: string; amount: string }[];
   amountDue?: string;
+  /** Extra work settled by adjustment and closed by hand. */
+  handClosed?: { id: string; text: string; amount: string | null }[];
   receipts?: { receivedOn: string; reference: string; amount: string }[];
   lateRecoveries?: {
     id: string;

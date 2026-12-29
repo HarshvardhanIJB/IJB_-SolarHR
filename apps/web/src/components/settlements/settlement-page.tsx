@@ -1420,6 +1420,23 @@ function Figures({ id, name, reason }: { id: string; name: string; reason: strin
           </ul>
         </Card>
       )}
+      {(data.handClosed?.length ?? 0) > 0 && (
+        <Card padding="none" data-testid="hand-closed">
+          <div className="px-4 pt-4">
+            <CardHeader title={t('handClosed')} subtitle={t('handClosedText')} />
+          </div>
+          <ul className="divide-y divide-border">
+            {data.handClosed!.map((x) => (
+              <li key={x.id} className="flex items-center gap-4 px-4 py-3">
+                <span className="min-w-0 flex-1 break-words">{x.text}</span>
+                <span className="num font-medium">
+                  {x.amount === null ? t('handClosedNoAmount') : money(x.amount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {groups.map((g) => {
         const lines = r.lines.filter((l) => groupOf(l) === g && l.amount !== '0');
         if (lines.length === 0) return null;

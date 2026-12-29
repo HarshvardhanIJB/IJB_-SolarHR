@@ -700,11 +700,20 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       .from(settlementEvents)
       .where(eq(settlementEvents.action, 'overtime_settled_by_adjustment'));
     expect(entry!.amountEnc).toBeTruthy();
+    // The history gives the hours to whoever opens the settlement; the amount is with the figures.
+    expect(settled.trail.at(-1)!.comment).not.toContain('₹');
     expect(settled.warnings).toContain('OVERTIME_SETTLED_BY_ADJUSTMENT:2026-08-26:2026-09-25');
     expect(settled.warnings.join(' ')).not.toContain('OVERTIME_OWED_AFTER_EXIT:2026-08-26');
     const { result: figures } = await as(st, st.preparer, (s) =>
       getSettlementFigures(s, { id: ids.chetan, reason: 'Overtime test check' }),
     );
+    const closedAmounts = (
+      await as(st, st.preparer, (s) =>
+        getSettlementFigures(s, { id: ids.chetan, reason: 'Overtime test check' }),
+      )
+    ).handClosed;
+    expect(closedAmounts).toHaveLength(1);
+    expect(BigInt(closedAmounts[0]!.amount!) > 0n).toBe(true);
     const [settlementRow] = await t.client.db
       .select()
       .from(settlements)
