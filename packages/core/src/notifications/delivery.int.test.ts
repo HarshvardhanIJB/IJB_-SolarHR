@@ -640,6 +640,21 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
     expect((await rowOf('sms')).lastError).toBe(SENSITIVE_VALUE_REASON);
   });
 
+  it('keeps for a template only the values of the words the message uses', async () => {
+    await system((s) =>
+      notify(s, {
+        event: partial,
+        recipients: [t.userId('hrexec')],
+        vars: { shown: 'Monday', hidden: 'words nobody sends' },
+      }),
+    );
+    const [extras] = await db
+      .select()
+      .from(notificationDeliveryExtras)
+      .where(eq(notificationDeliveryExtras.deliveryId, (await rowOf('sms')).id));
+    expect(extras!.templateVars).toEqual({ shown: 'Monday' });
+  });
+
   it('shows another organisation nothing of the new tables', async () => {
     await as('hradmin', (s) =>
       saveChannelTemplate(s, {

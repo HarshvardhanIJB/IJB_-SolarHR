@@ -16,7 +16,7 @@ import {
 } from '@solarhr/db';
 import { businessDate } from '../access/actor';
 import { writeAudit } from '../audit/audit';
-import { endCalendarFeed } from '../notifications/calendar-feed';
+import { endCalendarFeed, type FeedEndedBy } from '../notifications/calendar-feed';
 import type { FieldCipher } from '../crypto/field-cipher';
 import { createHashedOtpVerifier, createOtpHasher, hashOtpValue } from './otp-hash';
 import type { OtpSender } from './otp-sender';
@@ -127,6 +127,19 @@ export function createAuth(options: CreateAuthOptions) {
   const signInRule = policy.signInPerIp;
   const otpHasher = createOtpHasher(options.cipher, orgId);
   const canResetPassword = (phone: string) => isPasswordResetEligible(db, orgId, phone);
+  /**
+   * Ends a person's calendar address once their sessions are gone. It must never stop them going,
+   * so a failure is logged and swallowed; a password reset is refused by the feed's own lookup
+   * too, from its audit entry.
+   */
+  const endFeed = async (userId: string, by: FeedEndedBy, request?: Request) => {
+    try {
+      await endCalendarFeed(db, self(userId, request), userId, by);
+    } catch (error) {
+      const name = (error as Error).name;
+      console.error(`[auth] calendar address not ended: user=${userId} error=${name}`);
+    }
+  };
   /** The person acting on their own login, for the audit. */
   const self = (userId: string, request?: Request) => ({
     kind: 'user' as const,
@@ -178,7 +191,9 @@ export function createAuth(options: CreateAuthOptions) {
           entityId: user.id,
           metadata: { sessionsRevoked: true },
         });
-        await endCalendarFeed(db, actor, user.id, 'password_reset');
+        // The sessions go after this callback: the address is ended after them, not here.
+        if (request) signingOut.set(request, { userId: user.id, by: 'password_reset' });
+        else await endFeed(user.id, 'password_reset');
       },
     },
     user: {
@@ -217,6 +232,17 @@ export function createAuth(options: CreateAuthOptions) {
             ctx.path === '/change-password' &&
             !(ctx.body as { revokeOtherSessions?: unknown } | undefined)?.revokeOtherSessions;
           const session = keeps ? null : await getSessionFromCtx(ctx);
+          if (session && ctx.path === '/revoke-session') {
+            // Only another session of one's own counts: an unknown token ends nothing, and ending
+            // this session is signing out.
+            const token = (ctx.body as { token?: unknown } | undefined)?.token;
+            if (typeof token !== 'string' || token === session.session.token) return;
+            const [other] = await db
+              .select({ id: sessions.id })
+              .from(sessions)
+              .where(and(eq(sessions.token, token), eq(sessions.userId, session.user.id)));
+            if (!other) return;
+          }
           if (session) {
             const by = ctx.path === '/change-password' ? 'password_reset' : 'other_devices';
             if (ctx.request) signingOut.set(ctx.request, { userId: session.user.id, by });
@@ -274,7 +300,7 @@ export function createAuth(options: CreateAuthOptions) {
         const asked = ctx.request && signingOut.get(ctx.request);
         if (!asked || ctx.context.returned instanceof APIError) return;
         signingOut.delete(ctx.request!);
-        await endCalendarFeed(db, self(asked.userId, ctx.request), asked.userId, asked.by);
+        await endFeed(asked.userId, asked.by, ctx.request);
       }),
     },
     databaseHooks: {

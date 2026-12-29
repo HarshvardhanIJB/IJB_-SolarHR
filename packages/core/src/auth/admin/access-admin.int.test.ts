@@ -943,6 +943,71 @@ describe.skipIf(!gate.available)('access administration (database)', () => {
     expect(await audited('calendar.feed.off', who)).toBe(steps.length);
   });
 
+  it('ends a calendar address on recovery, an accepted invitation, a new number and a role removed', async () => {
+    const who = await enrolledLogin('Yusuf Feed-Recovered');
+    const feed = async () =>
+      (await db().select().from(calendarFeeds).where(eq(calendarFeeds.userId, who)))[0]!;
+    const turnOn = () =>
+      db()
+        .insert(calendarFeeds)
+        .values({ orgId: t.orgId, userId: who, tokenHash: randomUUID(), issuedAt: new Date() })
+        .onConflictDoUpdate({
+          target: [calendarFeeds.orgId, calendarFeeds.userId],
+          set: { issuedAt: new Date(), endedAt: null, endedBy: null },
+        });
+    const decided = async (proposal: { status: string; approvalRequestId?: string | null }) => {
+      if (proposal.status === 'pending') {
+        await as(key('director'), (s) => approveRequest(s, proposal.approvalRequestId!));
+      }
+    };
+
+    await turnOn();
+    await decided(
+      await as(key('hradmin'), (s) =>
+        proposeAccountAction(s, {
+          userId: who,
+          action: 'change_phone',
+          value: '+919000077999',
+        }),
+      ),
+    );
+    expect((await feed()).endedBy).toBe('change_phone');
+
+    const [assignment] = await db()
+      .insert(roleAssignments)
+      .values({
+        orgId: t.orgId,
+        userId: who,
+        roleId: t.id('role:interviewer'),
+        scopeType: 'all',
+        effectiveFrom: '2024-04-01',
+      })
+      .returning({ id: roleAssignments.id });
+    await turnOn();
+    await decided(
+      await as(key('hradmin'), (s) =>
+        proposeRoleRemoval(s, { userId: who, assignmentId: assignment!.id }),
+      ),
+    );
+    expect((await feed()).endedBy).toBe('role_remove');
+
+    await turnOn();
+    const recovery = await as(key('hradmin'), (s) =>
+      proposeAccountAction(s, { userId: who, action: 'recover' }),
+    );
+    await decided(recovery);
+    expect((await feed()).endedBy).toBe('recover');
+
+    // Turned on again before the recovery link is used: using it ends it too.
+    await turnOn();
+    const link = await as(key('director'), (s) => issueRecoveryLink(s, recovery.changeId));
+    await acceptInvitation(db(), t.orgId, {
+      token: link.token!,
+      password: 'yusuf-new-password-1',
+    });
+    expect((await feed()).endedBy).toBe('password_set');
+  });
+
   it('lets application code change neither roles nor what they may do', async () => {
     for (const statement of [
       sql`delete from role_permissions where role_id = ${t.id('role:hr_admin')}`,

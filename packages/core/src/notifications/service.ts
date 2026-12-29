@@ -118,6 +118,10 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
       ),
     );
 
+  // What an SMS or WhatsApp template may be filled with: the words the message itself uses.
+  const worded = new Set(
+    placeholdersOf(`${resolveText(event.titleKey)} ${resolveText(event.bodyKey)}`),
+  );
   const renderedCache = new Map<NotificationChannel, Rendered>();
   const render = (channel: NotificationChannel): Rendered => {
     const cached = renderedCache.get(channel);
@@ -153,14 +157,16 @@ export async function notify(s: ScopedSession, input: NotifyInput): Promise<Noti
         channel === 'email' ? (input.emailTo?.get(person.id) ?? person.email) : person.phone;
       if (!destination) continue;
       const deliveryId = randomUUID();
-      // SMS and WhatsApp keep the variables: the template registered when the message goes is
-      // filled from them, so one registered later still serves a waiting message.
+      // SMS and WhatsApp keep those words' values: the template registered when the message goes
+      // is filled from them, so one registered later still serves a waiting message.
       if (channel !== 'email') {
         extraRows.push({
           orgId,
           deliveryId,
           templateVars: Object.fromEntries(
-            Object.entries(input.vars).map(([name, value]) => [name, String(value ?? '')]),
+            Object.entries(input.vars)
+              .filter(([name]) => worded.has(name))
+              .map(([name, value]) => [name, String(value ?? '')]),
           ),
         });
       } else if (input.calendar) {

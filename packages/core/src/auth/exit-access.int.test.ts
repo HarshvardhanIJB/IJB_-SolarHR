@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq, sql } from '@solarhr/db/orm';
-import { auditLog, roleAssignments, roles, sessions, users } from '@solarhr/db';
+import { auditLog, calendarFeeds, roleAssignments, roles, sessions, users } from '@solarhr/db';
 import { createSeededTestDatabase, databaseTestGate, type SeededTestDatabase } from '../testing';
 import { loadActor, systemActor } from '../access/actor';
 import { withScope } from '../access/scope';
@@ -239,5 +239,37 @@ describe.skipIf(!gate.available)('access after an exit (database)', () => {
     await expect(leave(t.userId('payroll'), '2030-01-31', '2030-01-31')).rejects.toThrow(
       'errors.core.badDate',
     );
+  });
+
+  it('ends a calendar address at both exit steps, with the cause', async () => {
+    const userId = t.userId('payroll');
+    const feed = async () =>
+      (await t.client.db.select().from(calendarFeeds).where(eq(calendarFeeds.userId, userId)))[0]!;
+    const turnOn = () =>
+      t.client.db
+        .insert(calendarFeeds)
+        .values({ orgId: t.orgId, userId, tokenHash: 'e'.repeat(64), issuedAt: new Date() })
+        .onConflictDoUpdate({
+          target: [calendarFeeds.orgId, calendarFeeds.userId],
+          set: { endedAt: null, endedBy: null },
+        });
+
+    await turnOn();
+    await leave(userId, '2030-01-31', '2030-07-31');
+    expect((await feed()).endedBy).toBe('exit');
+
+    // Turned on again while the former access runs, then ended with the login.
+    await turnOn();
+    await disable(userId, '2030-08-01');
+    expect((await userRow(userId)).status).toBe('disabled');
+    expect((await feed()).endedBy).toBe('exit');
+    const ended = await t.client.db
+      .select()
+      .from(auditLog)
+      .where(and(eq(auditLog.entityId, userId), eq(auditLog.action, 'calendar.feed.off')));
+    expect(ended.map((entry) => entry.metadata)).toEqual([
+      expect.objectContaining({ by: 'exit' }),
+      expect.objectContaining({ by: 'exit' }),
+    ]);
   });
 });

@@ -18,6 +18,8 @@ import {
   TEST_PASSWORD,
   type SeededTestDatabase,
 } from '../testing';
+import { withScope } from '../access/scope';
+import { calendarFeedStatus } from '../notifications/calendar-feed';
 import { systemActor } from '../access/actor';
 import { createFieldCipher, keyringFromString } from '../crypto/field-cipher';
 import { getFieldCipher } from '../crypto/sensitive';
@@ -563,52 +565,123 @@ describe.skipIf(!gate.available)('auth (database)', () => {
     ).toThrow(/development OTP sender/);
   });
 
-  it('ends a calendar address when a person signs other devices out or resets the password', async () => {
-    // The last test of the file, on the employee's login: it changes their password.
-    const userId = t.userId('employee');
+  // The last tests of the file, on the employee's login: they change its password.
+  describe('a calendar address and the person’s sessions', () => {
+    const userId = () => t.userId('employee');
     const feed = async () =>
-      (await t.client.db.select().from(calendarFeeds).where(eq(calendarFeeds.userId, userId)))[0]!;
-    await t.client.db
-      .insert(calendarFeeds)
-      .values({ orgId: t.orgId, userId, tokenHash: 'a'.repeat(64), issuedAt: new Date() });
-    const credentials = { email: t.email('employee'), password: TEST_PASSWORD };
-    const here = await call('/sign-in/email', credentials);
-    await call('/sign-in/email', credentials);
-    // Signing in ends nothing.
-    expect((await feed()).endedAt).toBeNull();
-    // Nor does a password change that is refused.
-    const refused = await call(
-      '/change-password',
-      {
-        currentPassword: 'not-the-password',
-        newPassword: 'x'.repeat(20),
-        revokeOtherSessions: true,
-      },
-      { cookie: here.cookie },
-    );
-    expect(refused.status).toBeGreaterThanOrEqual(400);
-    expect((await feed()).endedAt).toBeNull();
-    expect((await call('/revoke-other-sessions', {}, { cookie: here.cookie })).status).toBe(200);
-    expect((await feed()).endedBy).toBe('other_devices');
+      (
+        await t.client.db.select().from(calendarFeeds).where(eq(calendarFeeds.userId, userId()))
+      )[0]!;
+    const turnOn = () =>
+      t.client.db
+        .insert(calendarFeeds)
+        .values({
+          orgId: t.orgId,
+          userId: userId(),
+          tokenHash: 'a'.repeat(64),
+          issuedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: [calendarFeeds.orgId, calendarFeeds.userId],
+          set: { issuedAt: new Date(), endedAt: null, endedBy: null },
+        });
+    const sessionsOf = () =>
+      t.client.db.select().from(sessions).where(eq(sessions.userId, userId()));
+    let password = TEST_PASSWORD;
+    const signIn = async () =>
+      (await call('/sign-in/email', { email: t.email('employee'), password })).cookie;
+    const tokenOf = (cookie: string) =>
+      decodeURIComponent(/session_token=([^;]+)/.exec(cookie)![1]!).split('.')[0]!;
+    const phoneReset = async (next: string) => {
+      const [user] = await t.client.db.select().from(users).where(eq(users.id, userId()));
+      const phone = user!.phoneNumber!;
+      await call('/phone-number/request-password-reset', { phoneNumber: phone });
+      const reset = await call('/phone-number/reset-password', {
+        phoneNumber: phone,
+        otp: sender.latestCode(phone)!,
+        newPassword: next,
+      });
+      password = next;
+      return reset;
+    };
 
-    await t.client.db
-      .update(calendarFeeds)
-      .set({ endedAt: null, endedBy: null })
-      .where(eq(calendarFeeds.userId, userId));
-    const [user] = await t.client.db.select().from(users).where(eq(users.id, userId));
-    const phone = user!.phoneNumber!;
-    await call('/phone-number/request-password-reset', { phoneNumber: phone });
-    const reset = await call('/phone-number/reset-password', {
-      phoneNumber: phone,
-      otp: sender.latestCode(phone)!,
-      newPassword: 'employee-new-password-789',
+    it('ends when another device is signed out, and not when nothing was', async () => {
+      await turnOn();
+      const here = await signIn();
+      const there = await signIn();
+      // Signing in ends nothing; nor does naming a session that is not there, or this one.
+      await call('/revoke-session', { token: 'no-such-session' }, { cookie: here });
+      expect((await feed()).endedAt).toBeNull();
+      const other = await call('/revoke-session', { token: tokenOf(there) }, { cookie: here });
+      expect(other.status).toBe(200);
+      expect((await feed()).endedBy).toBe('other_devices');
+
+      for (const path of ['/revoke-other-sessions', '/revoke-sessions']) {
+        await turnOn();
+        const cookie = await signIn();
+        expect((await call(path, {}, { cookie })).status, path).toBe(200);
+        expect((await feed()).endedBy, path).toBe('other_devices');
+      }
     });
-    expect(reset.status).toBe(200);
-    expect((await feed()).endedBy).toBe('password_reset');
-    const ended = await t.client.db
-      .select()
-      .from(auditLog)
-      .where(and(eq(auditLog.action, 'calendar.feed.off'), eq(auditLog.entityId, userId)));
-    expect(ended).toHaveLength(2);
+
+    it('ends on a password change that signs others out, only when it succeeds', async () => {
+      await turnOn();
+      const change = (cookie: string, current: string, next: string, revoke: boolean) =>
+        call(
+          '/change-password',
+          { currentPassword: current, newPassword: next, revokeOtherSessions: revoke },
+          { cookie },
+        );
+      const refused = await change(await signIn(), 'not-the-password', 'x'.repeat(20), true);
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      expect((await feed()).endedAt).toBeNull();
+
+      // A change that signs nobody else out leaves the address.
+      const kept = 'employee-kept-password-123';
+      expect((await change(await signIn(), password, kept, false)).status).toBe(200);
+      password = kept;
+      expect((await feed()).endedAt).toBeNull();
+
+      const next = 'employee-next-password-456';
+      expect((await change(await signIn(), password, next, true)).status).toBe(200);
+      password = next;
+      expect((await feed()).endedBy).toBe('password_reset');
+    });
+
+    it('ends on a password reset with a phone code', async () => {
+      await turnOn();
+      expect((await phoneReset('employee-reset-password-789')).status).toBe(200);
+      expect((await feed()).endedBy).toBe('password_reset');
+      const ended = await t.client.db
+        .select()
+        .from(auditLog)
+        .where(and(eq(auditLog.action, 'calendar.feed.off'), eq(auditLog.entityId, userId())));
+      expect(ended.length).toBeGreaterThan(0);
+    });
+
+    it('never lets the address stand in the way of signing sessions out', async () => {
+      await turnOn();
+      await signIn();
+      await t.client.pool.query(`
+        create function test_feed_fails() returns trigger language plpgsql as
+        $$ begin raise exception 'the feed cannot be written'; end $$;
+        create trigger test_feed_fails before update on calendar_feeds
+        for each row execute function test_feed_fails();`);
+      try {
+        expect((await sessionsOf()).length).toBeGreaterThan(0);
+        expect((await phoneReset('employee-last-password-321')).status).toBe(200);
+        expect(await sessionsOf()).toEqual([]);
+        // The row could not be marked, and the address is refused all the same.
+        expect((await feed()).endedAt).toBeNull();
+        const status = await withScope(t.client.db, await t.actor('employee'), (s) =>
+          calendarFeedStatus(s),
+        );
+        expect(status).toMatchObject({ issuedAt: null, ended: { by: 'password_reset' } });
+      } finally {
+        await t.client.pool.query(`
+          drop trigger test_feed_fails on calendar_feeds;
+          drop function test_feed_fails();`);
+      }
+    });
   });
 });

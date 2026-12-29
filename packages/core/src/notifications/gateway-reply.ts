@@ -10,8 +10,12 @@ export type SuccessRule =
   | { kind: 'equals'; path: string; value: string }
   | { kind: 'text'; word: string };
 
-/** `id:messages.0.id`, `equals:status=success` or `text:OK`; also what the variables accept. */
-export const SUCCESS_RULE = /^(id:[A-Za-z0-9_.-]+|equals:[A-Za-z0-9_.-]+=[^=]{1,60}|text:.{1,60})$/;
+/**
+ * `id:messages.0.id`, `equals:status=success` or `text:OK`; also what the variables accept. The
+ * word begins with a letter or digit: `text:{` would take any JSON reply.
+ */
+export const SUCCESS_RULE =
+  /^(id:[A-Za-z0-9_.-]+|equals:[A-Za-z0-9_.-]+=[^=]{1,60}|text:[A-Za-z0-9].{0,59})$/;
 
 export function parseSuccessRule(rule: string): SuccessRule {
   const at = rule.indexOf(':');

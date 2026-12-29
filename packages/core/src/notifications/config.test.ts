@@ -57,6 +57,15 @@ describe('channel settings', () => {
     expect(registerConfiguredSenders(demo, transport)).toEqual([]);
   });
 
+  it('refuses a success rule that any reply would match, at start-up', () => {
+    for (const rule of ['text:{', 'text:<', 'text: ok', 'anything']) {
+      expect(() => env({ ...sms, SMS_GATEWAY_SUCCESS: rule }), rule).toThrow('SMS_GATEWAY_SUCCESS');
+    }
+    for (const rule of ['text:OK', 'id:data.id', 'equals:type=success']) {
+      expect(() => env({ ...sms, SMS_GATEWAY_SUCCESS: rule })).not.toThrow();
+    }
+  });
+
   it('names a half-set channel without printing any value', () => {
     for (const source of [
       { SMTP_HOST: email.SMTP_HOST, SMTP_PASSWORD: email.SMTP_PASSWORD },

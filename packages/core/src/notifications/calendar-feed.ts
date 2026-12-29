@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, eq, gt, inArray, isNull, notExists, or, sql } from '@solarhr/db/orm';
 import {
   accessChanges,
+  auditLog,
   calendarFeeds,
   employments,
   orgs,
@@ -125,6 +126,24 @@ const stoppedByChange = (db: Executor) =>
     );
 
 /**
+ * A password reset recorded after the address was made. The reset ends the feed itself; this
+ * refuses the address even if that step failed.
+ */
+const resetSince = (db: Executor) =>
+  db
+    .select({ at: auditLog.occurredAt })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.orgId, calendarFeeds.orgId),
+        eq(auditLog.entityType, 'core.user'),
+        eq(auditLog.entityId, sql`${calendarFeeds.userId}::text`),
+        eq(auditLog.action, 'auth.password_reset'),
+        gt(auditLog.occurredAt, calendarFeeds.issuedAt),
+      ),
+    );
+
+/**
  * The day a person's last employment ended, when every one of them has; null while they are still
  * employed, or have no record as a person. An exit ends their feed whether or not anything asked
  * for it since.
@@ -189,8 +208,24 @@ export async function calendarFeedStatus(
     )
     .orderBy(asc(accessChanges.appliedAt))
     .limit(1);
-  return stopped
-    ? { issuedAt: null, ended: { at: stopped.at!, by: stopped.kind as FeedEndedBy } }
+  if (stopped) {
+    return { issuedAt: null, ended: { at: stopped.at!, by: stopped.kind as FeedEndedBy } };
+  }
+  const [reset] = await s.tx
+    .select({ at: auditLog.occurredAt })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.orgId, s.actor.orgId),
+        eq(auditLog.entityType, 'core.user'),
+        eq(auditLog.entityId, userId),
+        eq(auditLog.action, 'auth.password_reset'),
+        gt(auditLog.occurredAt, row.issuedAt),
+      ),
+    )
+    .limit(1);
+  return reset
+    ? { issuedAt: null, ended: { at: reset.at, by: 'password_reset' } }
     : { issuedAt: row.issuedAt, ended: null };
 }
 
@@ -265,6 +300,7 @@ export async function findCalendarFeed(
         eq(users.status, 'active'),
         eq(users.userType, 'staff'),
         notExists(stoppedByChange(db)),
+        notExists(resetSince(db)),
       ),
     );
   return row ?? null;
