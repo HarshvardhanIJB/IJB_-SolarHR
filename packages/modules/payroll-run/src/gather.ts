@@ -7,6 +7,8 @@ import {
   periodCloseSnapshotPeople,
   type Database,
   type StatutoryWorkFigures,
+  settlementOvertimeOwed,
+  settlements,
 } from '@solarhr/db';
 import { ConflictError, NotFoundError, getFieldCipher, type ScopedSession } from '@solarhr/core';
 import {
@@ -300,6 +302,8 @@ export async function lastPayGroups(
 }
 
 export interface AttendanceEnv {
+  /** Leavers this month's extra work is owed to after exit: the run leaves it out. */
+  owedAfterExit?: ReadonlySet<string>;
   period: PeriodRow | null;
   payable: PayableDaysResult | null;
   /** True when the attendance period has the same dates as the pay period (working-day counts then apply). */
@@ -464,6 +468,26 @@ export async function loadEnv(
   if (options.withSnapshot && period && period.status === 'closed') {
     payable = await payableDays(d, { periodId: period.id });
   }
+  // Leavers whose settlement went ahead without this month's extra work: it is owed to them and
+  // paid after exit, so no run of the month pays it as well.
+  const owedAfterExit = new Set(
+    period
+      ? (
+          await s.tx
+            .select({ personId: settlementOvertimeOwed.personId })
+            .from(settlementOvertimeOwed)
+            .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
+            .where(
+              and(
+                eq(settlementOvertimeOwed.orgId, s.actor.orgId),
+                eq(settlementOvertimeOwed.legalEntityId, run.legalEntityId),
+                eq(settlementOvertimeOwed.periodFrom, period.fromDate),
+                inArray(settlements.status, ['approved', 'paid']),
+              ),
+            )
+        ).map((r) => r.personId)
+      : [],
+  );
   const cache = new Map<string, string | null>();
   return {
     book,
@@ -474,6 +498,7 @@ export async function loadEnv(
     attendance: {
       period,
       payable,
+      owedAfterExit,
       aligned: !!period && period.fromDate === run.periodFrom && period.toDate === run.periodTo,
       rule,
       async payPeriodFromOf(attendanceFrom: string) {
@@ -560,6 +585,7 @@ export async function timeFactsOf(
     const at = await env.attendance.payPeriodFromOf(r.periodFrom);
     if (at) rev.set(at, (rev.get(at) ?? 0) + r.milliDays);
   }
+  const owed = env.attendance.owedAfterExit?.has(member.personId) ?? false;
   return {
     time: {
       lopMilli: row.milli.lop,
@@ -572,10 +598,10 @@ export async function timeFactsOf(
       lateLop: [...late.entries()].map(([payPeriodFrom, milli]) => ({ payPeriodFrom, milli })),
       reversals: [...rev.entries()].map(([payPeriodFrom, milli]) => ({ payPeriodFrom, milli })),
     },
-    overtimeMinutes: row.overtimeMinutes,
-    holidayClaims: row.holidayWorkExtraPay.length,
-    overtimeStatutory: row.overtimeStatutory,
-    offDayClaims: row.holidayWorkExtraPay.length,
+    overtimeMinutes: owed ? 0 : row.overtimeMinutes,
+    holidayClaims: owed ? 0 : row.holidayWorkExtraPay.length,
+    overtimeStatutory: owed ? null : row.overtimeStatutory,
+    offDayClaims: owed ? 0 : row.holidayWorkExtraPay.length,
     inSnapshot: true,
   };
 }
