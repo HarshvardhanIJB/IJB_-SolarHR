@@ -10,10 +10,13 @@ import { HR, part, personByName, SEEDED_NAMES, type Chapter, type PersonRef } fr
 /*
  * Reports (WP-60): everything they list comes from the other chapters but one list, documents that
  * are about to expire, which nothing else files. Two invented people get a licence that runs out in
- * the coming weeks. A person who has one already is left alone.
+ * the coming weeks, and one more in the other company, so neither company's vault overview has
+ * nothing coming up. A person who has one already is left alone.
  */
 
 const TYPE = 'professional_licence';
+/** The two above go to people of the second company; this one is for the first. */
+const FIRST_COMPANY = { name: 'Isha Demo-Banerjee', days: 24, title: 'Certificate of practice' };
 const LICENCES = [
   { days: 24, title: 'Electrical supervisor licence' },
   { days: 49, title: 'Wireman permit' },
@@ -78,7 +81,8 @@ async function file(
 
 export const reportsChapter: Chapter = {
   key: 'reports',
-  statementBudget: 80,
+  // A deliberate guess with the third licence, to be set from GitHub's printed count.
+  statementBudget: 120,
   dependsOn: ['people'],
   order: ['licences filed'],
   async run(ctx, tally) {
@@ -94,6 +98,8 @@ export const reportsChapter: Chapter = {
         await file(ctx, tally, person, licence.days, licence.title);
         filed += 1;
       }
+      const other = await personByName(ctx, FIRST_COMPANY.name);
+      if (other) await file(ctx, tally, other, FIRST_COMPANY.days, FIRST_COMPANY.title);
     });
   },
 };
