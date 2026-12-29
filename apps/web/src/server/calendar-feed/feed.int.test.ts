@@ -89,6 +89,8 @@ describe.skipIf(!gate.available)('calendar feed (database)', () => {
     await seedLeaveForTest(t);
     await seedRecruitmentForTest(t);
     storage = await createTestObjectStore();
+    // Off unless the company turns it on.
+    await as('admin').notifications.delivery.setCalendarAddresses({ offered: true });
 
     // Leave: one approved of the person's own, one still pending, one of a colleague.
     const { rows } = await t.client.pool.query<{ type: string; version: string }>(
@@ -332,11 +334,38 @@ describe.skipIf(!gate.available)('calendar feed (database)', () => {
         ['saveTemplate', () => d.saveTemplate({ ...template, templateId: 'x', variables: [] })],
         ['removeTemplate', () => d.removeTemplate(template)],
         ['sendTest', () => d.sendTest({ channel: 'email' })],
+        ['setCalendarAddresses', () => d.setCalendarAddresses({ offered: false })],
       ];
       for (const [name, run] of calls) {
         await expect(run(), `${who} ${name}`).rejects.toMatchObject({ code: 'FORBIDDEN' });
       }
     }
+  });
+
+  it('does not exist while the company has it switched off', async () => {
+    const token = await newToken();
+    const admin = as('admin').notifications.delivery;
+    // HR may look after messages, not decide who can read what.
+    await expect(
+      as('hradmin').notifications.delivery.setCalendarAddresses({ offered: false }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await admin.setCalendarAddresses({ offered: false });
+    const counters = async () =>
+      (await t.client.pool.query(`select key from rate_limits`)).rows.length;
+    const before = await counters();
+    // Exactly as an address that never was.
+    const live = await respondToFeed(contextFor(null), token);
+    const unknown = await respondToFeed(contextFor(null), 'y'.repeat(43));
+    expect([live.status, await live.text()]).toEqual([unknown.status, await unknown.text()]);
+    expect(live.status).toBe(404);
+    expect(await counters()).toBe(before);
+
+    const mine = as('employee').calendarFeed;
+    for (const call of [() => mine.status(), () => mine.newAddress(), () => mine.turnOff()]) {
+      await expect(call()).rejects.toMatchObject({ message: 'errors.calendar.notOffered' });
+    }
+    await admin.setCalendarAddresses({ offered: true });
+    expect((await read(token)).status).toBe(404);
   });
 
   it('is not offered to a candidate or a signed-out caller', async () => {

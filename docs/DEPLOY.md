@@ -624,11 +624,13 @@ How delivery behaves (**Settings › Company › Message delivery** shows each c
   a test message to myself** and check that it arrived. If it fails as "not recognised", the card names the
   fields of the gateway's reply (never their values): set `…_GATEWAY_SUCCESS` to match and test again.
 
-**Calendar feed.** A person can turn on a calendar subscription on their Security page. Its address,
+**Calendar addresses (off by default).** A system administrator can turn on "personal calendar addresses" at the
+foot of Message delivery. A person can then turn on a calendar subscription on their Security page. Its address,
 `/api/calendar-feed/<secret>/calendar.ics`, works without sign-in and without the site password, because
 calendar apps can type neither. The host's request log records the address: treat those logs as private.
-Whatever signs a person's other devices out (a password reset, "sign out other devices", a change to their
-access, leaving) ends the address as well; they turn it on again for a new one.
+Turning the company switch off ends every address at once, and turning it on again brings none back. Whatever
+signs a person's other devices out (a password reset, "sign out other devices", a change to their access,
+leaving) ends their address as well.
 
 ## Staff calendars in Microsoft 365 (Teams)
 

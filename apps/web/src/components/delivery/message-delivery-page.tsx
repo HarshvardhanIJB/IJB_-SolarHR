@@ -26,6 +26,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { useCan } from '../org/hooks';
 import { CompanySectionNav, NoAccess, forbidden } from '../company/shared';
 import type { RouterOutputs } from '../org/hooks';
 
@@ -105,6 +106,7 @@ export function MessageDeliveryPage() {
             />
           ))}
           <Templates data={data} />
+          <CalendarAddresses offered={data.calendarAddressesOffered} />
         </div>
       )}
     </Page>
@@ -363,6 +365,53 @@ function ChannelCard({
         cancelLabel={t('cancel')}
         confirmLoading={resend.isPending}
         onConfirm={() => unsure && resend.mutate({ id: unsure, mayHaveArrived: true })}
+      />
+    </section>
+  );
+}
+
+/** The company's switch for personal calendar addresses, for those who may change settings. */
+function CalendarAddresses({ offered }: { offered: boolean }) {
+  const t = useTranslations('delivery.addresses');
+  const utils = trpc.useUtils();
+  const errorText = useErrorText();
+  const { can } = useCan();
+  const [asking, setAsking] = useState(false);
+  const change = trpc.notifications.delivery.setCalendarAddresses.useMutation({
+    onSuccess: () => {
+      setAsking(false);
+      toast({ title: t('saved'), tone: 'positive' });
+      void utils.notifications.delivery.overview.invalidate();
+    },
+    onError: (e) => toast({ title: errorText(e), tone: 'negative' }),
+  });
+  if (!can('core.org.manage')) return null;
+  return (
+    <section aria-labelledby="calendar-addresses-heading" data-testid="calendar-addresses">
+      <SectionHeader
+        title={<span id="calendar-addresses-heading">{t('title')}</span>}
+        description={t('meaning')}
+        action={
+          <Badge tone={offered ? 'warning' : 'neutral'}>{offered ? t('on') : t('off')}</Badge>
+        }
+      />
+      <Button
+        variant={offered ? 'destructive-quiet' : 'secondary'}
+        loading={change.isPending}
+        onClick={() => (offered ? setAsking(true) : change.mutate({ offered: true }))}
+      >
+        {offered ? t('turnOff') : t('turnOn')}
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={t('offTitle')}
+        description={t('offBody')}
+        confirmLabel={t('turnOff')}
+        cancelLabel={t('cancel')}
+        destructive
+        confirmLoading={change.isPending}
+        onConfirm={() => change.mutate({ offered: false })}
       />
     </section>
   );

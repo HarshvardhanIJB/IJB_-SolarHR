@@ -32,6 +32,7 @@ import {
   findCalendarFeed,
   hashCalendarToken,
   issueCalendarFeed,
+  setCalendarAddressesOffered,
   turnOffCalendarFeed,
 } from './calendar-feed';
 import {
@@ -85,6 +86,8 @@ describe.skipIf(!gate.available)('message delivery (database)', () => {
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     db = t.client.db;
+    // Off unless a company turns it on; calendar-switch.int.test.ts covers the switch itself.
+    await as('admin', (s) => setCalendarAddressesOffered(s, true));
   });
   afterAll(() => t?.drop());
   afterEach(async () => {

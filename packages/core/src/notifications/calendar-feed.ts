@@ -4,16 +4,17 @@ import {
   accessChanges,
   auditLog,
   calendarFeeds,
+  calendarFeedSettings,
   employments,
   orgs,
   people,
   users,
   type Executor,
 } from '@solarhr/db';
-import { businessDate, type Actor } from '../access/actor';
+import { businessDate, grantsFor, type Actor } from '../access/actor';
 import type { ScopedSession } from '../access/scope';
 import { writeAudit } from '../audit/audit';
-import { AccessDeniedError } from '../errors';
+import { AccessDeniedError, ConflictError } from '../errors';
 import { defineNotificationEvent } from './events';
 import { notify } from './service';
 
@@ -21,6 +22,11 @@ import { notify } from './service';
  * The secret address of a person's calendar subscription (INT-03). The address works without
  * signing in, so the token in it is 256 random bits, only its hash is stored, and every turning on,
  * renewing and ending is audited.
+ *
+ * The company offers these addresses only when an administrator has turned them on
+ * (`setCalendarAddressesOffered`, off by default). While off there is no address to make, none
+ * opens, and turning it off ends every one. What goes into a calendar is gathered elsewhere and
+ * does not depend on this.
  *
  * Whatever ends a person's other sessions ends their feed: a lost phone that subscribes to the
  * calendar, or somebody who got into the account and made an address, is cut off by the same act.
@@ -57,7 +63,8 @@ export type FeedEndedBy =
   | 'password_reset'
   | 'password_set'
   | 'other_devices'
-  | 'exit';
+  | 'exit'
+  | 'switched_off';
 
 /** The mark the database trigger leaves; the code that disabled the login then records the cause. */
 const BY_TRIGGER = 'login_disabled';
@@ -72,6 +79,73 @@ const STOPPING_CHANGES = [
   'change_email',
   'role_remove',
 ] as const;
+
+/** The permission of the switch: the narrower one for settings that decide who can read what. */
+export const CALENDAR_ADDRESSES_PERMISSION = 'core.org.manage';
+
+/** Whether the company offers calendar addresses. */
+export async function calendarAddressesOffered(s: ScopedSession): Promise<boolean> {
+  const [row] = await s.tx
+    .select({ offered: calendarFeedSettings.offered })
+    .from(calendarFeedSettings)
+    .where(eq(calendarFeedSettings.orgId, s.actor.orgId));
+  return row?.offered ?? false;
+}
+
+/**
+ * Refuses unless the company offers addresses. The row is held in share so that a switch-off
+ * running now waits for this transaction, and then ends what it made.
+ */
+async function requireOffered(s: ScopedSession): Promise<void> {
+  const [row] = await s.tx
+    .select({ offered: calendarFeedSettings.offered })
+    .from(calendarFeedSettings)
+    .where(eq(calendarFeedSettings.orgId, s.actor.orgId))
+    .for('share');
+  if (!row?.offered) throw new ConflictError('errors.calendar.notOffered');
+}
+
+/**
+ * Turns calendar addresses on or off for the company. Either way every address that is still live
+ * ends: switching off stops them at once, and switching on again brings none back. Audited: the
+ * switch, and each address it ended.
+ */
+export async function setCalendarAddressesOffered(
+  s: ScopedSession,
+  offered: boolean,
+): Promise<void> {
+  const administers = grantsFor(s.actor, CALENDAR_ADDRESSES_PERMISSION).some(
+    (grant) => grant.scopeType === 'all',
+  );
+  if (!administers || !s.actor.userId) throw new AccessDeniedError();
+  const before = await calendarAddressesOffered(s);
+  if (before === offered) return;
+  const changed = { offered, changedBy: s.actor.userId, changedAt: new Date() };
+  await s.tx
+    .insert(calendarFeedSettings)
+    .values({ orgId: s.actor.orgId, ...changed })
+    .onConflictDoUpdate({ target: calendarFeedSettings.orgId, set: changed });
+  const ended = await s.tx
+    .update(calendarFeeds)
+    .set({ endedAt: sql`now()`, endedBy: 'switched_off', updatedAt: sql`now()` })
+    .where(and(eq(calendarFeeds.orgId, s.actor.orgId), isNull(calendarFeeds.endedAt)))
+    .returning({ id: calendarFeeds.id, userId: calendarFeeds.userId });
+  await s.audit({
+    action: 'calendar.addresses.offered',
+    entityType: 'core.org',
+    entityId: s.actor.orgId,
+    before: { offered: before },
+    after: { offered },
+  });
+  for (const feed of ended) {
+    await s.audit({
+      action: 'calendar.feed.off',
+      entityType: 'core.user',
+      entityId: feed.userId,
+      metadata: { feedId: feed.id, by: 'switched_off' },
+    });
+  }
+}
 
 function requireStaffUser(s: ScopedSession): string {
   if (!s.actor.userId || s.actor.userType !== 'staff') throw new AccessDeniedError();
@@ -186,6 +260,7 @@ export async function calendarFeedStatus(
   s: ScopedSession,
 ): Promise<{ issuedAt: Date | null; ended: { at: Date; by: FeedEndedBy } | null }> {
   const userId = requireStaffUser(s);
+  await requireOffered(s);
   const [row] = await s.tx.select().from(calendarFeeds).where(mine(s, userId));
   if (!row) return { issuedAt: null, ended: null };
   if (row.endedAt) {
@@ -246,6 +321,7 @@ export async function issueCalendarFeed(
   options: { now?: Date } = {},
 ): Promise<{ token: string }> {
   const userId = requireStaffUser(s);
+  await requireOffered(s);
   const token = randomBytes(32).toString('base64url');
   const issuedAt = options.now ?? new Date();
   const tokenHash = hashCalendarToken(token);
@@ -282,6 +358,7 @@ export async function issueCalendarFeed(
 
 export async function turnOffCalendarFeed(s: ScopedSession): Promise<void> {
   const userId = requireStaffUser(s);
+  await requireOffered(s);
   const [row] = await s.tx
     .delete(calendarFeeds)
     .where(mine(s, userId))
@@ -296,8 +373,8 @@ export async function turnOffCalendarFeed(s: ScopedSession): Promise<void> {
 }
 
 /**
- * Whose feed a token opens: null unless the token is current and the login is an active staff
- * login. One indexed read on the owner connection; an unknown token writes nothing.
+ * Whose feed a token opens: null unless the company offers addresses, the token is current and
+ * the login is an active staff login. One indexed read on the owner connection; an unknown token writes nothing.
  */
 export async function findCalendarFeed(
   db: Executor,
@@ -308,6 +385,14 @@ export async function findCalendarFeed(
     .select({ orgId: calendarFeeds.orgId, userId: calendarFeeds.userId })
     .from(calendarFeeds)
     .innerJoin(users, and(eq(users.id, calendarFeeds.userId), eq(users.orgId, calendarFeeds.orgId)))
+    // Switched off answers exactly as an unknown address does.
+    .innerJoin(
+      calendarFeedSettings,
+      and(
+        eq(calendarFeedSettings.orgId, calendarFeeds.orgId),
+        eq(calendarFeedSettings.offered, true),
+      ),
+    )
     .where(
       and(
         eq(calendarFeeds.tokenHash, hashCalendarToken(token)),
