@@ -3,8 +3,6 @@
 import {
   Badge,
   Button,
-  Card,
-  CardHeader,
   Dialog,
   DialogContent,
   EmptyState,
@@ -12,6 +10,7 @@ import {
   Input,
   Page,
   PageHeader,
+  SectionHeader,
   Select,
   Skeleton,
   Switch,
@@ -39,14 +38,17 @@ export function SettingsPage() {
   const [editing, setEditing] = useState<{ type: AdjustmentType | null } | null>(null);
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <PayrollSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<PayrollSectionNav inHeader />}
+      />
       <SettingsLinks />
-      <div className="flex flex-col gap-6">
-        <Card padding="md" data-testid="catalogue">
-          <CardHeader
+      <div className="flex flex-col gap-8">
+        <section data-testid="catalogue">
+          <SectionHeader
             title={t('catalogue.title')}
-            subtitle={t('catalogue.text')}
+            description={t('catalogue.text')}
             action={
               access.catalogue ? (
                 <Button
@@ -66,7 +68,7 @@ export function SettingsPage() {
             <EmptyState illustration="documents" title={t('catalogue.title')} />
           )}
           {types.data && types.data.length > 0 && (
-            <ul className="mt-3 divide-y divide-border rounded-control border border-border">
+            <ul className="divide-y divide-border rounded-card border border-border bg-surface">
               {types.data.map((type) => (
                 <TypeRow
                   key={type.id}
@@ -77,15 +79,15 @@ export function SettingsPage() {
               ))}
             </ul>
           )}
-        </Card>
-        <Card padding="md" data-testid="policy">
-          <CardHeader title={t('policy.title')} subtitle={t('policy.text')} />
+        </section>
+        <section data-testid="policy">
+          <SectionHeader title={t('policy.title')} description={t('policy.text')} />
           {access.rules && (
-            <Button asChild className="mt-3">
+            <Button asChild>
               <Link href="/staff/settings/rules/payroll_policy">{t('policy.open')}</Link>
             </Button>
           )}
-        </Card>
+        </section>
       </div>
       {editing && <TypeDialog type={editing.type} onClose={() => setEditing(null)} />}
     </Page>
@@ -104,7 +106,7 @@ function TypeRow({
   const t = useTranslations('payrollRun.settings.catalogue');
   return (
     <li
-      className="flex flex-wrap items-center gap-3 px-3 py-2"
+      className="flex flex-wrap items-center gap-3 px-4 py-2"
       data-testid="type"
       data-key={type.key}
     >

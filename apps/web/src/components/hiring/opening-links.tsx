@@ -1,22 +1,12 @@
 'use client';
 
-import {
-  Badge,
-  Button,
-  Card,
-  CardHeader,
-  Combobox,
-  Field,
-  Input,
-  Select,
-  Switch,
-  toast,
-} from '@solarhr/ui';
+import { Button, Combobox, Field, Input, Select, Switch, toast } from '@solarhr/ui';
 import { Copy, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useHiringErrorText, type RouterOutputs } from './hooks';
+import { RecordSection } from '../org/record-section';
 
 type Opening = RouterOutputs['hiring']['openings']['get'];
 const KINDS = ['job_board', 'referral', 'agency'] as const;
@@ -73,15 +63,10 @@ export function OpeningLinks({ opening, canManage }: { opening: Opening; canMana
   const live = opening.status === 'published';
 
   return (
-    <div className="flex flex-col gap-4">
-      {!opening.publicPath && (
-        <Card>
-          <p className="text-callout text-text-2">{t('notYet')}</p>
-        </Card>
-      )}
+    <div className="max-w-3xl">
+      {!opening.publicPath && <p className="mb-4 text-callout text-text-2">{t('notYet')}</p>}
       {opening.publicPath && (
-        <Card>
-          <CardHeader title={t('mainTitle')} subtitle={t('mainBody')} />
+        <RecordSection title={t('mainTitle')} subtitle={t('mainBody')}>
           <div className="flex items-center gap-2">
             <code className="num min-w-0 flex-1 truncate rounded-control bg-surface-2 px-3 py-2 text-callout">
               {opening.publicPath}
@@ -95,24 +80,23 @@ export function OpeningLinks({ opening, canManage }: { opening: Opening; canMana
             </Button>
           </div>
           {!live && <p className="mt-2 text-callout text-text-2">{t('notLive')}</p>}
-        </Card>
+        </RecordSection>
       )}
 
-      <Card>
-        <CardHeader title={t('trackedTitle')} subtitle={t('trackedBody')} />
+      <RecordSection title={t('trackedTitle')} subtitle={t('trackedBody')}>
         {opening.trackingLinks.length === 0 ? (
           <p className="text-callout text-text-2">{t('none')}</p>
         ) : (
           <ul className="flex flex-col divide-y divide-border" aria-label={t('trackedTitle')}>
             {opening.trackingLinks.map((link) => (
-              <li key={link.id} className="flex flex-wrap items-center gap-3 py-3">
+              <li key={link.id} className="flex flex-wrap items-center gap-3 py-2">
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{link.label}</span>
                   <span className="num block truncate text-callout text-text-2">
                     {link.path ?? t('notYet')}
                   </span>
                 </span>
-                <Badge tone="neutral">{link.sourceTypeName}</Badge>
+                <span className="text-callout text-text-2">{link.sourceTypeName}</span>
                 {canManage && (
                   <Switch
                     checked={link.active}
@@ -132,11 +116,10 @@ export function OpeningLinks({ opening, canManage }: { opening: Opening; canMana
             ))}
           </ul>
         )}
-      </Card>
+      </RecordSection>
 
       {canManage && opening.status !== 'closed' && (
-        <Card>
-          <CardHeader title={t('addTitle')} subtitle={t('addBody')} />
+        <RecordSection title={t('addTitle')} subtitle={t('addBody')}>
           <form
             className="grid gap-4 sm:grid-cols-2"
             onSubmit={(e) => {
@@ -184,7 +167,7 @@ export function OpeningLinks({ opening, canManage }: { opening: Opening; canMana
               </Button>
             </div>
           </form>
-        </Card>
+        </RecordSection>
       )}
     </div>
   );

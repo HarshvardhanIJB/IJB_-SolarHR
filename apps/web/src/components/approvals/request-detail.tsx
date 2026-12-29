@@ -2,12 +2,12 @@
 
 import {
   ApprovalTrail,
-  Badge,
   Banner,
   Button,
   Field,
   Skeleton,
   Textarea,
+  cn,
   formatDate,
   toast,
 } from '@solarhr/ui';
@@ -24,6 +24,10 @@ import { RequestStatus } from './status';
 import { usePlainTitle } from './use-plain-title';
 
 type Mode = 'approve' | 'sendBack' | 'reject' | 'withdraw';
+
+/** The decision stays at the bottom of the drawer, in view, while the facts above it scroll. */
+const DECISION_BAR =
+  'material sticky bottom-0 z-10 -mx-5 -mb-5 mt-auto flex flex-col gap-3 border-t border-border px-5 py-3';
 
 /**
  * One request in the inbox: what is asked and by whom, the steps and the trail, and the decision.
@@ -124,60 +128,68 @@ export function RequestDetail({
   const needsComment = mode === 'reject' || mode === 'sendBack';
 
   return (
-    <div className="flex flex-col gap-5" data-testid="request-detail">
+    <div className="flex min-h-full flex-col gap-5" data-testid="request-detail">
       {/* A refresh that failed keeps the request on screen, with the error above it. */}
       {detail.isError && (
         <LoadError query={detail} title={t('loadFailed')}>
           {errorText(detail.error)}
         </LoadError>
       )}
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge>{tk(`${kindKey(type)}.name` as never)}</Badge>
+      <div className="flex flex-col gap-1">
+        <h3 className="text-title-2">{plain(request.title)}</h3>
+        <p className="text-callout text-text-2">
+          {tk(`${kindKey(type)}.name` as never)}
+          {' · '}
+          {t('askedBy', {
+            name: request.makerName ?? t('someone'),
+            date: formatDate(request.submittedOn, 'en-IN', 'medium'),
+          })}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <RequestStatus
             // A request HR closed by hand was not taken back by its maker, and says so.
             status={trail.some((item) => item.closedByHr) ? 'closed_by_hr' : request.status}
             stepName={activeStep?.name ?? null}
             className="max-w-full"
           />
-          {delegatedBy && <Badge tone="accent">{t('delegatedBy', { name: delegatedBy })}</Badge>}
+          {delegatedBy && (
+            <span className="text-callout text-text-2">
+              {t('delegatedBy', { name: delegatedBy })}
+            </span>
+          )}
         </div>
-        <p className="text-title-3">{plain(request.title)}</p>
-        <p className="text-callout text-text-2">
-          {t('askedBy', {
-            name: request.makerName ?? t('someone'),
-            date: formatDate(request.submittedOn, 'en-IN', 'medium'),
-          })}
-        </p>
       </div>
 
       {decidesInline(type) && <FactsBlock facts={facts} />}
 
-      <ApprovalTrail
-        label={t('stepsTitle')}
-        steps={current.map((step) => {
-          const names = assignments
-            .filter((a) => a.requestStepId === step.id)
-            .map((a) => a.approverName)
-            .filter(Boolean);
-          const state = stateOf(step.status);
-          return {
-            id: step.id,
-            approver: names.length > 0 ? names.join(', ') : t('nobody'),
-            role: step.name.startsWith('approvals.') ? t('fallbackStep') : step.name,
-            state,
-            stateLabel: t(`step.${state}`),
-            ...(step.completedOn ? { time: formatDate(step.completedOn) } : {}),
-          };
-        })}
-      />
+      <section className="border-t border-border pt-4">
+        <h3 className="mb-3 text-headline">{t('stepsTitle')}</h3>
+        <ApprovalTrail
+          label={t('stepsTitle')}
+          steps={current.map((step) => {
+            const names = assignments
+              .filter((a) => a.requestStepId === step.id)
+              .map((a) => a.approverName)
+              .filter(Boolean);
+            const state = stateOf(step.status);
+            return {
+              id: step.id,
+              approver: names.length > 0 ? names.join(', ') : t('nobody'),
+              role: step.name.startsWith('approvals.') ? t('fallbackStep') : step.name,
+              state,
+              stateLabel: t(`step.${state}`),
+              ...(step.completedOn ? { time: formatDate(step.completedOn) } : {}),
+            };
+          })}
+        />
+      </section>
 
       {trail.length > 0 && (
-        <div>
-          <h3 className="mb-2 text-headline">{t('trailTitle')}</h3>
-          <ol className="flex flex-col gap-2" data-testid="request-trail">
+        <section className="border-t border-border pt-4">
+          <h3 className="mb-1 text-headline">{t('trailTitle')}</h3>
+          <ol className="divide-y divide-border" data-testid="request-trail">
             {trail.map((item) => (
-              <li key={item.seq} className="rounded-card bg-surface-2 px-3 py-2 text-callout">
+              <li key={item.seq} className="py-2 text-callout">
                 {SYSTEM_ACTIONS.has(item.action) ? (
                   <span className="text-text-2">
                     {tt(`system.${item.action}` as never)}
@@ -210,7 +222,7 @@ export function RequestDetail({
               </li>
             ))}
           </ol>
-        </div>
+        </section>
       )}
 
       {request.status === 'sent_back' && lastComment?.comment && (
@@ -228,10 +240,7 @@ export function RequestDetail({
       )}
 
       {open && can.withdraw && !can.decide && (
-        <p
-          className="rounded-card bg-surface-2 px-3 py-2 text-callout"
-          data-testid="maker-cannot-approve"
-        >
+        <p className="text-callout text-text-2" data-testid="maker-cannot-approve">
           {t('makerCannotApprove')}
         </p>
       )}
@@ -245,8 +254,21 @@ export function RequestDetail({
         </Banner>
       )}
 
+      {screen && (
+        <Button
+          asChild
+          variant={open && can.decide && !decidesInline(type) ? 'primary' : 'secondary'}
+          className="self-start"
+          trailing={<ExternalLink />}
+        >
+          <Link href={screen} data-testid="open-in-module">
+            {moduleName ? t('openIn', { module: moduleName }) : t('openScreen')}
+          </Link>
+        </Button>
+      )}
+
       {open && can.decide && decidesInline(type) && (
-        <div className="flex flex-col gap-3">
+        <div className={DECISION_BAR}>
           {mode === null ? null : (
             <Field
               label={needsComment ? t('commentRequired') : t('comment')}
@@ -274,7 +296,6 @@ export function RequestDetail({
               <div className="flex flex-wrap gap-2">
                 <Button
                   variant="primary"
-                  size="lg"
                   loading={approve.isPending}
                   disabled={busy}
                   data-testid="decision-approve"
@@ -289,7 +310,6 @@ export function RequestDetail({
                   {t('approve')}
                 </Button>
                 <Button
-                  size="lg"
                   disabled={busy}
                   data-testid="decision-send-back"
                   onClick={() => setMode('sendBack')}
@@ -297,8 +317,7 @@ export function RequestDetail({
                   {t('sendBack')}
                 </Button>
                 <Button
-                  variant="destructive"
-                  size="lg"
+                  variant="destructive-quiet"
                   disabled={busy}
                   data-testid="decision-reject"
                   onClick={() => setMode('reject')}
@@ -327,7 +346,12 @@ export function RequestDetail({
       )}
 
       {open && can.withdraw && (
-        <div className="flex flex-col gap-3">
+        <div
+          className={cn(
+            !(can.decide && decidesInline(type)) && DECISION_BAR,
+            'flex flex-col gap-3',
+          )}
+        >
           {mode === 'withdraw' ? (
             <>
               <Field label={t('comment')} optionalLabel={t('optional')}>
@@ -350,19 +374,6 @@ export function RequestDetail({
             </Button>
           )}
         </div>
-      )}
-
-      {screen && (
-        <Button
-          asChild
-          variant={open && can.decide && !decidesInline(type) ? 'primary' : 'secondary'}
-          className="self-start"
-          trailing={<ExternalLink />}
-        >
-          <Link href={screen} data-testid="open-in-module">
-            {moduleName ? t('openIn', { module: moduleName }) : t('openScreen')}
-          </Link>
-        </Button>
       )}
     </div>
   );

@@ -319,7 +319,7 @@ export function VoucherForm({ floatId, draftId }: { floatId: string; draftId?: s
             </Field>
             <div className="flex flex-col gap-1">
               <span className="text-caption text-text-2">{t('billHint')}</span>
-              <label className="inline-flex rounded-control focus-within:ring-3 focus-within:ring-accent-soft">
+              <label className="inline-flex rounded-control focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-focus">
                 <input
                   type="file"
                   className="sr-only"

@@ -44,8 +44,7 @@ export function RegistersPage() {
   const months = thisMonth ? Array.from({ length: 13 }, (_, i) => addMonths(thisMonth, -i)) : [];
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <ComplianceNav />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<ComplianceNav inHeader />} />
       <Banner tone="warning" title={tu('title')} className="mb-6">
         {tu('text')}
       </Banner>
@@ -155,7 +154,7 @@ function MadeList({ entityId, month }: { entityId: string; month: string }) {
   });
   return (
     <section aria-labelledby="registers-made" className="flex flex-col gap-3">
-      <h2 id="registers-made" className="text-title-3">
+      <h2 id="registers-made" className="text-title-2">
         {t('made')}
       </h2>
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}

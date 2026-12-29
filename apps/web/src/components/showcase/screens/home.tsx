@@ -212,7 +212,7 @@ export function HomeScreen() {
                   <Link
                     key={task.id}
                     href={task.href}
-                    className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                    className="group flex items-center gap-4 px-5 py-4 transition-colors hover:bg-hover focus-ring focus-visible:-outline-offset-2"
                   >
                     <span
                       className={cn(

@@ -14,6 +14,8 @@ import {
   formatDate,
   toast,
   type DataTableView,
+  Page,
+  PageHeader,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -70,17 +72,16 @@ export function OpeningsPage() {
         meta: { label: t('cols.opening'), primary: true },
         enableHiding: false,
         cell: (c) => (
-          <span className="block min-w-0">
-            <span className="block truncate font-medium">
-              <RowLink href={`${SECTION_PATHS.openings}/${c.row.original.id}`}>
-                {c.getValue()}
-              </RowLink>
-            </span>
-            <span className="num block truncate text-callout text-text-2">
-              {c.row.original.requisitionNumber}
-            </span>
-          </span>
+          <RowLink href={`${SECTION_PATHS.openings}/${c.row.original.id}`} className="font-medium">
+            {c.getValue()}
+          </RowLink>
         ),
+      }),
+      helper.accessor((r) => r.requisitionNumber, {
+        id: 'requisition',
+        header: t('cols.requisition'),
+        cell: (c) => <span className="code text-text-2">{c.getValue() || '—'}</span>,
+        meta: { label: t('cols.requisition'), export: false },
       }),
       helper.accessor('departmentName', {
         header: t('cols.department'),
@@ -100,19 +101,19 @@ export function OpeningsPage() {
       helper.accessor('applicationCount', {
         header: t('cols.applications'),
         cell: (c) => <span className="num">{c.getValue()}</span>,
-        meta: { label: t('cols.applications'), width: '120px' },
+        meta: { label: t('cols.applications'), width: '120px', align: 'right' },
       }),
       helper.accessor((r) => r.publishedAt ?? '', {
         id: 'publishedAt',
         header: t('cols.published'),
         cell: (c) => (c.getValue() ? <span className="num">{formatDate(c.getValue())}</span> : '—'),
-        meta: { label: t('cols.published') },
+        meta: { label: t('cols.published'), align: 'right' },
       }),
       helper.accessor((r) => r.closesOn ?? '', {
         id: 'closesOn',
         header: t('cols.closes'),
         cell: (c) => (c.getValue() ? <span className="num">{formatDate(c.getValue())}</span> : '—'),
-        meta: { label: t('cols.closes') },
+        meta: { label: t('cols.closes'), align: 'right' },
       }),
     ],
     [t],
@@ -120,10 +121,10 @@ export function OpeningsPage() {
 
   if (list.isError && list.error.data?.code === 'FORBIDDEN') {
     return (
-      <>
-        <HiringSectionNav />
+      <Page>
+        <PageHeader title={t('title')} tabs={<HiringSectionNav inHeader />} />
         <NoAccess />
-      </>
+      </Page>
     );
   }
   const rows = list.data ?? [];
@@ -136,6 +137,7 @@ export function OpeningsPage() {
         header={{
           title: t('title'),
           subtitle: list.data ? t('subtitle', { count: rows.length, live }) : t('subtitleLoading'),
+          tabs: <HiringSectionNav inHeader />,
           actions: can('recruitment.opening.manage') ? (
             <Button variant="primary" leading={<Plus />} onClick={() => setCreating(true)}>
               {t('new')}
@@ -143,14 +145,11 @@ export function OpeningsPage() {
           ) : undefined,
         }}
         above={
-          <>
-            <HiringSectionNav />
-            {list.isError && list.error.data?.code !== 'FORBIDDEN' && (
-              <LoadError query={list} title={t('loadFailed')}>
-                {errorText(list.error)}
-              </LoadError>
-            )}
-          </>
+          list.isError ? (
+            <LoadError query={list} title={t('loadFailed')}>
+              {errorText(list.error)}
+            </LoadError>
+          ) : undefined
         }
         table={
           list.isLoadingError ? null : empty ? (
@@ -181,6 +180,7 @@ export function OpeningsPage() {
               searchPlaceholder={t('search')}
               exportFileName="openings"
               selectable={false}
+              maxHeight="fill"
               onRowOpen={(r) => router.push(`${SECTION_PATHS.openings}/${r.id}`)}
               renderMobileRow={(r) => (
                 <span className="flex items-center gap-3">

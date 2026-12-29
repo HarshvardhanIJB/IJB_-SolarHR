@@ -61,7 +61,7 @@ export function ManageAnnouncementsPage() {
                 <div className="min-w-0 flex-1">
                   <Link
                     href={`/staff/announcements/manage/${a.id}`}
-                    className="rounded-xs text-headline hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                    className="rounded-xs text-headline hover:underline focus-ring"
                   >
                     {a.title}
                   </Link>

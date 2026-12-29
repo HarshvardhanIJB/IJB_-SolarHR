@@ -55,7 +55,7 @@ export function Select({
         data-invalid={isInvalid}
         className={cn(
           controlClass,
-          'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft data-placeholder:text-text-2',
+          'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus-soft data-placeholder:text-text-2',
           className,
         )}
       >
@@ -79,7 +79,7 @@ export function Select({
                 key={o.value}
                 value={o.value}
                 disabled={o.disabled}
-                className="relative flex h-8 cursor-default select-none items-center gap-2 rounded-control pl-7 pr-2 text-body outline-none data-highlighted:bg-accent-fill data-highlighted:text-on-accent data-disabled:opacity-40"
+                className="relative flex min-h-(--sh-control-sm) cursor-default select-none items-center gap-2 rounded-control pl-7 pr-2 text-body outline-none data-highlighted:bg-primary-fill data-highlighted:text-on-primary data-disabled:opacity-40"
               >
                 <S.ItemIndicator className="absolute left-2 inline-flex">
                   <Check aria-hidden="true" className="size-4" strokeWidth={2} />

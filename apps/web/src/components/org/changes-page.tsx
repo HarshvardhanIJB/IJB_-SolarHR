@@ -5,6 +5,8 @@ import {
   CollectionPage,
   DataTable,
   FirstRun,
+  Page,
+  PageHeader,
   createDataTableColumns,
   formatDate,
   useInspector,
@@ -26,7 +28,8 @@ const helper = createDataTableColumns<Change & { departmentName: string }>();
 const tone = {
   pending: 'accent',
   approved: 'positive',
-  rejected: 'negative',
+  // Decided: nobody has to act on it any more.
+  rejected: 'neutral',
   sent_back: 'warning',
   withdrawn: 'neutral',
 } as const;
@@ -62,14 +65,12 @@ export function ChangesPage() {
         header: t('cols.change'),
         meta: { label: t('cols.change'), primary: true },
         enableHiding: false,
-        cell: (c) => (
-          <span className="block min-w-0">
-            <span className="block truncate font-medium">{c.getValue()}</span>
-            <span className="block truncate text-callout text-text-2">
-              {tr(`kind.${c.row.original.kind}`)}
-            </span>
-          </span>
-        ),
+        cell: (c) => <span className="font-medium">{c.getValue()}</span>,
+      }),
+      helper.accessor((c) => tr(`kind.${c.kind}`), {
+        id: 'kind',
+        header: t('cols.kind'),
+        meta: { label: t('cols.kind') },
       }),
       helper.accessor('departmentName', {
         header: t('cols.department'),
@@ -107,24 +108,25 @@ export function ChangesPage() {
 
   if (changes.isError && changes.error.data?.code === 'FORBIDDEN') {
     return (
-      <>
-        <OrgSectionNav />
+      <Page>
+        <PageHeader title={t('title')} tabs={<OrgSectionNav inHeader />} />
         <NoAccess />
-      </>
+      </Page>
     );
   }
   return (
     <CollectionPage
-      header={{ title: t('title'), subtitle: t('subtitle') }}
+      header={{
+        title: t('title'),
+        subtitle: t('subtitle'),
+        tabs: <OrgSectionNav inHeader />,
+      }}
       above={
-        <>
-          <OrgSectionNav />
-          {changes.isError && (
-            <LoadError query={changes} title={t('loadFailed')}>
-              {errorText(changes.error)}
-            </LoadError>
-          )}
-        </>
+        changes.isError ? (
+          <LoadError query={changes} title={t('loadFailed')}>
+            {errorText(changes.error)}
+          </LoadError>
+        ) : undefined
       }
       table={
         changes.isLoadingError ? null : !changes.isLoading && rows.length === 0 ? (
@@ -138,6 +140,7 @@ export function ChangesPage() {
             loading={changes.isLoading}
             views={views}
             selectable={false}
+            maxHeight="fill"
             searchPlaceholder={t('search')}
             onRowOpen={(c) =>
               inspector.open({

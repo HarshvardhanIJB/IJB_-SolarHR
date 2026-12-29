@@ -87,8 +87,7 @@ export function TeamPage() {
 
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <LeaveSectionNav />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<LeaveSectionNav inHeader />} />
       {noAccess ? (
         <EmptyState
           illustration="people"

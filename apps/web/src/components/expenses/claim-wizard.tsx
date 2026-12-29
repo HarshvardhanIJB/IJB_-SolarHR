@@ -261,6 +261,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
 
   return (
     <WizardPage
+      register="personal"
       header={{
         title: emergency ? t('titleEmergency') : t('title'),
         subtitle: t('subtitle'),
@@ -444,10 +445,10 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               {data.events.filter((e) => e.action === 'sent_back').at(-1)?.note ?? ''}
             </Banner>
           )}
-          <ul className="flex flex-col gap-3" aria-label={t('billsList')}>
+          <ul className="divide-y divide-border" aria-label={t('billsList')}>
             {bills.map((bill) => (
               <li key={bill.id}>
-                <Card padding="md" data-testid="wizard-bill" data-line={bill.lineNo}>
+                <div className="pb-4 pt-3" data-testid="wizard-bill" data-line={bill.lineNo}>
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-headline">
@@ -483,7 +484,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                     </Button>
                     <Button
                       size="sm"
-                      variant="destructive"
+                      variant="destructive-quiet"
                       leading={<Trash2 />}
                       loading={removeBill.isPending && removeBill.variables?.billId === bill.id}
                       onClick={() => removing.ask(bill.id)}
@@ -491,7 +492,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                       {t('remove')}
                     </Button>
                   </div>
-                </Card>
+                </div>
               </li>
             ))}
           </ul>
@@ -510,7 +511,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               />
             ))}
           {checking && (
-            <Card padding="md" data-testid="check-bill">
+            <div className="border-t border-border pt-4" data-testid="check-bill">
               <h2 className="mb-3 text-headline">{tp('newBill')}</h2>
               <BillForm
                 key={checking.captureId}
@@ -531,7 +532,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                 onCancel={() => setChecking(null)}
                 onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
               />
-            </Card>
+            </div>
           )}
           {editing === null && !checking && reading.data?.available === 'ready' && claimId && (
             <PhotoAdder claimId={claimId} onAdded={refresh} />
@@ -547,7 +548,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
               </Button>
             )
           ) : (
-            <Card padding="md">
+            <div className="border-t border-border pt-4">
               <h2 className="mb-3 text-headline">
                 {editing === 'new' ? t('newBill') : t('editBill', { n: editing.lineNo })}
               </h2>
@@ -575,7 +576,7 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
                 }}
                 onSubmit={(draft, file, position) => void saveBill(draft, file, position)}
               />
-            </Card>
+            </div>
           )}
         </div>
       )}
@@ -600,13 +601,9 @@ export function ClaimWizard({ claimId: existing }: { claimId?: string | undefine
             </Banner>
           )}
           <p className="text-callout text-text-2">{purposeValue}</p>
-          <ul className="flex flex-col gap-2">
+          <ul className="divide-y divide-border border-t border-border">
             {bills.map((bill) => (
-              <li
-                key={bill.id}
-                className="rounded-card border border-border p-3"
-                data-testid="review-bill"
-              >
+              <li key={bill.id} className="py-3" data-testid="review-bill">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-callout">
                     {bill.lineNo}. {bill.categoryName} · {bill.vendor} · {day(bill.billDate)}

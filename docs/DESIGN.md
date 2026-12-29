@@ -1,150 +1,191 @@
 # SolarHR — Design Language
 
-The bar: calm, precise, fast. It should feel like a premium native app — generous space, quiet colour, depth through layers, motion that explains what just happened — while HR can still process fifty candidates before lunch. When beauty and function conflict, function wins and the design is reworked until both hold.
+Direction: **Drawing office** (locked 29 December 2026). The product should read like a good engineering drawing: cool paper, graphite ink, hairlines, numbers that line up, and one signal colour. Calm, precise, fast. HR must be able to scan a thousand rows before lunch; a candidate must trust the company on a phone in a minute. When beauty and function conflict, function wins and the design is reworked until both hold.
 
-This is a direction in the spirit of the best consumer software, with its own identity. No third-party brand assets, icons or font files are copied.
+It has its own identity. No third-party brand assets, icons or proprietary font files are copied.
 
-Owner: WP-03 builds everything here into `packages/ui`. Every later sub-chat assembles screens from it and does not invent colours, spacing, layouts or animations.
+Owner: `packages/ui` holds everything here. Screens are assembled from it and do not invent colours, spacing, layouts or animations.
 
 ## 1. Principles
 
-1. **Content first.** Chrome recedes; people, numbers and decisions are the interface.
+1. **Content first.** Chrome is one 56 px band; people, numbers and decisions are the interface.
 2. **One primary action per view.** Everything else is secondary or behind ⌘K.
-3. **Motion has a job.** It shows where something came from, where it went, or that the system heard you. Never decoration that delays.
-4. **Instant.** Optimistic updates, prefetch on hover, skeletons instead of spinners.
-5. **Density on demand.** Comfortable by default; a compact toggle for tables.
-6. **Keyboard complete.** Every action reachable without a mouse.
-7. **Same quality in dark.** Dark theme is designed, not inverted.
+3. **One signal colour.** Amber means "look here": active, needs you, warning. Red is only for errors and destructive actions. Everything else is ink and grey.
+4. **Colour marks the exception.** A state that is normal (active, paid, complete) is plain text. Only states that need someone get a fill.
+5. **Numbers line up.** Money, dates and counts are right-aligned tabular figures, in one format per view.
+6. **Flat.** Surfaces are separated by hairlines. Only things that float have a shadow.
+7. **Instant.** Optimistic updates, prefetch on hover, shape-matched skeletons instead of spinners.
+8. **Keyboard complete.** Every action reachable without a mouse; focus is always visible.
+9. **Same quality in dark.** Dark theme is designed, not inverted.
 
-## 2. Foundations
+## 2. Two registers, one identity
+
+| | Operational | Personal |
+|---|---|---|
+| Where | `hr`, payroll, finance, approvals, settings: the staff shell at 768 px and wider | `me` pages, `candidate`, `careers`, sign-in; every shell below 768 px |
+| Job | Scan, compare, decide, many rows | One task, reassurance, phone first |
+| Base text | 14 / 20; tables 13 / 18 | 16 / 24 |
+| Row and control height | 32 px controls and compact rows, 40 px comfortable rows | 44 px targets minimum |
+| Page title | 20 px in the 56 px header band | 24 to 32 px with room around it |
+| Width | Content 1200; tables may run full width | Reading 680 |
+| Spacing between sections | 24 | 32 to 48 |
+
+The register is set by the shell (`data-register` on its root) and can be set on a page's root for `me` pages. Tokens, components and names are the same in both; only the scale changes. Until each `me` screen has been checked at 360 px, the staff shell on phones keeps 15 px body text.
+
+## 3. Foundations
 
 **Colour** (semantic tokens; components never use raw values)
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `bg` | `#FBFBFD` | `#000000` | App background |
-| `surface` | `#FFFFFF` | `#1C1C1E` | Cards, sheets |
-| `surface-2` | `#F5F5F7` | `#2C2C2E` | Insets, table headers |
-| `border` | `rgba(0,0,0,.08)` | `rgba(255,255,255,.10)` | Hairlines |
-| `text` | `#1D1D1F` | `#F5F5F7` | Primary text |
-| `text-2` | `#6E6E73` | `#A1A1A6` | Secondary text |
-| `text-3` | `#86868B` | `#6E6E73` | Hints (placeholders use `text-2`) |
-| `accent` | `#0071E3` | `#2997FF` | Links, focus, selection, primary action |
-| `solar` | `#FF9F0A → #FF6A00` | same | Brand gradient: logo, hero moments, celebration only |
-| `positive` / `warning` / `negative` | `#1E8E3E` / `#B25E00` / `#D70015` | `#30D158` / `#FFD60A` / `#FF453A` | Status, always with icon or label |
+| `bg` (canvas) | `#F6F7F9` | `#0D1117` | App background |
+| `surface` | `#FFFFFF` | `#151B23` | Tables, cards, sheets |
+| `surface-2` (inset) | `#F0F2F5` | `#1C232D` | Table headers, insets, quiet fills |
+| `surface-3` | `#E6E9EE` | `#262F3B` | Pressed, tracks |
+| `border` (hairline) | `rgba(20,26,34,.10)` | `rgba(255,255,255,.10)` | Every divider and outline |
+| `border-strong` | `rgba(20,26,34,.22)` | `rgba(255,255,255,.20)` | Emphasis, hover outlines |
+| `border-control` | `#858D9B` | `#5F6976` | Resting outline of inputs, selects, checkboxes, radios: the faintest neutral at 3.1:1 or more on `surface` and `bg` |
+| `text` | `#141A22` | `#E8ECF1` | Primary text |
+| `text-2` | `#56606E` | `#A3ADBA` | Secondary text |
+| `text-3` | `#6B7482` | `#7C8796` | Hints on `surface` only |
+| `primary-fill` / `on-primary` | `#141A22` / `#FFFFFF` | `#E8ECF1` / `#141A22` | The primary button, checked controls |
+| `signal` / `on-signal` | `#F5A300` / `#141A22` | `#FFB625` / `#141A22` | Active marker, progress, "needs you" counts. Never under white text |
+| `accent` | `#8F5200` | `#FFB625` | Links and selected text (amber ink, 6.2:1 on white) |
+| `focus` | `#141A22` | `#FFB625` | Focus ring, 2 px with 2 px offset |
+| `positive` | `#1A7F46` | `#3DD68C` | Done, approved; text and icon only by default |
+| `warning` | `#8F5200` on wash `#FDEED1` | `#FFB625` on wash `#3F3723` | Needs attention; shares the signal hue by design |
+| `negative` / `negative-fill` | `#C4281C` | `#FF6B5E` / `#C4281C` | Errors, rejected, destructive |
+| `solar` | `#FF9F0A → #FF6A00` | same | Logo only |
 
-Rules: one accent per screen region; the solar gradient never carries text or status; contrast at least 4.5:1 for text.
+Rules: amber is the only chromatic colour a normal screen shows; a screen with no pending work shows none. White text never sits on amber. On a tinted surface, secondary text uses that tint's ink (`tint-N-ink`), never `text-2`. Text contrast is at least 4.5:1; control outlines and the focus ring at least 3:1. Chart series and the eight identity tints keep their own validated values and never carry status.
 
-**Type.** System font stack first (`-apple-system, BlinkMacSystemFont, "Segoe UI Variable", Inter, sans-serif`) so each platform renders its native face; Inter is self-hosted as the fallback. Tabular numerals for all money, dates and counts.
+Compatibility: `accent-fill` and `on-accent` stay as tokens (graphite with white text in light, slate `#5E6B80` with white text in dark) so existing screens keep working; new work uses `primary-fill` and `on-primary`.
 
-| Style | Size / line | Weight | Tracking |
+**Type.** IBM Plex Sans (variable, self-hosted, OFL) for everything on screen; IBM Plex Mono only for identifiers where each character matters (employee codes, UAN, masked PAN, bank references). Money is never monospace: it uses Plex Sans tabular figures (`num`). Checked on 29 December 2026: `₹` is Plex's own glyph at 400, 500 and 600, and every digit is 0.6 em wide at each weight. Weights: 400 text, 500 labels and column heads, 600 titles and totals. Paper (payslips, registers, letters, PDF previews) keeps its own face and is not part of this system.
+
+| Style | Operational | Personal | Weight |
 |---|---|---|---|
-| Display | 40 / 44 | 600 | −0.02em |
-| Title 1 | 28 / 34 | 600 | −0.015em |
-| Title 2 | 22 / 28 | 600 | −0.01em |
-| Headline | 17 / 22 | 600 | −0.005em |
-| Body | 15 / 22 | 400 | 0 |
-| Callout | 13 / 18 | 400 | 0 |
-| Caption | 12 / 16 | 500 | +0.01em |
+| Hero (net pay, one per screen) | 32 / 38 | 40 / 44 | 600 |
+| Display | 24 / 30 | 32 / 38 | 600 |
+| Title 1 (page title) | 20 / 26 | 24 / 30 | 600 |
+| Title 2 (section) | 16 / 22 | 20 / 26 | 600 |
+| Headline (card and row title) | 14 / 20 | 17 / 22 | 600 |
+| Body | 14 / 20 | 16 / 24 | 400 |
+| Callout (table cells, meta) | 13 / 18 | 14 / 20 | 400 |
+| Caption (column heads, pills) | 12 / 16 | 13 / 18 | 500 |
 
-**Space and shape.** 4-pt grid (4, 8, 12, 16, 24, 32, 48, 64). Radii: 8 controls, 12 cards, 16 sheets, 24 hero panels, full for pills and avatars. Content max width 1200; reading width 680.
+Sentence case everywhere. No all-caps labels, no label above a heading, no letter-spaced text.
 
-**Depth.** Hairline border plus a soft two-layer shadow; three levels only (card, popover, modal). Sidebar, top bar and sheets use a translucent material (`backdrop-filter: blur(20px) saturate(180%)` over 72% surface) with a solid fallback.
+**Space and shape.** 4-pt grid (4, 8, 12, 16, 24, 32, 48, 64). Radii: 6 controls, 8 cards and tables, 12 sheets and dialogs, 16 portal hero panels, full for pills that are counts and for avatars. Status pills use the control radius scaled down (4). Page gutters 24 (16 on phones).
 
-**Icons.** One outline set at 1.5 px stroke (Lucide), 16 and 20 px. Avatars with initials on tinted backgrounds when no photo.
+**Depth.** Canvas, surface, inset: three flat steps divided by hairlines. `shadow-card` is none. Shadows exist only on popovers, drawers, dialogs and a card being dragged, with an offset and a soft blur. No translucent or blurred surfaces: sidebar, top bar and sheets are opaque.
 
-## 3. Motion
+**Icons.** One outline set at 1.5 px stroke (Lucide), 16 and 20 px. Avatars are initials on an identity tint when there is no photo.
 
-Built on the Motion library plus the View Transitions API. Only `transform` and `opacity` animate; layout shifts use Motion's layout animation.
+## 4. Motion
+
+Built on the Motion library plus the View Transitions API. Only `transform` and `opacity` animate.
 
 | Preset | Spring | Use |
 |---|---|---|
-| `snappy` | stiffness 500, damping 38 | Buttons, toggles, hover, small pops |
-| `smooth` | stiffness 300, damping 32 | Sheets, panels, cards, drag settle |
+| `snappy` | stiffness 500, damping 38 | Buttons, toggles, hover |
+| `smooth` | stiffness 300, damping 32 | Drawers, panels, drag settle |
 | `gentle` | stiffness 170, damping 26 | Page and shared-element transitions |
 
-| Pattern | Behaviour |
-|---|---|
-| Page change | One entrance per navigation: cross-fade with 8 px rise, about 250 ms, played once when the real content arrives; sidebar and top bar stay still (see "Navigation rules") |
-| List → detail | The row's avatar and name travel into the detail header (shared element) |
-| Inspector / sheet | Slides from the right with the page dimming 8%; swipe or Esc to dismiss |
-| Modal | Scales from 0.96 with fade; background blurs |
-| List load | Rows stagger in 20 ms apart, capped at 10 rows |
-| Drag (pipeline, org chart) | Card lifts with shadow and 2° tilt; others make room with spring; drop settles |
-| Numbers | Totals count to their value over 400 ms when they change |
-| Success | Check mark draws; the solar gradient is allowed for one beat on big moments (offer accepted, payroll locked) |
-| Press | Scale to 0.97 while held |
-| Skeleton | Placeholders that match the page they stand in for, with a slow shimmer. They appear without an entrance animation and leave without a second one |
+Motion answers an action: a drawer slides from the right with the page dimming 8%, a dialog scales from 0.96, a dragged card lifts, a press scales to 0.97, a skeleton shimmers slowly. Rows and lists appear at once: no stagger, no fade-in (it delays reading and makes contrast checks measure half-drawn text). Money does not count up in operational screens. One authored moment is allowed per flow (offer accepted, payroll locked). Budget: nothing over 300 ms in operational screens, 500 ms elsewhere; nothing blocks input; `prefers-reduced-motion` swaps movement for a 150 ms fade.
 
-Budget: nothing over 500 ms; nothing blocks input; `prefers-reduced-motion` swaps movement for a 150 ms fade; every transition must hold 60 fps on a mid-range laptop.
+## 5. App shell
 
-### Navigation rules
+- **Sidebar** (opaque, 248 px, collapsible to icons): sections are groups that open and close. Only the section holding the current page is open; the rest start closed and remember what the person opened or closed. The active link is always in view. A closed section shows the sum of its counts. Rows are 30 px, 13 px text. Shows only what the role can use.
+- **Top bar** (56 px, opaque): the page's title once the header has scrolled away, the search field that opens ⌘K, notifications, profile.
+- **Page header**: one band, 56 px in operational screens when the subtitle is one short line: breadcrumb or back link, title (Title 1), a subtitle, actions on the right. Aim for one line; a longer subtitle wraps in full at the reading width and is never clipped. The title may clamp to two lines, with its full text in a `title` attribute. At most one row of tabs beneath it. Further levels belong in the sidebar or the breadcrumb, never in a second or third tab row.
+- **Command palette (⌘K)**: go anywhere, find any person or candidate, run actions.
+- **Drawer**: the right-hand sheet for looking at and deciding on a record so the list stays in view.
+- **Phone**: a bottom tab bar of Home, the three things this role does most, and More. People with a team: Approvals, Team today, Attendance. Everyone else: Attendance, Leave, Payslips. "More" is an opaque full-height sheet, grouped by the sidebar's sections, with a search field at the top.
+- **Areas**: `hr` (operational), `me` (personal), `candidate` and `careers` (personal, lighter chrome, the company's own name in the header).
 
-Measured on the live demo (December 2026): every screen change ran a view transition of about 330 ms, during which clicks are ignored. On a first visit, when the skeleton showed for 0.5 to 1.4 s, a click ran two or three of them in a row (the old page leaving, the skeleton entering, the real page entering again), with layout shift up to 0.053 where the skeleton's shape differed from the page. A return visit ran one transition with no skeleton and no shift, and felt smooth. Tabs, menus, rows and sheets inside pages stayed within 150 to 290 ms. So the rules below are about navigation:
-
-1. **One entrance per navigation.** A page's enter animation plays once, when its real content arrives. A loading skeleton never plays an entrance of its own and never plays an exit before the content replaces it; the swap is a straight replacement in place.
-2. **Fade overlapping layers as one group.** Old page, skeleton and new page never fade as separate stacked layers.
-3. **Never block input for longer than the motion needs.** A page transition is at most 250 ms with no more than 40 ms delay, and a transition that has been queued behind another is dropped, not played. A navigation that is waiting for data shows its skeleton at once and does not start a transition for it.
-4. **Skeletons match the page.** Each page kind has a skeleton with the same header height, gutters and row or tile count as the page it stands in for, so the swap shifts nothing. A route whose real layout differs from its kind's skeleton gets its own `loading.tsx`.
-5. **Animate only `transform` and `opacity`** (and `filter` at small radii). Never animate size, margin, position offsets, `grid-template-columns` or colour variables in a list, and never `transition: all`; name the properties.
-6. **Show a loading state only when the wait needs one.** Under about 100 ms nothing is shown; once a skeleton is shown it stays for at least 400 ms, so it does not flicker.
-7. **Stagger is for the first paint only.** Rows stagger in when a list first appears, not on a filter, sort or tab change, and never together with a page entrance on the same navigation: one of the two.
-8. **Reduced motion keeps a 150 ms fade and nothing that moves.** The same rules hold in that mode.
-9. **Frame budget.** A frame over 50 ms during a navigation is a fault. The target is 60 fps; there is no 24 fps floor.
-
-## 4. App shell
-
-- **Sidebar** (translucent, collapsible to icons): Home, Hiring, People, Organisation, Time, Payroll, Expenses, Performance, Reports, Settings. Shows only what the role can use.
-- **Top bar**: page title that shrinks on scroll, search field that opens ⌘K, notifications, profile.
-- **Command palette (⌘K)**: go anywhere, find any person or candidate, run actions ("approve leave", "new requisition", "run payroll").
-- **Inspector**: right-hand panel for the selected record so lists stay in context.
-- **Phone**: sidebar becomes a bottom tab bar; inspector becomes a full-height sheet; swipe actions on rows.
-- **Areas**: `hr` (full app), `me` (employee), `candidate` (portal), `careers` (public). Same tokens, lighter chrome for the last two.
-
-## 5. Page patterns (the only layouts sub-chats use)
+## 6. Page patterns (the only layouts screens use)
 
 | Pattern | Used for | Key behaviour |
 |---|---|---|
-| Collection | People, candidates, requests | Table or cards, saved views, filter chips, bulk bar rising from the bottom |
-| Record | Employee, candidate, position | Large header, segmented tabs, timeline on the right |
-| Board | Hiring pipeline, tasks, cases | Columns with counts, spring drag, quick-add |
-| Canvas | Org chart | Pan and zoom, minimap, search-to-focus |
+| Collection | People, runs, requests, registers | A table, not cards. Filters in one row above it. Bulk bar rising from the bottom |
+| Record | Employee, candidate, position | Compact header, one tab row, label and value pairs in two or three columns |
+| Board | Hiring pipeline, tasks, cases | Columns with counts, drag, quick-add |
+| Canvas | Org chart | Pan and zoom, minimap, search-to-focus; the canvas takes the screen |
 | Wizard | Offer, payroll run, candidate portal, onboarding | Stepper, one decision per step, live summary alongside |
-| Calendar | Leave, attendance, interviews | Month/week, drag to create |
-| Dashboard | Home, reports | Tile grid, each tile opens its report |
-| Form | Settings, requests | Sectioned, inline validation, autosave with "Saved" tick |
-| Empty / first-run | Every collection | Illustration, one sentence, one action |
+| Calendar | Leave, attendance, interviews | Month and week, drag to create |
+| Dashboard | Home, reports | What needs you first; figures as a line of text or a table, not a wall of tiles |
+| Form | Settings, requests | Sectioned by hairlines, labels above, one column up to 560 px, inline validation, autosave with a "Saved" tick |
+| Empty / first-run | Every collection | One sentence and one action. An illustration only in the personal register |
 
-## 6. Signature screens
+## 7. Component rules
 
-These set the standard; WP-03 delivers them as static showcases with real hierarchy-shaped sample data.
+**Data table**
 
-1. **Org chart.** Departments as soft-tinted clusters; each seat a card with photo, name, title, grade pill. Vacant seats are dashed outlines with a quiet pulse and a "Hire" button. Zoom out and cards condense to dots with headcounts.
-2. **Hiring pipeline.** Board per opening; cards show match score, experience and last activity. Dropping a card on Offer opens the offer wizard from that card.
-3. **Candidate record.** Resume on the left, scorecards and timeline on the right, decision bar pinned at the bottom.
-4. **Offer wizard.** Grade selector, sliders and fields for components, with CTC, in-hand pay and employer cost recalculating live beside a real-time letter preview.
-5. **Candidate portal.** One step per screen, large type, progress ring, friendly document capture with instant per-item status. Offer acceptance ends on a celebratory moment.
-6. **Verification desk.** Document image beside entered data, field-by-field accept or reject, keyboard driven (A / R / next).
-7. **Payroll run.** Five-stage stepper; totals count up; variance shown as a ranked list of changes with reasons; lock is a deliberate hold-to-confirm.
-8. **Payslip.** Clean, print-perfect; earnings and deductions as two columns, net pay as the hero number.
-9. **Home.** Greeting, punch control, what needs you today, team presence, upcoming joiners and holidays.
-10. **Expense capture.** Camera → extracted fields animate into the form → confirm.
+- Row height 40 px comfortable, 32 px compact; the person's choice is remembered. Header row 32 px, Caption style on `surface-2`.
+- The header stays in view while the table scrolls, in both directions. The first column (and the selection column) stays pinned when the table is wider than its box, with a hairline on its right edge once the table has moved.
+- Numbers, money and dates are right-aligned tabular figures; their column heads are right-aligned too. Text is left-aligned. Nothing is centred.
+- A totals row, when the view has one, is pinned at the bottom in weight 600.
+- The selected or focused row has a neutral tint and an amber marker in the pinned column.
+- On phones a table becomes a list of rows that keep the one figure that matters (net pay on a register), right-aligned.
+- Hand-built `<table>` elements are not allowed in screens: use the shared table.
 
-## 7. Component inventory
+**Money**
 
-Button, icon button, segmented control, input, select, combobox, date and range picker, money input, toggle, checkbox, radio, slider, chip, tag, avatar and avatar stack, badge, tooltip, popover, menu, dialog, sheet, toast, banner, tabs, stepper, progress ring, skeleton, empty state, data table, card, stat tile, timeline, approval trail, file uploader with camera, document viewer, kanban, org-chart node, calendar, charts (line, bar, donut, funnel) following the same tokens, command palette, PDF frame.
+- Always through the shared formatter: `₹` and Indian grouping (`₹1,24,500`).
+- One format per view. If any amount in a column, a row of figures or a tile group can carry paise, every amount in that group shows two decimals. Whole rupees alone are shown only where every value is whole by rule.
+- The screen never rounds: it shows what the server sent.
+- Negative amounts use a minus sign, never red alone or brackets.
 
-Each component: all states (hover, focus, active, disabled, loading, error), light and dark, keyboard and screen-reader behaviour, and a showcase entry.
+**Status**
 
-## 8. Quality gates
+- Quiet by default: neutral and positive states are text with a small icon, no fill.
+- Attention states (warning, negative, waiting on you) get a wash and ink of their tone. Never colour alone: always an icon or a word.
+- The maker-checker trail (prepared, verified, approved, by whom, when) is shown as a trail, not as pills.
 
-- Performance score 90+ on the main screens; layout shift under 0.05; interaction latency under 100 ms.
-- Motion measured, not assumed: the "Navigation rules" in section 3 are checked on a built app with motion on (not reduced), on a first visit and a return visit, on a CPU slowed 4 times, over at least ten screens. The check counts view transitions per click (one), layout shift per click, frames over 50 ms and the time a skeleton shows. The browser specs run with reduced motion, so they cannot see these.
-- Accessibility AA; visible focus ring using `accent`; full keyboard paths tested.
-- Works from 360 px to ultrawide; print styles for letters, payslips, vouchers.
-- Visual regression screenshots for the showcase and signature screens in both themes.
-- Phase-end design review by the orchestrator against this document.
+**Drawers and dialogs**
 
-## 9. Not allowed
+- A drawer for anything the person reads, compares or decides while the list stays behind: 400, 480, 640 or 800 px wide; full height on phones.
+- A dialog only to confirm, or for at most two fields. Never a dialog on a dialog.
 
-Raw colours or ad-hoc durations in feature code · spinners where a skeleton fits · animation that delays an action · a skeleton with its own entrance and exit animation · two page entrances for one navigation · more than one accent-filled button in a view · modal on top of modal · hover-only actions · text over the brand gradient · copied brand assets or bundled proprietary fonts.
+**Empty, loading and errors**
+
+- Skeletons match the final layout's row heights so nothing shifts when data arrives.
+- An empty state is one sentence and one action.
+- An error says what happened and what to do next, in the product's voice. Never a raw message from the server.
+
+**Signed documents**
+
+- One card per document with three visible steps: download, sign by hand, upload a photo or scan. Each step shows its own state (to do, done, sent back with the reason). No e-signature.
+
+## 8. Signature screens
+
+1. **Salary register.** Compact header, one tab row, the table fills the screen: pinned name, header in view, aligned `₹` with two decimals, totals pinned at the bottom.
+2. **Pay runs.** One table: month, pay group, type, state, people, net pay. The run page shows its figures as one line and its stages as a trail.
+3. **Approvals.** A table with what, who asked, since when and the amount; the row opens a drawer with the decision at the bottom.
+4. **Org chart.** The canvas takes the screen; department clusters use identity tints with ink captions.
+5. **Employee record.** Dense label and value pairs, one tab row, history on the right.
+6. **Hiring pipeline.** Board per opening; dropping a card on Offer opens the offer wizard.
+7. **Home.** What needs you today first, then punch, leave and pay. On a phone the punch button comes first and never moves after the page has painted; anything that loads late sits below it.
+8. **Payslip (phone).** Net pay as the hero figure, earnings and deductions as two short lists, then the paper copy to download.
+9. **Candidate portal.** The company's name, the joining date, one progress measure, the next step as the one button, documents as signed-document cards.
+10. **Careers.** Who the company is and what it builds before the list of roles.
+
+## 9. Component inventory
+
+Button, icon button, segmented control, input, select, combobox, date and range picker, money input, toggle, checkbox, radio, slider, chip, tag, avatar and avatar stack, badge, tooltip, popover, menu, dialog, sheet (drawer), toast, banner, tabs, stepper, progress, skeleton, empty state, data table, card, stat tile, timeline, approval trail, file uploader with camera, signed-document card, document viewer, kanban, org-chart node, calendar, charts following the same tokens, command palette, PDF frame.
+
+Each component: all states (hover, focus, active, disabled, loading, error), light and dark, keyboard and screen-reader behaviour, and a showcase entry. Component names and props are stable: changes add optional props.
+
+## 10. Quality gates
+
+- Accessibility AA: text contrast, labelled controls, a visible focus ring on every control, primary actions reachable by Tab in a sensible order.
+- No sideways scrolling of the page from 360 px to ultrawide; nothing sticks out of its box.
+- Layout shift under 0.05; interaction latency under 100 ms.
+- Light and dark both looked at for every changed screen, at 1440×900 and 375×800.
+- Print styles for letters, payslips and vouchers are unchanged by screen work.
+- A design review by someone who did not write the change, against this document.
+
+## 11. Not allowed
+
+Raw colours or ad-hoc durations in screens · white text on amber · amber as decoration · a fill on a normal state · a card inside a card · a shadow on anything that does not float · translucent or blurred surfaces · a grid of identical figure tiles at the top of a page · more than one tab row · a hand-built table · mixed money formats in one view · rounding money on the screen · monospace for money or for looks · all-caps or letter-spaced labels · a label above a heading · spinners where a skeleton fits · rows that fade in · a dialog for a task that needs comparing · hover-only actions · copied brand assets or bundled proprietary fonts.

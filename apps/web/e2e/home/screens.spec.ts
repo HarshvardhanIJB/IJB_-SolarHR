@@ -116,10 +116,7 @@ const screens: Screen[] = [
       await expect(page.getByTestId('need-approvals').first()).toBeVisible();
       await hideOthersNeeds(page);
     },
-    mask: (page) => [
-      page.locator('[data-volatile="number"] .text-title-1'),
-      page.getByTestId('needs-total'),
-    ],
+    mask: (page) => [page.locator('[data-volatile="number"] dd'), page.getByTestId('needs-total')],
   },
   {
     name: 'team',

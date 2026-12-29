@@ -16,7 +16,7 @@ import { useDeferredValue, useEffect, useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { IssueList } from './issue-list';
-import { loose, rupees, useDefaultDate, type CompInputs, type LooseT, type Preview } from './hooks';
+import { loose, rupees, useDefaultDate, type CompInputs, type Preview } from './hooks';
 
 type Component = CompInputs['structures']['preview']['components'][number];
 
@@ -36,7 +36,7 @@ export function BandBar({
         aria-label={t(`state.${band.state}` as never)}
       >
         <span
-          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-fill ring-2 ring-surface"
+          className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary-fill ring-2 ring-surface"
           style={{ left: `${pct}%` }}
         />
       </div>
@@ -168,18 +168,18 @@ export function BreakdownPanel({
                 <h4 className="mb-1 text-callout font-medium text-text-2">
                   {t(`sections.${section}` as never)}
                 </h4>
-                <ul className="divide-y divide-border rounded-control border border-border">
+                <ul className="divide-y divide-border border-y border-border">
                   {lines.map((l) => (
-                    <li key={l.code} className="p-3" data-testid={`line-${l.code}`}>
+                    <li key={l.code} className="py-2" data-testid={`line-${l.code}`}>
                       <div className="flex items-baseline justify-between gap-3">
-                        <span className="min-w-0 truncate">{lineLabel(loose(t), l)}</span>
-                        <span className="num shrink-0 font-medium">{rupees(l.amount)}</span>
+                        <span className="min-w-0 truncate">{lineLabel(t, l)}</span>
+                        <span className="num shrink-0">{rupees(l.amount)}</span>
                       </div>
                       {l.explain.length > 0 && (
                         <details className="mt-1">
                           <summary className="cursor-pointer text-caption text-accent-ink">
                             {t('explain')}
-                            <span className="sr-only"> {lineLabel(loose(t), l)}</span>
+                            <span className="sr-only"> {lineLabel(t, l)}</span>
                           </summary>
                           {l.wageBases.length > 0 && (
                             <span className="mt-1 flex flex-wrap items-center gap-1">
@@ -189,7 +189,7 @@ export function BreakdownPanel({
                               ))}
                             </span>
                           )}
-                          <pre className="mt-1 overflow-x-auto rounded-control bg-surface-2 p-2 font-mono text-caption">
+                          <pre className="num mt-1 whitespace-pre-wrap rounded-control bg-surface-2 p-2 font-sans text-caption">
                             {l.explain.join('\n')}
                           </pre>
                         </details>
@@ -237,8 +237,11 @@ export function BreakdownPanel({
 }
 
 /** A component label (free text), or the engine's line key mapped to a translated name. */
-function lineLabel(t: LooseT, line: { code: string; label: string }): string {
+function lineLabel(
+  t: ReturnType<typeof useTranslations>,
+  line: { code: string; label: string },
+): string {
   if (!line.label.startsWith('payroll.')) return line.label;
   const key = line.label.replace(/^payroll\.line\./, '').replace(/\./g, '_');
-  return t.has(`lines.${key}`) ? t(`lines.${key}`) : line.code;
+  return t.has(`lines.${key}` as never) ? t(`lines.${key}` as never) : line.code;
 }

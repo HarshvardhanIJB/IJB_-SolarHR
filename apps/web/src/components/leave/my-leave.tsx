@@ -12,10 +12,9 @@ import {
   SheetContent,
   Skeleton,
   SkeletonText,
-  cn,
 } from '@solarhr/ui';
 import { formatDays } from '@solarhr/module-leave/client';
-import { CalendarPlus, ChevronRight, Info } from 'lucide-react';
+import { CalendarPlus, Clock, Info } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -24,8 +23,6 @@ import { ApplySheet, type ApplyPreset } from './apply-sheet';
 import { EncashSection } from './encash-section';
 import { ExplainStep } from './explain';
 import {
-  CATEGORY_TINT,
-  STATUS_TONE,
   formatDay,
   toDays,
   useAccess,
@@ -37,16 +34,15 @@ import { RequestSheet } from './request-sheet';
 import { LeaveSectionNav } from './section-nav';
 import { LoadError } from '../load-error';
 
-const tintClass: Record<number, string> = {
-  1: 'bg-tint-1',
-  2: 'bg-tint-2',
-  3: 'bg-tint-3',
-  4: 'bg-tint-4',
-  5: 'bg-tint-5',
-  6: 'bg-tint-6',
-  7: 'bg-tint-7',
-  8: 'bg-tint-8',
-};
+/** A request that is waiting on somebody else is quiet; attention only for what needs the person. */
+const ROW_TONE = {
+  pending: 'neutral',
+  approved: 'positive',
+  rejected: 'negative',
+  withdrawn: 'neutral',
+  sent_back: 'warning',
+  cancelled: 'neutral',
+} as const;
 
 /**
  * "My leave" (LVE-04), phone first: balances with the rule that produced them, a button to apply, my
@@ -96,7 +92,7 @@ export function MyLeave() {
   const optionalLeft = (holidays.data ?? []).filter((h) => h.kind === 'optional');
 
   return (
-    <Page>
+    <Page width="reading" register="personal">
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}
@@ -112,8 +108,8 @@ export function MyLeave() {
             </Button>
           ) : undefined
         }
+        tabs={<LeaveSectionNav inHeader />}
       />
-      <LeaveSectionNav />
       {noPerson ? (
         <EmptyState
           illustration="people"
@@ -121,7 +117,7 @@ export function MyLeave() {
           description={t('noPersonText')}
         />
       ) : (
-        <div className="flex flex-col gap-8">
+        <div className="flex flex-col gap-10">
           {balances.isError && <LoadError query={balances} title={errorText(balances.error)} />}
 
           <section aria-labelledby="my-balances" className="flex flex-col gap-3">
@@ -129,59 +125,62 @@ export function MyLeave() {
               {t('balances')}
             </h2>
             {balances.isLoadingError ? null : balances.isLoading ? (
-              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
+              <Card padding="none" className="flex flex-col gap-6 p-4">
                 {Array.from({ length: 4 }, (_, i) => (
-                  <Skeleton key={i} className="h-32 w-full" />
+                  <Skeleton key={i} className="h-12 w-full" />
                 ))}
-              </div>
+              </Card>
             ) : balances.isSuccess && tracked.length === 0 ? (
               <p className="text-callout text-text-2">{t('noBalances')}</p>
             ) : (
-              <ul
-                className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4"
-                data-testid="balances"
-              >
-                {tracked.map((b) => (
-                  <li key={b.leaveTypeId}>
-                    <button
-                      type="button"
-                      onClick={() => setExplaining(b)}
-                      data-testid={`balance-${b.code}`}
-                      className="flex h-full w-full flex-col gap-2 rounded-card border border-border bg-surface p-4 text-left shadow-card outline-none transition-shadow hover:shadow-popover focus-visible:ring-3 focus-visible:ring-accent-soft active:scale-[0.99]"
-                    >
-                      <span className="flex items-center gap-2 text-callout text-text-2">
-                        <span
-                          aria-hidden="true"
-                          className={cn(
-                            'size-2 rounded-full',
-                            tintClass[CATEGORY_TINT[b.category] ?? 1],
-                          )}
-                        />
-                        {b.name}
-                      </span>
-                      <span className="num text-title-1" data-testid={`balance-days-${b.code}`}>
-                        <CountUp value={b.availableMilli} format={(n) => formatDays(Number(n))} />
-                      </span>
-                      <span className="text-caption text-text-2">
-                        {t('availableDays', { days: toDays(b.availableMilli) })}
-                        {b.pendingMilli > 0 &&
-                          ` · ${t('waiting', { days: toDays(b.pendingMilli) })}`}
-                      </span>
-                      {b.expiring[0] && (
-                        <Badge tone="warning" icon={false}>
-                          {t('expires', {
-                            days: toDays(b.expiring[0].remainingMilli),
-                            date: formatDay(b.expiring[0].expiresOn, locale, 'full'),
-                          })}
-                        </Badge>
-                      )}
-                      <span className="mt-auto flex items-center gap-1 pt-1 text-caption text-accent">
-                        {t('howCalculated')} <ChevronRight aria-hidden="true" className="size-3" />
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <Card padding="none">
+                <ul className="divide-y divide-border" data-testid="balances">
+                  {tracked.map((b) => (
+                    <li key={b.leaveTypeId}>
+                      <button
+                        type="button"
+                        onClick={() => setExplaining(b)}
+                        data-testid={`balance-${b.code}`}
+                        className="flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-row-hover focus-visible:-outline-offset-2"
+                      >
+                        <span className="flex w-full items-baseline justify-between gap-3">
+                          <span className="min-w-0 break-words text-headline">{b.name}</span>
+                          <span className="shrink-0 text-right">
+                            <span
+                              className="num text-title-2"
+                              data-testid={`balance-days-${b.code}`}
+                            >
+                              <CountUp
+                                value={b.availableMilli}
+                                format={(n) => formatDays(Number(n))}
+                              />
+                            </span>{' '}
+                            <span className="text-callout text-text-2">
+                              {t('available', { days: toDays(b.availableMilli) })}
+                            </span>
+                          </span>
+                        </span>
+                        {b.pendingMilli > 0 && (
+                          <span className="text-callout text-text-2">
+                            {t('waiting', { days: toDays(b.pendingMilli) })}
+                          </span>
+                        )}
+                        {b.expiring[0] && (
+                          <span className="text-callout text-text-2">
+                            {t('expires', {
+                              days: toDays(b.expiring[0].remainingMilli),
+                              date: formatDay(b.expiring[0].expiresOn, locale, 'full'),
+                            })}
+                          </span>
+                        )}
+                        <span className="text-callout text-accent-ink underline underline-offset-4">
+                          {t('howCalculated')}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </Card>
             )}
           </section>
 
@@ -270,7 +269,7 @@ export function MyLeave() {
                             {th('pick')}
                           </Button>
                         ) : (
-                          <Badge tone="accent" icon={false}>
+                          <Badge tone="neutral" icon={false}>
                             {th('fixed')}
                           </Badge>
                         )}
@@ -278,7 +277,7 @@ export function MyLeave() {
                     ))}
                   </ul>
                   {optionalLeft.length > 0 && (
-                    <p className="border-t border-border px-4 py-3 text-caption text-text-2">
+                    <p className="border-t border-border px-4 py-3 text-callout text-text-2">
                       {th('optionalNote')}
                     </p>
                   )}
@@ -332,11 +331,11 @@ function RequestList({
                 <button
                   type="button"
                   onClick={() => onOpen(r)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-accent-soft"
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-row-hover focus-visible:-outline-offset-2"
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-body font-medium">{r.typeName}</span>
-                    <span className="num truncate text-callout text-text-2">
+                    <span className="num text-callout text-text-2">
                       {r.fromDate === last
                         ? formatDay(r.fromDate, locale, 'full')
                         : `${formatDay(r.fromDate, locale)} – ${formatDay(last, locale, 'full')}`}
@@ -349,7 +348,10 @@ function RequestList({
                       {t('fitnessOwed')}
                     </Badge>
                   ) : (
-                    <Badge tone={STATUS_TONE[r.status as keyof typeof STATUS_TONE]}>
+                    <Badge
+                      tone={ROW_TONE[r.status as keyof typeof ROW_TONE]}
+                      {...(r.status === 'pending' ? { icon: <Clock aria-hidden="true" /> } : {})}
+                    >
                       {t(`states.${r.status as 'pending'}`)}
                     </Badge>
                   )}
@@ -378,7 +380,7 @@ function LedgerSheet({ balance, onClose }: { balance: BalanceView; onClose: () =
       <SheetContent
         title={t('title', { name: balance.name })}
         description={t('subtitle')}
-        width="lg"
+        size="lg"
       >
         {ledger.isLoading && <SkeletonText lines={6} />}
         {ledger.isError && <LoadError query={ledger} title={errorText(ledger.error)} />}
@@ -386,13 +388,13 @@ function LedgerSheet({ balance, onClose }: { balance: BalanceView; onClose: () =
           <p className="text-callout text-text-2">{t('empty')}</p>
         )}
         <ol
-          className="flex flex-col gap-3 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+          className="flex flex-col divide-y divide-border rounded-control"
           data-testid="ledger"
           tabIndex={0}
           aria-label={t('title', { name: balance.name })}
         >
           {(ledger.data ?? []).map((entry) => (
-            <li key={entry.id} className="rounded-card border border-border p-3">
+            <li key={entry.id} className="py-3">
               <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-2">
                   <Badge tone={entry.milliDays > 0 ? 'positive' : 'neutral'} icon={false}>

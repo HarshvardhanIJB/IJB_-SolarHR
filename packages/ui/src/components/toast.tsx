@@ -48,7 +48,7 @@ const EMPTY: ToastRecord[] = [];
 const getServerSnapshot = (): ToastRecord[] => EMPTY;
 
 const icons = {
-  info: <Info aria-hidden="true" className="text-accent" />,
+  info: <Info aria-hidden="true" className="text-text-2" />,
   positive: <CheckCircle2 aria-hidden="true" className="text-positive" />,
   warning: <AlertTriangle aria-hidden="true" className="text-warning" />,
   negative: <XCircle aria-hidden="true" className="text-negative" />,

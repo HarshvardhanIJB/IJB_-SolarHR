@@ -142,8 +142,8 @@ export function FilingPage({ obligationId }: { obligationId: string }) {
             {tk(`filingStatus.${data.status}`)}
           </Badge>
         }
+        tabs={<ComplianceNav inHeader />}
       />
-      <ComplianceNav />
       {/* A refresh that failed leaves the filing on screen with the error above it. */}
       {filing.isError && (
         <div className="mb-6">
@@ -221,7 +221,7 @@ function Summary({ data }: { data: FilingView }) {
         <dl className="mt-3 flex flex-col gap-3 text-callout">
           <div>
             <dt className="text-caption text-text-2">{t('dueAmount')}</dt>
-            <dd className="num text-title-3" data-testid="due-amount">
+            <dd className="num text-title-2" data-testid="due-amount">
               {data.dueAmount !== null ? money(data.dueAmount) : '–'}
             </dd>
           </div>

@@ -172,7 +172,7 @@ export function DocumentTypesPage() {
       }),
       helper.accessor('retentionDays', {
         header: t('cols.retention'),
-        meta: { label: t('cols.retention') },
+        meta: { label: t('cols.retention'), align: 'right' },
         cell: (c) => (c.getValue() ? t('days', { count: c.getValue() as number }) : t('forever')),
       }),
       helper.display({

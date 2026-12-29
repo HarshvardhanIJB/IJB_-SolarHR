@@ -5,8 +5,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   Dialog,
   DialogContent,
   EmptyState,
@@ -37,6 +35,7 @@ import {
 import { ScheduleDialog } from './schedule-dialog';
 import { loadErrorKind } from '../../lib/load-error-kind';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 
 type Decision = RouterOutputs['interviews']['decision']['list'][number];
 
@@ -64,18 +63,17 @@ export function ApplicationInterviewsTab({
 
   return (
     <div className="flex flex-col gap-6">
-      <Card>
-        <CardHeader
-          title={t('title')}
-          subtitle={t('subtitle')}
-          action={
-            can('recruitment.interview.manage') ? (
-              <Button leading={<CalendarPlus />} onClick={() => setScheduling(true)}>
-                {t('schedule')}
-              </Button>
-            ) : undefined
-          }
-        />
+      <RecordSection
+        title={t('title')}
+        subtitle={t('subtitle')}
+        action={
+          can('recruitment.interview.manage') ? (
+            <Button leading={<CalendarPlus />} onClick={() => setScheduling(true)}>
+              {t('schedule')}
+            </Button>
+          ) : undefined
+        }
+      >
         {list.isError && !list.isLoadingError && (
           <div className="mb-4">
             <LoadError query={list} />
@@ -99,7 +97,7 @@ export function ApplicationInterviewsTab({
                 <button
                   type="button"
                   onClick={() => setOpen(i.id)}
-                  className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 rounded-control px-1 py-3 text-left outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft"
+                  className="flex w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1.5 rounded-control px-1 py-2 text-left hover:bg-hover"
                 >
                   <span className="w-28 shrink-0 text-callout text-text-2 num">
                     {shortDate(i.localDate)}
@@ -132,7 +130,7 @@ export function ApplicationInterviewsTab({
             ))}
           </ul>
         )}
-      </Card>
+      </RecordSection>
       {/* The feedback sections are left out for a person who may not see them; any other failure says so. */}
       {feedback.isError && loadErrorKind(feedback.error) !== 'noAccess' && (
         <LoadError query={feedback} />
@@ -156,7 +154,7 @@ export function ApplicationInterviewsTab({
 const statusTone = {
   pending: 'accent',
   approved: 'positive',
-  rejected: 'negative',
+  rejected: 'neutral',
   returned: 'warning',
   withdrawn: 'neutral',
 } as const;
@@ -184,27 +182,26 @@ function DecisionCard({ applicationId }: { applicationId: string }) {
   // A refresh that fails keeps the card, with the error above the list.
   if (decisions.isLoadingError) {
     return loadErrorKind(decisions.error) === 'noAccess' ? null : (
-      <Card data-testid="hiring-decision">
-        <CardHeader title={t('title')} subtitle={t('subtitle')} />
+      <RecordSection data-testid="hiring-decision" title={t('title')} subtitle={t('subtitle')}>
         <LoadError query={decisions} />
-      </Card>
+      </RecordSection>
     );
   }
   const rows = decisions.data ?? [];
   const pending = rows.find((d) => d.status === 'pending');
   return (
-    <Card data-testid="hiring-decision">
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle')}
-        action={
-          can('recruitment.decision.propose') && !pending ? (
-            <Button variant="primary" onClick={() => setProposing(true)}>
-              {t('propose')}
-            </Button>
-          ) : undefined
-        }
-      />
+    <RecordSection
+      data-testid="hiring-decision"
+      title={t('title')}
+      subtitle={t('subtitle')}
+      action={
+        can('recruitment.decision.propose') && !pending ? (
+          <Button variant="primary" onClick={() => setProposing(true)}>
+            {t('propose')}
+          </Button>
+        ) : undefined
+      }
+    >
       {decisions.isError && (
         <div className="mb-4">
           <LoadError query={decisions} />
@@ -215,13 +212,9 @@ function DecisionCard({ applicationId }: { applicationId: string }) {
       ) : rows.length === 0 ? (
         <p className="text-callout text-text-2">{t('none')}</p>
       ) : (
-        <ul className="flex flex-col gap-4">
+        <ul className="divide-y divide-border">
           {rows.map((d) => (
-            <li
-              key={d.id}
-              className="rounded-card border border-border p-4"
-              data-testid="decision-row"
-            >
+            <li key={d.id} className="py-4 first:pt-0 last:pb-0" data-testid="decision-row">
               <DecisionRow d={d} />
               {d.status === 'pending' && d.requestId && (
                 <div className="mt-4 flex flex-col gap-4">
@@ -250,7 +243,7 @@ function DecisionCard({ applicationId }: { applicationId: string }) {
         onOpenChange={setProposing}
         onDone={refresh}
       />
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -259,7 +252,7 @@ function DecisionRow({ d }: { d: Decision }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge tone={d.decision === 'hire' ? 'positive' : 'negative'} icon={false}>
+        <Badge tone={d.decision === 'hire' ? 'positive' : 'neutral'} icon={false}>
           {t(`kind.${d.decision}`)}
         </Badge>
         <Badge tone={statusTone[d.status as keyof typeof statusTone]}>

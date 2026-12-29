@@ -43,10 +43,13 @@ export function useCompError() {
   );
 }
 
-/** Rupees from a paise string (the transport carries money as text). */
+/**
+ * Rupees from a paise string (the transport carries money as text). Always two decimals: a monthly
+ * share of an annual pay can carry paise, and one view has one format.
+ */
 export function rupees(paise: string | null | undefined): string {
   if (paise === null || paise === undefined || paise === '') return '—';
-  return formatMoney(BigInt(paise), { paise: 'auto' });
+  return formatMoney(BigInt(paise), { paise: 'always' });
 }
 
 export const STATUS_TONE = {

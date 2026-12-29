@@ -7,7 +7,7 @@ export default async function NotFound() {
   return (
     <section className="mx-auto flex max-w-xl flex-col items-start gap-4">
       <h1 className="text-title-1">{t('missingTitle')}</h1>
-      <p className="text-headline font-normal text-text-2">{t('missingBody')}</p>
+      <p className="text-body text-text-2">{t('missingBody')}</p>
       <Button asChild variant="primary">
         <Link href="/careers">{t('seeAll')}</Link>
       </Button>

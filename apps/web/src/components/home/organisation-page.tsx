@@ -112,7 +112,7 @@ function DirectorySearch({ canOpen }: { canOpen: boolean }) {
             <li key={p.personId}>
               <Link
                 href={`/staff/people/${p.personId}`}
-                className="flex min-h-12 items-center gap-3 rounded-card px-2 py-1.5 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+                className="flex min-h-12 items-center gap-3 rounded-card px-2 py-1.5 hover:bg-hover"
               >
                 <Avatar name={p.fullName} size="sm" decorative />
                 <span className="min-w-0 flex-1">
@@ -254,7 +254,7 @@ function Vacancies({ vacancies }: { vacancies: OrganisationData['vacancies'] }) 
             <li key={v.slug}>
               <Link
                 href={`/careers/${v.slug}`}
-                className="flex min-h-12 items-center gap-3 py-2 hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+                className="flex min-h-12 items-center gap-3 py-2 hover:bg-hover"
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-body font-medium">{v.title}</span>

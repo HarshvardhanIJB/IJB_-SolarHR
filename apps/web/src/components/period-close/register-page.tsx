@@ -1,6 +1,20 @@
 'use client';
 
-import { Badge, Banner, EmptyState, Page, PageHeader, Select, Skeleton } from '@solarhr/ui';
+import {
+  Badge,
+  Banner,
+  EmptyState,
+  Page,
+  PageHeader,
+  Select,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '@solarhr/ui';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -39,8 +53,8 @@ export function RegisterPage({ periodId }: { periodId: string }) {
         title={data ? label(data.period.from, data.period.to) : t('title')}
         subtitle={t('subtitle')}
         meta={data ? <PeriodStatusBadge status={data.period.status} /> : undefined}
+        tabs={<AttendanceSectionNav inHeader />}
       />
-      <AttendanceSectionNav />
       <PeriodNav periodId={periodId} />
       {(versions.isLoading || (!data && !error)) && <Skeleton className="h-64" rounded="card" />}
       {failedQuery && <LoadError query={failedQuery} title={errorText(failedQuery.error)} />}
@@ -96,94 +110,64 @@ function RegisterTable({ rows }: { rows: PayableRow[] }) {
   const hours = (minutes: number) =>
     `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
   return (
-    <div
-      role="region"
-      aria-label={t('tableLabel')}
-      tabIndex={0}
-      className="overflow-x-auto rounded-card border border-border bg-surface shadow-card outline-none focus-visible:ring-3 focus-visible:ring-accent"
-    >
-      <table
-        className="w-max min-w-full border-collapse text-callout"
-        aria-label={t('tableLabel')}
-        data-testid="register"
-      >
-        <thead>
-          <tr className="bg-surface-2 text-left text-caption text-text-2">
-            <th scope="col" className="sticky left-0 z-10 min-w-44 bg-surface-2 px-3 py-2">
-              {t('person')}
-            </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('employed')}
-            </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('paid')}
-            </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('lop')}
-            </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('workingDays')}
-            </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('late')}
-            </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('reversals')}
-            </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('overtime')}
-            </th>
-            <th scope="col" className="px-3 py-2 text-right">
-              {t('holidayWork')}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.personId} className="border-t border-border" data-person={r.personName}>
-              <th
-                scope="row"
-                className="sticky left-0 z-10 bg-surface px-3 py-2 text-left font-medium"
-              >
-                <span>{r.personName}</span>
-                {(r.joinedInPeriod || r.leftInPeriod) && (
-                  <span className="block text-caption font-normal text-text-2">
-                    {r.joinedInPeriod
-                      ? t('joined', { date: formatDay(r.employedFrom, locale) })
-                      : t('left', { date: formatDay(r.employedTo, locale) })}
-                  </span>
-                )}
-              </th>
-              <td className="num px-3 py-2 text-right">
-                {r.daysEmployed}
-                <span className="text-text-2"> / {r.daysInPeriod}</span>
-              </td>
-              <td className="num px-3 py-2 text-right font-medium">{r.paidDays}</td>
-              <td className="num px-3 py-2 text-right">{r.lopDays}</td>
-              <td className="num px-3 py-2 text-right">
-                {r.workingDaysEmployed}
-                <span className="text-text-2"> / {r.workingDaysInPeriod}</span>
-              </td>
-              <td className="num px-3 py-2 text-right">
-                {r.lateLop.length === 0
-                  ? '–'
-                  : dayText(r.lateLop.reduce((n, l) => n + l.milliDays, 0))}
-              </td>
-              <td className="num px-3 py-2 text-right">
-                {r.earlierReversals.length === 0
-                  ? '–'
-                  : dayText(r.earlierReversals.reduce((n, l) => n + l.milliDays, 0))}
-              </td>
-              <td className="num px-3 py-2 text-right">
-                {r.overtimeMinutes > 0 ? hours(r.overtimeMinutes) : '–'}
-              </td>
-              <td className="num px-3 py-2 text-right">
-                {r.holidayWorkExtraPay.length > 0 ? r.holidayWorkExtraPay.length : '–'}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table label={t('tableLabel')} pinFirstColumn data-testid="register">
+      <TableHead>
+        <TableRow>
+          <TableHeaderCell>{t('person')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('employed')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('paid')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('lop')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('workingDays')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('late')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('reversals')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('overtime')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('holidayWork')}</TableHeaderCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {rows.map((r) => (
+          <TableRow key={r.personId} data-person={r.personName}>
+            <TableCell header className="font-medium">
+              <span>{r.personName}</span>
+              {(r.joinedInPeriod || r.leftInPeriod) && (
+                <span className="block text-caption font-normal text-text-2">
+                  {r.joinedInPeriod
+                    ? t('joined', { date: formatDay(r.employedFrom, locale) })
+                    : t('left', { date: formatDay(r.employedTo, locale) })}
+                </span>
+              )}
+            </TableCell>
+            <TableCell align="right">
+              {r.daysEmployed}
+              <span className="text-text-2"> / {r.daysInPeriod}</span>
+            </TableCell>
+            <TableCell align="right" className="font-medium">
+              {r.paidDays}
+            </TableCell>
+            <TableCell align="right">{r.lopDays}</TableCell>
+            <TableCell align="right">
+              {r.workingDaysEmployed}
+              <span className="text-text-2"> / {r.workingDaysInPeriod}</span>
+            </TableCell>
+            <TableCell align="right">
+              {r.lateLop.length === 0
+                ? '–'
+                : dayText(r.lateLop.reduce((n, l) => n + l.milliDays, 0))}
+            </TableCell>
+            <TableCell align="right">
+              {r.earlierReversals.length === 0
+                ? '–'
+                : dayText(r.earlierReversals.reduce((n, l) => n + l.milliDays, 0))}
+            </TableCell>
+            <TableCell align="right">
+              {r.overtimeMinutes > 0 ? hours(r.overtimeMinutes) : '–'}
+            </TableCell>
+            <TableCell align="right">
+              {r.holidayWorkExtraPay.length > 0 ? r.holidayWorkExtraPay.length : '–'}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }

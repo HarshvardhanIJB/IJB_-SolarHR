@@ -4,7 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   Checkbox,
   DatePicker,
   Dialog,
@@ -16,10 +15,15 @@ import {
   Page,
   PageHeader,
   Select,
-  Skeleton,
-  Stagger,
-  formatMoney,
+  SkeletonTable,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   toast,
+  useIsPhone,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -31,6 +35,8 @@ import {
   STATUS_TONE,
   useDayLabel,
   useErrorText,
+  useMoney,
+  useMonthLabel,
   useRunAccess,
   useRunTitle,
   type RunListItem,
@@ -86,12 +92,23 @@ export function RunsPage() {
             </Button>
           ) : undefined
         }
+        tabs={<PayrollSectionNav inHeader />}
       />
-      <PayrollSectionNav />
-      {runs.isLoading && <Skeleton className="h-64" rounded="card" />}
+      {runs.isLoading && (
+        <div className="rounded-card border border-border bg-surface">
+          <SkeletonTable />
+        </div>
+      )}
       {runs.isError && <LoadError query={runs} title={errorText(runs.error)} />}
       {runs.data && (
         <>
+          <div className="mb-3">
+            <Checkbox
+              checked={cancelled}
+              onCheckedChange={(v) => setCancelled(v === true)}
+              label={t('includeCancelled')}
+            />
+          </div>
           {runs.data.length === 0 ? (
             groups.data && groups.data.length === 0 ? (
               <EmptyState
@@ -114,13 +131,6 @@ export function RunsPage() {
           ) : (
             <RunList runs={runs.data} />
           )}
-          <div className="mt-4">
-            <Checkbox
-              checked={cancelled}
-              onCheckedChange={(v) => setCancelled(v === true)}
-              label={t('includeCancelled')}
-            />
-          </div>
         </>
       )}
       {/* The dialog, even from a link, is only for someone who may open a run. */}
@@ -131,48 +141,111 @@ export function RunsPage() {
   );
 }
 
+/** One table of the runs, in the server's order (newest first); a list of rows on a phone. */
 function RunList({ runs }: { runs: RunListItem[] }) {
   const t = useTranslations('payrollRun.runs');
   const ts = useTranslations('payrollRun.status');
+  const router = useRouter();
+  const month = useMonthLabel();
   const title = useRunTitle();
+  const money = useMoney();
   const day = useDayLabel();
-  return (
-    <Stagger as="ul" className="flex flex-col gap-3" role="list">
-      {runs.map((run) => (
-        <Card
-          key={run.id}
-          interactive
-          padding="md"
-          data-testid="run-row"
-          data-status={run.status}
-          data-kind={run.kind}
-        >
-          <Link
-            href={`/staff/payroll/runs/${run.id}`}
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+  const phone = useIsPhone();
+  const hrefOf = (run: RunListItem) => `/staff/payroll/runs/${run.id}`;
+  if (phone)
+    return (
+      <ul
+        aria-label={t('listLabel')}
+        className="divide-y divide-border rounded-card border border-border bg-surface"
+      >
+        {runs.map((run) => (
+          <li
+            key={run.id}
+            data-testid="run-row"
+            data-status={run.status}
+            data-kind={run.kind}
+            className="first:rounded-t-card last:rounded-b-card active:bg-hover"
           >
-            <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
-              <span className="block text-headline sm:truncate">{title(run)}</span>
-              <span className="block text-callout text-text-2">
-                {t('payDate', { date: day(run.payDate) })} · {t('people', { count: run.people })}
+            <Link
+              href={hrefOf(run)}
+              className="flex flex-col gap-1 rounded-control px-4 py-3 focus-visible:-outline-offset-2"
+            >
+              <span className="text-body font-medium">{title(run)}</span>
+              <span className="text-callout text-text-2">
+                {t(`kind.${run.kind}`)} · {t('payDate', { date: day(run.payDate) })} ·{' '}
+                {t('people', { count: run.people })}
               </span>
-            </span>
-            <Badge tone="neutral" icon={false}>
-              {t(`kind.${run.kind}`)}
-            </Badge>
-            <Badge tone={STATUS_TONE[run.status]}>{ts(run.status)}</Badge>
-            {run.totals && (
-              <span className="num w-32 text-right" title={t('net')}>
-                <span className="block text-headline">
-                  {formatMoney(BigInt(run.totals.payNet))}
-                </span>
-                <span className="block text-caption text-text-2">{t('net')}</span>
+              <span className="flex items-center justify-between gap-3">
+                <Badge tone={STATUS_TONE[run.status]}>{ts(run.status)}</Badge>
+                {run.totals && (
+                  <span className="num text-body font-medium">
+                    <span className="sr-only">{t('net')} </span>
+                    {money(run.totals.payNet)}
+                  </span>
+                )}
               </span>
-            )}
-          </Link>
-        </Card>
-      ))}
-    </Stagger>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <Table label={t('listLabel')} pinFirstColumn maxHeight="calc(100dvh - 72px)">
+      <TableHead>
+        <TableRow>
+          <TableHeaderCell>{t('cols.month')}</TableHeaderCell>
+          <TableHeaderCell>{t('cols.group')}</TableHeaderCell>
+          <TableHeaderCell>{t('cols.type')}</TableHeaderCell>
+          <TableHeaderCell>{t('cols.state')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('cols.payDate')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('cols.people')}</TableHeaderCell>
+          <TableHeaderCell align="right">{t('net')}</TableHeaderCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {runs.map((run) => (
+          <TableRow
+            key={run.id}
+            data-testid="run-row"
+            data-status={run.status}
+            data-kind={run.kind}
+            className="cursor-pointer"
+            // The link in the first cell is the way in; a click elsewhere in the row follows it too.
+            onClick={(e) => {
+              if ((e.target as HTMLElement).closest('a')) return;
+              if (e.metaKey || e.ctrlKey || e.shiftKey)
+                window.open(hrefOf(run), '_blank', 'noopener');
+              else router.push(hrefOf(run));
+            }}
+          >
+            <TableCell header>
+              <Link
+                href={hrefOf(run)}
+                className="rounded-xs font-medium hover:underline focus-visible:outline-offset-2"
+              >
+                {month(run.periodFrom, true)}
+                {run.label && <span className="font-normal text-text-2"> · {run.label}</span>}
+                <span className="sr-only"> · {run.groupName}</span>
+              </Link>
+            </TableCell>
+            <TableCell>
+              <span className="block max-w-[360px] whitespace-normal" title={run.groupName}>
+                {run.groupName}
+              </span>
+            </TableCell>
+            <TableCell className="text-text-2">{t(`kind.${run.kind}`)}</TableCell>
+            <TableCell>
+              <Badge tone={STATUS_TONE[run.status]}>{ts(run.status)}</Badge>
+            </TableCell>
+            <TableCell align="right">{day(run.payDate)}</TableCell>
+            <TableCell align="right">{run.people}</TableCell>
+            <TableCell align="right" className="font-medium">
+              {run.totals ? money(run.totals.payNet) : null}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 

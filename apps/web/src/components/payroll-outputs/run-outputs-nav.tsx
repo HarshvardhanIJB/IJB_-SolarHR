@@ -10,8 +10,11 @@ import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { useErrorText, useOutputsAccess } from './hooks';
 
-/** The outputs of a locked run, one row of links: payslips, register, bank files and payment status, journal. */
-export function RunOutputsNav({ runId }: { runId: string }) {
+/**
+ * The outputs of a locked run, one tab row of links: payslips, register, bank files and payment status,
+ * journal. `inHeader` when it is the page header's own tab row, which brings the line and the space.
+ */
+export function RunOutputsNav({ runId, inHeader = false }: { runId: string; inHeader?: boolean }) {
   const t = useTranslations('payrollOutputs.runNav');
   const pathname = usePathname();
   const access = useOutputsAccess();
@@ -23,11 +26,16 @@ export function RunOutputsNav({ runId }: { runId: string }) {
     { id: 'bank', href: `${base}/bank`, show: access.bankRead, exact: false },
     { id: 'journal', href: `${base}/journal`, show: access.journal, exact: false },
   ].filter((item) => item.show);
+  // The header keeps the row's height while it is not known yet what the person may open.
+  if (inHeader && !access.ready) return <div aria-hidden="true" className="h-[40px]" />;
   if (items.length < 2) return null;
   return (
     <nav
       aria-label={t('label')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
+      className={cn(
+        'scrollbar-none flex gap-1 overflow-x-auto',
+        !inHeader && 'mb-6 border-b border-border',
+      )}
       data-testid="outputs-nav"
     >
       {items.map((item) => {
@@ -38,8 +46,10 @@ export function RunOutputsNav({ runId }: { runId: string }) {
             href={item.href}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent',
-              active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
+              'relative inline-flex h-[40px] shrink-0 items-center whitespace-nowrap rounded-control px-2.5 text-body transition-colors focus-visible:-outline-offset-2',
+              active
+                ? 'font-medium text-text after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:bg-signal'
+                : 'text-text-2 hover:text-text',
             )}
           >
             {t(item.id as 'run')}
@@ -52,9 +62,18 @@ export function RunOutputsNav({ runId }: { runId: string }) {
 
 /**
  * What a page of a run's outputs shows while the worker is still making them (or when it could not):
- * children render only when the run's register and slips exist.
+ * children render only when the run's register and slips exist. `loading` is the page's own shape while
+ * that is being asked.
  */
-export function WhenOutputsReady({ runId, children }: { runId: string; children: ReactNode }) {
+export function WhenOutputsReady({
+  runId,
+  loading,
+  children,
+}: {
+  runId: string;
+  loading?: ReactNode;
+  children: ReactNode;
+}) {
   const t = useTranslations('payrollOutputs.state');
   const errorText = useErrorText();
   const poll = usePollEvery(2000);
@@ -68,7 +87,7 @@ export function WhenOutputsReady({ runId, children }: { runId: string; children:
       },
     },
   );
-  if (status.isLoading) return <Skeleton className="h-64" rounded="card" />;
+  if (status.isLoading) return loading ?? <Skeleton className="h-64" rounded="card" />;
   if (status.isLoadingError) return <LoadError query={status} title={errorText(status.error)} />;
   const s = status.data!;
   // A refresh that failed leaves what was on screen with the error above it.

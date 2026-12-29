@@ -4,7 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   Checkbox,
   Dialog,
   DialogContent,
@@ -51,17 +50,20 @@ export function LayoutsPage() {
             </Button>
           ) : undefined
         }
+        tabs={<PayrollSectionNav inHeader />}
       />
-      <PayrollSectionNav />
       <SettingsLinks />
       {list.isLoading && <Skeleton className="h-48" rounded="card" />}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
       )}
-      <ul className="flex flex-col gap-3" data-testid="layouts">
+      <ul
+        className="divide-y divide-border rounded-card border border-border bg-surface empty:hidden"
+        data-testid="layouts"
+      >
         {(list.data ?? []).map((l) => (
-          <Card key={l.id} as="li" padding="md" data-testid="layout-row">
+          <li key={l.id} className="px-4 py-3" data-testid="layout-row">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
               <div className="min-w-0 flex-1 basis-56">
                 <p className="text-headline">{l.name}</p>
@@ -80,7 +82,7 @@ export function LayoutsPage() {
                 </Button>
               )}
             </div>
-          </Card>
+          </li>
         ))}
       </ul>
       {editing && (

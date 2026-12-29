@@ -65,8 +65,11 @@ export function LatePage() {
   const step = (by: number) => month && setPicked(monthOf(addMonths(`${month}-01`, by)));
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <AttendanceSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<AttendanceSectionNav inHeader />}
+      />
       <div className="mb-5 flex flex-wrap items-center gap-2">
         <IconButton
           size="sm"
@@ -75,7 +78,7 @@ export function LatePage() {
           disabled={month === null}
           onClick={() => step(-1)}
         />
-        <h2 className="text-title-3" aria-live="polite">
+        <h2 className="text-headline" aria-live="polite">
           {month ? monthLabel(`${month}-01`, locale) : ''}
         </h2>
         <IconButton

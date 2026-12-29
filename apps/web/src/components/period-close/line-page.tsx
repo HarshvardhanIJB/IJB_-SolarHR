@@ -60,8 +60,8 @@ export function LinePage({ periodId }: { periodId: string }) {
         title={data ? label(data.period.from, data.period.to) : t('title')}
         subtitle={t('subtitle')}
         meta={data ? <PeriodStatusBadge status={data.period.status} /> : undefined}
+        tabs={<AttendanceSectionNav inHeader />}
       />
-      <AttendanceSectionNav />
       <PeriodNav periodId={periodId} />
       {line.isLoading && <Skeleton className="h-80" rounded="card" />}
       {line.isError && <LoadError query={line} title={errorText(line.error)} />}
@@ -155,7 +155,7 @@ function LineBody({ data, canActForOthers }: { data: LineView; canActForOthers: 
 
       <section aria-labelledby="line-heading" className="flex flex-col gap-3">
         <div>
-          <h2 id="line-heading" className="text-title-3">
+          <h2 id="line-heading" className="text-title-2">
             {t('lineHeading')}
           </h2>
           <p className="text-callout text-text-2">{t('lineText')}</p>
