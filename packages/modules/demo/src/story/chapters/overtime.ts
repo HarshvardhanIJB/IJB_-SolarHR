@@ -16,6 +16,7 @@ import {
   DEFAULT_OVERTIME_RULES,
   overtimeDefaultOn,
   proposeOvertimeDefault,
+  approveRequest,
   rejectRequest,
   sendBackRequest,
   withdrawRequest,
@@ -444,7 +445,8 @@ async function approverOf(ctx: StoryContext, entityId: string) {
 /**
  * One request in each state on the open month, so every screen has one to show: waiting, turned down,
  * sent back, taken back, proposed by the manager and unanswered, refused by the worker, and one asked
- * after the work that waits for HR too.
+ * after the work that waits for HR too. Where the month has a day already worked to ask after, that
+ * one is the waiting one, and the one asked beforehand reads approved.
  */
 export async function requestStates(
   ctx: StoryContext,
@@ -488,7 +490,7 @@ export async function requestStates(
     );
   };
   await part(tally, 'the extra work in each state', async () => {
-    await own(ahead[0]!, REASON.waiting);
+    const waiting = await own(ahead[0]!, REASON.waiting);
     const turnedDown = await own(ahead[1]!, REASON.turnedDown);
     const no = turnedDown && (await approverOf(ctx, turnedDown.id));
     if (no)
@@ -510,7 +512,16 @@ export async function requestStates(
       await ctx.as('interviewer', (s) =>
         answerDutyProposal(s, { id: refused.id, accept: false }, { now }),
       );
-    if (past >= days.from) await own(past, REASON.late);
+    if (past >= days.from) {
+      // Asked after the work: it waits for the manager, then HR. It is then the one left waiting,
+      // and the one asked beforehand is agreed, so that no sign-in's inbox grows long.
+      await own(past, REASON.late);
+      const first = waiting && (await approverOf(ctx, waiting.id));
+      if (first)
+        await ctx.asUser(first.userId, (s) =>
+          approveRequest(s, first.requestId, { comment: null }, { now }),
+        );
+    }
     tally.add('extra work in each state');
   });
 }
