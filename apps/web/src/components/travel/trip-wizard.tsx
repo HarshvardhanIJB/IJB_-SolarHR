@@ -283,6 +283,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
 
   return (
     <WizardPage
+      register="personal"
       header={{ title: existing ? t('titleEdit') : t('title'), subtitle: t('subtitle') }}
       stepper={
         <Stepper
@@ -336,7 +337,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
           </dl>
           {flags.length > 0 && (
             <div className="mt-3" data-testid="summary-flags">
-              <p className="text-callout text-warning">
+              <p className="text-callout text-warning-ink">
                 {t('summaryAbove', { count: flags.length })}
               </p>
               <ul className="mt-1 list-disc pl-5 text-caption text-text-2">
@@ -461,7 +462,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
                 .join(' · ')}
             </p>
           )}
-          <ul className="flex flex-col gap-3" aria-label={t('legsList')}>
+          <ul className="divide-y divide-border border-t border-border" aria-label={t('legsList')}>
             {legs.map((leg, i) => {
               const result = p?.legs.find((x) => x.legNo === i + 1);
               const known = ent?.cities.find((c) => c.city === normCity(leg.toCity));
@@ -469,7 +470,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
               const hotelOver = result && BigInt(result.hotelOverPaise) > 0n;
               return (
                 <li key={i}>
-                  <Card padding="md" data-testid="leg-card" data-leg={i + 1}>
+                  <div className="py-4" data-testid="leg-card" data-leg={i + 1}>
                     <div className="mb-3 flex items-center justify-between gap-2">
                       <p className="text-headline">
                         {leg.isReturn ? t('legReturn', { n: i + 1 }) : t('leg', { n: i + 1 })}
@@ -579,7 +580,7 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
                         })}
                       </p>
                     )}
-                  </Card>
+                  </div>
                 </li>
               );
             })}
@@ -611,13 +612,9 @@ export function TripWizard({ tripId: existing }: { tripId?: string | undefined }
       {step === 2 && (
         <div className="flex flex-col gap-4" data-testid="wizard-review">
           <p className="text-callout text-text-2">{purpose}</p>
-          <ul className="flex flex-col gap-2">
+          <ul className="divide-y divide-border border-y border-border">
             {legs.map((leg, i) => (
-              <li
-                key={i}
-                className="rounded-card border border-border p-3 text-callout"
-                data-testid="review-leg"
-              >
+              <li key={i} className="py-3" data-testid="review-leg">
                 {leg.fromCity} → {leg.toCity} · {day(leg.departOn)} · {modeWords(leg.mode as never)}{' '}
                 {classWords(leg.travelClass as never)}
               </li>

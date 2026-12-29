@@ -1,9 +1,8 @@
 'use client';
 
-import { cn } from '@solarhr/ui';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { SectionTabs } from '../org/section-tabs';
 import { SECTION_PATHS, useCan } from './hooks';
 
 const items = [
@@ -16,34 +15,26 @@ const items = [
   { id: 'exceptions', href: SECTION_PATHS.exceptions, permission: 'compensation.exception.read' },
 ] as const;
 
-/** Links between the compensation screens (one row, scrolls on phones). */
-export function CompensationSectionNav() {
+/**
+ * The compensation screens as one tab row of links. `inHeader` when it is the page header's own tab
+ * row, which brings the line and the space.
+ */
+export function CompensationSectionNav({ inHeader = false }: { inHeader?: boolean }) {
   const t = useTranslations('compensation.nav');
   const pathname = usePathname();
   const { can } = useCan();
   return (
-    <nav
-      aria-label={t('section')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
-    >
-      {items
+    <SectionTabs
+      label={t('section')}
+      inHeader={inHeader}
+      items={items
         .filter((item) => can(item.permission))
-        .map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-          return (
-            <Link
-              key={item.id}
-              href={item.href}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent',
-                active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
-              )}
-            >
-              {t(item.id)}
-            </Link>
-          );
-        })}
-    </nav>
+        .map((item) => ({
+          id: item.id,
+          href: item.href,
+          label: t(item.id),
+          active: pathname === item.href || pathname.startsWith(`${item.href}/`),
+        }))}
+    />
   );
 }

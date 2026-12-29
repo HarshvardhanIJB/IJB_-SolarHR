@@ -306,8 +306,8 @@ function KanbanColumn<T>({
     <section
       aria-label={col.title}
       className={cn(
-        'flex w-[min(300px,82vw)] shrink-0 snap-start flex-col rounded-sheet bg-surface-2/70 transition-colors duration-200 md:w-auto md:min-w-[236px] md:max-w-[320px] md:flex-1',
-        isOver && 'bg-accent-soft',
+        'flex w-[min(300px,82vw)] shrink-0 snap-start flex-col rounded-card bg-surface-2 transition-colors duration-200 md:w-auto md:min-w-[236px] md:max-w-[320px] md:flex-1',
+        isOver && 'bg-surface-3',
       )}
     >
       <header className="flex items-center gap-2 px-3 pb-2 pt-3">
@@ -368,7 +368,7 @@ function SortableCard({
       className={cn('list-none', isDragging && 'opacity-30')}
     >
       <div
-        className="touch-manipulation rounded-card outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="touch-manipulation rounded-card focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         {...attributes}
         {...listeners}
         onKeyDown={(e) => {

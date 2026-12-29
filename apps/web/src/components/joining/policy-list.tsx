@@ -151,7 +151,8 @@ export function PolicyList({
                         {t('open')}
                       </Button>
                       <Button
-                        variant="primary"
+                        // The next thing to do carries the weight: reading first, then signing.
+                        variant={p.opened ? 'primary' : 'secondary'}
                         disabled={!p.opened}
                         data-testid="sign-policy"
                         onClick={() => setSigning(p)}

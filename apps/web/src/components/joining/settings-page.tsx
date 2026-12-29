@@ -40,8 +40,11 @@ export function JoiningSettingsPage() {
     return <NoAccess />;
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <JoiningSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<JoiningSectionNav inHeader />}
+      />
       {query.isLoadingError ? (
         <LoadError query={query} />
       ) : query.isLoading || !query.data ? (

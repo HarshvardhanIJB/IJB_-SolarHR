@@ -1,10 +1,11 @@
 'use client';
 
-import { Banner, Button, Card, CardHeader, Page, PageHeader, toast } from '@solarhr/ui';
+import { Banner, Button, Page, PageHeader, toast } from '@solarhr/ui';
 import { Download, FileSpreadsheet, ShieldCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
+import { RecordSection } from '../org/record-section';
 import { downloadBase64 } from '../imports/import-wizard';
 import { PeopleSectionNav } from './section-nav';
 import { useCan, useErrorText } from './hooks';
@@ -38,28 +39,35 @@ export function PeopleImportHub() {
   ] as const;
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <PeopleSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<PeopleSectionNav inHeader />}
+      />
       {!can('people.import.manage') && (
-        <Banner tone="warning" title={t('noImportTitle')}>
+        <Banner tone="warning" title={t('noImportTitle')} className="mb-4">
           {t('noImportBody')}
         </Banner>
       )}
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="max-w-3xl">
         {specs.map((spec) => (
-          <Card key={spec.key}>
-            <CardHeader title={t(`${spec.slug}.title`)} subtitle={t(`${spec.slug}.body`)} />
+          <RecordSection
+            key={spec.key}
+            title={t(`${spec.slug}.title`)}
+            subtitle={t(`${spec.slug}.body`)}
+          >
             <p className="mb-4 flex items-start gap-2 text-callout text-text-2">
               {spec.icon}
               <span>{t(`${spec.slug}.note`)}</span>
             </p>
             <div className="flex flex-wrap gap-2">
               {can('people.import.manage') && (
-                <Button asChild variant="primary">
+                <Button asChild>
                   <Link href={`/staff/people/import/${spec.slug}`}>{t('start')}</Link>
                 </Button>
               )}
               <Button
+                variant="ghost"
                 leading={<Download />}
                 loading={exportFile.isPending && exportFile.variables?.specKey === spec.key}
                 onClick={() => exportFile.mutate({ specKey: spec.key })}
@@ -67,7 +75,7 @@ export function PeopleImportHub() {
                 {t('export')}
               </Button>
             </div>
-          </Card>
+          </RecordSection>
         ))}
       </div>
     </Page>

@@ -67,7 +67,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       required={field?.required}
       className={cn(
         controlClass,
-        'h-auto resize-y py-2 leading-[22px] outline-none focus:border-accent focus:ring-3 focus:ring-accent-soft',
+        'h-auto resize-y py-2 leading-[22px] outline-none focus:border-focus focus:ring-3 focus:ring-focus-soft',
         className,
       )}
       {...rest}
@@ -109,7 +109,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
             type="button"
             aria-label={t('clearSearch')}
             onClick={() => onValueChange('')}
-            className="grid size-5 place-items-center rounded-full bg-text-3/40 text-surface hover:bg-text-3 [&_svg]:size-3"
+            className="grid size-5 place-items-center rounded-full bg-text-2 text-surface hover:bg-text [&_svg]:size-3"
           >
             <X strokeWidth={2.5} />
           </button>

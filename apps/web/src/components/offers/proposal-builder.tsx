@@ -506,7 +506,7 @@ function ComparisonView({ ev, canCompare }: { ev: Evaluation | null; canCompare:
         {ev.changeBasisPoints === null ? (
           <p className="text-callout text-text-2">{t('noCurrent')}</p>
         ) : (
-          <p className="text-title-3 font-semibold" data-testid="pay-change">
+          <p className="text-headline font-semibold" data-testid="pay-change">
             {percentText(ev.changeBasisPoints)}{' '}
             <span className="text-callout font-normal text-text-2">{t('changeFrom')}</span>
           </p>
@@ -534,7 +534,7 @@ function ComparisonView({ ev, canCompare }: { ev: Evaluation | null; canCompare:
                     aria-hidden="true"
                   >
                     <span
-                      className={`absolute inset-y-0 left-0 rounded-full ${peers.proposalFifth === i + 1 ? 'bg-accent-fill' : 'bg-text-3'}`}
+                      className={`absolute inset-y-0 left-0 rounded-full ${peers.proposalFifth === i + 1 ? 'bg-signal' : 'bg-text-3'}`}
                       style={{ width: `${(count / max) * 100}%` }}
                     />
                   </span>

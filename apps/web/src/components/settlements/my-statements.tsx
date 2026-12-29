@@ -31,7 +31,7 @@ export function MyStatements() {
   if (!list.data || list.data.length === 0) return failed;
   return (
     <section aria-labelledby="my-statements-title" className="mb-6" data-testid="my-statements">
-      <h2 id="my-statements-title" className="mb-3 text-title-3">
+      <h2 id="my-statements-title" className="mb-3 text-title-2">
         {t('title')}
       </h2>
       {failed}

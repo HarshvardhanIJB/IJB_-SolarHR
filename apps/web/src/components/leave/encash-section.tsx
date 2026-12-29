@@ -34,17 +34,14 @@ export function EncashSection() {
   const milli = parseDays(days);
 
   return (
-    <section aria-labelledby="encash" className="mt-8" data-testid="encash">
-      <h2 id="encash" className="mb-3 text-headline">
+    <section aria-labelledby="encash" className="mt-10" data-testid="encash">
+      <h2 id="encash" className="mb-3 text-title-2">
         {t('title')}
       </h2>
-      <ul className="flex flex-col gap-2">
+      <ul className="divide-y divide-border rounded-card border border-border bg-surface">
         {(options.data ?? []).map((o) => (
-          <li
-            key={o.leaveTypeId}
-            className="flex flex-wrap items-center justify-between gap-3 rounded-card border border-border p-3 text-callout"
-          >
-            <span>
+          <li key={o.leaveTypeId} className="flex flex-wrap items-center justify-between gap-3 p-4">
+            <span className="min-w-0 flex-1 basis-60">
               {t('option', { type: o.typeName, days: toDays(o.encashableMilli), keep: o.keepDays })}
               {o.heldMilli > 0 && ` · ${t('held', { days: toDays(o.heldMilli) })}`}
             </span>
@@ -62,7 +59,7 @@ export function EncashSection() {
           </li>
         ))}
         {mine.map((row) => (
-          <li key={row.id} className="flex flex-wrap items-center gap-3 px-3 text-callout">
+          <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <span>{t('line', { type: row.typeName, days: toDays(row.milliDays) })}</span>
             <Badge tone={row.status === 'paid' ? 'positive' : 'neutral'}>
               {t(`states.${row.status as 'approved'}`)}

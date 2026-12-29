@@ -20,7 +20,7 @@ export interface DialogProps {
   children: ReactNode;
 }
 
-/** Modal dialog. Scales from 0.96 with fade; background blurs. Never stack a modal on a modal. */
+/** Modal dialog. Scales from 0.96 with fade; the page behind dims. Never stack a modal on a modal. */
 export function Dialog({ open, defaultOpen = false, onOpenChange, children }: DialogProps) {
   const [isOpen, setOpen] = useControllableState(open, defaultOpen, onOpenChange);
   return (
@@ -66,7 +66,7 @@ export function DialogContent({
         <D.Portal forceMount>
           <D.Overlay asChild forceMount>
             <m.div
-              className="fixed inset-0 z-50 bg-scrim-modal backdrop-blur-[6px]"
+              className="fixed inset-0 z-50 bg-scrim-modal"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

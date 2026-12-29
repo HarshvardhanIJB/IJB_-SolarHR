@@ -137,7 +137,7 @@ function Flow({ form }: { form: SurveyForm }) {
       <h2
         ref={heading}
         tabIndex={-1}
-        className="mb-4 mt-1 rounded-control text-title-2 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+        className="mb-4 mt-1 rounded-control text-title-2 focus-ring"
         id={`q-${question.id}`}
       >
         {question.prompt}

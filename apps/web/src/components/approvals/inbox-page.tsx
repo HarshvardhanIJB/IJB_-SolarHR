@@ -3,32 +3,40 @@
 import {
   Badge,
   Button,
-  Card,
   Checkbox,
-  CountBadge,
   EmptyState,
+  LoadingRegion,
   Page,
   PageHeader,
   Select,
   Sheet,
   SheetContent,
-  Skeleton,
+  SkeletonTable,
   TabPanel,
   Tabs,
-  cn,
   formatDate,
   toast,
+  useIsPhone,
 } from '@solarhr/ui';
-import { CheckCheck, ChevronRight, Info } from 'lucide-react';
+import { CheckCheck } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { formatDays, useHomeErrorText, type HomeOutputs } from '../home/hooks';
 import { LoadError } from '../load-error';
 import { DelegationsPanel } from './delegations';
 import { isBulkSafe, kindKey } from './kinds';
+import { ListCell, ListTable } from './list-table';
 import { RequestDetail } from './request-detail';
 import { RequestStatus } from './status';
 import { usePlainTitle } from './use-plain-title';
@@ -82,7 +90,8 @@ export function InboxPage() {
 
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      {/* The tabs stand directly under the band: they are the header's one tab row. */}
+      <PageHeader title={t('title')} subtitle={t('subtitle')} className="mb-1" />
       <Tabs
         value={tab}
         onValueChange={(v) => setParams({ tab: v === 'waiting' ? null : v, request: null })}
@@ -93,7 +102,7 @@ export function InboxPage() {
           { value: 'delegations', label: t('tabs.delegations') },
         ]}
       >
-        <TabPanel value="waiting" className="pt-5">
+        <TabPanel value="waiting" className="pt-4">
           <WaitingList
             query={waiting}
             kind={kind}
@@ -102,14 +111,14 @@ export function InboxPage() {
             onOpen={(id) => setParams({ request: id })}
           />
         </TabPanel>
-        <TabPanel value="mine" className="pt-5">
+        <TabPanel value="mine" className="pt-4">
           <MineList
             query={mine}
             openId={tab === 'mine' ? requestId : null}
             onOpen={(id) => setParams({ request: id })}
           />
         </TabPanel>
-        <TabPanel value="delegations" className="pt-5">
+        <TabPanel value="delegations" className="pt-4">
           <DelegationsPanel />
         </TabPanel>
       </Tabs>
@@ -119,8 +128,8 @@ export function InboxPage() {
 
 /** Rows move with the arrow keys (or J / K), X toggles the bulk tick, Enter opens: one tab stop. */
 function useRowKeys() {
-  const ref = useRef<HTMLUListElement>(null);
-  const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
+  const ref = useRef<HTMLElement>(null);
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     const target = event.target as HTMLElement;
     if (
       target.closest('input, textarea, [role="checkbox"]') &&
@@ -142,7 +151,7 @@ function useRowKeys() {
     else if (event.key === 'Home') move(0);
     else if (event.key === 'End') move(rows.length - 1);
     else if (event.key === 'x' && at >= 0) {
-      const box = rows[at]?.closest('li')?.querySelector<HTMLElement>('[role="checkbox"]');
+      const box = rows[at]?.closest('li, tr')?.querySelector<HTMLElement>('[role="checkbox"]');
       if (box) {
         event.preventDefault();
         box.click();
@@ -173,6 +182,7 @@ function WaitingList({
   const [age, setAge] = useState<string>('0');
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const keys = useRowKeys();
+  const phone = useIsPhone();
   const bulk = trpc.home.inbox.bulkApprove.useMutation();
   // After a decision the request is gone from the list: focus goes to the next one, not to the page top.
   const refocusFrom = useRef<number | null>(null);
@@ -237,7 +247,7 @@ function WaitingList({
         </LoadError>
       )}
       {rows.length > 0 && (
-        <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-wrap items-center gap-2">
           <Select
             aria-label={t('filter.kind')}
             value={kind || 'all'}
@@ -246,7 +256,7 @@ function WaitingList({
               { value: 'all', label: t('filter.allKinds') },
               ...kinds.map((k) => ({ value: k, label: tk(`${kindKey(k)}.name` as never) })),
             ]}
-            className="w-56"
+            className="w-full sm:w-56"
           />
           <Select
             aria-label={t('filter.age')}
@@ -256,7 +266,7 @@ function WaitingList({
               value: String(d),
               label: d === 0 ? t('filter.anyAge') : t('filter.olderThan', { days: d }),
             }))}
-            className="w-48"
+            className="w-full sm:w-48"
           />
           {safeShown.length > 0 && (
             <Button
@@ -279,57 +289,145 @@ function WaitingList({
         </div>
       )}
       {safeShown.length > 0 && (
-        <p className="flex items-start gap-2 text-callout text-text-2">
-          <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-          {t('bulk.help')}
-        </p>
+        <p className="max-w-[75ch] text-callout text-text-2">{t('bulk.help')}</p>
       )}
 
       {shown.length === 0 ? (
-        <Card>
+        <div className="rounded-card border border-border bg-surface">
           <EmptyState
             illustration="inbox"
             title={rows.length === 0 ? t('emptyTitle') : t('noMatchTitle')}
             description={rows.length === 0 ? t('emptyBody') : t('noMatchBody')}
+            {...(rows.length > 0
+              ? {
+                  action: (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setAge('0');
+                        onKind('');
+                      }}
+                    >
+                      {t('filter.clear')}
+                    </Button>
+                  ),
+                }
+              : {})}
           />
-        </Card>
-      ) : (
-        <Card padding="none">
-          <ul
-            ref={keys.ref}
-            onKeyDown={keys.onKeyDown}
-            className="divide-y divide-border"
-            data-testid="inbox-list"
-          >
-            {shown.map((row, index) => (
-              <li key={row.requestId} className="flex items-stretch" data-testid="inbox-row">
-                <span className="grid w-12 shrink-0 place-items-center">
-                  {isBulkSafe(row.entityType) ? (
+        </div>
+      ) : phone ? (
+        <ul
+          ref={keys.ref as RefObject<HTMLUListElement | null>}
+          onKeyDown={keys.onKeyDown}
+          className="divide-y divide-border rounded-card border border-border bg-surface"
+          data-testid="inbox-list"
+        >
+          {shown.map((row, index) => (
+            <li key={row.requestId} className="flex items-stretch" data-testid="inbox-row">
+              {safeShown.length > 0 && (
+                <span className="grid w-11 shrink-0 place-items-center">
+                  {isBulkSafe(row.entityType) && (
                     <Checkbox
                       aria-label={t('bulk.pick', { title: plain(row.title) })}
                       checked={picked.has(row.requestId)}
                       onCheckedChange={() => toggle(row.requestId)}
                     />
-                  ) : null}
+                  )}
                 </span>
+              )}
+              <button
+                type="button"
+                data-row-open
+                data-testid={`inbox-open-${row.entityType}`}
+                tabIndex={index === 0 || row.requestId === openId ? 0 : -1}
+                onClick={() => onOpen(row.requestId)}
+                className="flex min-h-[64px] min-w-0 flex-1 items-center gap-3 py-2.5 pr-4 text-left first:pl-4 active:bg-hover focus-visible:-outline-offset-2"
+              >
+                <PhoneRow row={row} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ListTable
+          label={t('tabs.waiting')}
+          bodyRef={keys.ref as RefObject<HTMLTableSectionElement | null>}
+          onKeyDown={keys.onKeyDown}
+          testId="inbox-list"
+          columns={[
+            ...(safeShown.length > 0
+              ? [{ id: 'pick', label: t('columns.pick'), hidden: true, className: 'w-10' }]
+              : []),
+            { id: 'request', label: t('columns.request') },
+            { id: 'kind', label: t('columns.kind') },
+            { id: 'askedBy', label: t('columns.askedBy') },
+            { id: 'step', label: t('columns.step') },
+            { id: 'since', label: t('columns.since'), align: 'right' as const },
+          ]}
+        >
+          {shown.map((row, index) => (
+            <tr
+              key={row.requestId}
+              data-testid="inbox-row"
+              onClick={() => onOpen(row.requestId)}
+              className={
+                row.requestId === openId ? 'bg-selected' : 'cursor-pointer hover:bg-row-hover'
+              }
+            >
+              {safeShown.length > 0 && (
+                <td
+                  className="w-10 border-b border-border pl-4"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {isBulkSafe(row.entityType) && (
+                    <Checkbox
+                      aria-label={t('bulk.pick', { title: plain(row.title) })}
+                      checked={picked.has(row.requestId)}
+                      onCheckedChange={() => toggle(row.requestId)}
+                    />
+                  )}
+                </td>
+              )}
+              {/* Takes the width the other columns leave, and cuts a long title instead of growing. */}
+              <ListCell className="w-full max-w-0">
                 <button
                   type="button"
                   data-row-open
                   data-testid={`inbox-open-${row.entityType}`}
                   tabIndex={index === 0 || row.requestId === openId ? 0 : -1}
-                  onClick={() => onOpen(row.requestId)}
-                  className="group flex min-h-20 min-w-0 flex-1 items-center gap-3 py-3 pr-4 text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onOpen(row.requestId);
+                  }}
+                  className="flex w-full min-w-0 flex-col rounded-control text-left"
                 >
-                  <RowBody row={row} />
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="size-4 shrink-0 text-text-3 transition-transform group-hover:translate-x-0.5"
-                  />
+                  <span className="truncate font-medium">{plain(row.title)}</span>
+                  <RowSummaryLine summary={row.summary} />
                 </button>
-              </li>
-            ))}
-          </ul>
-        </Card>
+              </ListCell>
+              <ListCell className="whitespace-nowrap">
+                {tk(`${kindKey(row.entityType)}.name` as never)}
+              </ListCell>
+              <ListCell className="whitespace-nowrap">
+                {row.makerName ?? t('row.someone')}
+                {row.delegatedBy && (
+                  <span className="block text-text-2">
+                    {t('row.delegatedBy', { name: row.delegatedBy })}
+                  </span>
+                )}
+              </ListCell>
+              <ListCell className="max-w-48 truncate text-text-2">{row.stepName}</ListCell>
+              <ListCell align="right">
+                <span className="inline-flex items-center gap-2">
+                  {row.overdue && <Badge tone="warning">{t('row.overdue')}</Badge>}
+                  <time dateTime={row.submittedOn}>
+                    {t('row.waiting', { count: row.waitingDays })}
+                  </time>
+                </span>
+              </ListCell>
+            </tr>
+          ))}
+        </ListTable>
       )}
 
       {chosen.length > 0 && (
@@ -338,11 +436,12 @@ function WaitingList({
           aria-label={t('bulk.bar')}
           className="fixed inset-x-3 bottom-[calc(72px+env(safe-area-inset-bottom))] z-30 flex items-center gap-3 rounded-card border border-border bg-surface p-3 shadow-popover md:bottom-6 md:left-1/2 md:right-auto md:w-[min(520px,calc(100vw-48px))] md:-translate-x-1/2"
         >
-          <CountBadge count={chosen.length} tone="accent" />
-          <p className="min-w-0 flex-1 truncate text-body">
+          <p className="num min-w-0 flex-1 truncate px-1 text-body font-medium">
             {t('bulk.selected', { count: chosen.length })}
           </p>
-          <Button onClick={() => setPicked(new Set())}>{t('bulk.clear')}</Button>
+          <Button variant="ghost" onClick={() => setPicked(new Set())}>
+            {t('bulk.clear')}
+          </Button>
           <Button
             variant="primary"
             loading={bulk.isPending}
@@ -356,7 +455,7 @@ function WaitingList({
 
       <Sheet open={open !== null} onOpenChange={(o) => !o && onOpen(null)}>
         {open && (
-          <SheetContent title={t('detail.title')} width="lg">
+          <SheetContent title={t('detail.title')} size="lg">
             <RequestDetail
               requestId={open.requestId}
               delegatedBy={open.delegatedBy}
@@ -397,30 +496,32 @@ function RowSummaryLine({ summary }: { summary: Row['summary'] }) {
   return <span className="truncate text-callout text-text-2">{text}</span>;
 }
 
-function RowBody({ row }: { row: Row }) {
+/** Phone: what is asked and by whom on the left, how long it has waited on the right. */
+function PhoneRow({ row }: { row: Row }) {
   const t = useTranslations('home.inbox');
   const tk = useTranslations('home.inbox.kinds');
   const plain = usePlainTitle();
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="truncate text-body font-medium">{plain(row.title)}</span>
-      <span className="truncate text-callout text-text-2">
-        {tk(`${kindKey(row.entityType)}.name` as never)}
-        {' · '}
-        {t('row.askedBy', { name: row.makerName ?? t('row.someone') })}
-      </span>
-      <RowSummaryLine summary={row.summary} />
-      <span className="flex flex-wrap items-center gap-2">
-        <span className="num text-callout text-text-2">
-          {t('row.waiting', { count: row.waitingDays })}
+    <>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-body font-medium">{plain(row.title)}</span>
+        <span className="truncate text-callout text-text-2">
+          {tk(`${kindKey(row.entityType)}.name` as never)}
+          {' · '}
+          {row.makerName ?? t('row.someone')}
         </span>
-        <Badge>{row.stepName}</Badge>
-        {row.overdue && <Badge tone="warning">{t('row.overdue')}</Badge>}
+        <RowSummaryLine summary={row.summary} />
         {row.delegatedBy && (
-          <Badge tone="accent">{t('row.delegatedBy', { name: row.delegatedBy })}</Badge>
+          <span className="truncate text-callout text-text-2">
+            {t('row.delegatedBy', { name: row.delegatedBy })}
+          </span>
         )}
       </span>
-    </span>
+      <span className="flex shrink-0 flex-col items-end gap-1 text-right">
+        <span className="num text-callout">{t('row.waiting', { count: row.waitingDays })}</span>
+        {row.overdue && <Badge tone="warning">{t('row.overdue')}</Badge>}
+      </span>
+    </>
   );
 }
 
@@ -438,6 +539,7 @@ function MineList({
   const errorText = useHomeErrorText();
   const plain = usePlainTitle();
   const keys = useRowKeys();
+  const phone = useIsPhone();
   if (query.isError && !query.data) {
     return (
       <LoadError query={query} title={t('loadFailed')}>
@@ -455,53 +557,101 @@ function MineList({
         </LoadError>
       )}
       {rows.length === 0 ? (
-        <Card>
+        <div className="rounded-card border border-border bg-surface">
           <EmptyState
             illustration="inbox"
             title={t('mine.emptyTitle')}
             description={t('mine.emptyBody')}
           />
-        </Card>
+        </div>
       ) : (
-        <Card padding="none">
-          <ul
-            ref={keys.ref}
-            onKeyDown={keys.onKeyDown}
-            className="divide-y divide-border"
-            data-testid="mine-list"
-          >
-            {rows.map((row, index) => (
-              <li key={row.id}>
-                <button
-                  type="button"
-                  data-row-open
-                  tabIndex={index === 0 ? 0 : -1}
+        <div className="flex flex-col gap-3" data-testid="mine-list">
+          <p className="text-callout text-text-2">{t('mine.someoneElse')}</p>
+          {phone ? (
+            <ul
+              ref={keys.ref as RefObject<HTMLUListElement | null>}
+              onKeyDown={keys.onKeyDown}
+              className="divide-y divide-border rounded-card border border-border bg-surface"
+            >
+              {rows.map((row, index) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    data-row-open
+                    tabIndex={index === 0 ? 0 : -1}
+                    onClick={() => onOpen(row.id)}
+                    className="flex min-h-[64px] w-full items-center gap-3 px-4 py-2.5 text-left active:bg-hover focus-visible:-outline-offset-2"
+                  >
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate text-body font-medium">{plain(row.title)}</span>
+                      <span className="truncate text-callout text-text-2">
+                        {tk(`${kindKey(row.entityType)}.name` as never)}
+                        {' · '}
+                        {formatDate(row.submittedOn, 'en-IN', 'short')}
+                      </span>
+                      {row.status === 'pending' && row.stepName && (
+                        <span className="truncate text-callout text-text-2">{row.stepName}</span>
+                      )}
+                    </span>
+                    <RequestStatus status={row.status} closedByHr={row.closedByHr} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ListTable
+              label={t('tabs.mine')}
+              bodyRef={keys.ref as RefObject<HTMLTableSectionElement | null>}
+              onKeyDown={keys.onKeyDown}
+              columns={[
+                { id: 'request', label: t('columns.request') },
+                { id: 'kind', label: t('columns.kind') },
+                { id: 'status', label: t('columns.status') },
+                { id: 'step', label: t('columns.step') },
+                { id: 'askedOn', label: t('columns.askedOn'), align: 'right' },
+              ]}
+            >
+              {rows.map((row, index) => (
+                <tr
+                  key={row.id}
                   onClick={() => onOpen(row.id)}
-                  className="group flex min-h-20 w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                  className={
+                    row.id === openId ? 'bg-selected' : 'cursor-pointer hover:bg-row-hover'
+                  }
                 >
-                  <span className="flex min-w-0 flex-1 flex-col gap-1">
-                    <span className="truncate text-body font-medium">{plain(row.title)}</span>
-                    <span className="truncate text-callout text-text-2">
-                      {tk(`${kindKey(row.entityType)}.name` as never)}
-                      {' · '}
-                      {formatDate(row.submittedOn, 'en-IN', 'short')}
-                      {row.status === 'pending' && row.stepName ? ` · ${row.stepName}` : ''}
-                    </span>
-                    <span className="text-caption font-normal text-text-2">
-                      {t('mine.someoneElse')}
-                    </span>
-                  </span>
-                  <RequestStatus status={row.status} closedByHr={row.closedByHr} />
-                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-text-3" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Card>
+                  <ListCell className="w-full max-w-0">
+                    <button
+                      type="button"
+                      data-row-open
+                      tabIndex={index === 0 ? 0 : -1}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(row.id);
+                      }}
+                      className="block w-full truncate rounded-control text-left font-medium"
+                    >
+                      {plain(row.title)}
+                    </button>
+                  </ListCell>
+                  <ListCell className="whitespace-nowrap">
+                    {tk(`${kindKey(row.entityType)}.name` as never)}
+                  </ListCell>
+                  <ListCell>
+                    <RequestStatus status={row.status} closedByHr={row.closedByHr} />
+                  </ListCell>
+                  <ListCell className="max-w-48 truncate text-text-2">
+                    {row.status === 'pending' && row.stepName ? row.stepName : '—'}
+                  </ListCell>
+                  <ListCell align="right">{formatDate(row.submittedOn, 'en-IN', 'short')}</ListCell>
+                </tr>
+              ))}
+            </ListTable>
+          )}
+        </div>
       )}
       <Sheet open={openId !== null} onOpenChange={(o) => !o && onOpen(null)}>
         {openId && (
-          <SheetContent title={t('detail.title')} width="lg">
+          <SheetContent title={t('detail.title')} size="lg">
             <RequestDetail requestId={openId} onDone={() => onOpen(null)} />
           </SheetContent>
         )}
@@ -510,12 +660,13 @@ function MineList({
   );
 }
 
+/** The list's own shape: column heads, then rows. */
 function ListSkeleton({ label }: { label: string }) {
   return (
-    <div role="status" aria-label={label} className={cn('flex flex-col gap-2')}>
-      {Array.from({ length: 4 }, (_, i) => (
-        <Skeleton key={i} className="h-20" rounded="card" />
-      ))}
-    </div>
+    <LoadingRegion label={label}>
+      <div className="rounded-card border border-border bg-surface">
+        <SkeletonTable />
+      </div>
+    </LoadingRegion>
   );
 }

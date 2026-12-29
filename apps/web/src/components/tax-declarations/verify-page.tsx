@@ -40,6 +40,7 @@ export function VerifyPage() {
       col.accessor('fullName', { header: t('person'), meta: { primary: true } }),
       col.accessor('waiting', {
         header: t('waiting'),
+        meta: { align: 'right' },
         cell: (c) => t('items', { count: c.getValue() }),
       }),
       col.accessor('since', {

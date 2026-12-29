@@ -98,7 +98,7 @@ export function ProbationTrackerPage() {
       helper.accessor('extensions', {
         header: t('cols.extended'),
         cell: (c) => (c.getValue() > 0 ? t('times', { count: c.getValue() }) : '—'),
-        meta: { label: t('cols.extended') },
+        meta: { label: t('cols.extended'), align: 'right' },
       }),
     ],
     [t, ts, tr],

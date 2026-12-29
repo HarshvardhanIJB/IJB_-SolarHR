@@ -10,6 +10,12 @@ import {
   Switch,
   Textarea,
   parseMoney,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -188,122 +194,113 @@ function SlabsEditor({
   const last = value.rows.length - 1;
   return (
     <div className="flex flex-col gap-3">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[560px] border-collapse text-callout">
-          <caption className="sr-only">{t('slabsCaption')}</caption>
-          <thead className="text-left text-caption text-text-2">
-            <tr>
-              <th scope="col" className="px-1 py-1 font-medium">
-                {t('upTo')}
-              </th>
-              <th scope="col" className="px-1 py-1 font-medium">
-                {money ? t('amount') : t('rate')}
-              </th>
-              <th scope="col" className="px-1 py-1 font-medium">
-                {t('overrides')}
-              </th>
-              <th scope="col" className="px-1 py-1">
-                <span className="sr-only">{t('actions')}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {value.rows.map((row, i) => {
-              const text = overrideText[i] ?? overridesToText(row.monthOverrides, money);
-              const badOverride = textToOverrides(text, money) === null;
-              return (
-                <tr key={i} className="align-top">
-                  <td className="px-1 py-1">
-                    {row.upTo === null ? (
-                      <span className="flex h-10 items-center text-text-2">{t('noLimit')}</span>
-                    ) : basisMoney ? (
-                      <MoneyInput
-                        aria-label={t('rowUpTo', { row: i + 1 })}
-                        invalid={rowIssue(i, 'upTo')}
-                        value={fromPaise(row.upTo)}
-                        onValueChange={(p) => p !== null && setRow(i, { upTo: toPaise(p)! })}
-                      />
-                    ) : (
-                      <Input
-                        aria-label={t('rowUpTo', { row: i + 1 })}
-                        invalid={rowIssue(i, 'upTo')}
-                        className="num"
-                        value={row.upTo}
-                        onChange={(e) => setRow(i, { upTo: e.target.value })}
-                      />
-                    )}
-                  </td>
-                  <td className="px-1 py-1">
-                    {money ? (
-                      <MoneyInput
-                        aria-label={t('rowValue', { row: i + 1 })}
-                        invalid={rowIssue(i, 'value')}
-                        value={fromPaise(row.value)}
-                        onValueChange={(p) => p !== null && setRow(i, { value: toPaise(p)! })}
-                      />
-                    ) : (
-                      <Input
-                        aria-label={t('rowValue', { row: i + 1 })}
-                        invalid={rowIssue(i, 'value')}
-                        className="num"
-                        trailing={<span className="text-body text-text-2">%</span>}
-                        value={row.value}
-                        onChange={(e) => setRow(i, { value: e.target.value })}
-                      />
-                    )}
-                  </td>
-                  <td className="px-1 py-1">
-                    <Input
-                      aria-label={t('rowOverrides', { row: i + 1 })}
-                      invalid={badOverride}
-                      placeholder="2=300"
-                      className="num"
-                      value={text}
-                      onChange={(e) => {
-                        setOverrideText((s) => ({ ...s, [i]: e.target.value }));
-                        const parsed = textToOverrides(e.target.value, money);
-                        if (parsed) {
-                          const next = { ...row };
-                          if (parsed.length > 0) next.monthOverrides = parsed;
-                          else delete next.monthOverrides;
-                          onChange({
-                            ...value,
-                            rows: value.rows.map((r, j) => (j === i ? next : r)),
-                          });
-                        }
-                      }}
+      <Table label={t('slabsCaption')} bordered={false} className="-mx-4 max-w-none">
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>{t('upTo')}</TableHeaderCell>
+            <TableHeaderCell>{money ? t('amount') : t('rate')}</TableHeaderCell>
+            <TableHeaderCell>{t('overrides')}</TableHeaderCell>
+            <TableHeaderCell>
+              <span className="sr-only">{t('actions')}</span>
+            </TableHeaderCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {value.rows.map((row, i) => {
+            const text = overrideText[i] ?? overridesToText(row.monthOverrides, money);
+            const badOverride = textToOverrides(text, money) === null;
+            return (
+              <TableRow key={i} className="align-top">
+                <TableCell className="min-w-36 align-top">
+                  {row.upTo === null ? (
+                    <span className="flex h-10 items-center text-text-2">{t('noLimit')}</span>
+                  ) : basisMoney ? (
+                    <MoneyInput
+                      aria-label={t('rowUpTo', { row: i + 1 })}
+                      invalid={rowIssue(i, 'upTo')}
+                      value={fromPaise(row.upTo)}
+                      onValueChange={(p) => p !== null && setRow(i, { upTo: toPaise(p)! })}
                     />
-                  </td>
-                  <td className="px-1 py-1">
-                    <div className="flex h-10 items-center gap-1">
-                      {i === last && (
-                        <Switch
-                          aria-label={t('openEnded', { row: i + 1 })}
-                          checked={row.upTo === null}
-                          onCheckedChange={(on) =>
-                            setRow(i, { upTo: on ? null : basisMoney ? '10000000' : '0' })
-                          }
-                        />
-                      )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={t('removeRow', { row: i + 1 })}
-                        disabled={value.rows.length <= 1}
-                        onClick={() =>
-                          onChange({ ...value, rows: value.rows.filter((_, j) => j !== i) })
+                  ) : (
+                    <Input
+                      aria-label={t('rowUpTo', { row: i + 1 })}
+                      invalid={rowIssue(i, 'upTo')}
+                      className="num"
+                      value={row.upTo}
+                      onChange={(e) => setRow(i, { upTo: e.target.value })}
+                    />
+                  )}
+                </TableCell>
+                <TableCell className="min-w-36 align-top">
+                  {money ? (
+                    <MoneyInput
+                      aria-label={t('rowValue', { row: i + 1 })}
+                      invalid={rowIssue(i, 'value')}
+                      value={fromPaise(row.value)}
+                      onValueChange={(p) => p !== null && setRow(i, { value: toPaise(p)! })}
+                    />
+                  ) : (
+                    <Input
+                      aria-label={t('rowValue', { row: i + 1 })}
+                      invalid={rowIssue(i, 'value')}
+                      className="num"
+                      trailing={<span className="text-body text-text-2">%</span>}
+                      value={row.value}
+                      onChange={(e) => setRow(i, { value: e.target.value })}
+                    />
+                  )}
+                </TableCell>
+                <TableCell className="min-w-36 align-top">
+                  <Input
+                    aria-label={t('rowOverrides', { row: i + 1 })}
+                    invalid={badOverride}
+                    placeholder="2=300"
+                    className="num"
+                    value={text}
+                    onChange={(e) => {
+                      setOverrideText((s) => ({ ...s, [i]: e.target.value }));
+                      const parsed = textToOverrides(e.target.value, money);
+                      if (parsed) {
+                        const next = { ...row };
+                        if (parsed.length > 0) next.monthOverrides = parsed;
+                        else delete next.monthOverrides;
+                        onChange({
+                          ...value,
+                          rows: value.rows.map((r, j) => (j === i ? next : r)),
+                        });
+                      }
+                    }}
+                  />
+                </TableCell>
+                <TableCell className="align-top">
+                  <div className="flex h-10 items-center gap-1">
+                    {i === last && (
+                      <Switch
+                        aria-label={t('openEnded', { row: i + 1 })}
+                        checked={row.upTo === null}
+                        onCheckedChange={(on) =>
+                          setRow(i, { upTo: on ? null : basisMoney ? '10000000' : '0' })
                         }
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                      />
+                    )}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={t('removeRow', { row: i + 1 })}
+                      disabled={value.rows.length <= 1}
+                      onClick={() =>
+                        onChange({ ...value, rows: value.rows.filter((_, j) => j !== i) })
+                      }
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
       <div>
         <Button
           size="sm"
@@ -385,78 +382,69 @@ function LookupEditor({
     issues.some((x) => (x.path ?? '').startsWith(`rows.${i}.${part}`));
   return (
     <div className="flex flex-col gap-3">
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[480px] border-collapse text-callout">
-          <caption className="sr-only">{t('lookupCaption')}</caption>
-          <thead className="text-left text-caption text-text-2">
-            <tr>
-              {value.dimensions.map((d) => (
-                <th key={d} scope="col" className="px-1 py-1 font-medium">
-                  {d}
-                </th>
-              ))}
-              <th scope="col" className="px-1 py-1 font-medium">
-                {t('value')}
-              </th>
-              <th scope="col" className="px-1 py-1">
-                <span className="sr-only">{t('actions')}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {value.rows.map((row, i) => (
-              <tr key={i} className="align-top">
-                {row.keys.map((k, j) => (
-                  <td key={j} className="px-1 py-1">
-                    <Input
-                      aria-label={`${value.dimensions[j]} ${i + 1}`}
-                      invalid={bad(i, 'keys')}
-                      value={k}
-                      onChange={(e) =>
-                        onChange({
-                          ...value,
-                          rows: value.rows.map((r, x) =>
-                            x === i
-                              ? {
-                                  ...r,
-                                  keys: r.keys.map((kk, y) => (y === j ? e.target.value : kk)),
-                                }
-                              : r,
-                          ),
-                        })
-                      }
-                    />
-                  </td>
-                ))}
-                <td className="px-1 py-1">
-                  {cell(
-                    row.value,
-                    (s) =>
+      <Table label={t('lookupCaption')} bordered={false} className="-mx-4 max-w-none">
+        <TableHead>
+          <TableRow>
+            {value.dimensions.map((d) => (
+              <TableHeaderCell key={d}>{d}</TableHeaderCell>
+            ))}
+            <TableHeaderCell>{t('value')}</TableHeaderCell>
+            <TableHeaderCell>
+              <span className="sr-only">{t('actions')}</span>
+            </TableHeaderCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {value.rows.map((row, i) => (
+            <TableRow key={i} className="align-top">
+              {row.keys.map((k, j) => (
+                <TableCell key={j} className="min-w-32 align-top">
+                  <Input
+                    aria-label={`${value.dimensions[j]} ${i + 1}`}
+                    invalid={bad(i, 'keys')}
+                    value={k}
+                    onChange={(e) =>
                       onChange({
                         ...value,
-                        rows: value.rows.map((r, x) => (x === i ? { ...r, value: s } : r)),
-                      }),
-                    t('rowValue', { row: i + 1 }),
-                    bad(i, 'value'),
-                  )}
-                </td>
-                <td className="px-1 py-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    aria-label={t('removeRow', { row: i + 1 })}
-                    onClick={() =>
-                      onChange({ ...value, rows: value.rows.filter((_, x) => x !== i) })
+                        rows: value.rows.map((r, x) =>
+                          x === i
+                            ? {
+                                ...r,
+                                keys: r.keys.map((kk, y) => (y === j ? e.target.value : kk)),
+                              }
+                            : r,
+                        ),
+                      })
                     }
-                  >
-                    <Trash2 aria-hidden="true" />
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+                  />
+                </TableCell>
+              ))}
+              <TableCell className="min-w-32 align-top">
+                {cell(
+                  row.value,
+                  (s) =>
+                    onChange({
+                      ...value,
+                      rows: value.rows.map((r, x) => (x === i ? { ...r, value: s } : r)),
+                    }),
+                  t('rowValue', { row: i + 1 }),
+                  bad(i, 'value'),
+                )}
+              </TableCell>
+              <TableCell className="align-top">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={t('removeRow', { row: i + 1 })}
+                  onClick={() => onChange({ ...value, rows: value.rows.filter((_, x) => x !== i) })}
+                >
+                  <Trash2 aria-hidden="true" />
+                </Button>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
       <div className="flex flex-wrap items-end gap-3">
         <Button
           size="sm"
@@ -672,7 +660,7 @@ function FormulaEditor({
         field={field}
       />
       <details className="rounded-control border border-border px-3 py-2">
-        <summary className="cursor-pointer text-callout font-medium outline-none focus-visible:ring-3 focus-visible:ring-accent">
+        <summary className="cursor-pointer text-callout font-medium focus-ring">
           {t('testPanel')}
         </summary>
         <div className="mt-3">
@@ -823,7 +811,7 @@ function ComponentsEditor({
           : t('noVariables')}
       </p>
       <details className="rounded-control border border-border px-3 py-2">
-        <summary className="cursor-pointer text-callout font-medium outline-none focus-visible:ring-3 focus-visible:ring-accent">
+        <summary className="cursor-pointer text-callout font-medium focus-ring">
           {t('testPanel')}
         </summary>
         <div className="mt-3">

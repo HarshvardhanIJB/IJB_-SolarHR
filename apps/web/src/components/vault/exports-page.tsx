@@ -45,8 +45,8 @@ export function ExportsPage() {
             </Button>
           ) : undefined
         }
+        tabs={<VaultLinks can={can} inHeader />}
       />
-      <VaultLinks can={can} />
       {list.isError && <LoadError query={list} />}
       {list.isLoading && <Skeleton className="h-40 w-full" rounded="card" />}
       {list.data?.length === 0 && <EmptyState title={t('empty')} />}

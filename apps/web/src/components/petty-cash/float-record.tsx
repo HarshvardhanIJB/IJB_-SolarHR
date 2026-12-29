@@ -170,7 +170,7 @@ export function FloatRecord({ floatId }: { floatId: string }) {
           {data.canRecord && data.lastClosedDay === data.today && (
             <Banner tone="info" title={t('dayDone')} />
           )}
-          <h2 className="text-title-3">{t('bookTitle', { day: day(data.bookDay) })}</h2>
+          <h2 className="text-title-2">{t('bookTitle', { day: day(data.bookDay) })}</h2>
           {data.day && (
             <Facts>
               <Fact label={t('opening')} value={money(data.day.openingPaise)} testId="opening" />

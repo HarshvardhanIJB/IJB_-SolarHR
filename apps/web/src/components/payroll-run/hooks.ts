@@ -97,11 +97,14 @@ export const STATUS_TONE = {
   cancelled: 'neutral',
 } as const;
 
-/** Paise given as text → money in rupees with Indian digit grouping (the transport carries no bigint). */
+/**
+ * Paise given as text → money in rupees with Indian digit grouping (the transport carries no bigint).
+ * Always two decimals: any amount of a run can carry paise, and one view has one format.
+ */
 export function useMoney() {
   return useCallback(
     (paise: string | bigint | null | undefined): string =>
-      paise === null || paise === undefined ? '' : formatMoney(BigInt(paise)),
+      paise === null || paise === undefined ? '' : formatMoney(BigInt(paise), { paise: 'always' }),
     [],
   );
 }

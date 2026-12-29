@@ -88,8 +88,8 @@ export function KitsPage() {
             </Button>
           )
         }
+        tabs={<AssetsNav inHeader />}
       />
-      <AssetsNav />
       {/* A refresh that failed leaves the kits on screen with the error above them. */}
       {kits.isError && !kits.isLoadingError && <LoadError query={kits} />}
       {kits.isLoading ? (

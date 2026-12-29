@@ -10,6 +10,12 @@ import {
   Select,
   useIsPhone,
   ConfirmDialog,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { formatHours, parseHours } from '@solarhr/module-timesheets/pure';
 import { Plus, Trash2 } from 'lucide-react';
@@ -214,106 +220,93 @@ export function WeekGrid({ week, draft, onChange }: GridProps) {
   const noteDay = selected ? week.days.find((d) => d.date === selected.date) : undefined;
   return (
     <div className="flex flex-col gap-3" data-testid="week-grid">
-      <Card
-        padding="none"
-        className="overflow-x-auto focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
-        tabIndex={0}
-        role="region"
-        aria-label={t('sheetLabel')}
-      >
-        <table className="w-full min-w-[46rem] border-collapse text-callout">
-          <caption className="sr-only">{t('sheetLabel')}</caption>
-          <thead>
-            <tr className="border-b border-border">
-              <th scope="col" className="p-3 text-left text-caption text-text-2">
-                {t('project')}
-              </th>
-              {week.days.map((d) => (
-                <th key={d.date} scope="col" className="w-24 p-2 text-left align-top">
-                  <span className="block">{day.short(d.date)}</span>
-                  <DayKind day={d} />
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {draft.lines.map((line, row) => (
-              <tr key={line.key} className="border-b border-border" data-testid="line">
-                <th scope="row" className="p-3 text-left font-normal">
-                  <span className="flex items-center gap-1">
-                    <span>{projectName(line)}</span>
-                    {onChange && week.days.some((x) => x.editable) ? (
-                      <IconButton
-                        variant="ghost"
-                        size="sm"
-                        label={t('removeLine', { project: projectName(line) })}
-                        icon={<Trash2 />}
-                        onClick={() => askRemove(line)}
-                      />
-                    ) : null}
-                  </span>
-                </th>
-                {week.days.map((d) => (
-                  <td key={d.date} className="p-2">
-                    {hoursInput(line, row, d)}
-                  </td>
-                ))}
-              </tr>
+      <Table label={t('sheetLabel')} pinFirstColumn>
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>{t('project')}</TableHeaderCell>
+            {week.days.map((d) => (
+              <TableHeaderCell key={d.date} width="6rem" className="whitespace-normal align-top">
+                <span className="block">{day.short(d.date)}</span>
+                <DayKind day={d} />
+              </TableHeaderCell>
             ))}
-            <tr className="border-b border-border">
-              <th scope="row" className="p-3 text-left font-normal text-text-2">
-                {t('break')}
-              </th>
-              {week.days.map((d) => (
-                <td key={d.date} className="p-2">
-                  {onChange && d.editable ? (
-                    <Input
-                      aria-label={t('breakFor', { day: day.long(d.date) })}
-                      inputMode="numeric"
-                      boxClassName="w-full min-w-14"
-                      value={draft.breaks[d.date] ?? ''}
-                      onChange={(e) => setBreak(d.date, e.target.value)}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {draft.lines.map((line, row) => (
+            <TableRow key={line.key} data-testid="line">
+              <TableCell header className="min-w-40 whitespace-normal">
+                <span className="flex items-center gap-1">
+                  <span>{projectName(line)}</span>
+                  {onChange && week.days.some((x) => x.editable) ? (
+                    <IconButton
+                      variant="ghost"
+                      size="sm"
+                      label={t('removeLine', { project: projectName(line) })}
+                      icon={<Trash2 />}
+                      onClick={() => askRemove(line)}
                     />
-                  ) : (
-                    <span className="tabular-nums">{draft.breaks[d.date] || '—'}</span>
-                  )}
-                </td>
-              ))}
-            </tr>
-            <tr className="border-b border-border">
-              <th scope="row" className="p-3 text-left">
-                {t('logged')}
-              </th>
+                  ) : null}
+                </span>
+              </TableCell>
               {week.days.map((d) => (
-                <td key={d.date} className="p-2 tabular-nums" data-testid={`logged-${d.date}`}>
-                  {formatHours(countedMinutes(d, dayTotal(draft, d.date)))}
-                </td>
+                <TableCell key={d.date}>{hoursInput(line, row, d)}</TableCell>
               ))}
-            </tr>
-            <tr className="border-b border-border">
-              <th scope="row" className="p-3 text-left font-normal text-text-2">
-                {t('attendance')}
-              </th>
-              {week.days.map((d) => (
-                <td key={d.date} className="p-2 align-top tabular-nums">
-                  <span className="block">{hoursOrDash(d.workedMinutes)}</span>
-                  <DayCheck day={d} />
-                </td>
-              ))}
-            </tr>
-            <tr>
-              <th scope="row" className="p-3 text-left font-normal text-text-2">
-                {t('available')}
-              </th>
-              {week.days.map((d) => (
-                <td key={d.date} className="p-2 tabular-nums">
-                  {formatHours(d.availableMinutes)}
-                </td>
-              ))}
-            </tr>
-          </tbody>
-        </table>
-      </Card>
+            </TableRow>
+          ))}
+          <TableRow>
+            <TableCell header className="text-text-2">
+              {t('break')}
+            </TableCell>
+            {week.days.map((d) => (
+              <TableCell key={d.date}>
+                {onChange && d.editable ? (
+                  <Input
+                    aria-label={t('breakFor', { day: day.long(d.date) })}
+                    inputMode="numeric"
+                    boxClassName="w-full min-w-14"
+                    value={draft.breaks[d.date] ?? ''}
+                    onChange={(e) => setBreak(d.date, e.target.value)}
+                  />
+                ) : (
+                  <span className="tabular-nums">{draft.breaks[d.date] || '—'}</span>
+                )}
+              </TableCell>
+            ))}
+          </TableRow>
+          <TableRow>
+            <TableCell header className="font-semibold">
+              {t('logged')}
+            </TableCell>
+            {week.days.map((d) => (
+              <TableCell key={d.date} className="tabular-nums" data-testid={`logged-${d.date}`}>
+                {formatHours(countedMinutes(d, dayTotal(draft, d.date)))}
+              </TableCell>
+            ))}
+          </TableRow>
+          <TableRow>
+            <TableCell header className="text-text-2">
+              {t('attendance')}
+            </TableCell>
+            {week.days.map((d) => (
+              <TableCell key={d.date} className="whitespace-normal align-top tabular-nums">
+                <span className="block">{hoursOrDash(d.workedMinutes)}</span>
+                <DayCheck day={d} />
+              </TableCell>
+            ))}
+          </TableRow>
+          <TableRow>
+            <TableCell header className="text-text-2">
+              {t('available')}
+            </TableCell>
+            {week.days.map((d) => (
+              <TableCell key={d.date} className="tabular-nums">
+                {formatHours(d.availableMinutes)}
+              </TableCell>
+            ))}
+          </TableRow>
+        </TableBody>
+      </Table>
       {onChange && week.days.some((d) => d.editable) ? (
         note && noteDay && canType(note, noteDay) ? (
           <Field label={t('noteFor', { project: projectName(note), day: day.long(noteDay.date) })}>

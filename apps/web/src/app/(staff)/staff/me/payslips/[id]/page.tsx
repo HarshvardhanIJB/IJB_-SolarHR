@@ -10,5 +10,11 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const t = await getTranslations('payrollOutputs.me');
-  return <SlipPage slipId={id} back={{ href: '/staff/me/payslips', label: t('title') }} />;
+  return (
+    <SlipPage
+      slipId={id}
+      back={{ href: '/staff/me/payslips', label: t('title') }}
+      register="personal"
+    />
+  );
 }

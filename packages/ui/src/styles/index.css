@@ -3,8 +3,13 @@
  *   @import 'tailwindcss';
  *   @import '@solarhr/ui/styles.css';
  */
+/* Screens: IBM Plex Sans, and Plex Mono for identifiers. Inter stays for paper and as a fallback. */
+@import '@fontsource-variable/ibm-plex-sans/wght.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
 @import '@fontsource-variable/inter/wght.css';
 @import './tokens.css';
+@import './registers.css';
 @import './motion.css';
 @import './base.css';
 @import './print.css';
@@ -34,27 +39,29 @@
   --blur-*: initial;
 
   --font-sans:
-    -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI',
-    'Inter Variable', Inter, system-ui, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+    'IBM Plex Sans Variable', 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
-  /* Type scale (size / line-height / weight / tracking) */
-  --text-display: 40px;
-  --text-display--line-height: 44px;
+  /*
+   * Type scale (size / line-height / weight / tracking). These are the defaults, used where no
+   * register is set and by the staff shell on phones; registers.css overrides them per register.
+   */
+  --text-display: 32px;
+  --text-display--line-height: 38px;
   --text-display--font-weight: 600;
-  --text-display--letter-spacing: -0.02em;
-  --text-title-1: 28px;
-  --text-title-1--line-height: 34px;
+  --text-display--letter-spacing: -0.01em;
+  --text-title-1: 24px;
+  --text-title-1--line-height: 30px;
   --text-title-1--font-weight: 600;
-  --text-title-1--letter-spacing: -0.015em;
-  --text-title-2: 22px;
-  --text-title-2--line-height: 28px;
+  --text-title-1--letter-spacing: -0.005em;
+  --text-title-2: 20px;
+  --text-title-2--line-height: 26px;
   --text-title-2--font-weight: 600;
-  --text-title-2--letter-spacing: -0.01em;
+  --text-title-2--letter-spacing: 0em;
   --text-headline: 17px;
   --text-headline--line-height: 22px;
   --text-headline--font-weight: 600;
-  --text-headline--letter-spacing: -0.005em;
+  --text-headline--letter-spacing: 0em;
   --text-body: 15px;
   --text-body--line-height: 22px;
   --text-callout: 13px;
@@ -62,19 +69,19 @@
   --text-caption: 12px;
   --text-caption--line-height: 16px;
   --text-caption--font-weight: 500;
-  --text-caption--letter-spacing: 0.01em;
-  /* Hero numbers (net pay, totals). Same family, larger step. */
-  --text-hero: 56px;
-  --text-hero--line-height: 60px;
+  --text-caption--letter-spacing: 0em;
+  /* Hero numbers (net pay, totals). Same family, larger step. One per screen. */
+  --text-hero: 40px;
+  --text-hero--line-height: 44px;
   --text-hero--font-weight: 600;
-  --text-hero--letter-spacing: -0.03em;
+  --text-hero--letter-spacing: -0.01em;
 
-  /* Radii: 8 controls, 12 cards, 16 sheets, 24 hero panels, full pills */
-  --radius-xs: 4px;
-  --radius-control: 8px;
-  --radius-card: 12px;
-  --radius-sheet: 16px;
-  --radius-hero: 24px;
+  /* Radii: 6 controls, 8 cards and tables, 12 sheets and dialogs, 16 portal panels, full counts */
+  --radius-xs: 3px;
+  --radius-control: 6px;
+  --radius-card: 8px;
+  --radius-sheet: 12px;
+  --radius-hero: 16px;
   --radius-full: 9999px;
 
   --blur-material: 20px;
@@ -105,9 +112,19 @@
   --color-surface-3: var(--sh-surface-3);
   --color-border: var(--sh-border);
   --color-border-strong: var(--sh-border-strong);
+  --color-border-control: var(--sh-border-control);
   --color-text: var(--sh-text);
   --color-text-2: var(--sh-text-2);
   --color-text-3: var(--sh-text-3);
+  --color-primary-fill: var(--sh-primary-fill);
+  --color-primary-fill-hover: var(--sh-primary-fill-hover);
+  --color-on-primary: var(--sh-on-primary);
+  --color-signal: var(--sh-signal);
+  --color-on-signal: var(--sh-on-signal);
+  --color-signal-wash: var(--sh-signal-wash);
+  --color-signal-ink: var(--sh-signal-ink);
+  --color-focus: var(--sh-focus);
+  --color-focus-soft: var(--sh-focus-soft);
   --color-accent: var(--sh-accent);
   --color-accent-fill: var(--sh-accent-fill);
   --color-accent-fill-hover: var(--sh-accent-fill-hover);
@@ -124,6 +141,7 @@
   --color-negative-soft: var(--sh-negative-soft);
   --color-negative-fill: var(--sh-negative-fill);
   --color-negative-ink: var(--sh-negative-ink);
+  --color-on-negative: var(--sh-on-negative);
   --color-solar-from: var(--sh-solar-from);
   --color-solar-to: var(--sh-solar-to);
   --color-material: var(--sh-material);
@@ -164,13 +182,14 @@
   --color-tint-8-wash: color-mix(in srgb, var(--sh-tint-8) 20%, var(--sh-surface));
   /* Opaque status washes: same look as *-soft on a surface, but stay put on hovered, selected
      or tinted backgrounds, so ink text keeps its contrast anywhere. */
-  --color-accent-wash: color-mix(in srgb, var(--sh-accent) 12%, var(--sh-surface));
+  --color-accent-wash: var(--sh-accent-wash);
   --color-positive-wash: color-mix(in srgb, var(--sh-positive) 13%, var(--sh-surface));
-  --color-warning-wash: color-mix(in srgb, var(--sh-warning) 14%, var(--sh-surface));
+  --color-warning-wash: var(--sh-warning-wash);
   --color-negative-wash: color-mix(in srgb, var(--sh-negative) 12%, var(--sh-surface));
   --color-neutral-wash: var(--sh-surface-2);
-  /* Selected rows/items: light enough that secondary text keeps 4.5:1 on it. */
-  --color-selected: color-mix(in srgb, var(--sh-accent) 8%, var(--sh-surface));
+  /* Selected rows/items: a neutral tint, light enough that secondary text keeps 4.5:1 on it. */
+  --color-selected: var(--sh-selected);
+  --color-row-hover: var(--sh-row-hover);
   --color-knob: #ffffff;
   --color-transparent: transparent;
   --color-current: currentColor;
@@ -179,7 +198,7 @@
   --shadow-popover: var(--sh-shadow-popover);
   --shadow-modal: var(--sh-shadow-modal);
   --shadow-lift: var(--sh-shadow-lift);
-  --shadow-knob: 0 1px 1px rgba(0, 0, 0, 0.06), 0 2px 6px rgba(0, 0, 0, 0.22);
+  --shadow-knob: 0 1px 1px rgba(20, 26, 34, 0.08), 0 1px 3px rgba(20, 26, 34, 0.24);
   --shadow-none: 0 0 #0000;
 }
 
@@ -189,31 +208,21 @@
   font-feature-settings: 'tnum' 1;
 }
 
-/* Translucent material for sidebar, top bar and sheets, with a solid fallback. */
-@utility material {
-  background-color: var(--sh-surface);
-  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    background-color: var(--sh-material);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
-  }
+/* Employee codes, UAN, masked PAN, bank references: every character matters. Never money. */
+@utility code {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
 }
-/* Denser material for small text over moving content (phone tab bar). */
+
+/* Surfaces of the shell and of anything that floats. Opaque; the names are older than that. */
+@utility material {
+  background-color: var(--sh-material);
+}
 @utility material-strong {
-  background-color: var(--sh-surface);
-  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    background-color: color-mix(in srgb, var(--sh-surface) 92%, transparent);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
-  }
+  background-color: var(--sh-material);
 }
 @utility material-bg {
-  background-color: var(--sh-bg);
-  @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    background-color: var(--sh-material-bg);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
-    backdrop-filter: blur(20px) saturate(180%);
-  }
+  background-color: var(--sh-material-bg);
 }
 
 /* Brand gradient: logo, hero moments, celebration only. Never under text or status. */
@@ -221,12 +230,12 @@
   background-image: var(--sh-solar);
 }
 
-/* Focus ring in accent, shown for keyboard focus only */
+/* Focus ring in the focus colour, shown for keyboard focus only */
 @utility focus-ring {
   outline: 2px solid transparent;
   outline-offset: 2px;
   &:focus-visible {
-    outline-color: var(--sh-accent);
+    outline-color: var(--sh-focus);
   }
 }
 

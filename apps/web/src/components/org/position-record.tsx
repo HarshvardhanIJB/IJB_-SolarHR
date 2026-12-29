@@ -5,7 +5,6 @@ import {
   Banner,
   Button,
   Card,
-  CardHeader,
   ConfirmDialog,
   DatePicker,
   DescriptionList,
@@ -16,11 +15,12 @@ import {
   MenuContent,
   MenuItem,
   MenuTrigger,
+  LoadingRegion,
   Page,
   PageSkeleton,
   RecordPage,
+  SkeletonText,
   TabPanel,
-  Tag,
   Textarea,
   Timeline,
   formatDate,
@@ -38,15 +38,9 @@ import { useCan, useErrorText, useLookups, type RouterOutputs } from './hooks';
 import { NoAccess } from './no-access';
 import { PositionFormSheet } from './position-form';
 import { LoadError } from '../load-error';
+import { RECORD_COLUMNS, RecordSection } from './record-section';
 
 type StatusChange = 'freeze' | 'unfreeze' | 'close';
-
-const tone = {
-  active: 'positive',
-  frozen: 'neutral',
-  planned: 'accent',
-  closed: 'neutral',
-} as const;
 
 /** Position record: overview, job description with version history, and holders and changes. */
 export function PositionRecord({ id }: { id: string }) {
@@ -129,25 +123,21 @@ export function PositionRecord({ id }: { id: string }) {
         notice={position.isError ? <LoadError query={position} /> : undefined}
         header={{
           title: p.title,
-          subtitle: `${p.code} · ${lookups.department(p.departmentId)}`,
-          back: { href: '/staff/organisation', label: t('back') },
-          meta: (
+          subtitle: (
             <>
-              <GradePill grade={lookups.grade(p.gradeId)} />
-              <Badge
-                tone={
-                  occupancy === 'filled'
-                    ? 'positive'
-                    : occupancy === 'vacant'
-                      ? 'warning'
-                      : tone[p.status]
-                }
-              >
-                {tp(`status.${occupancy}`)}
-              </Badge>
-              <Tag>{lookups.department(p.departmentId)}</Tag>
+              <span className="code">{p.code}</span>
+              {lookups.department(p.departmentId) && ` · ${lookups.department(p.departmentId)}`}
             </>
           ),
+          meta: (
+            <>
+              {lookups.grade(p.gradeId) && <GradePill grade={lookups.grade(p.gradeId)} />}
+              <Badge tone={occupancy === 'filled' ? 'positive' : 'neutral'}>
+                {tp(`status.${occupancy}`)}
+              </Badge>
+            </>
+          ),
+          back: { href: '/staff/organisation', label: t('back') },
           actions: canManage ? (
             <>
               <Button variant="primary" leading={<Pencil />} onClick={() => setEditing(true)}>
@@ -201,9 +191,10 @@ export function PositionRecord({ id }: { id: string }) {
         }
       >
         <TabPanel value="overview">
-          <div className="flex flex-col gap-4">
+          <div>
             {p.reportsToInferred && p.reportsToPositionId && (
               <Banner
+                className="mb-5"
                 tone="warning"
                 title={t('inferredTitle')}
                 action={
@@ -221,10 +212,10 @@ export function PositionRecord({ id }: { id: string }) {
                 {t('inferredBody')}
               </Banner>
             )}
-            <Card>
-              <CardHeader title={t('about')} />
+            <RecordSection title={t('about')}>
               <DescriptionList
                 columns={2}
+                className={RECORD_COLUMNS}
                 items={[
                   { label: tp('cols.department'), value: lookups.department(p.departmentId) },
                   { label: tp('cols.grade'), value: lookups.grade(p.gradeId) },
@@ -237,12 +228,12 @@ export function PositionRecord({ id }: { id: string }) {
                   },
                 ]}
               />
-            </Card>
-            <Card>
-              <CardHeader title={t('holder')} />
+            </RecordSection>
+            <RecordSection title={t('holder')}>
               {p.holder ? (
                 <DescriptionList
                   columns={2}
+                  className={RECORD_COLUMNS}
                   items={[
                     { label: t('name'), value: p.holder.fullName },
                     { label: t('workEmail'), value: p.holder.workEmail ?? '—' },
@@ -274,11 +265,11 @@ export function PositionRecord({ id }: { id: string }) {
                       : t('notOpenBody')}
                 </p>
               )}
-            </Card>
-            <Card>
-              <CardHeader title={t('line')} />
+            </RecordSection>
+            <RecordSection title={t('line')}>
               <DescriptionList
                 columns={2}
+                className={RECORD_COLUMNS}
                 items={[
                   {
                     label: t('manager'),
@@ -323,7 +314,7 @@ export function PositionRecord({ id }: { id: string }) {
                   {t('skippedVacant', { count: manager.data!.skippedVacant.length })}
                 </p>
               )}
-            </Card>
+            </RecordSection>
           </div>
         </TabPanel>
         <TabPanel value="job">
@@ -391,32 +382,31 @@ function JobDescription({ id, canManage }: { id: string; canManage: boolean }) {
   if (jd.isLoadingError) return <LoadError query={jd} />;
   if (jd.isLoading)
     return (
-      <Card>
-        <p className="text-text-2">{t('loading')}</p>
-      </Card>
+      <LoadingRegion label={t('loading')}>
+        <SkeletonText lines={6} />
+      </LoadingRegion>
     );
   const current = jd.data?.current;
   return (
-    <div className="flex flex-col gap-4">
-      <Card>
-        <CardHeader
-          title={t('title')}
-          subtitle={
-            current
-              ? t('version', { version: current.version, date: formatDate(current.effectiveFrom) })
-              : undefined
-          }
-          action={
-            canManage && !editing ? (
-              <Button size="sm" onClick={() => setEditing(true)}>
-                {current ? t('edit') : t('add')}
-              </Button>
-            ) : undefined
-          }
-        />
+    <div>
+      <RecordSection
+        title={t('title')}
+        subtitle={
+          current
+            ? t('version', { version: current.version, date: formatDate(current.effectiveFrom) })
+            : undefined
+        }
+        action={
+          canManage && !editing ? (
+            <Button size="sm" onClick={() => setEditing(true)}>
+              {current ? t('edit') : t('add')}
+            </Button>
+          ) : undefined
+        }
+      >
         {editing ? (
           <form
-            className="flex flex-col gap-4"
+            className="flex max-w-xl flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
               save.mutate({
@@ -458,7 +448,7 @@ function JobDescription({ id, canManage }: { id: string; canManage: boolean }) {
             </div>
           </form>
         ) : current ? (
-          <div className="flex flex-col gap-4">
+          <div className="flex max-w-[75ch] flex-col gap-4">
             <p className="text-body">{current.summary}</p>
             {current.responsibilities.length > 0 && (
               <div>
@@ -487,10 +477,9 @@ function JobDescription({ id, canManage }: { id: string; canManage: boolean }) {
             description={t('emptyBody')}
           />
         )}
-      </Card>
+      </RecordSection>
       {(jd.data?.history.length ?? 0) > 1 && (
-        <Card>
-          <CardHeader title={t('history')} />
+        <RecordSection title={t('history')}>
           <Timeline
             items={(jd.data?.history ?? []).map((v) => ({
               id: v.id,
@@ -499,7 +488,7 @@ function JobDescription({ id, canManage }: { id: string; canManage: boolean }) {
               body: v.summary,
             }))}
           />
-        </Card>
+        </RecordSection>
       )}
     </div>
   );
@@ -524,14 +513,13 @@ function HistoryTab({
   if (failed) return <>{failed}</>;
   if (loading || !history)
     return (
-      <Card>
-        <p className="text-text-2">{t('loading')}</p>
-      </Card>
+      <LoadingRegion label={t('loading')}>
+        <SkeletonText lines={6} />
+      </LoadingRegion>
     );
   return (
-    <div className="flex flex-col gap-4">
-      <Card>
-        <CardHeader title={t('holders')} />
+    <div>
+      <RecordSection title={t('holders')}>
         {history.holders.length === 0 ? (
           <p className="text-body text-text-2">{t('noHolders')}</p>
         ) : (
@@ -544,9 +532,8 @@ function HistoryTab({
             }))}
           />
         )}
-      </Card>
-      <Card>
-        <CardHeader title={t('versions')} subtitle={t('versionsHint')} />
+      </RecordSection>
+      <RecordSection title={t('versions')} subtitle={t('versionsHint')}>
         <Timeline
           items={[...history.versions].reverse().map((v) => ({
             id: v.id,
@@ -555,9 +542,8 @@ function HistoryTab({
             body: `${nameOfDepartment(v.departmentId)} · ${nameOfGrade(v.gradeId)} · ${tr(`kindStatus.${v.status}`)}${v.changeReason ? ` · ${v.changeReason}` : ''}`,
           }))}
         />
-      </Card>
-      <Card>
-        <CardHeader title={t('changes')} />
+      </RecordSection>
+      <RecordSection title={t('changes')}>
         {history.changes.length === 0 ? (
           <p className="text-body text-text-2">{t('noChanges')}</p>
         ) : (
@@ -570,7 +556,7 @@ function HistoryTab({
             }))}
           />
         )}
-      </Card>
+      </RecordSection>
     </div>
   );
 }

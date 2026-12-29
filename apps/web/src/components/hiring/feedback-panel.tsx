@@ -12,6 +12,12 @@ import {
   Field,
   Textarea,
   toast,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -89,43 +95,39 @@ export function FeedbackPanel({ feedback }: { feedback: InterviewFeedback }) {
 
           {/* Wide screens: one table, ratings side by side. */}
           <div className="hidden sm:block">
-            <table className="w-full table-fixed border-collapse text-left">
-              <caption className="sr-only">
-                {t('tableCaption', { round: feedback.interview.roundName })}
-              </caption>
-              <thead>
-                <tr className="border-b border-border text-callout text-text-2">
-                  <th scope="col" className="w-[30%] py-2 pr-3 font-medium">
-                    {t('competency')}
-                  </th>
+            <Table
+              label={t('tableCaption', { round: feedback.interview.roundName })}
+              pinFirstColumn
+              bordered={false}
+              className="-mx-4 max-w-none"
+            >
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell width="30%">{t('competency')}</TableHeaderCell>
                   {people.map((p) => (
-                    <th key={p.id} scope="col" className="py-2 pr-3 font-medium">
-                      <span className="block truncate">{p.name}</span>
-                    </th>
+                    <TableHeaderCell key={p.id} align="right">
+                      <span className="block max-w-40 truncate">{p.name}</span>
+                    </TableHeaderCell>
                   ))}
-                  <th scope="col" className="w-20 py-2 pr-3 font-medium">
-                    {t('averageShort')}
-                  </th>
-                  <th scope="col" className="w-28 py-2 font-medium">
-                    {t('spread')}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
+                  <TableHeaderCell align="right">{t('averageShort')}</TableHeaderCell>
+                  <TableHeaderCell>{t('spread')}</TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
                 {c.competencies.map((row) => (
-                  <tr key={row.key} className="border-b border-border last:border-0">
-                    <th scope="row" className="py-3 pr-3 align-top font-medium">
-                      {row.name}
+                  <TableRow key={row.key}>
+                    <TableCell header className="whitespace-normal py-3 align-top">
+                      <span className="font-medium">{row.name}</span>
                       {row.description && (
-                        <span className="mt-0.5 block text-callout font-normal text-text-2">
+                        <span className="mt-0.5 block text-callout text-text-2">
                           {row.description}
                         </span>
                       )}
-                    </th>
+                    </TableCell>
                     {people.map((p) => {
                       const rating = row.ratings.find((r) => r.interviewerId === p.id);
                       return (
-                        <td key={p.id} className="py-3 pr-3 align-top num">
+                        <TableCell key={p.id} align="right" className="py-3 align-top">
                           {rating ? (
                             <span
                               title={snapshot?.scaleLabels[rating.rating - snapshot.scaleMin] ?? ''}
@@ -136,21 +138,23 @@ export function FeedbackPanel({ feedback }: { feedback: InterviewFeedback }) {
                           ) : (
                             <span className="text-text-2">–</span>
                           )}
-                        </td>
+                        </TableCell>
                       );
                     })}
-                    <td className="py-3 pr-3 align-top num">{row.average ?? '–'}</td>
-                    <td className="py-3 align-top">
+                    <TableCell align="right" className="py-3 align-top">
+                      {row.average ?? '–'}
+                    </TableCell>
+                    <TableCell className="py-3 align-top">
                       {row.disagreement ? (
                         <Badge tone="warning">{t('differentViews')}</Badge>
                       ) : (
                         <span className="num text-callout text-text-2">{row.spread}</span>
                       )}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
           {/* Phones: one block per competency. */}
           <ul className="flex flex-col gap-3 sm:hidden">

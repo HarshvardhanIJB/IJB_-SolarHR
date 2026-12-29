@@ -68,13 +68,13 @@ export function RevealDialog({
             <dl className="grid grid-cols-2 gap-3 text-callout">
               <div>
                 <dt className="text-text-2">{t('annual')}</dt>
-                <dd className="num text-title-3 font-semibold" data-testid="revealed-annual">
+                <dd className="num text-title-2 font-semibold" data-testid="revealed-annual">
                   {rupees(data.annualPayPaise)}
                 </dd>
               </div>
               <div>
                 <dt className="text-text-2">{t('monthly')}</dt>
-                <dd className="num text-title-3 font-semibold">{rupees(data.monthlyPaise)}</dd>
+                <dd className="num text-title-2 font-semibold">{rupees(data.monthlyPaise)}</dd>
               </div>
               {data.currentPayPaise && (
                 <>

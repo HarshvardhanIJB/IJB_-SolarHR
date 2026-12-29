@@ -33,7 +33,12 @@ export function AuthFrame({
       <header className="flex flex-col gap-2">
         <h1 className={cn(portal ? 'text-title-1 md:text-display' : 'text-title-1')}>{title}</h1>
         {subtitle && (
-          <p className={cn('text-text-2', portal ? 'text-headline font-normal' : 'text-body')}>
+          <p
+            className={cn(
+              'text-text-2',
+              portal ? 'text-pretty text-headline font-normal' : 'text-body',
+            )}
+          >
             {subtitle}
           </p>
         )}
@@ -47,7 +52,7 @@ export function AuthFrame({
       )}
       {footer && (
         // Footer links are the ways out on a phone: each is at least 44 px tall.
-        <div className="flex flex-col gap-2 text-callout [&_a]:min-h-11 [&_button]:min-h-11">
+        <div className="flex flex-col gap-2 text-callout [&_a]:min-h-[44px] [&_button]:min-h-[44px]">
           {footer}
         </div>
       )}

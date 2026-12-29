@@ -157,7 +157,7 @@ export function ApprovalPanel({
             {allowSendBack && (
               <Button onClick={() => setDialog('sendBack')}>{t('sendBack')}</Button>
             )}
-            <Button variant="destructive" onClick={() => setDialog('reject')}>
+            <Button variant="destructive-quiet" onClick={() => setDialog('reject')}>
               {t('reject')}
             </Button>
           </>

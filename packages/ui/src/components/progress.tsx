@@ -36,8 +36,8 @@ export function ProgressRing({
   const cx = size / 2;
   const a = Math.min(clamped, 0.5) * 360;
   const b = Math.max(clamped - 0.5, 0) * 360;
-  const colour = tone === 'accent' ? 'stroke-accent' : 'stroke-positive';
-  const fill = tone === 'accent' ? 'fill-accent' : 'fill-positive';
+  const colour = tone === 'accent' ? 'stroke-signal' : 'stroke-positive';
+  const fill = tone === 'accent' ? 'fill-signal' : 'fill-positive';
   // Left half arc (top → left → bottom) and right half arc (bottom → right → top)
   const leftArc = `M ${cx} ${cx - r} A ${r} ${r} 0 0 0 ${cx} ${cx + r}`;
   const rightArc = `M ${cx} ${cx + r} A ${r} ${r} 0 0 0 ${cx} ${cx - r}`;
@@ -136,7 +136,7 @@ export function ProgressBar({ value, label, tone = 'accent', className }: Progre
       <m.div
         className={cn(
           'h-full w-full origin-left rounded-full',
-          tone === 'accent' && 'bg-accent-fill',
+          tone === 'accent' && 'bg-signal',
           tone === 'positive' && 'bg-positive',
           tone === 'warning' && 'bg-warning',
           tone === 'negative' && 'bg-negative',

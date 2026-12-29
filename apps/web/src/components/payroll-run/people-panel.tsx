@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Avatar,
   Badge,
   Banner,
   Button,
@@ -11,8 +10,13 @@ import {
   Field,
   Select,
   SearchField,
-  Skeleton,
-  Tag,
+  SkeletonTable,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   Textarea,
   toast,
 } from '@solarhr/ui';
@@ -53,7 +57,12 @@ export function PeoplePanel({ run }: { run: RunDetail }) {
           : Number(big(b.gross) - big(a.gross)),
     );
   }, [people.data, query, sort]);
-  if (people.isLoading) return <Skeleton className="h-64" rounded="card" />;
+  if (people.isLoading)
+    return (
+      <div className="rounded-card border border-border bg-surface">
+        <SkeletonTable />
+      </div>
+    );
   if (people.isLoadingError) return <LoadError query={people} title={errorText(people.error)} />;
   // A refresh that failed leaves the people on screen with the error above them.
   const failed = people.isError ? (
@@ -94,119 +103,114 @@ export function PeoplePanel({ run }: { run: RunDetail }) {
         )}
       </div>
       {!figures && <Banner tone="info" title={t('noFigures')} />}
-      <div className="hidden overflow-x-auto rounded-card border border-border bg-surface shadow-card md:block">
-        <table
-          className="w-full border-collapse text-callout"
-          aria-label={t('tableLabel')}
-          data-testid="people-table"
-        >
-          <thead>
-            <tr className="bg-surface-2 text-left text-caption text-text-2">
-              <th scope="col" className="px-4 py-2">
-                {t('person')}
-              </th>
-              <th scope="col" className="px-3 py-2">
-                {t('state')}
-              </th>
+      <Table
+        label={t('tableLabel')}
+        className="hidden md:block"
+        maxHeight="calc(100dvh - 72px)"
+        pinFirstColumn
+        data-testid="people-table"
+      >
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>{t('person')}</TableHeaderCell>
+            <TableHeaderCell>{t('state')}</TableHeaderCell>
+            {figures && (
+              <>
+                <TableHeaderCell align="right">{t('gross')}</TableHeaderCell>
+                <TableHeaderCell align="right">{t('deductions')}</TableHeaderCell>
+                <TableHeaderCell align="right">{t('net')}</TableHeaderCell>
+                <TableHeaderCell align="right">{t('employerCost')}</TableHeaderCell>
+              </>
+            )}
+            <TableHeaderCell>{t('flags')}</TableHeaderCell>
+            {canLeaveOut && (
+              <TableHeaderCell>
+                <span className="sr-only">{t('actions')}</span>
+              </TableHeaderCell>
+            )}
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow
+              key={r.personId}
+              data-testid="person-row"
+              data-person={r.personId}
+              data-state={r.state}
+            >
+              <TableCell header>
+                <PersonCell r={r} run={run} figures={figures} />
+              </TableCell>
+              <TableCell>
+                <StateBadge r={r} />
+                <LeftOutWhy r={r} />
+              </TableCell>
               {figures && (
                 <>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    {t('gross')}
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    {t('deductions')}
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    {t('net')}
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    {t('employerCost')}
-                  </th>
+                  <TableCell align="right">{money(r.gross)}</TableCell>
+                  <TableCell align="right">{money(r.deductions)}</TableCell>
+                  <TableCell align="right" className="font-semibold">
+                    {money(r.net)}
+                  </TableCell>
+                  <TableCell align="right" className="text-text-2">
+                    {money(r.employerCost)}
+                  </TableCell>
                 </>
               )}
-              <th scope="col" className="px-3 py-2">
-                <span className="sr-only">{t('open')}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr
-                key={r.personId}
-                className="border-t border-border"
-                data-testid="person-row"
-                data-person={r.personId}
-                data-state={r.state}
-              >
-                <td className="px-4 py-3">
-                  <PersonCell r={r} run={run} figures={figures} />
-                </td>
-                <td className="px-3 py-3">
-                  <StateBadge r={r} />
-                </td>
-                {figures && (
-                  <>
-                    <td className="num px-3 py-3 text-right">{money(r.gross)}</td>
-                    <td className="num px-3 py-3 text-right">{money(r.deductions)}</td>
-                    <td className="num px-3 py-3 text-right font-semibold">{money(r.net)}</td>
-                    <td className="num px-3 py-3 text-right text-text-2">
-                      {money(r.employerCost)}
-                    </td>
-                  </>
-                )}
-                <td className="px-3 py-3 text-right">
-                  <RowActions
-                    r={r}
-                    run={run}
-                    canLeaveOut={canLeaveOut}
-                    figures={figures}
-                    onLeave={() => setLeaving(r)}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <ul className="flex flex-col gap-3 md:hidden" data-testid="people-cards">
+              <TableCell className="text-text-2">
+                <Flags r={r} />
+              </TableCell>
+              {canLeaveOut && (
+                <TableCell className="text-right">
+                  <RowActions r={r} run={run} onLeave={() => setLeaving(r)} />
+                </TableCell>
+              )}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      <ul
+        className="divide-y divide-border rounded-card border border-border bg-surface md:hidden"
+        data-testid="people-cards"
+      >
         {rows.map((r) => (
           <li
             key={r.personId}
-            className="rounded-card border border-border bg-surface p-4 shadow-card"
+            className="flex flex-col gap-1 px-4 py-3"
             data-testid="person-card"
             data-state={r.state}
           >
-            <div className="flex items-start gap-3">
-              <div className="min-w-0 flex-1">
-                <PersonCell r={r} run={run} figures={figures} />
-              </div>
-              <StateBadge r={r} />
+            <div className="flex items-start justify-between gap-3">
+              <PersonCell r={r} run={run} figures={figures} />
+              {figures && (
+                <span className="num shrink-0 text-body font-semibold">
+                  <span className="sr-only">{t('net')} </span>
+                  {money(r.net)}
+                </span>
+              )}
             </div>
+            <div className="flex flex-wrap items-center gap-x-3 text-callout text-text-2">
+              <StateBadge r={r} />
+              <Flags r={r} />
+            </div>
+            <LeftOutWhy r={r} />
             {figures && (
-              <dl className="mt-3 grid grid-cols-3 gap-2 text-callout">
-                <div>
-                  <dt className="text-caption text-text-2">{t('gross')}</dt>
+              <dl className="flex flex-wrap gap-x-4 text-callout">
+                <div className="flex gap-1.5">
+                  <dt className="text-text-2">{t('gross')}</dt>
                   <dd className="num">{money(r.gross)}</dd>
                 </div>
-                <div>
-                  <dt className="text-caption text-text-2">{t('deductions')}</dt>
+                <div className="flex gap-1.5">
+                  <dt className="text-text-2">{t('deductions')}</dt>
                   <dd className="num">{money(r.deductions)}</dd>
-                </div>
-                <div>
-                  <dt className="text-caption text-text-2">{t('net')}</dt>
-                  <dd className="num font-semibold">{money(r.net)}</dd>
                 </div>
               </dl>
             )}
-            <div className="mt-3 flex justify-end">
-              <RowActions
-                r={r}
-                run={run}
-                canLeaveOut={canLeaveOut}
-                figures={figures}
-                onLeave={() => setLeaving(r)}
-              />
-            </div>
+            {canLeaveOut && (
+              <div className="flex justify-end">
+                <RowActions r={r} run={run} onLeave={() => setLeaving(r)} />
+              </div>
+            )}
           </li>
         ))}
       </ul>
@@ -215,49 +219,50 @@ export function PeoplePanel({ run }: { run: RunDetail }) {
   );
 }
 
+/** The person, on one line: name (the way into their calculation), code, and how they are in the run. */
 function PersonCell({ r, run, figures }: { r: PersonRow; run: RunDetail; figures: boolean }) {
   const t = useTranslations('payrollRun.people');
   const link = figures && r.resultStatus && r.state !== 'excluded' && r.mode !== 'release';
-  const name = (
-    <span className="flex items-center gap-3">
-      <Avatar name={r.personName} size="sm" decorative />
-      <span className="min-w-0">
-        <span className="block truncate font-medium">{r.personName}</span>
-        <span className="block text-caption text-text-2">
-          {[r.employeeCode, r.mode !== 'full' ? t(`mode_${r.mode}` as never) : null]
-            .filter(Boolean)
-            .join(' · ')}
-        </span>
-      </span>
-    </span>
-  );
   return (
-    <div className="min-w-0">
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 md:flex-nowrap">
       {link ? (
         <Link
           href={`/staff/payroll/runs/${run.id}/people/${r.personId}`}
-          className="rounded-control outline-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          aria-label={`${t('open')}: ${r.personName}`}
+          className="focus-ring cursor-pointer rounded-xs font-medium underline decoration-border-strong underline-offset-4 hover:decoration-text hover:decoration-2 focus-visible:decoration-text focus-visible:decoration-2"
           data-testid="open-sheet"
         >
-          {name}
+          {r.personName}
         </Link>
       ) : (
-        name
+        <span className="font-medium">{r.personName}</span>
       )}
-      {r.state === 'excluded' && r.reason && (
-        <span className="mt-1 block text-caption text-text-2" data-testid="left-out-why">
-          {r.reason}
-        </span>
+      {r.employeeCode && <span className="code text-caption text-text-2">{r.employeeCode}</span>}
+      {r.mode !== 'full' && (
+        <span className="text-caption text-text-2">{t(`mode_${r.mode}` as never)}</span>
       )}
-      {r.flags.length > 0 && (
-        <span className="mt-1.5 flex flex-wrap gap-1" data-testid="flags">
-          {r.flags.map((f) => (
-            <Tag key={f}>{t(`flag.${f}` as never)}</Tag>
-          ))}
-        </span>
-      )}
-    </div>
+    </span>
   );
+}
+
+/** Why the person is left out of the run, for whoever decides whether to include them. */
+function LeftOutWhy({ r }: { r: PersonRow }) {
+  if (r.state !== 'excluded' || !r.reason) return null;
+  return (
+    <span
+      className="mt-1 block max-w-[360px] whitespace-normal text-caption text-text-2"
+      data-testid="left-out-why"
+    >
+      {r.reason}
+    </span>
+  );
+}
+
+/** What is particular about this month for the person, as words. */
+function Flags({ r }: { r: PersonRow }) {
+  const t = useTranslations('payrollRun.people');
+  if (r.flags.length === 0) return null;
+  return <span data-testid="flags">{r.flags.map((f) => t(`flag.${f}` as never)).join(' · ')}</span>;
 }
 
 function StateBadge({ r }: { r: PersonRow }) {
@@ -266,27 +271,16 @@ function StateBadge({ r }: { r: PersonRow }) {
     return <Badge tone="negative">{t('blocked')}</Badge>;
   return (
     <Badge
-      tone={r.state === 'included' ? 'positive' : r.state === 'held' ? 'warning' : 'neutral'}
-      icon={false}
+      tone={r.state === 'held' ? 'warning' : 'neutral'}
+      {...(r.state === 'held' ? {} : { icon: false })}
     >
       {t(`state_${r.state}` as never)}
     </Badge>
   );
 }
 
-function RowActions({
-  r,
-  run,
-  canLeaveOut,
-  figures,
-  onLeave,
-}: {
-  r: PersonRow;
-  run: RunDetail;
-  canLeaveOut: boolean;
-  figures: boolean;
-  onLeave: () => void;
-}) {
+/** Leave a person out of a draft run, or put them back. */
+function RowActions({ r, run, onLeave }: { r: PersonRow; run: RunDetail; onLeave: () => void }) {
   const t = useTranslations('payrollRun.people');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -294,35 +288,24 @@ function RowActions({
     onSuccess: () => void utils.payrollRun.invalidate(),
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
-  return (
-    <span className="inline-flex items-center gap-1">
-      {figures && r.resultStatus && r.state !== 'excluded' && r.mode !== 'release' && (
-        <Button asChild size="sm" variant="ghost">
-          <Link
-            href={`/staff/payroll/runs/${run.id}/people/${r.personId}`}
-            aria-label={`${t('open')}: ${r.personName}`}
-          >
-            {t('open')}
-          </Link>
-        </Button>
-      )}
-      {canLeaveOut && r.state === 'included' && r.mode !== 'release' && (
-        <Button size="sm" variant="ghost" onClick={onLeave} data-testid="leave-out">
-          {t('exclude')}
-        </Button>
-      )}
-      {canLeaveOut && r.state === 'excluded' && (
-        <Button
-          size="sm"
-          variant="ghost"
-          loading={include.isPending}
-          onClick={() => include.mutate({ runId: run.id, personId: r.personId })}
-        >
-          {t('include')}
-        </Button>
-      )}
-    </span>
-  );
+  if (r.state === 'included' && r.mode !== 'release')
+    return (
+      <Button size="sm" variant="ghost" onClick={onLeave} data-testid="leave-out">
+        {t('exclude')}
+      </Button>
+    );
+  if (r.state === 'excluded')
+    return (
+      <Button
+        size="sm"
+        variant="ghost"
+        loading={include.isPending}
+        onClick={() => include.mutate({ runId: run.id, personId: r.personId })}
+      >
+        {t('include')}
+      </Button>
+    );
+  return null;
 }
 
 function LeaveOutDialog({

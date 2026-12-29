@@ -155,8 +155,8 @@ export function RegisterPage() {
             )}
           </>
         }
+        tabs={<AssetsNav inHeader />}
       />
-      <AssetsNav />
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
         <Field label={t('search')}>
           <SearchField value={q} onValueChange={setQ} aria-label={t('search')} />

@@ -1,6 +1,18 @@
 'use client';
 
-import { Badge, Banner, Button, Card, Skeleton } from '@solarhr/ui';
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
@@ -142,28 +154,28 @@ function Months({ data }: { data: Ok }) {
   return (
     <Card padding="md" data-testid="tax-months">
       <h3 className="text-headline">{t('months')}</h3>
-      <table className="mt-2 w-full text-callout">
-        <thead>
-          <tr className="text-left text-caption text-text-2">
-            <th className="py-1 font-medium">{t('month')}</th>
-            <th className="py-1 text-right font-medium">{t('tax')}</th>
-          </tr>
-        </thead>
-        <tbody>
+      <Table label={t('months')} bordered={false} className="-mx-4 mt-2 max-w-none">
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>{t('month')}</TableHeaderCell>
+            <TableHeaderCell align="right">{t('tax')}</TableHeaderCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
           {months.map((m) => (
-            <tr key={m.month} className="border-t border-border" data-month={m.month}>
-              <td className="py-1.5">
+            <TableRow key={m.month} data-month={m.month}>
+              <TableCell className="whitespace-normal">
                 {monthLabel(m.month)}
                 <span className="ml-2 text-caption text-text-2">
                   {m.actual ? t('deducted') : t('expected')}
                   {m.proofsOnly && !m.actual && ` · ${t('verifiedOnly')}`}
                 </span>
-              </td>
-              <td className="num py-1.5 text-right">{money(m.tds)}</td>
-            </tr>
+              </TableCell>
+              <TableCell align="right">{money(m.tds)}</TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </Card>
   );
 }

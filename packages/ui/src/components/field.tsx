@@ -115,8 +115,8 @@ export function focusFirstInvalid(root: ParentNode | null | undefined): boolean 
 
 /** Shared control chrome so every input-like control looks identical. */
 export const controlClass =
-  'flex h-9 w-full min-w-0 items-center rounded-control border border-border bg-surface px-3 text-body text-text ' +
+  'flex h-(--sh-control-md) w-full min-w-0 items-center rounded-control border border-border-control bg-surface px-3 text-body text-text ' +
   'transition-[border-color,box-shadow] duration-150 ' +
-  'hover:border-border-strong focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft ' +
+  'hover:border-text-3 focus-within:border-focus focus-within:ring-3 focus-within:ring-focus-soft ' +
   'has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-50 ' +
   'aria-invalid:border-negative aria-invalid:focus-within:ring-negative-soft data-[invalid=true]:border-negative data-[invalid=true]:focus-within:ring-negative-soft';

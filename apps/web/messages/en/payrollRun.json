@@ -30,6 +30,14 @@
     "net": "Net pay",
     "payDate": "Pays on {date}",
     "includeCancelled": "Show cancelled runs",
+    "cols": {
+      "month": "Month",
+      "group": "Pay group",
+      "type": "Type",
+      "state": "State",
+      "payDate": "Pay date",
+      "people": "People"
+    },
     "kind": {
       "regular": "Monthly",
       "supplementary": "Supplementary",
@@ -423,6 +431,7 @@
     "net": "Net pay",
     "employerCost": "Cost",
     "flags": "Notes",
+    "actions": "Actions",
     "open": "Open the calculation",
     "empty": "Nobody is in this run yet.",
     "state_included": "Paid",
@@ -490,6 +499,7 @@
     "markAll": "Mark all as looked at",
     "marked": "Marked.",
     "lookAt": "Look at this",
+    "look": "Review",
     "total": "Whole run",
     "sortLabel": "Sort by",
     "sort": {
