@@ -3,7 +3,6 @@
     "title": "Automation",
     "subtitle": "When something happens, tell someone or give them a task. Rules are checked every 5 minutes.",
     "new": "New rule",
-    "addresses": "Webhook addresses",
     "emptyTitle": "No rules yet",
     "emptyText": "A rule can tell a manager that a probation is ending, or give someone a checklist when a person joins.",
     "errorTitle": "The rules could not be loaded",
@@ -14,7 +13,16 @@
     "rejected": "Refused",
     "runs": "{count, plural, =0 {No runs in 30 days} one {# run in 30 days} other {# runs in 30 days}}",
     "owner": "Runs as {name}",
-    "problem": "The last check did not finish"
+    "problem": "The last check did not finish",
+    "loading": "Loading the rules",
+    "columns": {
+      "name": "Rule",
+      "state": "State",
+      "when": "When",
+      "does": "Does",
+      "runs": "Runs, 30 days",
+      "owner": "Runs as"
+    }
   },
   "detail": {
     "back": "Automation",
@@ -92,7 +100,14 @@
     },
     "taskDone": "Done",
     "taskOpen": "Open",
-    "taskFor": "For {name}, due {date}"
+    "taskFor": "For {name}, due {date}",
+    "columns": {
+      "for": "For",
+      "result": "Result",
+      "when": "When",
+      "task": "Task",
+      "state": "State"
+    }
   },
   "editor": {
     "newTitle": "New rule",
@@ -162,7 +177,11 @@
     "sendForApproval": "Send for approval",
     "saved": "Saved",
     "sent": "Sent for approval",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "columns": {
+      "for": "For",
+      "does": "What would happen"
+    }
   },
   "triggers": {
     "person_joined": "A person joined",
@@ -304,7 +323,6 @@
   "webhooks": {
     "title": "Webhook addresses",
     "subtitle": "Where rules may send signed messages. An address cannot be changed once added.",
-    "back": "Automation",
     "add": "Add address",
     "name": "Name",
     "url": "Address",
@@ -351,6 +369,13 @@
       "send_failed": "It could not be sent because of a fault on our side",
       "demo_site": "Not sent on a demo site",
       "endpoint_off": "The address is switched off"
+    },
+    "columns": {
+      "address": "Address",
+      "actions": "Actions",
+      "message": "Message",
+      "status": "Status",
+      "sent": "Queued at"
     }
   },
   "tasks": {
@@ -406,5 +431,10 @@
     "notifications_sensitiveContent": "A name, title or message looks like it holds a number or a pay figure that may not be sent.",
     "accessDenied": "You don't have access to this.",
     "generic": "Something went wrong. Try again."
+  },
+  "nav": {
+    "label": "Automation",
+    "rules": "Rules",
+    "addresses": "Webhook addresses"
   }
 }

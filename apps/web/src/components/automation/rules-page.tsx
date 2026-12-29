@@ -1,55 +1,126 @@
 'use client';
 
-import { Badge, Banner, Button, Card, CollectionPage, EmptyState, Skeleton } from '@solarhr/ui';
-import { Plus, Webhook } from 'lucide-react';
+import {
+  Badge,
+  Banner,
+  Button,
+  CollectionPage,
+  DataTable,
+  EmptyState,
+  LoadingRegion,
+  SkeletonTable,
+  createDataTableColumns,
+  type DataTableColumn,
+} from '@solarhr/ui';
+import { Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { messageKey, type RuleSummary } from './hooks';
+import { AutomationNav } from './section-nav';
 
-function RuleRow({ rule }: { rule: RuleSummary }) {
+const hrefOf = (id: string) => `/staff/settings/automation/${id}`;
+const col = createDataTableColumns<RuleSummary>();
+
+/** Whether it runs, then whatever needs someone. */
+function RuleState({ rule }: { rule: RuleSummary }) {
   const t = useTranslations('automation');
   return (
-    <li>
-      <Link
-        href={`/staff/settings/automation/${rule.id}`}
-        className="block rounded-card focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
-        data-testid="rule-row"
-      >
-        <Card interactive className="flex flex-col gap-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="min-w-0 break-words text-body font-medium text-text">{rule.name}</span>
-            <span className="flex flex-wrap items-center gap-2">
-              <Badge tone={rule.enabled ? 'positive' : 'neutral'}>
-                {t(rule.enabled ? 'list.on' : 'list.off')}
-              </Badge>
-              {rule.latestStatus === 'pending' && <Badge tone="warning">{t('list.waiting')}</Badge>}
-              {rule.latestStatus === 'sent_back' && (
-                <Badge tone="warning">{t('list.sentBack')}</Badge>
-              )}
-              {rule.latestStatus === 'rejected' && (
-                <Badge tone="negative">{t('list.rejected')}</Badge>
-              )}
-              {rule.lastErrorCode && <Badge tone="negative">{t('list.problem')}</Badge>}
-              {rule.troubleCode && (
-                <Badge tone="negative">{t(`troubles.short.${rule.troubleCode}` as never)}</Badge>
-              )}
-            </span>
-          </div>
-          <p className="text-callout text-text-2">
-            {rule.trigger ? t(`triggers.${messageKey(rule.trigger)}` as never) : ''}
-            {rule.actionKinds.map((kind) => ` · ${t(`actions.${kind}` as never)}`).join('')}
-          </p>
-          <p className="text-callout text-text-2">
-            {t('list.runs', { count: rule.runsLast30Days })} ·{' '}
-            {t('list.owner', { name: rule.ownerName })}
-          </p>
-        </Card>
-      </Link>
-    </li>
+    <span className="flex flex-wrap items-center gap-2">
+      <Badge tone={rule.enabled ? 'positive' : 'neutral'}>
+        {t(rule.enabled ? 'list.on' : 'list.off')}
+      </Badge>
+      {rule.latestStatus === 'pending' && <Badge tone="warning">{t('list.waiting')}</Badge>}
+      {rule.latestStatus === 'sent_back' && <Badge tone="warning">{t('list.sentBack')}</Badge>}
+      {rule.latestStatus === 'rejected' && <Badge tone="negative">{t('list.rejected')}</Badge>}
+      {rule.lastErrorCode && <Badge tone="negative">{t('list.problem')}</Badge>}
+      {rule.troubleCode && (
+        <Badge tone="negative">{t(`troubles.short.${rule.troubleCode}` as never)}</Badge>
+      )}
+    </span>
+  );
+}
+
+function RulesTable({ rules }: { rules: RuleSummary[] }) {
+  const t = useTranslations('automation');
+  const router = useRouter();
+  const columns = useMemo(() => {
+    const when = (r: RuleSummary) =>
+      r.trigger ? t(`triggers.${messageKey(r.trigger)}` as never) : '';
+    const does = (r: RuleSummary) =>
+      r.actionKinds.map((kind) => t(`actions.${kind}` as never)).join(', ');
+    return [
+      col.accessor('name', {
+        id: 'name',
+        header: t('list.columns.name'),
+        meta: { label: t('list.columns.name'), primary: true },
+        cell: (info) => (
+          <Link
+            href={hrefOf(info.row.original.id)}
+            onClick={(e) => e.stopPropagation()}
+            className="block min-w-40 max-w-80 whitespace-normal break-words rounded-control py-1 font-medium text-text hover:underline"
+            data-testid="rule-row"
+          >
+            {info.getValue()}
+          </Link>
+        ),
+      }),
+      col.accessor((r) => t(r.enabled ? 'list.on' : 'list.off'), {
+        id: 'state',
+        header: t('list.columns.state'),
+        meta: { label: t('list.columns.state') },
+        cell: (info) => <RuleState rule={info.row.original} />,
+      }),
+      col.accessor(when, {
+        id: 'when',
+        header: t('list.columns.when'),
+        meta: { label: t('list.columns.when') },
+      }),
+      col.accessor(does, {
+        id: 'does',
+        header: t('list.columns.does'),
+        meta: { label: t('list.columns.does') },
+      }),
+      col.accessor('runsLast30Days', {
+        id: 'runs',
+        header: t('list.columns.runs'),
+        meta: { label: t('list.columns.runs'), align: 'right' },
+        cell: (info) => <span className="num">{info.getValue()}</span>,
+      }),
+      col.accessor('ownerName', {
+        id: 'owner',
+        header: t('list.columns.owner'),
+        meta: { label: t('list.columns.owner') },
+      }),
+    ] as DataTableColumn<RuleSummary>[];
+  }, [t]);
+
+  return (
+    <DataTable<RuleSummary>
+      data={rules}
+      columns={columns}
+      getRowId={(r) => r.id}
+      label={t('list.title')}
+      selectable={false}
+      rowHref={(r) => hrefOf(r.id)}
+      onRowOpen={(r) => router.push(hrefOf(r.id))}
+      renderMobileRow={(r) => (
+        <span className="flex flex-col gap-1.5" data-testid="rule-row">
+          <span className="min-w-0 break-words text-body font-medium text-text">{r.name}</span>
+          <RuleState rule={r} />
+          <span className="text-callout text-text-2">
+            {r.trigger ? t(`triggers.${messageKey(r.trigger)}` as never) : ''}
+            {r.actionKinds.map((kind) => ` · ${t(`actions.${kind}` as never)}`).join('')}
+          </span>
+          <span className="text-callout text-text-2">
+            {t('list.runs', { count: r.runsLast30Days })} · {t('list.owner', { name: r.ownerName })}
+          </span>
+        </span>
+      )}
+    />
   );
 }
 
@@ -65,7 +136,7 @@ export function RulesPage() {
   // An approval names the version: open the rule it belongs to.
   const target = waiting ? list?.find((r) => r.latestVersionId === waiting)?.id : undefined;
   useEffect(() => {
-    if (target) router.replace(`/staff/settings/automation/${target}`);
+    if (target) router.replace(hrefOf(target));
   }, [target, router]);
 
   const newRule = (
@@ -83,40 +154,25 @@ export function RulesPage() {
         header={{
           title: t('title'),
           subtitle: t('subtitle'),
-          actions: (
-            <>
-              <Button asChild>
-                <Link href="/staff/settings/automation/webhooks" data-testid="rule-addresses">
-                  <Webhook aria-hidden="true" />
-                  {t('addresses')}
-                </Link>
-              </Button>
-              {manage && newRule}
-            </>
-          ),
+          actions: manage ? newRule : undefined,
+          tabs: <AutomationNav />,
         }}
         table={
           rules.isError && !rules.data ? (
             <LoadError query={rules} title={t('errorTitle')} />
-          ) : !list ? (
-            <div role="status" aria-busy="true" className="flex flex-col gap-3">
-              <Skeleton className="h-24" rounded="card" />
-              <Skeleton className="h-24" rounded="card" />
-              <Skeleton className="h-24" rounded="card" />
-            </div>
-          ) : list.length === 0 ? (
+          ) : list && list.length === 0 ? (
             <EmptyState
-              illustration="inbox"
+              illustration={false}
               title={t('emptyTitle')}
               description={t('emptyText')}
               action={manage ? newRule : undefined}
             />
+          ) : list ? (
+            <RulesTable rules={list} />
           ) : (
-            <ul className="flex flex-col gap-3">
-              {list.map((rule) => (
-                <RuleRow key={rule.id} rule={rule} />
-              ))}
-            </ul>
+            <LoadingRegion label={t('loading')}>
+              <SkeletonTable rows={5} />
+            </LoadingRegion>
           )
         }
         above={waiting && list && !target ? <Banner tone="info" title={t('waiting')} /> : undefined}

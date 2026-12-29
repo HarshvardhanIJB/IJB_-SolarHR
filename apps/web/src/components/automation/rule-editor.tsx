@@ -12,6 +12,12 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   Textarea,
   toast,
 } from '@solarhr/ui';
@@ -389,7 +395,7 @@ function ActionRow({
           {person && (
             <fieldset className="flex flex-col gap-2">
               <legend className="text-callout font-medium text-text">{t('editor.include')}</legend>
-              <p className="text-footnote text-text-2">{t('editor.includeHelp')}</p>
+              <p className="text-callout text-text-2">{t('editor.includeHelp')}</p>
               {PERSONAL_FIELDS.map((f) => (
                 <Checkbox
                   key={f}
@@ -575,7 +581,7 @@ function Editor({
         >
           {t('editor.try')}
         </Button>
-        <span className="text-footnote text-text-2">{t('editor.tryHelp')}</span>
+        <span className="text-callout text-text-2">{t('editor.tryHelp')}</span>
         <span className="ml-auto flex flex-wrap gap-2">
           <Button onClick={() => router.back()}>{t('editor.cancel')}</Button>
           {approval ? (
@@ -626,30 +632,40 @@ function TryResult({
   const t = useTranslations('automation');
   return (
     <section className="flex flex-col gap-3" aria-live="polite" data-testid="rule-try-result">
-      <h2 className="text-title3 font-semibold text-text">{t('editor.tryTitle')}</h2>
-      <p className="text-footnote text-text-2">{t('editor.tryEvents')}</p>
+      <h2 className="text-headline text-text">{t('editor.tryTitle')}</h2>
+      <p className="text-callout text-text-2">{t('editor.tryEvents')}</p>
       {result.matches.length === 0 && (
         <p className="text-callout text-text-2">{t('editor.tryNone')}</p>
       )}
-      <ul className="flex flex-col gap-2">
-        {result.matches.map((match, i) => (
-          <li key={i}>
-            <Card className="flex flex-col gap-1">
-              <p className="text-body font-medium text-text">
-                {match.personName ??
-                  t(match.hasPerson ? 'detail.someoneOutside' : 'detail.schedule')}
-              </p>
-              {match.actions.map((a, j) => (
-                <p key={j} className="text-callout text-text-2">
-                  {t(`actions.${a.kind}` as never)}
-                  {a.recipientName ? ` · ${a.recipientName}` : ''}
-                  {a.skip ? ` · ${t(`reasons.${a.skip}` as never)}` : ''}
-                </p>
-              ))}
-            </Card>
-          </li>
-        ))}
-      </ul>
+      {result.matches.length > 0 && (
+        <Table label={t('editor.tryTitle')}>
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('editor.columns.for')}</TableHeaderCell>
+              <TableHeaderCell>{t('editor.columns.does')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {result.matches.map((match, i) => (
+              <TableRow key={i}>
+                <TableCell header className="whitespace-normal py-2 align-top">
+                  {match.personName ??
+                    t(match.hasPerson ? 'detail.someoneOutside' : 'detail.schedule')}
+                </TableCell>
+                <TableCell className="whitespace-normal py-2 align-top text-text-2">
+                  {match.actions.map((a, j) => (
+                    <span key={j} className="block break-words">
+                      {t(`actions.${a.kind}` as never)}
+                      {a.recipientName ? ` · ${a.recipientName}` : ''}
+                      {a.skip ? ` · ${t(`reasons.${a.skip}` as never)}` : ''}
+                    </span>
+                  ))}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
       {result.total > result.matches.length && (
         <p className="text-callout text-text-2">
           {t('editor.tryMore', { count: result.total - result.matches.length })}

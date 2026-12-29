@@ -20,7 +20,7 @@ import { dayFirst } from '../helpdesk/hooks';
 import { LoadError } from '../load-error';
 import { useErrorText, type MyTask } from './hooks';
 
-function TaskCard({ task }: { task: MyTask }) {
+function TaskItem({ task }: { task: MyTask }) {
   const t = useTranslations('automation.tasks');
   const errorText = useErrorText();
   const utils = trpc.useUtils();
@@ -35,46 +35,44 @@ function TaskCard({ task }: { task: MyTask }) {
   const open = task.status === 'open';
   const failed = item.error ?? complete.error;
   return (
-    <li>
-      <Card className="flex flex-col gap-3" data-testid="task-row">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <span className="min-w-0 break-words text-body font-medium text-text">{task.title}</span>
-          {!open ? (
-            <Badge tone="positive">{t('finished')}</Badge>
-          ) : (
-            <Badge tone={task.overdue ? 'negative' : 'neutral'}>
-              {t(task.overdue ? 'overdue' : 'due', { date: dayFirst(task.dueDate) })}
-            </Badge>
-          )}
-        </div>
-        {task.items.length > 0 && (
-          <div className="flex flex-col gap-2">
-            {task.items.map((step, index) => (
-              <Checkbox
-                key={index}
-                label={step.text}
-                checked={step.done}
-                disabled={!open || item.isPending}
-                onCheckedChange={(on) => item.mutate({ taskId: task.id, index, done: on === true })}
-              />
-            ))}
-          </div>
+    <li className="flex flex-col gap-3 p-4" data-testid="task-row">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <span className="min-w-0 break-words text-body font-medium text-text">{task.title}</span>
+        {!open ? (
+          <Badge tone="positive">{t('finished')}</Badge>
+        ) : (
+          <Badge tone={task.overdue ? 'negative' : 'neutral'}>
+            {t(task.overdue ? 'overdue' : 'due', { date: dayFirst(task.dueDate) })}
+          </Badge>
         )}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-footnote text-text-2">{t('from', { name: task.ruleName })}</span>
-          {open && (
-            <Button
-              size="sm"
-              loading={complete.isPending}
-              onClick={() => complete.mutate({ id: task.id })}
-              data-testid="task-done"
-            >
-              {t('done')}
-            </Button>
-          )}
+      </div>
+      {task.items.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {task.items.map((step, index) => (
+            <Checkbox
+              key={index}
+              label={step.text}
+              checked={step.done}
+              disabled={!open || item.isPending}
+              onCheckedChange={(on) => item.mutate({ taskId: task.id, index, done: on === true })}
+            />
+          ))}
         </div>
-        {failed && <Banner tone="negative" title={errorText(failed)} />}
-      </Card>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-callout text-text-2">{t('from', { name: task.ruleName })}</span>
+        {open && (
+          <Button
+            size="sm"
+            loading={complete.isPending}
+            onClick={() => complete.mutate({ id: task.id })}
+            data-testid="task-done"
+          >
+            {t('done')}
+          </Button>
+        )}
+      </div>
+      {failed && <Banner tone="negative" title={errorText(failed)} />}
     </li>
   );
 }
@@ -94,16 +92,17 @@ export function TasksPage() {
         ) : !tasks.data ? (
           <div role="status" aria-busy="true" className="flex flex-col gap-3">
             <Skeleton className="h-24" rounded="card" />
-            <Skeleton className="h-24" rounded="card" />
           </div>
         ) : tasks.data.tasks.length === 0 ? (
-          <EmptyState illustration="done" title={t('emptyTitle')} description={t('emptyText')} />
+          <EmptyState illustration={false} title={t('emptyTitle')} description={t('emptyText')} />
         ) : (
-          <ul className="flex flex-col gap-3">
-            {tasks.data.tasks.map((task) => (
-              <TaskCard key={task.id} task={task} />
-            ))}
-          </ul>
+          <Card padding="none">
+            <ul className="divide-y divide-border">
+              {tasks.data.tasks.map((task) => (
+                <TaskItem key={task.id} task={task} />
+              ))}
+            </ul>
+          </Card>
         )}
       </div>
     </Page>

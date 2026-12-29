@@ -6,6 +6,7 @@ import {
   Button,
   Card,
   ConfirmDialog,
+  DescriptionList,
   EmptyState,
   Field,
   Page,
@@ -13,6 +14,12 @@ import {
   SectionHeader,
   Skeleton,
   Switch,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   Textarea,
   toast,
 } from '@solarhr/ui';
@@ -64,56 +71,62 @@ function Summary({
       : (names.values.find((v) => v.id === value)?.name ?? value);
   return (
     <Card className="flex flex-col gap-3" data-testid="rule-summary">
-      <p className="text-body font-medium text-text">{title}</p>
-      <div>
-        <p className="text-footnote text-text-2">{t('detail.when')}</p>
-        <p className="text-body text-text">{words.trigger(definition.trigger)}</p>
-      </div>
-      {definition.conditions.length > 0 && (
-        <div>
-          <p className="text-footnote text-text-2">{t('detail.onlyIf')}</p>
-          {definition.conditions.map((c, i) => (
-            <p key={i} className="text-body text-text">
-              {t(`conditionFields.${c.field}` as never)}{' '}
-              {t(c.op === 'in' ? 'editor.in' : 'editor.notIn').toLowerCase()}:{' '}
-              {c.values.map((v) => valueName(c.field, v)).join(', ')}
-            </p>
-          ))}
-        </div>
-      )}
-      <div>
-        <p className="text-footnote text-text-2">{t('detail.then')}</p>
-        <ul className="flex flex-col gap-3">
-          {definition.actions.map((a, i) => (
-            <li key={i} className="flex flex-col gap-1" data-testid="summary-action">
-              <span className="break-words text-body text-text">{words.action(a)}</span>
-              {a.kind === 'notify' && (
-                <span className="whitespace-pre-wrap break-words text-callout text-text-2">
-                  {t('detail.message', { text: a.message })}
-                </span>
-              )}
-              {a.kind === 'task' &&
-                a.items.map((item, j) => (
-                  <span key={j} className="break-words text-callout text-text-2">
-                    {t('detail.step', { text: item })}
-                  </span>
+      <p className="text-headline text-text">{title}</p>
+      <DescriptionList
+        columns={3}
+        items={[
+          { label: t('detail.when'), value: words.trigger(definition.trigger) },
+          ...(definition.conditions.length > 0
+            ? [
+                {
+                  label: t('detail.onlyIf'),
+                  value: definition.conditions.map((c, i) => (
+                    <span key={i} className="block">
+                      {t(`conditionFields.${c.field}` as never)}{' '}
+                      {t(c.op === 'in' ? 'editor.in' : 'editor.notIn').toLowerCase()}:{' '}
+                      {c.values.map((v) => valueName(c.field, v)).join(', ')}
+                    </span>
+                  )),
+                },
+              ]
+            : []),
+          {
+            label: t('detail.then'),
+            value: (
+              <ul className="flex flex-col gap-3">
+                {definition.actions.map((a, i) => (
+                  <li key={i} className="flex flex-col gap-1" data-testid="summary-action">
+                    <span className="break-words">{words.action(a)}</span>
+                    {a.kind === 'notify' && (
+                      <span className="whitespace-pre-wrap break-words text-callout text-text-2">
+                        {t('detail.message', { text: a.message })}
+                      </span>
+                    )}
+                    {a.kind === 'task' &&
+                      a.items.map((item, j) => (
+                        <span key={j} className="break-words text-callout text-text-2">
+                          {t('detail.step', { text: item })}
+                        </span>
+                      ))}
+                    {a.kind === 'webhook' && (
+                      <span className="text-callout text-text-2">
+                        {a.include.length > 0
+                          ? t('detail.sends', {
+                              list: a.include
+                                .map((f) => t(`personalFields.${f}` as never))
+                                .join(', '),
+                            })
+                          : t('detail.sendsIdsOnly')}
+                      </span>
+                    )}
+                  </li>
                 ))}
-              {a.kind === 'webhook' && (
-                <span className="text-callout text-text-2">
-                  {a.include.length > 0
-                    ? t('detail.sends', {
-                        list: a.include.map((f) => t(`personalFields.${f}` as never)).join(', '),
-                      })
-                    : t('detail.sendsIdsOnly')}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      </div>
-      <p className="text-footnote text-text-2">
-        {t('detail.cap', { count: definition.hourlyCap })}
-      </p>
+              </ul>
+            ),
+          },
+        ]}
+      />
+      <p className="text-callout text-text-2">{t('detail.cap', { count: definition.hourlyCap })}</p>
     </Card>
   );
 }
@@ -265,7 +278,7 @@ function Waiting({ rule }: { rule: RuleDetail }) {
   );
 }
 
-function RunItem({ run }: { run: Run }) {
+function RunRow({ run }: { run: Run }) {
   const t = useTranslations('automation');
   const reason = (code: string) =>
     t.has(`reasons.${code}` as never)
@@ -286,22 +299,14 @@ function RunItem({ run }: { run: Run }) {
       ? t('detail.missedTitle')
       : (run.personName ?? t(run.hasPerson ? 'detail.someoneOutside' : 'detail.schedule'));
   return (
-    <li>
-      <Card className="flex flex-col gap-1" data-testid="run-row">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-body font-medium text-text">{title}</span>
-          <span className="flex items-center gap-2">
-            <span className="text-callout text-text-2">
-              {dayFirst(run.on)}, {run.time}
-            </span>
-            <Badge tone={RUN_TONE[run.status]}>{t(`detail.status.${run.status}`)}</Badge>
-          </span>
-        </div>
+    <TableRow data-testid="run-row">
+      <TableCell header className="whitespace-normal py-2 align-top font-normal">
+        <span className="block break-words font-medium text-text">{title}</span>
         {run.status === 'dropped' && (
-          <p className="text-callout text-text-2">{t('detail.droppedText')}</p>
+          <span className="block text-text-2">{t('detail.droppedText')}</span>
         )}
         {run.missed && (
-          <p className="text-callout text-text-2">
+          <span className="block text-text-2">
             {run.missed.count
               ? t('detail.missedSlots', {
                   count: run.missed.count,
@@ -312,17 +317,23 @@ function RunItem({ run }: { run: Run }) {
                   from: dayFirst(run.missed.from),
                   to: dayFirst(run.missed.to),
                 })}
-          </p>
+          </span>
         )}
         {run.actions.map((a, i) => (
-          <p key={i} className="text-callout text-text-2" data-testid="run-action">
+          <span key={i} className="block break-words text-text-2" data-testid="run-action">
             {t(`actions.${a.kind}` as never)}
             {a.recipientName ? ` · ${a.recipientName}` : ''} · {outcome(a)}
             {a.reasonCode ? ` · ${reason(a.reasonCode)}` : ''}
-          </p>
+          </span>
         ))}
-      </Card>
-    </li>
+      </TableCell>
+      <TableCell className="py-2 align-top">
+        <Badge tone={RUN_TONE[run.status]}>{t(`detail.status.${run.status}`)}</Badge>
+      </TableCell>
+      <TableCell className="whitespace-normal py-2 align-top text-text-2">
+        {dayFirst(run.on)}, {run.time}
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -339,13 +350,27 @@ function History({ ruleId }: { ruleId: string }) {
           <Skeleton className="h-20" rounded="card" />
         </div>
       ) : runs.data.length === 0 ? (
-        <EmptyState compact title={t('noRunsTitle')} description={t('noRunsText')} />
+        <EmptyState
+          compact
+          illustration={false}
+          title={t('noRunsTitle')}
+          description={t('noRunsText')}
+        />
       ) : (
-        <ul className="flex flex-col gap-2">
-          {runs.data.map((run) => (
-            <RunItem key={run.id} run={run} />
-          ))}
-        </ul>
+        <Table label={t('history')}>
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('columns.for')}</TableHeaderCell>
+              <TableHeaderCell>{t('columns.result')}</TableHeaderCell>
+              <TableHeaderCell>{t('columns.when')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {runs.data.map((run) => (
+              <RunRow key={run.id} run={run} />
+            ))}
+          </TableBody>
+        </Table>
       )}
     </section>
   );
@@ -375,7 +400,7 @@ export function RulePage({ ruleId }: { ruleId: string }) {
 
   if (rule.isError && !rule.data) {
     return (
-      <Page width="reading">
+      <Page>
         <PageHeader
           title={t('back')}
           back={{ href: '/staff/settings/automation', label: t('back') }}
@@ -386,7 +411,7 @@ export function RulePage({ ruleId }: { ruleId: string }) {
   }
   if (!rule.data) {
     return (
-      <Page width="reading">
+      <Page>
         <div role="status" aria-busy="true" className="flex flex-col gap-3">
           <Skeleton className="h-12" rounded="card" />
           <Skeleton className="h-40" rounded="card" />
@@ -398,7 +423,7 @@ export function RulePage({ ruleId }: { ruleId: string }) {
   const data = rule.data;
   const shown = data.active ?? data.proposed;
   return (
-    <Page width="reading">
+    <Page>
       <PageHeader
         title={data.name}
         subtitle={shown ? triggers(messageKey(shown.definition.trigger.key) as never) : ''}
@@ -423,7 +448,7 @@ export function RulePage({ ruleId }: { ruleId: string }) {
             onCheckedChange={(on) => setEnabled.mutate({ ruleId: data.id, on })}
             data-testid="rule-enabled"
           />
-          <p className="text-footnote text-text-2">
+          <p className="text-callout text-text-2">
             {t('owner', { name: data.ownerName })}{' '}
             {data.lastCheckedAt
               ? t('lastChecked', { when: whenText(data.lastCheckedAt) })
@@ -501,23 +526,31 @@ export function RulePage({ ruleId }: { ruleId: string }) {
         {data.tasks.length > 0 && (
           <section className="flex flex-col gap-3" aria-label={t('tasks')}>
             <SectionHeader title={t('tasks')} />
-            <ul className="flex flex-col gap-2">
-              {data.tasks.map((task) => (
-                <li key={task.id}>
-                  <Card className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="min-w-0">
-                      <span className="block break-words text-body text-text">{task.title}</span>
-                      <span className="text-callout text-text-2">
+            <Table label={t('tasks')}>
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>{t('columns.task')}</TableHeaderCell>
+                  <TableHeaderCell>{t('columns.state')}</TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {data.tasks.map((task) => (
+                  <TableRow key={task.id}>
+                    <TableCell header className="whitespace-normal py-2 font-normal">
+                      <span className="block break-words text-text">{task.title}</span>
+                      <span className="block text-text-2">
                         {t('taskFor', { name: task.assigneeName, date: dayFirst(task.dueDate) })}
                       </span>
-                    </span>
-                    <Badge tone={task.status === 'done' ? 'positive' : 'neutral'}>
-                      {t(task.status === 'done' ? 'taskDone' : 'taskOpen')}
-                    </Badge>
-                  </Card>
-                </li>
-              ))}
-            </ul>
+                    </TableCell>
+                    <TableCell className="py-2">
+                      <Badge tone={task.status === 'done' ? 'positive' : 'neutral'}>
+                        {t(task.status === 'done' ? 'taskDone' : 'taskOpen')}
+                      </Badge>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           </section>
         )}
 

@@ -4,7 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   Dialog,
   DialogContent,
   EmptyState,
@@ -16,6 +15,12 @@ import {
   Sheet,
   SheetContent,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   toast,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
@@ -25,40 +30,45 @@ import { trpc } from '../../trpc/client';
 import { whenText } from '../helpdesk/hooks';
 import { LoadError } from '../load-error';
 import { messageKey, useErrorText, type Delivery } from './hooks';
+import { AutomationNav } from './section-nav';
 
 const TONE = {
-  queued: 'accent',
-  sending: 'accent',
+  queued: 'neutral',
+  sending: 'neutral',
   delivered: 'positive',
   failed: 'negative',
   not_sent: 'neutral',
 } as const;
 
-function DeliveryItem({ row }: { row: Delivery }) {
+function DeliveryRow({ row }: { row: Delivery }) {
   const t = useTranslations('automation');
   const trigger = row.event.replace(/^automation\./, '');
+  const notes = [
+    row.responseStatus ? t('webhooks.statusCode', { code: row.responseStatus }) : null,
+    row.lastError ? t(`webhooks.errors.${row.lastError}` as never) : null,
+    row.nextAttemptAt && row.attempts > 0
+      ? t('webhooks.nextTry', { when: whenText(row.nextAttemptAt) })
+      : null,
+  ].filter(Boolean);
   return (
-    <li>
-      <Card className="flex flex-col gap-1" data-testid="delivery-row">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="min-w-0 break-words text-body text-text">
-            {row.endpointName} ·{' '}
-            {trigger === 'test'
-              ? t('webhooks.testEvent')
-              : t(`triggers.${messageKey(trigger)}` as never)}
-          </span>
-          <Badge tone={TONE[row.status]}>{t(`webhooks.status.${row.status}`)}</Badge>
-        </div>
-        <p className="text-callout text-text-2">
-          {whenText(row.createdAt)} · {t('webhooks.attempts', { count: row.attempts })}
-          {row.responseStatus ? ` · ${t('webhooks.statusCode', { code: row.responseStatus })}` : ''}
-          {row.lastError ? ` · ${t(`webhooks.errors.${row.lastError}` as never)}` : ''}
-          {row.nextAttemptAt && row.attempts > 0
-            ? ` · ${t('webhooks.nextTry', { when: whenText(row.nextAttemptAt) })}`
-            : ''}
-        </p>
-      </Card>
-    </li>
+    <TableRow data-testid="delivery-row">
+      <TableCell header className="whitespace-normal py-2 align-top font-normal">
+        <span className="block break-words text-text">
+          {row.endpointName} ·{' '}
+          {trigger === 'test'
+            ? t('webhooks.testEvent')
+            : t(`triggers.${messageKey(trigger)}` as never)}
+        </span>
+        {notes.length > 0 && <span className="block text-text-2">{notes.join(' · ')}</span>}
+      </TableCell>
+      <TableCell className="py-2 align-top">
+        <Badge tone={TONE[row.status]}>{t(`webhooks.status.${row.status}`)}</Badge>
+      </TableCell>
+      <TableCell className="whitespace-normal py-2 align-top text-text-2">
+        <span className="block">{whenText(row.createdAt)}</span>
+        <span className="block">{t('webhooks.attempts', { count: row.attempts })}</span>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -83,14 +93,30 @@ export function DeliveryLog({ ruleId }: { ruleId?: string }) {
     );
   }
   if (log.data.length === 0) {
-    return <EmptyState compact title={t('noLogTitle')} description={t('noLogText')} />;
+    return (
+      <EmptyState
+        compact
+        illustration={false}
+        title={t('noLogTitle')}
+        description={t('noLogText')}
+      />
+    );
   }
   return (
-    <ul className="flex flex-col gap-2">
-      {log.data.map((row) => (
-        <DeliveryItem key={row.id} row={row} />
-      ))}
-    </ul>
+    <Table label={t('log')}>
+      <TableHead>
+        <TableRow>
+          <TableHeaderCell>{t('columns.message')}</TableHeaderCell>
+          <TableHeaderCell>{t('columns.status')}</TableHeaderCell>
+          <TableHeaderCell>{t('columns.sent')}</TableHeaderCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
+        {log.data.map((row) => (
+          <DeliveryRow key={row.id} row={row} />
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -194,11 +220,11 @@ export function WebhooksPage() {
   const failed = test.error ?? setActive.error;
 
   return (
-    <Page width="reading">
+    <Page>
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}
-        back={{ href: '/staff/settings/automation', label: t('back') }}
+        tabs={<AutomationNav />}
         actions={
           manage && (
             <Button
@@ -221,41 +247,51 @@ export function WebhooksPage() {
             <Skeleton className="h-24" rounded="card" />
           </div>
         ) : list.data.endpoints.length === 0 ? (
-          <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyText')} />
+          <EmptyState illustration={false} title={t('emptyTitle')} description={t('emptyText')} />
         ) : (
-          <ul className="flex flex-col gap-3">
-            {list.data.endpoints.map((e) => (
-              <li key={e.id}>
-                <Card className="flex flex-col gap-2" data-testid="webhook-row">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-body font-medium text-text">{e.name}</span>
-                    {!e.active && <Badge tone="neutral">{t('off')}</Badge>}
-                  </div>
-                  <p className="break-all text-callout text-text-2">{e.url}</p>
+          <Table label={t('title')}>
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell>{t('columns.address')}</TableHeaderCell>
+                {manage && <TableHeaderCell>{t('columns.actions')}</TableHeaderCell>}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {list.data.endpoints.map((e) => (
+                <TableRow key={e.id} data-testid="webhook-row">
+                  <TableCell header className="whitespace-normal py-2 font-normal">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-text">{e.name}</span>
+                      {!e.active && <Badge tone="neutral">{t('off')}</Badge>}
+                    </span>
+                    <span className="block break-all text-text-2">{e.url}</span>
+                  </TableCell>
                   {manage && (
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        disabled={!e.active}
-                        loading={test.isPending && test.variables?.id === e.id}
-                        onClick={() => test.mutate({ id: e.id })}
-                        data-testid="webhook-test"
-                      >
-                        {t('test')}
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setActive.mutate({ id: e.id, active: !e.active })}
-                      >
-                        {t(e.active ? 'switchOff' : 'switchOn')}
-                      </Button>
-                    </div>
+                    <TableCell className="py-2">
+                      <span className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          disabled={!e.active}
+                          loading={test.isPending && test.variables?.id === e.id}
+                          onClick={() => test.mutate({ id: e.id })}
+                          data-testid="webhook-test"
+                        >
+                          {t('test')}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setActive.mutate({ id: e.id, active: !e.active })}
+                        >
+                          {t(e.active ? 'switchOff' : 'switchOn')}
+                        </Button>
+                      </span>
+                    </TableCell>
                   )}
-                </Card>
-              </li>
-            ))}
-          </ul>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         )}
         <section className="flex flex-col gap-2" aria-label={t('signingTitle')}>
           <SectionHeader title={t('signingTitle')} />

@@ -29,7 +29,8 @@ test('writes a rule, tries it and switches it on', async ({ page }, info) => {
   await expectNoAxeViolations(page, 'rule page');
 
   await page.goto('/staff/settings/automation');
-  await expect(page.getByTestId('rule-row').filter({ hasText: name })).toBeVisible();
+  // The shared table keeps both its wide and its phone rows in the page: the one on screen.
+  await expect(page.getByTestId('rule-row').filter({ hasText: name, visible: true })).toBeVisible();
 });
 
 test('refuses a private address and shows a new secret once', async ({ page }, info) => {
