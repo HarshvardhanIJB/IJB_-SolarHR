@@ -3,25 +3,27 @@
 import {
   Badge,
   Button,
-  Card,
   DatePicker,
-  Dialog,
-  DialogContent,
   EmptyState,
   Field,
   Input,
   SearchField,
-  Skeleton,
+  Sheet,
+  SheetContent,
+  SkeletonTable,
   addDays,
   formatDate,
   toast,
+  useIsPhone,
 } from '@solarhr/ui';
 import { UserPlus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { useHomeErrorText, type HomeOutputs } from '../home/hooks';
 import { LoadError } from '../load-error';
+import { useEscapeClose } from '../org-chart/use-escape';
+import { ListCell, ListTable } from './list-table';
 
 type Delegation = HomeOutputs['delegations']['list']['delegations'][number];
 
@@ -39,6 +41,7 @@ export function DelegationsPanel() {
     onError: (error) => toast({ tone: 'negative', title: errorText(error) }),
   });
   const [creating, setCreating] = useState(false);
+  const phone = useIsPhone();
 
   if (list.isLoadingError) {
     return (
@@ -47,8 +50,24 @@ export function DelegationsPanel() {
       </LoadError>
     );
   }
-  if (!list.data) return <Skeleton className="h-40" rounded="card" />;
+  if (!list.data)
+    return (
+      <div className="rounded-card border border-border bg-surface">
+        <SkeletonTable rows={4} />
+      </div>
+    );
   const rows = list.data.delegations;
+  const revokeButton = (row: Delegation) =>
+    (row.state === 'active' || row.state === 'upcoming') &&
+    row.direction === 'given' && (
+      <Button
+        size="sm"
+        loading={revoke.isPending && revoke.variables?.id === row.id}
+        onClick={() => revoke.mutate({ id: row.id })}
+      >
+        {t('revoke')}
+      </Button>
+    );
   return (
     <div className="flex flex-col gap-4">
       {list.isError && (
@@ -56,7 +75,7 @@ export function DelegationsPanel() {
           {errorText(list.error)}
         </LoadError>
       )}
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-callout text-text-2">{t('intro')}</p>
         <Button
           variant="primary"
@@ -68,58 +87,89 @@ export function DelegationsPanel() {
         </Button>
       </div>
       {rows.length === 0 ? (
-        <Card>
+        <div className="rounded-card border border-border bg-surface">
           <EmptyState illustration="inbox" title={t('emptyTitle')} description={t('emptyBody')} />
-        </Card>
+        </div>
+      ) : phone ? (
+        <ul
+          className="divide-y divide-border rounded-card border border-border bg-surface"
+          data-testid="delegation-list"
+        >
+          {rows.map((row) => (
+            <li key={row.id} className="flex items-center gap-3 px-4 py-3">
+              <DelegationRow row={row} />
+              {revokeButton(row)}
+            </li>
+          ))}
+        </ul>
       ) : (
-        <Card padding="none">
-          <ul className="divide-y divide-border" data-testid="delegation-list">
-            {rows.map((row) => (
-              <li key={row.id} className="flex min-h-20 items-center gap-3 px-5 py-3">
-                <DelegationRow row={row} />
-                {(row.state === 'active' || row.state === 'upcoming') &&
-                  row.direction === 'given' && (
-                    <Button
-                      size="sm"
-                      loading={revoke.isPending && revoke.variables?.id === row.id}
-                      onClick={() => revoke.mutate({ id: row.id })}
-                    >
-                      {t('revoke')}
-                    </Button>
-                  )}
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <ListTable
+          label={t('columns.who')}
+          testId="delegation-list"
+          columns={[
+            { id: 'who', label: t('columns.who') },
+            { id: 'dates', label: t('columns.dates') },
+            { id: 'kinds', label: t('columns.kinds') },
+            { id: 'reason', label: t('columns.reason') },
+            { id: 'state', label: t('columns.state') },
+            { id: 'actions', label: t('columns.actions'), hidden: true },
+          ]}
+        >
+          {rows.map((row) => (
+            <DelegationTableRow key={row.id} row={row} action={revokeButton(row)} />
+          ))}
+        </ListTable>
       )}
       <DelegationDialog open={creating} onOpenChange={setCreating} today={list.data.today} />
     </div>
   );
 }
 
-function DelegationRow({ row }: { row: Delegation }) {
+/** A delegation in words: who hands over to whom, the days, and the kinds of request it covers. */
+function useDelegationWords(row: Delegation) {
   const t = useTranslations('home.inbox.delegations');
   const tk = useTranslations('home.inbox.kinds');
-  const kinds = row.entityTypes
-    ? row.entityTypes.map((type) => tk(`${type.replace(/\./g, '_')}.name` as never)).join(', ')
-    : t('allKinds');
+  return {
+    who:
+      row.direction === 'given'
+        ? t('given', { name: row.otherName ?? t('someone') })
+        : t('received', { name: row.otherName ?? t('someone') }),
+    dates: `${formatDate(row.startsOn, 'en-IN', 'short')} – ${formatDate(row.endsOn, 'en-IN', 'short')}`,
+    kinds: row.entityTypes
+      ? row.entityTypes.map((type) => tk(`${type.replace(/\./g, '_')}.name` as never)).join(', ')
+      : t('allKinds'),
+    state: (
+      <Badge tone={row.state === 'active' ? 'positive' : 'neutral'}>
+        {t(`state.${row.state}`)}
+      </Badge>
+    ),
+  };
+}
+
+function DelegationTableRow({ row, action }: { row: Delegation; action: ReactNode }) {
+  const words = useDelegationWords(row);
   return (
-    <span className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="truncate text-body font-medium">
-        {row.direction === 'given'
-          ? t('given', { name: row.otherName ?? t('someone') })
-          : t('received', { name: row.otherName ?? t('someone') })}
+    <tr>
+      <ListCell className="whitespace-nowrap font-medium">{words.who}</ListCell>
+      <ListCell className="num whitespace-nowrap">{words.dates}</ListCell>
+      <ListCell className="min-w-40 text-pretty">{words.kinds}</ListCell>
+      <ListCell className="min-w-40 text-pretty">{row.reason || '—'}</ListCell>
+      <ListCell>{words.state}</ListCell>
+      <ListCell align="right">{action}</ListCell>
+    </tr>
+  );
+}
+
+function DelegationRow({ row }: { row: Delegation }) {
+  const words = useDelegationWords(row);
+  return (
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <span className="text-body font-medium">{words.who}</span>
+      <span className="num text-callout text-text-2">
+        {words.dates} · {words.kinds}
       </span>
-      <span className="num truncate text-callout text-text-2">
-        {formatDate(row.startsOn, 'en-IN', 'short')} – {formatDate(row.endsOn, 'en-IN', 'short')} ·{' '}
-        {kinds}
-      </span>
-      {row.reason && <span className="truncate text-callout text-text-2">{row.reason}</span>}
-      <span>
-        <Badge tone={row.state === 'active' ? 'positive' : 'neutral'}>
-          {t(`state.${row.state}`)}
-        </Badge>
-      </span>
+      {row.reason && <span className="text-callout text-text-2">{row.reason}</span>}
+      <span>{words.state}</span>
     </span>
   );
 }
@@ -134,6 +184,7 @@ function DelegationDialog({
   /** The organisation's date, from the server. */
   today: string;
 }) {
+  useEscapeClose(open, () => onOpenChange(false));
   const t = useTranslations('home.inbox.delegations');
   const errorText = useHomeErrorText();
   const utils = trpc.useUtils();
@@ -160,8 +211,8 @@ function DelegationDialog({
   });
   const valid = picked && from && to && to >= from;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent
         title={t('dialogTitle')}
         description={t('dialogBody')}
         size="sm"
@@ -228,7 +279,7 @@ function DelegationDialog({
                         <button
                           type="button"
                           onClick={() => setPicked({ userId: p.userId, name: p.name })}
-                          className="flex min-h-11 w-full flex-col items-start justify-center rounded-control px-2 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+                          className="flex min-h-11 w-full flex-col items-start justify-center rounded-control px-2 text-left hover:bg-hover focus-visible:-outline-offset-2"
                         >
                           <span className="text-body font-medium">{p.name}</span>
                           {p.title && <span className="text-callout text-text-2">{p.title}</span>}
@@ -263,7 +314,7 @@ function DelegationDialog({
             <Input value={reason} onChange={(e) => setReason(e.target.value)} maxLength={200} />
           </Field>
         </div>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

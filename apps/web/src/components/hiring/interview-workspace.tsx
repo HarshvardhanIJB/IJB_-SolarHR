@@ -5,8 +5,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   ConfirmDialog,
   DescriptionList,
   Field,
@@ -23,6 +21,7 @@ import { Download, FileText } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 import { trpc } from '../../trpc/client';
 import { DocumentViewerPanel, type DocumentReadAdapter, type DocumentSummary } from '../documents';
 import { FeedbackPanel, type InterviewFeedback } from './feedback-panel';
@@ -120,7 +119,7 @@ export function InterviewWorkspace({ id }: { id: string }) {
         title={i.candidateName}
         subtitle={`${i.openingTitle} · ${i.roundName}`}
         back={{ href: INTERVIEW_PATHS.mine, label: t('back') }}
-        leading={<Avatar name={i.candidateName} size="xl" />}
+        leading={<Avatar name={i.candidateName} size="lg" />}
         meta={
           <>
             <StatusBadge status={i.status} />
@@ -139,9 +138,8 @@ export function InterviewWorkspace({ id }: { id: string }) {
         }
       />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="flex min-w-0 flex-col gap-6">
-          <Card>
-            <CardHeader title={t('details')} />
+        <div className="min-w-0">
+          <RecordSection title={t('details')}>
             <DescriptionList
               items={[
                 {
@@ -172,9 +170,12 @@ export function InterviewWorkspace({ id }: { id: string }) {
                 ...(i.notes ? [{ label: tm('notes'), value: i.notes }] : []),
               ]}
             />
-          </Card>
-          <Card data-testid="panel-candidate">
-            <CardHeader title={t('candidate')} subtitle={t('candidateHint')} />
+          </RecordSection>
+          <RecordSection
+            data-testid="panel-candidate"
+            title={t('candidate')}
+            subtitle={t('candidateHint')}
+          >
             {!c ? (
               <Skeleton className="h-32" />
             ) : (
@@ -260,7 +261,7 @@ export function InterviewWorkspace({ id }: { id: string }) {
                 <p className="text-callout text-text-2">{t('noContact')}</p>
               </div>
             )}
-          </Card>
+          </RecordSection>
         </div>
         <div className="min-w-0">
           {feedback.isError && (
@@ -362,11 +363,11 @@ function ScorecardForm({
   const complete = rated === snapshot.competencies.length && recommendation !== '';
 
   return (
-    <Card data-testid="scorecard-form">
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle', { round: feedback.interview.roundName })}
-      />
+    <RecordSection
+      data-testid="scorecard-form"
+      title={t('title')}
+      subtitle={t('subtitle', { round: feedback.interview.roundName })}
+    >
       <Banner tone="info" title={t('blindTitle')} className="mb-5">
         {t('blindBody')}
       </Banner>
@@ -467,6 +468,6 @@ function ScorecardForm({
         confirmLabel={t('submit')}
         onConfirm={() => submit.mutate(body)}
       />
-    </Card>
+    </RecordSection>
   );
 }

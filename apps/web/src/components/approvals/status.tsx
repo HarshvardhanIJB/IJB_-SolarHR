@@ -4,7 +4,8 @@ import { Badge } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 
 const TONES = {
-  pending: 'warning',
+  // Waiting on someone is the normal course of a request; only one sent back needs its maker.
+  pending: 'neutral',
   approved: 'positive',
   rejected: 'negative',
   sent_back: 'warning',

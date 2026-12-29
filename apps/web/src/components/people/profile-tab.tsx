@@ -2,11 +2,8 @@
 
 import {
   birthDateStart,
-  Badge,
   Banner,
   Button,
-  Card,
-  CardHeader,
   Checkbox,
   ConfirmDialog,
   DatePicker,
@@ -23,6 +20,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { useOrgToday } from '../org-today';
+import { RECORD_COLUMNS, RecordSection } from '../org/record-section';
 import { EMAIL, isMobile, PINCODE, useFormState, type FormRules } from './form';
 import { EditSheet } from './edit-sheet';
 import { useErrorText, useLooseT, type FullProfile } from './hooks';
@@ -37,7 +35,7 @@ const show = (value: string | null | undefined) => (value ? value : dash);
 export function ProfileTab({ personId, profile }: { personId: string; profile: FullProfile }) {
   const manage = profile.access.manageProfile;
   return (
-    <div className="flex flex-col gap-4">
+    <div>
       <PersonalCard personId={personId} profile={profile} manage={manage} />
       <AddressesCard personId={personId} profile={profile} manage={manage} />
       <ListCard section="family" personId={personId} manage={manage} rows={profile.family} />
@@ -102,20 +100,20 @@ function PersonalCard({
   const [editing, setEditing] = useState(false);
   const d = profile.details;
   return (
-    <Card>
-      <CardHeader
-        title={t('personal')}
-        action={
-          manage ? (
-            <Button size="sm" leading={<Pencil />} onClick={() => setEditing(true)}>
-              {tc('edit')}
-              <span className="sr-only"> {t('personal')}</span>
-            </Button>
-          ) : undefined
-        }
-      />
+    <RecordSection
+      title={t('personal')}
+      action={
+        manage ? (
+          <Button size="sm" leading={<Pencil />} onClick={() => setEditing(true)}>
+            {tc('edit')}
+            <span className="sr-only"> {t('personal')}</span>
+          </Button>
+        ) : undefined
+      }
+    >
       <DescriptionList
         columns={2}
+        className={RECORD_COLUMNS}
         items={[
           { label: t('fullName'), value: profile.summary.fullName },
           { label: t('preferredName'), value: show(d?.preferredName) },
@@ -154,7 +152,7 @@ function PersonalCard({
           profile={profile}
         />
       )}
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -360,9 +358,8 @@ function AddressesCard({
   const tc = useTranslations('people.common');
   const [editing, setEditing] = useState<'current' | 'permanent' | null>(null);
   return (
-    <Card>
-      <CardHeader title={t('addresses')} subtitle={t('addressesHint')} />
-      <div className="grid gap-6 sm:grid-cols-2">
+    <RecordSection title={t('addresses')} subtitle={t('addressesHint')}>
+      <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
         {(['current', 'permanent'] as const).map((kind) => {
           const row = profile.addresses.find((a) => a.kind === kind);
           return (
@@ -399,7 +396,7 @@ function AddressesCard({
       </div>
       {profile.addressHistory.length > 0 && (
         <details className="mt-4 text-callout">
-          <summary className="cursor-pointer rounded-control py-1 font-medium text-text-2 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft">
+          <summary className="cursor-pointer rounded-control py-1 font-medium text-text-2">
             {t('addressHistory', { count: profile.addressHistory.length })}
           </summary>
           <ul className="mt-2 flex flex-col gap-1 text-text-2">
@@ -426,7 +423,7 @@ function AddressesCard({
           current={profile.addresses.find((a) => a.kind === editing)}
         />
       )}
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -548,9 +545,8 @@ function NomineesCard({
   const tc = useTranslations('people.common');
   const [editing, setEditing] = useState<NominationType | null>(null);
   return (
-    <Card>
-      <CardHeader title={t('title')} subtitle={t('subtitle')} />
-      <div className="flex flex-col gap-5">
+    <RecordSection title={t('title')} subtitle={t('subtitle')}>
+      <div className="grid gap-x-6 gap-y-5 xl:grid-cols-3">
         {(['pf', 'gratuity', 'insurance'] as const).map((type) => {
           const rows = profile.nominations[type];
           return (
@@ -597,7 +593,7 @@ function NomineesCard({
           family={profile.family}
         />
       )}
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -827,19 +823,18 @@ function ListCard({
     }
   };
   return (
-    <Card>
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle')}
-        action={
-          manage ? (
-            <Button size="sm" leading={<Plus />} onClick={() => setEditing('new')}>
-              {tc('add')}
-              <span className="sr-only"> {t('title')}</span>
-            </Button>
-          ) : undefined
-        }
-      />
+    <RecordSection
+      title={t('title')}
+      subtitle={t('subtitle')}
+      action={
+        manage ? (
+          <Button size="sm" leading={<Plus />} onClick={() => setEditing('new')}>
+            {tc('add')}
+            <span className="sr-only"> {t('title')}</span>
+          </Button>
+        ) : undefined
+      }
+    >
       {rows.length === 0 ? (
         <p className="text-body text-text-2">{t('none')}</p>
       ) : (
@@ -847,12 +842,14 @@ function ListCard({
           {rows.map((row) => {
             const info = line(row);
             return (
-              <li key={row.id} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+              <li key={row.id} className="flex items-center gap-3 py-2 first:pt-0 last:pb-0">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-body font-medium">{info.title}</p>
                   <p className="truncate text-callout text-text-2">{info.body}</p>
                 </div>
-                {info.badge && <Badge tone="accent">{info.badge}</Badge>}
+                {info.badge && (
+                  <span className="shrink-0 text-callout text-text-2">{info.badge}</span>
+                )}
                 {manage && (
                   <>
                     <IconButton
@@ -892,7 +889,7 @@ function ListCard({
         destructive
         onConfirm={() => removing && remove.mutate({ personId, section, rowId: removing.id })}
       />
-    </Card>
+    </RecordSection>
   );
 }
 

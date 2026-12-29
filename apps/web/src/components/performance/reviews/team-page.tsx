@@ -187,7 +187,7 @@ function PersonLink({ row }: { row: TeamRow }) {
     <Link
       href={hrefOf(row.reviewId)}
       onClick={(event) => event.stopPropagation()}
-      className="rounded-control text-callout font-medium text-accent-ink hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+      className="rounded-control text-callout font-medium text-accent-ink hover:underline focus-ring"
       data-testid="team-person-link"
     >
       {row.name}

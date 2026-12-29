@@ -10,6 +10,12 @@ import {
   PageHeader,
   Skeleton,
   StatTile,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { formatHours } from '@solarhr/module-timesheets/pure';
 import { Download } from 'lucide-react';
@@ -109,13 +115,13 @@ function Figures({ data }: { data: Productivity }) {
         <EmptyState illustration="chart" title={t('emptyTitle')} description={t('emptyText')} />
       ) : (
         <>
-          <Table
+          <ReportTable
             title={t('byProject')}
             testId="by-project"
             head={[t('project'), t('hours'), t('people')]}
             rows={data.projects.map((r) => [r.name, formatHours(r.minutes), r.people])}
           />
-          <Table
+          <ReportTable
             title={t('byTeam')}
             testId="by-team"
             head={[t('team'), t('hours'), t('available'), t('utilisation')]}
@@ -126,7 +132,7 @@ function Figures({ data }: { data: Productivity }) {
               percent(r.utilisation),
             ])}
           />
-          <Table
+          <ReportTable
             title={t('byPerson')}
             testId="by-person"
             head={[t('person'), t('hours'), t('available'), t('utilisation')]}
@@ -140,7 +146,7 @@ function Figures({ data }: { data: Productivity }) {
         </>
       )}
       {data.notSubmitted.length > 0 ? (
-        <Table
+        <ReportTable
           title={t('notSubmitted')}
           testId="not-submitted"
           head={[t('person'), t('week'), t('typed')]}
@@ -152,7 +158,7 @@ function Figures({ data }: { data: Productivity }) {
         />
       ) : null}
       {data.trends.length > 0 ? (
-        <Table
+        <ReportTable
           title={t('trends')}
           testId="trends"
           head={[
@@ -179,7 +185,7 @@ function Figures({ data }: { data: Productivity }) {
   );
 }
 
-function Table({
+function ReportTable({
   title,
   testId,
   head,
@@ -194,40 +200,34 @@ function Table({
     <Card padding="md" className="flex flex-col gap-2">
       <h2 className="text-headline">{title}</h2>
       {/* Wide tables scroll inside their card; the focus stop lets the keyboard scroll them. */}
-      <div className="overflow-x-auto" tabIndex={0} role="group" aria-label={title}>
-        <table className="w-full border-collapse text-callout" data-testid={testId}>
-          <thead>
-            <tr className="border-b border-border">
-              {head.map((label, i) => (
-                <th
-                  key={label}
-                  scope="col"
-                  className={`p-2 text-caption text-text-2 ${i === 0 ? 'text-left' : 'text-right'}`}
-                >
-                  {label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, r) => (
-              <tr key={r} className="border-b border-border last:border-0">
-                {row.map((cell, i) =>
-                  i === 0 ? (
-                    <th key={i} scope="row" className="p-2 text-left font-normal">
-                      {cell}
-                    </th>
-                  ) : (
-                    <td key={i} className="p-2 text-right tabular-nums">
-                      {cell}
-                    </td>
-                  ),
-                )}
-              </tr>
+      <Table
+        label={title}
+        pinFirstColumn
+        bordered={false}
+        className="-mx-4 max-w-none"
+        data-testid={testId}
+      >
+        <TableHead>
+          <TableRow>
+            {head.map((label, i) => (
+              <TableHeaderCell key={label} align={i === 0 ? 'left' : 'right'}>
+                {label}
+              </TableHeaderCell>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map((row, r) => (
+            <TableRow key={r}>
+              {row.map((cell, i) => (
+                <TableCell key={i} header={i === 0} align={i === 0 ? 'left' : 'right'}>
+                  {cell}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </Card>
   );
 }

@@ -10,6 +10,7 @@ import {
   CountBadge,
   DescriptionList,
   GradePill,
+  Money,
   Sparkline,
   StatTile,
   Tag,
@@ -19,6 +20,7 @@ import {
 import { MapPin } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { foundationText as f } from '../data/foundation';
 import { people } from '../data/org';
 import { Row, Specimen, SpecimenGrid } from '../specimen';
 
@@ -64,6 +66,20 @@ export function DisplayGroup() {
           <Badge tone="accent">{t('badge.inReview')}</Badge>
           <Badge tone="neutral">{t('badge.draft')}</Badge>
         </Row>
+        <Row label={f.badge.quiet}>
+          {(['positive', 'neutral', 'accent', 'warning', 'negative'] as const).map((tone) => (
+            <Badge key={tone} tone={tone} emphasis="quiet">
+              {f.badge.tones[tone]}
+            </Badge>
+          ))}
+        </Row>
+        <Row label={f.badge.wash}>
+          {(['positive', 'neutral', 'accent', 'warning', 'negative'] as const).map((tone) => (
+            <Badge key={tone} tone={tone} emphasis="wash">
+              {f.badge.tones[tone]}
+            </Badge>
+          ))}
+        </Row>
         <Row label={t('badge.counts')}>
           <CountBadge count={3} />
           <CountBadge count={12} tone="accent" />
@@ -74,6 +90,16 @@ export function DisplayGroup() {
             <GradePill key={g} grade={g} />
           ))}
         </Row>
+      </Specimen>
+      <Specimen title={f.money.title} description={f.money.description}>
+        <div className="flex max-w-[240px] flex-col gap-1 text-body">
+          <Money value={9_10_372_00n} />
+          <Money value={9_56_111_82n} />
+          <Money value={-12_500_50n} />
+        </div>
+        <p className="mt-3 text-callout text-text-2">
+          {f.money.inline} <Money value={1_24_500_00n} paise="never" inline />
+        </p>
       </Specimen>
       <Specimen title={t('chip.title')} description={t('chip.description')}>
         <Row label={t('chip.toggle')}>

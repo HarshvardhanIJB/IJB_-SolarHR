@@ -133,7 +133,7 @@ export function PersonPicker({
                 type="button"
                 data-testid={`${testId}-option`}
                 onClick={() => onSelect(person)}
-                className="flex min-h-10 w-full flex-col items-start justify-center rounded-control border border-border px-3 py-1 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+                className="flex min-h-10 w-full flex-col items-start justify-center rounded-control border border-border px-3 py-1 text-left hover:bg-hover focus-ring"
               >
                 <span className="text-body">{person.name}</span>
                 {person.title && <span className="text-callout text-text-2">{person.title}</span>}

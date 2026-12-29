@@ -14,6 +14,12 @@ import {
   SheetContent,
   Skeleton,
   toast,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { ExternalLink } from 'lucide-react';
 import Link from 'next/link';
@@ -62,8 +68,8 @@ export function SettingsPage() {
             </Button>
           ) : undefined
         }
+        tabs={<AttendanceSectionNav inHeader />}
       />
-      <AttendanceSectionNav />
 
       {access.policy && (
         <section aria-labelledby="policy-h" className="mb-10">
@@ -90,54 +96,30 @@ export function SettingsPage() {
                 )}
                 <span className="text-caption">{matrix.versionId}</span>
               </p>
-              <div
-                role="region"
-                aria-label={t('policyTitle')}
-                tabIndex={0}
-                className="overflow-x-auto rounded-card border border-border bg-surface shadow-card outline-none focus-visible:ring-3 focus-visible:ring-accent"
-              >
-                <table
-                  className="w-max min-w-full border-collapse text-callout"
-                  aria-label={t('policyTitle')}
-                >
-                  <thead>
-                    <tr className="bg-surface-2">
-                      <th
-                        scope="col"
-                        className="sticky left-0 z-10 min-w-64 bg-surface-2 px-3 py-2 text-left text-caption text-text-2"
-                      >
-                        {t('field')}
-                      </th>
-                      {matrix.grades.map((g) => (
-                        <th
-                          key={g}
-                          scope="col"
-                          className="px-3 py-2 text-right text-caption text-text-2"
-                        >
-                          {g}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {matrix.fields.map((field) => (
-                      <tr key={field.name} className="border-t border-border">
-                        <th
-                          scope="row"
-                          className="sticky left-0 z-10 bg-surface px-3 py-2 text-left font-normal"
-                        >
-                          {tf(field.name as 'grace_minutes')}
-                        </th>
-                        {matrix.grades.map((g) => (
-                          <td key={g} className="num px-3 py-2 text-right">
-                            {showValue(field.values[g] ?? '', field.result)}
-                          </td>
-                        ))}
-                      </tr>
+              <Table label={t('policyTitle')} pinFirstColumn>
+                <TableHead>
+                  <TableRow>
+                    <TableHeaderCell>{t('field')}</TableHeaderCell>
+                    {matrix.grades.map((g) => (
+                      <TableHeaderCell key={g} align="right">
+                        {g}
+                      </TableHeaderCell>
                     ))}
-                  </tbody>
-                </table>
-              </div>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {matrix.fields.map((field) => (
+                    <TableRow key={field.name}>
+                      <TableCell header>{tf(field.name as 'grace_minutes')}</TableCell>
+                      {matrix.grades.map((g) => (
+                        <TableCell key={g} align="right">
+                          {showValue(field.values[g] ?? '', field.result)}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </>
           )}
         </section>

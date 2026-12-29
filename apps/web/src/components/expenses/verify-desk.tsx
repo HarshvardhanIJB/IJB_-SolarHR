@@ -223,7 +223,7 @@ export function VerifyDesk({ claimId }: { claimId: string }) {
               data-testid="desk-line"
               data-line={b.lineNo}
               data-status={b.lineStatus}
-              className="rounded-control border border-border px-3 py-1.5 text-callout aria-[current=step]:border-accent aria-[current=step]:bg-accent-soft"
+              className="rounded-control border border-border px-3 py-1.5 text-callout aria-[current=step]:border-accent aria-[current=step]:bg-selected"
             >
               {b.lineNo}
               <span className="ml-1.5">{t(`state.${b.lineStatus}` as never)}</span>

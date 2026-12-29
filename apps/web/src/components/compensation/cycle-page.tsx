@@ -4,7 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   CardHeader,
   Combobox,
   CollectionPage,
@@ -15,10 +14,12 @@ import {
   FirstRun,
   GradePill,
   Input,
+  Page,
+  PageSkeleton,
   ProgressBar,
+  SectionHeader,
   Sheet,
   SheetContent,
-  Skeleton,
   Textarea,
   formatDate,
   toast,
@@ -48,6 +49,7 @@ export const percentOf = (basisPoints: number): string => String(basisPoints / 1
 /** One increment cycle: its budget, the proposals as a Collection, and the bulk bar that decides many at once. */
 export function CyclePage({ cycleId }: { cycleId: string }) {
   const t = useTranslations('compensation.increments');
+  const tc = useTranslations('compensation.common');
   const errorText = useCompError();
   const utils = trpc.useUtils();
   const q = trpc.compensation.increments.cycle.useQuery({ cycleId }, { retry: false });
@@ -80,7 +82,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
       helper.accessor('personName', {
         header: t('itemCols.person'),
         cell: (c) => (
-          <span className="flex flex-col">
+          <span className="flex items-baseline gap-2">
             <span className="font-medium">{c.getValue()}</span>
             <span className="text-caption text-text-2">
               {[c.row.original.employeeCode, c.row.original.title].filter(Boolean).join(' · ')}
@@ -125,13 +127,21 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
   );
 
   if (q.isLoadingError && q.error.data?.code === 'FORBIDDEN') return <NoAccess />;
-  if (q.isLoadingError) return <LoadError query={q} />;
-  if (!q.data) return <Skeleton className="h-64 w-full" />;
+  if (q.isLoadingError)
+    return (
+      <Page>
+        <LoadError query={q} />
+      </Page>
+    );
+  if (!q.data) return <PageSkeleton kind="collection" label={tc('loading')} />;
   const { cycle, items, canManage, canPropose, units } = q.data;
   const open = cycle.status === 'open';
   const pendingIds = new Set(items.filter((i) => i.status === 'pending').map((i) => i.id));
   const budget = cycle.budgetPaise ? BigInt(cycle.budgetPaise) : 0n;
   const used = cycle.usedPaise ? BigInt(cycle.usedPaise) : 0n;
+  const outOfBand = items.filter(
+    (i) => i.outOfBand && i.status === 'pending' && i.approvalRequestId,
+  );
   const opened = items.find((i) => i.id === openId) ?? null;
   const share = budget > 0n ? Number((used * 1000n) / budget) / 1000 : 0;
   return (
@@ -142,7 +152,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
           subtitle: t('cycleSubtitle', { date: formatDate(cycle.effectiveFrom) }),
           back: { href: '/staff/compensation/increments', label: t('back') },
           meta: (
-            <Badge tone={open ? 'accent' : 'neutral'}>
+            <Badge tone={open ? 'positive' : 'neutral'}>
               {t(`status.${cycle.status as 'open'}` as never)}
             </Badge>
           ),
@@ -168,12 +178,11 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
           ),
         }}
         above={
-          <>
-            {q.isError && <LoadError query={q} />}
-            {items
-              .filter((i) => i.outOfBand && i.status === 'pending' && i.approvalRequestId)
-              .map((i) => (
-                <Card key={i.id}>
+          q.isError || outOfBand.length > 0 || (canManage && cycle.budgetPaise) ? (
+            <div className="flex flex-col gap-6">
+              {q.isError && <LoadError query={q} />}
+              {outOfBand.map((i) => (
+                <section key={i.id}>
                   <CardHeader
                     title={`${t('outOfBandTitle')}: ${i.personName}`}
                     subtitle={`${t('rise', { percent: percentOf(i.basisPoints) })} · ${i.exceptionNote ?? ''}`}
@@ -182,32 +191,37 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
                     requestId={i.approvalRequestId!}
                     onDecided={() => void utils.compensation.invalidate()}
                   />
-                </Card>
+                </section>
               ))}
-            {canManage && cycle.budgetPaise ? (
-              <Card>
-                <CardHeader
-                  title={t('budgetTitle')}
-                  subtitle={t('budgetBody', {
-                    used: rupees(cycle.usedPaise),
-                    budget: rupees(cycle.budgetPaise),
-                    waiting: rupees(cycle.waitingPaise),
-                  })}
-                />
-                <ProgressBar value={Math.min(1, share)} label={t('budgetLabel')} />
-              </Card>
-            ) : null}
-          </>
+              {canManage && cycle.budgetPaise ? (
+                <section className="max-w-(--container-reading)">
+                  <CardHeader
+                    className="mb-2"
+                    title={t('budgetTitle')}
+                    subtitle={t('budgetBody', {
+                      used: rupees(cycle.usedPaise),
+                      budget: rupees(cycle.budgetPaise),
+                      waiting: rupees(cycle.waitingPaise),
+                    })}
+                  />
+                  <ProgressBar value={Math.min(1, share)} label={t('budgetLabel')} />
+                </section>
+              ) : null}
+            </div>
+          ) : undefined
         }
         table={
           units.length > 0 && items.length === 0 ? (
-            <Card>
-              <CardHeader title={t('unitsTitle')} subtitle={t('unitsBody')} />
-              <ul className="flex flex-col" data-testid="unit-totals">
+            <section>
+              <SectionHeader title={t('unitsTitle')} description={t('unitsBody')} />
+              <ul
+                className="divide-y divide-border rounded-card border border-border bg-surface"
+                data-testid="unit-totals"
+              >
                 {units.map((u) => (
                   <li
                     key={u.departmentId ?? u.department}
-                    className="flex justify-between gap-3 border-b border-border py-2 text-callout"
+                    className="flex justify-between gap-3 px-4 py-2 text-callout"
                   >
                     <span>{u.department}</span>
                     <span className="num text-right">
@@ -219,7 +233,7 @@ export function CyclePage({ cycleId }: { cycleId: string }) {
                   </li>
                 ))}
               </ul>
-            </Card>
+            </section>
           ) : items.length === 0 ? (
             <FirstRun
               illustration="inbox"

@@ -31,8 +31,11 @@ export function HoldsPage() {
   const holds = trpc.vault.holds.list.useQuery({ includeReleased: released }, { retry: false });
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <VaultLinks can={can} />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<VaultLinks can={can} inHeader />}
+      />
       <Checkbox
         className="mb-4"
         checked={released}

@@ -305,17 +305,18 @@ export function DesignerPage({
                 description={t('noComponentsBody')}
               />
             ) : (
-              <ol className="flex flex-col gap-3" data-testid="designer-components">
+              <ol
+                className="divide-y divide-border border-t border-border"
+                data-testid="designer-components"
+              >
                 {rows.map((r, i) => (
-                  <li
-                    key={r.code}
-                    className="rounded-card border border-border p-3"
-                    data-testid={`component-${r.code}`}
-                  >
+                  <li key={r.code} className="py-3" data-testid={`component-${r.code}`}>
                     <div className="mb-2 flex flex-wrap items-center gap-2">
                       <span className="font-medium">{r.label}</span>
-                      <span className="font-mono text-caption text-text-2">{r.code}</span>
-                      <Badge>{r.paid ? t('paid') : t('working')}</Badge>
+                      <span className="code text-caption text-text-2">{r.code}</span>
+                      <span className="text-caption text-text-2">
+                        {r.paid ? t('paid') : t('working')}
+                      </span>
                       <span className="ml-auto flex gap-1">
                         <IconButton
                           label={t('moveUp', { name: r.label })}
@@ -345,7 +346,7 @@ export function DesignerPage({
                         value={r.formula}
                         disabled={!editable}
                         onChange={(e) => update(i, { formula: e.target.value })}
-                        className="font-mono"
+                        className="code"
                         aria-label={t('formulaOf', { name: r.label })}
                       />
                     </Field>

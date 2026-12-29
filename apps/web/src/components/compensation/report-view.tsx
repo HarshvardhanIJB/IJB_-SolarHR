@@ -52,12 +52,12 @@ export function ReportView({ report }: { report: Report }) {
         </Banner>
       )}
       {report.diagnostics.length > 0 && (
-        <ul className="flex flex-col gap-2" data-testid="report-diagnostics">
+        <ul
+          className="divide-y divide-border border-y border-border"
+          data-testid="report-diagnostics"
+        >
           {report.diagnostics.map((d, i) => (
-            <li
-              key={i}
-              className="rounded-control border border-border bg-surface-2 p-3 text-callout"
-            >
+            <li key={i} className="py-2 text-callout">
               <span className="font-medium">{d.component ?? t('structure')}</span>
               {d.part ? ` · ${t(`parts.${d.part}` as never)}` : ''}
               <span className="block text-text-2">
@@ -68,24 +68,21 @@ export function ReportView({ report }: { report: Report }) {
         </ul>
       )}
       {report.engineProblems.length > 0 && (
-        <ul className="flex flex-col gap-2">
+        <ul className="divide-y divide-border border-y border-border">
           {report.engineProblems.map((p, i) => (
-            <li
-              key={i}
-              className="rounded-control border border-border bg-surface-2 p-3 text-callout"
-            >
+            <li key={i} className="py-2 text-callout">
               <IssueLine issue={p} />
             </li>
           ))}
         </ul>
       )}
       {report.unchecked.length > 0 && (
-        <ul className="flex flex-col gap-2" data-testid="report-unchecked">
+        <ul
+          className="divide-y divide-border border-y border-border"
+          data-testid="report-unchecked"
+        >
           {report.unchecked.map((u, i) => (
-            <li
-              key={i}
-              className="rounded-control border border-border bg-surface-2 p-3 text-callout"
-            >
+            <li key={i} className="py-2 text-callout">
               {tu(u.reason, {
                 state: u.state ?? t('country'),
                 from: u.from ?? '',
@@ -98,12 +95,9 @@ export function ReportView({ report }: { report: Report }) {
         </ul>
       )}
       {places.length > 0 && (
-        <ul className="flex flex-col gap-2" data-testid="report-findings">
+        <ul className="divide-y divide-border border-y border-border" data-testid="report-findings">
           {places.slice(0, 4).map(({ finding: f, count }) => (
-            <li
-              key={`${f.regime}|${f.gradeCode}`}
-              className="rounded-control border border-border bg-surface-2 p-3 text-callout"
-            >
+            <li key={`${f.regime}|${f.gradeCode}`} className="py-2 text-callout">
               <span className="mb-1 flex flex-wrap items-center gap-2">
                 <Badge tone="negative">{t(`regimes.${f.regime}` as never)}</Badge>
                 {f.gradeCode && <Badge>{f.gradeCode}</Badge>}
@@ -129,7 +123,7 @@ export function ReportView({ report }: { report: Report }) {
             </li>
           ))}
           {places.length > 4 && (
-            <li className="text-callout text-text-2">
+            <li className="py-2 text-callout text-text-2">
               {t('morePlaces', { count: places.length - 4 })}
             </li>
           )}

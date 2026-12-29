@@ -1,9 +1,10 @@
 'use client';
 
-import { Card, CardHeader, EmptyState, Skeleton, Timeline, type TimelineItem } from '@solarhr/ui';
+import { EmptyState, Skeleton, Timeline, type TimelineItem } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 import { useErrorText } from './hooks';
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -54,8 +55,7 @@ export function ActivityTab({ personId }: { personId: string }) {
     };
   });
   return (
-    <Card>
-      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+    <RecordSection title={t('title')} subtitle={t('subtitle')}>
       {query.isError && (
         <LoadError query={query} title={t('loadFailed')}>
           {errorText(query.error)}
@@ -73,6 +73,6 @@ export function ActivityTab({ personId }: { personId: string }) {
       ) : (
         <Timeline items={items} />
       )}
-    </Card>
+    </RecordSection>
   );
 }

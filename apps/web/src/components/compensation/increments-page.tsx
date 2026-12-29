@@ -49,13 +49,13 @@ export function IncrementsPage() {
       helper.accessor('effectiveFrom', {
         header: t('cols.effective'),
         cell: (c) => <span className="num">{formatDate(c.getValue())}</span>,
-        meta: { label: t('cols.effective') },
+        meta: { label: t('cols.effective'), align: 'right' },
       }),
       helper.accessor('status', {
         header: t('cols.status'),
         filterFn: 'inSet',
         cell: (c) => (
-          <Badge tone={c.getValue() === 'open' ? 'accent' : 'neutral'}>
+          <Badge tone={c.getValue() === 'open' ? 'positive' : 'neutral'}>
             {t(`status.${c.getValue() as 'open'}` as never)}
           </Badge>
         ),
@@ -108,6 +108,7 @@ export function IncrementsPage() {
       <CollectionPage
         header={{
           title: t('title'),
+          tabs: <CompensationSectionNav inHeader />,
           subtitle: t('subtitle'),
           actions: manage ? (
             <Button
@@ -120,12 +121,7 @@ export function IncrementsPage() {
             </Button>
           ) : undefined,
         }}
-        above={
-          <div className="flex flex-col gap-4">
-            <CompensationSectionNav />
-            {list.isError && !list.isLoadingError && <LoadError query={list} />}
-          </div>
-        }
+        above={list.isError && !list.isLoadingError ? <LoadError query={list} /> : undefined}
         table={
           list.isLoadingError ? (
             <LoadError query={list} />
@@ -150,7 +146,7 @@ export function IncrementsPage() {
                       {formatDate(r.effectiveFrom)}
                     </span>
                   </span>
-                  <Badge tone={r.status === 'open' ? 'accent' : 'neutral'}>
+                  <Badge tone={r.status === 'open' ? 'positive' : 'neutral'}>
                     {t(`status.${r.status as 'open'}` as never)}
                   </Badge>
                 </span>

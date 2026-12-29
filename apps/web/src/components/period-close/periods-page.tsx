@@ -88,8 +88,11 @@ export function PeriodsPage() {
     );
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <AttendanceSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<AttendanceSectionNav inHeader />}
+      />
       {noAccess && (
         <EmptyState
           illustration="calendar"
@@ -127,7 +130,7 @@ export function PeriodsPage() {
 
       {!noAccess && (entities.data ?? []).length > 0 && (
         <section aria-labelledby="cycle-heading" className="mb-8 flex flex-col gap-3">
-          <h2 id="cycle-heading" className="text-title-3">
+          <h2 id="cycle-heading" className="text-title-2">
             {t('cycleHeading')}
           </h2>
           <div className="grid gap-3 md:grid-cols-2">
@@ -174,7 +177,7 @@ export function PeriodsPage() {
       )}
       {list.length > 0 && (
         <section aria-labelledby="periods-heading" className="flex flex-col gap-3">
-          <h2 id="periods-heading" className="text-title-3">
+          <h2 id="periods-heading" className="text-title-2">
             {t('periodsHeading')}
           </h2>
           <Stagger as="ul" className="flex flex-col gap-2" itemClassName="list-none">
@@ -182,7 +185,7 @@ export function PeriodsPage() {
               <Card key={p.id} padding="none" data-testid="period-row">
                 <Link
                   href={`/staff/attendance/periods/${p.id}`}
-                  className="flex flex-wrap items-center gap-3 rounded-card px-4 py-3 outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent"
+                  className="flex flex-wrap items-center gap-3 rounded-card px-4 py-3 focus-ring hover:bg-hover"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block text-headline">{label(p.from, p.to)}</span>

@@ -47,7 +47,7 @@ export function Feed({ items, canHide = false }: { items: FeedItem[]; canHide?: 
               <p className="text-body">
                 <Link
                   href={`/staff/recognition/${item.toPersonId}`}
-                  className="rounded-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                  className="rounded-xs font-medium hover:underline focus-ring"
                 >
                   {item.kind === 'award'
                     ? t('awarded', { to: item.toName })

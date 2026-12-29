@@ -9,6 +9,8 @@ import {
   Field,
   FirstRun,
   Input,
+  Page,
+  PageHeader,
   Sheet,
   SheetContent,
   Switch,
@@ -108,10 +110,10 @@ export function MasterPage<R extends MasterRow>({
   const allColumns = useMemo(() => columns, [columns]);
   if (forbidden) {
     return (
-      <>
-        <OrgSectionNav />
+      <Page>
+        <PageHeader title={t('title')} tabs={<OrgSectionNav inHeader />} />
         <NoAccess />
-      </>
+      </Page>
     );
   }
   const missing = fields.some(
@@ -160,6 +162,7 @@ export function MasterPage<R extends MasterRow>({
         header={{
           title: t('title'),
           subtitle: t('subtitle'),
+          tabs: <OrgSectionNav inHeader />,
           actions: canManage ? (
             <Button variant="primary" leading={<Plus />} onClick={() => setEditing({ row: null })}>
               {t('new')}
@@ -167,14 +170,11 @@ export function MasterPage<R extends MasterRow>({
           ) : undefined,
         }}
         above={
-          <>
-            <OrgSectionNav />
-            {Boolean(error) && !forbidden && (
-              <LoadError query={{ refetch: onRetry }} title={tc('loadFailed')}>
-                {errorText(error)}
-              </LoadError>
-            )}
-          </>
+          error ? (
+            <LoadError query={{ refetch: onRetry }} title={tc('loadFailed')}>
+              {errorText(error)}
+            </LoadError>
+          ) : undefined
         }
         table={
           error && !rows ? null : !loading && (rows ?? []).length === 0 ? (
@@ -204,6 +204,7 @@ export function MasterPage<R extends MasterRow>({
               getRowId={(r) => r.id}
               loading={loading}
               selectable={false}
+              maxHeight="fill"
               searchPlaceholder={searchPlaceholder}
               {...(canManage ? { onRowOpen: (row: R) => setEditing({ row }) } : {})}
             />

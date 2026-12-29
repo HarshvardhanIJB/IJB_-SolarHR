@@ -199,7 +199,7 @@ export function FaqPage() {
                     <li key={a.id}>
                       <Link
                         href={`/staff/help/faq/${a.id}`}
-                        className="block rounded-card focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+                        className="block rounded-card focus-ring"
                         data-testid="faq-item"
                       >
                         <Card interactive className="flex flex-col gap-1">

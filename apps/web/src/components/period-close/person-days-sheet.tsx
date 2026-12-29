@@ -110,7 +110,7 @@ export function PersonDaysSheet({
               role="region"
               aria-label={t('listLabel')}
               tabIndex={0}
-              className="rounded-card outline-none focus-visible:ring-3 focus-visible:ring-accent"
+              className="rounded-card focus-ring"
             >
               <ul
                 className="divide-y divide-border rounded-card border border-border bg-surface"

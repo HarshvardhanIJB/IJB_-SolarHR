@@ -1,20 +1,12 @@
 'use client';
 
-import {
-  Badge,
-  Banner,
-  Button,
-  Card,
-  CardHeader,
-  SegmentedControl,
-  Skeleton,
-  toast,
-} from '@solarhr/ui';
+import { Badge, Banner, Button, SegmentedControl, Skeleton, toast } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 import { PIPELINE_PATHS, usePipelineErrorText } from './pipeline-hooks';
 import {
   FieldEditor,
@@ -89,23 +81,22 @@ export function ExtractionPanel({
   const data = query.data!;
   const run = data.run;
 
-  const header = (
-    <>
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle')}
-        action={
-          canManage && data.availability === 'ready' && hasResume ? (
-            <Button
-              loading={request.isPending}
-              disabled={run?.status === 'queued' || run?.status === 'running'}
-              onClick={() => request.mutate({ applicationId })}
-            >
-              {run ? t('again') : t('read')}
-            </Button>
-          ) : undefined
-        }
-      />
+  const section = (children: ReactNode) => (
+    <RecordSection
+      title={t('title')}
+      subtitle={t('subtitle')}
+      action={
+        canManage && data.availability === 'ready' && hasResume ? (
+          <Button
+            loading={request.isPending}
+            disabled={run?.status === 'queued' || run?.status === 'running'}
+            onClick={() => request.mutate({ applicationId })}
+          >
+            {run ? t('again') : t('read')}
+          </Button>
+        ) : undefined
+      }
+    >
       {/* A refresh that failed keeps what is on screen, with the error above it. */}
       {query.isError && (
         <div className="mb-4">
@@ -114,23 +105,22 @@ export function ExtractionPanel({
           </LoadError>
         </div>
       )}
-    </>
+      {children}
+    </RecordSection>
   );
 
   if (data.availability === 'not_configured') {
-    return (
-      <Card>
-        {header}
+    return section(
+      <>
         <Banner tone="info" title={t('notConfigured')}>
           {t('notConfiguredBody')}
         </Banner>
-      </Card>
+      </>,
     );
   }
   if (data.availability === 'disabled') {
-    return (
-      <Card>
-        {header}
+    return section(
+      <>
         <Banner
           tone="info"
           title={t('disabled')}
@@ -144,47 +134,43 @@ export function ExtractionPanel({
         >
           {t('disabledBody')}
         </Banner>
-      </Card>
+      </>,
     );
   }
   if (!hasResume) {
-    return (
-      <Card>
-        {header}
+    return section(
+      <>
         <p className="text-callout text-text-2">{t('noResume')}</p>
-      </Card>
+      </>,
     );
   }
   if (!run) {
-    return (
-      <Card>
-        {header}
+    return section(
+      <>
         <p className="text-callout text-text-2">{t('notRead')}</p>
-      </Card>
+      </>,
     );
   }
   if (run.status === 'queued' || run.status === 'running') {
-    return (
-      <Card>
-        {header}
+    return section(
+      <>
         <div role="status" className="flex flex-col gap-2">
           <Skeleton className="h-10" />
           <Skeleton className="h-10" />
           <p className="text-callout text-text-2">{t('reading')}</p>
         </div>
-      </Card>
+      </>,
     );
   }
   if (run.status !== 'done' || data.suggestions.length === 0) {
-    return (
-      <Card>
-        {header}
+    return section(
+      <>
         <Banner tone="warning" title={t('failed')}>
           {t(
             `failureCodes.${(['no_resume', 'nothing_usable', 'too_large', 'unsupported_format', 'unreadable', 'not_configured', 'refused', 'rate_limited', 'network', 'auth', 'too_long', 'empty'].includes(run.errorCode ?? '') ? run.errorCode : 'other') as 'other'}`,
           )}
         </Banner>
-      </Card>
+      </>,
     );
   }
 
@@ -207,9 +193,8 @@ export function ExtractionPanel({
     decide.mutate({ extractionId: run.id, decisions });
   };
 
-  return (
-    <Card>
-      {header}
+  return section(
+    <>
       <Banner tone="info" title={t('suggestionsOnly')}>
         {t('suggestionsOnlyBody')}
       </Banner>
@@ -286,6 +271,6 @@ export function ExtractionPanel({
           </Button>
         </div>
       )}
-    </Card>
+    </>,
   );
 }
