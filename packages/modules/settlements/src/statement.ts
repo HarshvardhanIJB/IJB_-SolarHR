@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gt, inArray } from '@solarhr/db/orm';
 import {
   employmentDetails,
   employments,
@@ -160,8 +160,36 @@ export async function statementData(
     row.reason === 'death'
       ? 'Payroll pays nothing after a death: any amount due is paid to whoever is entitled.'
       : 'It is paid after your last day, if worked, once that month is closed.';
+  // Taken on again, they are paid nothing more after leaving: it is settled by adjustment.
+  const [again] = owed.length
+    ? await t.tx
+        .select({ id: employments.id })
+        .from(employments)
+        .where(
+          and(
+            eq(employments.orgId, t.actor.orgId),
+            eq(employments.personId, row.personId),
+            gt(employments.startDate, row.lastWorkingDay),
+          ),
+        )
+        .limit(1)
+    : [];
   for (const o of owed) {
     const month = `the attendance month ${dayWords(o.periodFrom)} to ${dayWords(o.periodTo)}`;
+    if (o.adjustedAt) {
+      notes.push(
+        o.paidRunId
+          ? `What ${month} came to hold beyond what was paid after your last day was settled by adjustment (${o.adjustmentRef}).`
+          : `The extra work of ${month} was settled by adjustment (${o.adjustmentRef}).`,
+      );
+      continue;
+    }
+    if (again && !o.paidAt) {
+      notes.push(
+        `The extra work of ${month} is not in these figures. It is owed, and will be settled by adjustment.`,
+      );
+      continue;
+    }
     const what =
       o.days > 0
         ? `Approved extra work of ${Math.round((o.minutes / 60) * 100) / 100} hours on ${o.days} day(s), in ${month},`

@@ -40,7 +40,12 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'settlements.settlement.owedFigure': (c) =>
     c.settlements.settlement.owedFigure({ id: ID, owedId: ID }),
   'settlements.settlement.settleOwed': (c) =>
-    c.settlements.settlement.settleOwed({ id: ID, owedId: ID, note: 'Settled.' }),
+    c.settlements.settlement.settleOwed({
+      id: ID,
+      owedId: ID,
+      note: 'Settled.',
+      reference: 'October run',
+    }),
   'settlements.settlement.addRecovery': (c) =>
     c.settlements.settlement.addRecovery({
       id: ID,

@@ -1,5 +1,13 @@
-import { and, eq, gt, inArray, isNull, ne, notExists } from '@solarhr/db/orm';
-import { employments, payrollRunPeople, settlementOvertimeOwed, settlements } from '@solarhr/db';
+import { and, eq, gt, gte, inArray, isNotNull, isNull, ne, notExists } from '@solarhr/db/orm';
+import {
+  employments,
+  payrollAdjustments,
+  payrollAdjustmentTypes,
+  payrollRunPeople,
+  payrollRuns,
+  settlementOvertimeOwed,
+  settlements,
+} from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import {
   priceClosedMonth,
@@ -256,12 +264,74 @@ export async function owedAmount(
   return before === null ? null : now > before ? now - before : 0n;
 }
 
+/** The owed months of a settlement HR has settled by hand, by the month's first day. */
+export async function handClosedMonths(
+  s: ScopedSession,
+  settlementId: string,
+): Promise<Set<string>> {
+  const t = trustedSession(s);
+  const rows = await t.tx
+    .select({ periodFrom: settlementOvertimeOwed.periodFrom })
+    .from(settlementOvertimeOwed)
+    .where(
+      and(
+        eq(settlementOvertimeOwed.orgId, t.actor.orgId),
+        eq(settlementOvertimeOwed.settlementId, settlementId),
+        isNotNull(settlementOvertimeOwed.adjustedAt),
+      ),
+    );
+  return new Set(rows.map((r) => r.periodFrom));
+}
+
 /** Marks an owed month as settled by HR: no run pays it, and no list shows it again. */
-export async function closeOwedByHand(s: ScopedSession, owedId: string, at: Date): Promise<void> {
+export async function closeOwedByHand(
+  s: ScopedSession,
+  owedId: string,
+  input: { at: Date; reference: string },
+): Promise<void> {
   await trustedSession(s)
     .tx.update(settlementOvertimeOwed)
-    .set({ paidAt: at, updatedAt: at, updatedBy: s.actor.userId })
+    .set({
+      paidAt: input.at,
+      adjustedAt: input.at,
+      adjustmentRef: input.reference,
+      updatedAt: input.at,
+      updatedBy: s.actor.userId,
+    })
     .where(eq(settlementOvertimeOwed.id, owedId));
+}
+
+/**
+ * The approved payroll adjustments of a person in runs from an owed month on, offered as what may
+ * have paid it. No amounts. One is not required: a run of the same month may have paid the hours.
+ */
+export async function adjustmentsFor(
+  s: ScopedSession,
+  personId: string,
+  item: OwedToSettle,
+): Promise<{ id: string; month: string; type: string }[]> {
+  const t = trustedSession(s);
+  const rows = await t.tx
+    .select({
+      id: payrollAdjustments.id,
+      month: payrollRuns.periodFrom,
+      type: payrollAdjustmentTypes.label,
+    })
+    .from(payrollAdjustments)
+    .innerJoin(payrollRuns, eq(payrollRuns.id, payrollAdjustments.runId))
+    .innerJoin(payrollAdjustmentTypes, eq(payrollAdjustmentTypes.id, payrollAdjustments.typeId))
+    .where(
+      and(
+        eq(payrollAdjustments.orgId, t.actor.orgId),
+        eq(payrollAdjustments.personId, personId),
+        eq(payrollAdjustments.status, 'approved'),
+        ne(payrollRuns.status, 'cancelled'),
+        gte(payrollRuns.periodTo, item.periodFrom),
+      ),
+    )
+    .orderBy(payrollRuns.periodFrom)
+    .limit(20);
+  return rows.map((r) => ({ id: r.id, month: r.month.slice(0, 7), type: r.type }));
 }
 
 /** Each owed row whose month can be paid now, with its money. */

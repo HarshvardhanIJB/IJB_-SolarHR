@@ -1,5 +1,7 @@
 import {
+  adjustmentsFor,
   closeOwedByHand,
+  handClosedMonths,
   owedAmount,
   owedToSettle,
   recordOvertimeOwed,
@@ -660,19 +662,38 @@ async function askedSinceApproval(s: ScopedSession, row: SettlementRow): Promise
 /**
  * Closes for good a month HR has settled by an adjustment: one owed to someone since taken on again,
  * or the difference of a month closed again after it was paid. Only once the month is closed, so
- * there is a figure to settle. By someone who may approve settlements, never the one who prepared or
- * verified this one, nor the person; audited with the note.
+ * there is a figure to settle. Two people, as money decisions are: whoever closes it did not prepare,
+ * check or approve this settlement, and is not the person. They say what paid it. Recorded on the
+ * settlement's trail with the closed month's figure (the amount sealed) and on its statement.
  */
 export async function settleOwedByAdjustment(
   s: ScopedSession,
-  input: { id: string; owedId: string; note: string },
+  input: { id: string; owedId: string; note: string; reference: string },
   options: { now?: Date } = {},
 ): Promise<void> {
   const { row, item } = await owedForClosing(s, input);
   const note = input.note.trim();
   if (note.length < 3 || note.length > 200)
     throw new ValidationError('errors.settlements.reasonRequired');
-  await closeOwedByHand(s, item.id, options.now ?? clockNow());
+  const reference = input.reference.trim();
+  if (reference.length < 3 || reference.length > 100)
+    throw new ValidationError('errors.settlements.adjustmentRefRequired');
+  const at = options.now ?? clockNow();
+  const amount = await owedAmount(s, item, at.toISOString().slice(0, 10));
+  await closeOwedByHand(s, item.id, { at, reference });
+  const hours = Math.round((item.minutes / 60) * 100) / 100;
+  const what =
+    item.kind === 'difference'
+      ? 'the closed month holds beyond what was paid'
+      : 'the closed month holds';
+  await event(s, row, 'overtime_settled_by_adjustment', {
+    comment: `Attendance month ${item.periodFrom} to ${item.periodTo}: ${what} ${hours} hours of overtime and ${item.days} day(s) of holiday work. Paid by: ${reference}. ${note}`,
+    ...(amount === null
+      ? {}
+      : {
+          amountEnc: await sealText(s, `${SEAL.overtimeSettled}:${item.id}`, amount.toString()),
+        }),
+  });
   await s.audit({
     action:
       item.kind === 'difference'
@@ -680,16 +701,25 @@ export async function settleOwedByAdjustment(
         : 'settlements.overtime_owed.settled_by_adjustment',
     entityType: AUDIT.settlement,
     entityId: row.id,
-    metadata: { personId: row.personId, periodFrom: item.periodFrom, note },
+    metadata: { personId: row.personId, periodFrom: item.periodFrom, note, reference },
   });
+  // A statement already made says the money is owed: it is drawn again.
+  if (row.statementState !== 'none')
+    await trustedSession(s)
+      .tx.update(settlements)
+      .set({ statementState: 'queued', statementError: null })
+      .where(eq(settlements.id, row.id));
 }
 
-/** What a month to be settled by hand comes to, for whoever is about to close it. Audited. */
+/**
+ * What a month to be settled by hand comes to, and the approved adjustments that may have paid it,
+ * for whoever is about to close it. Audited.
+ */
 export async function owedFigure(
   s: ScopedSession,
   input: { id: string; owedId: string },
   options: { now?: Date } = {},
-): Promise<{ amount: string | null }> {
+): Promise<{ amount: string | null; adjustments: { id: string; month: string; type: string }[] }> {
   const { row, item } = await owedForClosing(s, input);
   const amount = await owedAmount(s, item, (options.now ?? clockNow()).toISOString().slice(0, 10));
   await s.audit({
@@ -698,13 +728,22 @@ export async function owedFigure(
     entityId: row.id,
     metadata: { personId: row.personId, periodFrom: item.periodFrom },
   });
-  return { amount: amount === null ? null : amount.toString() };
+  return {
+    amount: amount === null ? null : amount.toString(),
+    adjustments: await adjustmentsFor(s, row.personId, item),
+  };
 }
+
+/** Whether this user may close an owed month of the settlement by hand. */
+const actedOnIt = (userId: string | null, row: SettlementRow) =>
+  userId === row.preparedBy || userId === row.verifiedBy || userId === row.approvedBy;
 
 async function owedForClosing(s: ScopedSession, input: { id: string; owedId: string }) {
   require_(s, p['settlements.settlement.approve']);
   const row = await lockRow(s, input.id, p['settlements.settlement.approve']);
   refuse('approve', s, row);
+  if (actedOnIt(s.actor.userId, row))
+    throw new AccessDeniedError('errors.settlements.closerActedBefore');
   const item = (await owedToSettle(s, row)).find((o) => o.id === input.owedId);
   if (!item) throw new ConflictError('errors.settlements.owedNotRehired');
   if (!item.closed) throw new ConflictError('errors.settlements.owedMonthOpen');
@@ -1645,6 +1684,17 @@ export async function getSettlement(
   );
   const waiting = nextAction(status, row.onHold);
   const runLocked = status === 'approved' && (await carriedByLockedRun(s, row));
+  const toSettle = await owedToSettle(s, row);
+  const byHand = await handClosedMonths(s, row.id);
+  // Settled by hand, or owed to someone taken on again: no longer "paid after your last day".
+  const asItStands = (warning: string) => {
+    const [name, from, to] = warning.split(':');
+    if (name !== 'OVERTIME_OWED_AFTER_EXIT' && name !== 'OVERTIME_OWED_AFTER_DEATH') return warning;
+    if (byHand.has(from!)) return `OVERTIME_SETTLED_BY_ADJUSTMENT:${from}:${to}`;
+    if (toSettle.some((o) => o.kind === 'rehired' && o.periodFrom === from))
+      return `OVERTIME_OWED_BY_ADJUSTMENT:${from}:${to}`;
+    return warning;
+  };
   const [waitingRequest] =
     status === 'verifying' || status === 'verified'
       ? await t.tx
@@ -1782,12 +1832,13 @@ export async function getSettlement(
     statementState: row.statementState,
     attendanceClosed: stored ? stored.attendance.closed : null,
     warnings: [
-      ...(stored?.warnings ?? []),
+      ...(stored?.warnings ?? []).map(asItStands),
       ...((await askedSinceApproval(s, row)) ? ['OVERTIME_ASKED_SINCE'] : []),
     ],
     overtimeChoice: row.overtimeChoice,
-    owedToSettle: await owedToSettle(s, row),
-    mayCloseOwed: can(s, p['settlements.settlement.approve']),
+    owedToSettle: toSettle,
+    mayCloseOwed:
+      can(s, p['settlements.settlement.approve']) && !actedOnIt(me, row) && row.personUserId !== me,
     mine: row.personUserId !== null && row.personUserId === me,
     openedAt: row.createdAt.toISOString(),
     trail: trail.map((e) => ({
@@ -1911,6 +1962,12 @@ export async function storedOf(
  * A locked (not yet paid) payroll run pays the leaver's final month in full. A locked run cannot be
  * sent back, so this clears only when that run is paid (the settlement is then paid with it); figures
  * found wrong after that are corrected in a later run.
+ *
+ * A run locked before the settlement existed counts too. Extra work owed may go past a settlement
+ * with nothing to pay once this is true, because tax on the later payment reads what is recorded,
+ * and such a run has recorded the last salary. (A full-month settlement made after it cannot be
+ * approved at all: FINAL_MONTH_LOCKED. One paid as a one-off exists only because a run already paid
+ * the leaving month.)
  */
 export async function carriedByLockedRun(s: ScopedSession, row: SettlementRow): Promise<boolean> {
   const t = trustedSession(s);

@@ -25,7 +25,7 @@ export async function paidAfterExitPeople(
       personId: settlementOvertimeOwed.personId,
       employmentId: settlements.employmentId,
       lastDay: settlements.lastWorkingDay,
-      paidAt: settlementOvertimeOwed.paidAt,
+      adjustedAt: settlementOvertimeOwed.adjustedAt,
       paidRunId: settlementOvertimeOwed.paidRunId,
     })
     .from(settlementOvertimeOwed)
@@ -41,6 +41,11 @@ export async function paidAfterExitPeople(
     );
   const out = new Map<string, LeftOutOfPay>();
   for (const row of rows) {
+    // Settled by hand: said as such whatever else holds, never as paid after exit.
+    if (row.adjustedAt) {
+      out.set(row.personId, 'settled_by_adjustment');
+      continue;
+    }
     const [again] = await t.tx
       .select({ startDate: employments.startDate })
       .from(employments)
@@ -61,14 +66,7 @@ export async function paidAfterExitPeople(
       periodFrom: period.fromDate,
     });
     if (month && !paysExtra(month)) continue;
-    out.set(
-      row.personId,
-      !again || row.paidRunId
-        ? 'after_exit'
-        : row.paidAt
-          ? 'settled_by_adjustment'
-          : 'owed_by_adjustment',
-    );
+    out.set(row.personId, !again || row.paidRunId ? 'after_exit' : 'owed_by_adjustment');
   }
   return out;
 }

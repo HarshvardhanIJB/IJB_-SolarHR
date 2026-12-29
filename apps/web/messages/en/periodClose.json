@@ -539,6 +539,6 @@
     "notCompared": "{count, plural, one {# person} other {# people}} not compared: {names}.",
     "rejected": "This month’s overtime was rejected.",
     "paidAfterExit": "Paid after exit, so not compared here: {names}.",
-    "byAdjustment": "Settled by adjustment, so not compared here: {names}."
+    "byAdjustment": "Owed or settled by adjustment, so not compared here: {names}."
   }
 }

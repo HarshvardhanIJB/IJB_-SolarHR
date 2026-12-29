@@ -268,6 +268,8 @@ function SettleDialog({
   const errorText = useErrorText();
   const utils = trpc.useUtils();
   const [note, setNote] = useState('');
+  const [reference, setReference] = useState('');
+  const month = useMonthLabel();
   const figure = trpc.settlements.settlement.owedFigure.useMutation({
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
@@ -294,9 +296,9 @@ function SettleDialog({
             <Button onClick={onClose}>{t('cancel')}</Button>
             <Button
               variant="primary"
-              disabled={note.trim().length < 3}
+              disabled={note.trim().length < 3 || reference.trim().length < 3}
               loading={settle.isPending}
-              onClick={() => settle.mutate({ id, owedId: item.id, note })}
+              onClick={() => settle.mutate({ id, owedId: item.id, note, reference })}
             >
               {t('close')}
             </Button>
@@ -314,6 +316,27 @@ function SettleDialog({
               ? t('noAmount')
               : t('amount', { amount: money(amount) })}
         </p>
+        <Field label={t('reference')} hint={t('referenceHelp')}>
+          <Input
+            aria-label={t('reference')}
+            value={reference}
+            maxLength={100}
+            onChange={(e) => setReference(e.target.value)}
+          />
+        </Field>
+        {(figure.data?.adjustments.length ?? 0) > 0 && (
+          <div className="flex flex-wrap gap-2" data-testid="owed-adjustments">
+            {figure.data!.adjustments.map((a) => (
+              <Button
+                key={a.id}
+                size="sm"
+                onClick={() => setReference(`Adjustment ${a.id} (${a.month})`)}
+              >
+                {t('use', { type: a.type, month: month(`${a.month}-01`) })}
+              </Button>
+            ))}
+          </div>
+        )}
         <Field label={t('note')}>
           <Input
             aria-label={t('note')}
@@ -352,6 +375,8 @@ function Notices({ view }: { view: SettlementView }) {
         hours: Math.round((Number(minutes) / 60) * 100) / 100,
         days: Number(count),
       });
+    if (name === 'OVERTIME_SETTLED_BY_ADJUSTMENT' || name === 'OVERTIME_OWED_BY_ADJUSTMENT')
+      return tw(name, { from: day(days!), to: day(to!) });
     if (name === 'OVERTIME_UNDECIDED') return tw('OVERTIME_UNDECIDED', { date: day(days!) });
     if (name === 'REST_DAYS_OWED')
       return tw('REST_DAYS_OWED', { days: days!.split(',').map(day).join(', ') });

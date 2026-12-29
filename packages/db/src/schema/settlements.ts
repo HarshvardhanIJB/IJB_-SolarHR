@@ -368,6 +368,9 @@ export const settlementOvertimeOwed = pgTable(
      */
     paidRunId: uuid('paid_run_id'),
     paidAt: timestamp('paid_at', { withTimezone: true }),
+    /** Set where HR settled it (or a later difference) by hand: when, and what paid it. */
+    adjustedAt: timestamp('adjusted_at', { withTimezone: true }),
+    adjustmentRef: text('adjustment_ref'),
     ...makers(),
     ...timestamps(),
   },

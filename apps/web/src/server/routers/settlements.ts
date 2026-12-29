@@ -195,7 +195,7 @@ const settlement = router({
     .input(z.object({ id, owedId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => owedFigure(s, input))),
   settleOwed: approve
-    .input(z.object({ id, owedId: id, note: text(200).min(3) }))
+    .input(z.object({ id, owedId: id, note: text(200).min(3), reference: text(100).min(3) }))
     .mutation(async ({ ctx, input }) => {
       await ctx.scope((s) => settleOwedByAdjustment(s, input));
       return { ok: true };

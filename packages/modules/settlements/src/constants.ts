@@ -28,6 +28,7 @@ export const SEAL = {
   accrual: 'gratuity_accruals.figures',
   recovery: 'settlement_recoveries.amount',
   overtimeWages: 'settlement_overtime_owed.wages',
+  overtimeSettled: 'settlement_events.overtime_settled',
 } as const;
 
 /** The payroll input sources this module registers (part of every line code in a run). */
