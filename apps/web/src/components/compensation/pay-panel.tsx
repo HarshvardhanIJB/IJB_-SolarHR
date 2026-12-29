@@ -4,7 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   CardHeader,
   DatePicker,
   DescriptionList,
@@ -79,14 +78,17 @@ export function PayPanel({
   const d = q.data;
   const cur = d.current;
   return (
-    <div className="flex flex-col gap-4" data-testid="pay-panel">
+    <div
+      className="flex flex-col divide-y divide-border [&>section:first-child]:pt-0 [&>section]:py-5"
+      data-testid="pay-panel"
+    >
       {/* A refresh that failed leaves the pay on screen with the error above it. */}
       {q.isError && (
         <LoadError query={q} title={t('loadFailed')}>
           {errorText(q.error)}
         </LoadError>
       )}
-      <Card>
+      <section>
         <CardHeader
           title={t('title')}
           subtitle={t('subtitle')}
@@ -113,7 +115,7 @@ export function PayPanel({
                   value: (
                     <span className="flex items-center gap-2">
                       <span
-                        className="num text-title-3"
+                        className="num text-title-2"
                         data-testid="pay-amount"
                         aria-label={t('masked')}
                       >
@@ -161,10 +163,10 @@ export function PayPanel({
             )}
           </div>
         )}
-      </Card>
+      </section>
 
       {d.history.length > 0 && (
-        <Card>
+        <section>
           <CardHeader title={t('history')} />
           <ul className="flex flex-col divide-y divide-border" data-testid="pay-history">
             {d.history.map((h) => (
@@ -193,12 +195,12 @@ export function PayPanel({
               </li>
             ))}
           </ul>
-        </Card>
+        </section>
       )}
 
       <ContributionCard employmentId={employmentId} />
 
-      <Card>
+      <section>
         <CardHeader
           title={t('exceptionsTitle')}
           subtitle={t('exceptionsBody')}
@@ -226,7 +228,7 @@ export function PayPanel({
             ))}
           </ul>
         ) : null}
-      </Card>
+      </section>
 
       <ProposeSheet
         key={proposing ? 'open' : 'closed'}

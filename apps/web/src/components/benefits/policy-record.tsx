@@ -15,6 +15,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { SectionSideLayout } from '../section-tabs';
 import { dayText, useBenefitAccess, useBenefitError, useMoney, type PolicyDetail } from './hooks';
 import { BenefitsNav } from './section-nav';
 import { TermsSheet } from './terms-sheet';
@@ -54,9 +55,8 @@ export function PolicyRecord({ policyId }: { policyId: string }) {
   const entityNames = new Map(options.data?.entities.map((e) => [e.id, e.name]));
 
   return (
-    <>
+    <SectionSideLayout nav={<BenefitsNav side />}>
       <RecordPage
-        notice={<BenefitsNav />}
         header={{
           title: policy.name,
           subtitle: `${policy.insurer} · ${policy.policyNumber}`,
@@ -144,7 +144,7 @@ export function PolicyRecord({ policyId }: { policyId: string }) {
       {access.policyManage && editing && (
         <TermsSheet open onClose={() => setEditing(false)} detail={query.data} />
       )}
-    </>
+    </SectionSideLayout>
   );
 }
 

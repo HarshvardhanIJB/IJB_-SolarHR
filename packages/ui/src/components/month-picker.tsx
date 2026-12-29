@@ -83,7 +83,7 @@ export function MonthPicker({
           data-invalid={field?.invalid ?? false}
           className={cn(
             controlClass,
-            'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft',
+            'cursor-default justify-between gap-2 text-left outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus-soft',
             className,
           )}
         >
@@ -117,7 +117,7 @@ export function MonthPicker({
           <span className="flex flex-1 justify-center">
             <button
               type="button"
-              className="num rounded-control px-2 text-headline outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft"
+              className="num rounded-control px-2 text-headline outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-focus"
               aria-label={t('chooseYear', { year: String(year) })}
               aria-expanded={listing}
               aria-live="polite"
@@ -163,10 +163,10 @@ export function MonthPicker({
                     setOpen(false);
                   }}
                   className={cn(
-                    'grid h-10 place-items-center rounded-control text-body outline-none transition-[background-color,transform] duration-150 focus-visible:ring-3 focus-visible:ring-accent-soft active:scale-95',
+                    'grid h-10 place-items-center rounded-control text-body outline-none transition-[background-color,transform] duration-150 focus-visible:ring-2 focus-visible:ring-focus active:scale-95',
                     !selected && 'text-text hover:bg-hover',
                     month === thisMonth && !selected && 'font-semibold text-accent',
-                    selected && 'bg-accent-fill font-semibold text-on-accent',
+                    selected && 'bg-primary-fill font-semibold text-on-primary',
                     outside(month) && 'pointer-events-none opacity-30',
                   )}
                 >

@@ -3,14 +3,11 @@
 import {
   Badge,
   Button,
-  Card,
-  CardHeader,
   DocumentViewer,
   EmptyState,
   Sheet,
   SheetContent,
   Skeleton,
-  Tag,
   formatDate,
   toast,
 } from '@solarhr/ui';
@@ -23,6 +20,7 @@ import { useEscapeClose } from '../org-chart/use-escape';
 import { ApplicationEntrySheet } from './application-entry';
 import { useCan, useHiringErrorText, type RouterOutputs } from './hooks';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 
 type Opening = RouterOutputs['hiring']['openings']['get'];
 type Application = RouterOutputs['hiring']['applications']['list'][number];
@@ -38,28 +36,27 @@ export function OpeningApplications({ opening }: { opening: Opening }) {
 
   return (
     <>
-      <Card>
-        <CardHeader
-          title={t('title')}
-          subtitle={
-            <>
-              <span className="block">{t('subtitle', { count: rows.length })}</span>
-              <Link
-                className="block w-fit text-accent hover:underline"
-                href={`/staff/hiring/openings/${opening.id}/pipeline`}
-              >
-                {t('openBoard')}
-              </Link>
-            </>
-          }
-          action={
-            can('recruitment.application.create') && opening.status !== 'closed' ? (
-              <Button leading={<Plus />} onClick={() => setEntering(true)}>
-                {t('add')}
-              </Button>
-            ) : undefined
-          }
-        />
+      <RecordSection
+        title={t('title')}
+        subtitle={
+          <>
+            <span className="block">{t('subtitle', { count: rows.length })}</span>
+            <Link
+              className="block w-fit text-accent-ink hover:underline"
+              href={`/staff/hiring/openings/${opening.id}/pipeline`}
+            >
+              {t('openBoard')}
+            </Link>
+          </>
+        }
+        action={
+          can('recruitment.application.create') && opening.status !== 'closed' ? (
+            <Button leading={<Plus />} onClick={() => setEntering(true)}>
+              {t('add')}
+            </Button>
+          ) : undefined
+        }
+      >
         {list.isLoadingError ? (
           <LoadError query={list} />
         ) : list.isLoading ? (
@@ -73,7 +70,7 @@ export function OpeningApplications({ opening }: { opening: Opening }) {
         ) : (
           <ul className="flex flex-col divide-y divide-border" data-testid="applications-list">
             {rows.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+              <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
                 <span className="min-w-0 flex-1 basis-56">
                   <span className="block truncate font-medium">{a.fullName}</span>
                   <span className="num block truncate text-callout text-text-2">
@@ -92,12 +89,18 @@ export function OpeningApplications({ opening }: { opening: Opening }) {
                       .join(' · ')}
                   </span>
                 </span>
-                <span className="flex flex-wrap items-center gap-1.5">
-                  <Tag>{a.sourceName}</Tag>
-                  {a.trackingLabel && <Tag>{a.trackingLabel}</Tag>}
-                  {a.agencyName && <Tag>{a.agencyName}</Tag>}
-                  {a.referrer && <Tag>{t('referredBy', { name: a.referrer.name })}</Tag>}
-                  {a.enteredByStaff && <Badge tone="accent">{t('enteredByStaff')}</Badge>}
+                <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="text-callout text-text-2">
+                    {[
+                      a.sourceName,
+                      a.trackingLabel,
+                      a.agencyName,
+                      a.referrer ? t('referredBy', { name: a.referrer.name }) : null,
+                      a.enteredByStaff ? t('enteredByStaff') : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
                   <Badge tone="neutral">
                     {t(`status.${a.status === 'new' ? 'new' : 'other'}`)}
                   </Badge>
@@ -118,7 +121,7 @@ export function OpeningApplications({ opening }: { opening: Opening }) {
             ))}
           </ul>
         )}
-      </Card>
+      </RecordSection>
       <ApplicationEntrySheet open={entering} onOpenChange={setEntering} opening={opening} />
       <ResumeSheet application={viewing} onClose={() => setViewing(null)} />
     </>
@@ -157,7 +160,7 @@ function ResumeSheet({
       <SheetContent
         title={t('resumeTitle', { name: application?.fullName ?? '' })}
         description={application?.number ?? ''}
-        width="lg"
+        size="lg"
         footer={
           <>
             <Button onClick={onClose}>{t('close')}</Button>

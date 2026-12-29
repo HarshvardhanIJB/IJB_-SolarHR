@@ -96,8 +96,8 @@ function Record({ view, failed }: { view: ProbationRecord; failed: ReactNode }) 
         title={view.name}
         subtitle={view.positionTitle}
         actions={<Badge tone={stateTone[view.state]}>{ts(view.state)}</Badge>}
+        tabs={<JoiningSectionNav inHeader />}
       />
-      <JoiningSectionNav />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex min-w-0 flex-col gap-6">
           {open ? (

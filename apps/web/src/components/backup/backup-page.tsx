@@ -119,7 +119,7 @@ function Content({ status }: { status: Status }) {
               <Badge tone={backupTone}>
                 {last ? t(`backup.${last.status}`) : t('backup.none')}
               </Badge>
-              {last && <span className="text-title-3">{age(last.ageHours)}</span>}
+              {last && <span className="text-headline">{age(last.ageHours)}</span>}
             </div>
             {last && (
               <ul className="mt-3 flex flex-col gap-1 text-callout text-text-2">
@@ -149,7 +149,7 @@ function Content({ status }: { status: Status }) {
             <p className="text-callout font-medium text-text-2">{t('tiles.restoreTest')}</p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Badge tone={testTone}>{test ? t(`test.${test.status}`) : t('test.none')}</Badge>
-              {test && <span className="text-title-3">{age(test.ageHours)}</span>}
+              {test && <span className="text-headline">{age(test.ageHours)}</span>}
             </div>
             {test && test.checks.length > 0 && (
               <div className="mt-3">

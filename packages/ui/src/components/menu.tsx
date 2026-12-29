@@ -35,10 +35,10 @@ export function MenuContent({
 }
 
 const item =
-  'relative flex h-8 cursor-default select-none items-center gap-2 rounded-control px-2 text-body outline-none ' +
-  'data-highlighted:bg-accent-fill data-highlighted:text-on-accent data-disabled:opacity-40 [&_svg]:size-4 [&_svg]:shrink-0';
+  'relative flex min-h-(--sh-control-sm) cursor-default select-none items-center gap-2 rounded-control px-2 text-body outline-none ' +
+  'data-highlighted:bg-primary-fill data-highlighted:text-on-primary data-disabled:opacity-40 [&_svg]:size-4 [&_svg]:shrink-0';
 
-/** The shortcut hint at full strength: `text-text` on the key's own `surface-2` is 14:1 light, 11:1 dark. */
+/** The shortcut hint at full strength: `text-text` on the key's own `surface-2` is 15:1 light, 13:1 dark. */
 export const MENU_SHORTCUT_CLASS = '[&>span]:text-text';
 
 export interface MenuItemProps extends ComponentProps<typeof M.Item> {
@@ -60,7 +60,7 @@ export function MenuItem({
       className={cn(
         item,
         destructive &&
-          'text-negative data-highlighted:bg-negative-fill data-highlighted:text-on-accent',
+          'text-negative-ink data-highlighted:bg-negative-fill data-highlighted:text-on-negative',
         className,
       )}
       {...rest}

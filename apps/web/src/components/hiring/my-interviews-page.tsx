@@ -31,8 +31,11 @@ export function MyInterviewsPage() {
   const items = list.data?.items ?? [];
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      {can('recruitment.interview.read') && <HiringSectionNav />}
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={can('recruitment.interview.read') ? <HiringSectionNav inHeader /> : undefined}
+      />
       <div className="mb-4">
         <SegmentedControl
           aria-label={t('when')}
@@ -57,12 +60,15 @@ export function MyInterviewsPage() {
           />
         </Card>
       ) : (
-        <ul className="flex flex-col gap-3" data-testid="my-interviews">
+        <ul
+          className="divide-y divide-border rounded-card border border-border bg-surface"
+          data-testid="my-interviews"
+        >
           {items.map((i) => (
             <li key={i.id}>
               <Link
                 href={INTERVIEW_PATHS.workspace(i.id)}
-                className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 rounded-card border border-border bg-surface p-4 shadow-card outline-none transition-colors hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft"
+                className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-2 rounded-control px-4 py-2.5 transition-colors hover:bg-row-hover focus-visible:-outline-offset-2"
               >
                 <span className="flex w-32 shrink-0 items-center gap-2 text-callout text-text-2 num">
                   <CalendarDays aria-hidden="true" className="size-4" />
@@ -73,7 +79,7 @@ export function MyInterviewsPage() {
                   </span>
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-headline">{i.candidateName}</span>
+                  <span className="block truncate font-medium">{i.candidateName}</span>
                   <span className="block truncate text-callout text-text-2">
                     {i.openingTitle} · {i.roundName}
                   </span>

@@ -47,17 +47,22 @@ export function ExitsPage() {
             </Button>
           )
         }
+        tabs={
+          clears || absences ? (
+            <SectionLinks
+              inHeader
+              label={t('sections')}
+              items={[
+                { href: '/staff/people/exits', label: t('cases'), exact: true },
+                ...(clears ? [{ href: '/staff/people/exits/clearance', label: t('queue') }] : []),
+                ...(absences
+                  ? [{ href: '/staff/people/exits/absence', label: t('absences') }]
+                  : []),
+              ]}
+            />
+          ) : undefined
+        }
       />
-      {(clears || absences) && (
-        <SectionLinks
-          label={t('sections')}
-          items={[
-            { href: '/staff/people/exits', label: t('cases'), exact: true },
-            ...(clears ? [{ href: '/staff/people/exits/clearance', label: t('queue') }] : []),
-            ...(absences ? [{ href: '/staff/people/exits/absence', label: t('absences') }] : []),
-          ]}
-        />
-      )}
       <div className="mb-4">
         <SegmentedControl
           aria-label={t('show')}

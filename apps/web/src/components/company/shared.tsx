@@ -1,12 +1,12 @@
 'use client';
 
-import { Card, EmptyState, Banner, cn } from '@solarhr/ui';
+import { Card, EmptyState, Banner } from '@solarhr/ui';
 import { TRPCClientError } from '@trpc/client';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback } from 'react';
 import { STATE_CODES } from '../rules/scope';
+import { SectionSideNav, SectionTabs } from '../section-tabs';
 import { trpc } from '../../trpc/client';
 import { useCan } from '../org/hooks';
 
@@ -87,35 +87,29 @@ const items = [
   { id: 'overtime', href: '/staff/settings/overtime', exact: true, needs: 'core.entity.manage' },
 ] as const;
 
-/** Links between the company set-up screens, only those the person may open (one row; scrolls on phones). */
-export function CompanySectionNav() {
+/** Links between the company set-up screens, only those the person may open: one row, or `side` for the column beside a record. */
+export function CompanySectionNav({
+  inHeader = false,
+  side = false,
+}: {
+  inHeader?: boolean;
+  side?: boolean;
+}) {
   const t = useTranslations('company.nav');
   const pathname = usePathname();
   const { can } = useCan();
-  return (
-    <nav
-      aria-label={t('section')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
-    >
-      {items
-        .filter((item) => can(item.needs))
-        .map((item) => {
-          const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
-          return (
-            <Link
-              key={item.id}
-              href={item.href}
-              aria-current={active ? 'page' : undefined}
-              className={cn(
-                'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
-                active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
-              )}
-            >
-              {t(item.id)}
-            </Link>
-          );
-        })}
-    </nav>
+  const links = items
+    .filter((item) => can(item.needs))
+    .map((item) => ({
+      id: item.id,
+      href: item.href,
+      label: t(item.id),
+      active: item.exact ? pathname === item.href : pathname.startsWith(item.href),
+    }));
+  return side ? (
+    <SectionSideNav label={t('section')} items={links} />
+  ) : (
+    <SectionTabs label={t('section')} inHeader={inHeader} items={links} />
   );
 }
 
@@ -138,14 +132,20 @@ export function SentBanner({ onDismiss }: { onDismiss: () => void }) {
   );
 }
 
+/** Nobody but the signed-in person could approve a proposal; false until that is known. */
+export function useNoApprover(enabled = true) {
+  const approvers = trpc.company.approvers.useQuery(undefined, { retry: false, enabled });
+  return approvers.data !== undefined && approvers.data.otherApprovers <= 0;
+}
+
 /**
  * Said at the top of the set-up screens when nobody but the signed-in person could approve a
  * proposal: it would wait without anyone to decide it.
  */
 export function NoApproverNotice() {
   const t = useTranslations('company.common');
-  const approvers = trpc.company.approvers.useQuery(undefined, { retry: false });
-  if (!approvers.data || approvers.data.otherApprovers > 0) return null;
+  const noApprover = useNoApprover();
+  if (!noApprover) return null;
   return (
     <Banner tone="warning" title={t('noApproverTitle')} className="mb-4">
       {t('noApproverBody')}

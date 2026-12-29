@@ -1,43 +1,31 @@
 'use client';
 
-import { cn } from '@solarhr/ui';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { SectionTabs } from '../org/section-tabs';
 
 const items = [
   { id: 'directory', href: '/staff/people', exact: true },
   { id: 'import', href: '/staff/people/import', exact: false },
 ] as const;
 
-/** Links between the people screens (one row, scrolls on phones). */
-export function PeopleSectionNav() {
+/** Links between the people screens, one tab row. `inHeader` when it sits in the page header's `tabs` slot. */
+export function PeopleSectionNav({ inHeader = false }: { inHeader?: boolean }) {
   const t = useTranslations('people.nav');
   const pathname = usePathname();
   return (
-    <nav
-      aria-label={t('section')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
-    >
-      {items.map((item) => {
-        const active = item.exact
+    <SectionTabs
+      label={t('section')}
+      inHeader={inHeader}
+      items={items.map((item) => ({
+        id: item.id,
+        href: item.href,
+        label: t(item.id),
+        active: item.exact
           ? pathname === item.href ||
             (pathname.startsWith('/staff/people/') && !pathname.startsWith('/staff/people/import'))
-          : pathname.startsWith(item.href);
-        return (
-          <Link
-            key={item.id}
-            href={item.href}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
-              active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
-            )}
-          >
-            {t(item.id)}
-          </Link>
-        );
-      })}
-    </nav>
+          : pathname.startsWith(item.href),
+      }))}
+    />
   );
 }

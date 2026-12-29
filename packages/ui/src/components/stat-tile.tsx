@@ -3,7 +3,7 @@
 import { ArrowDownRight, ArrowUpRight, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '../lib/cn';
-import { CountUp } from '../motion/primitives';
+import { formatCount } from '../lib/format';
 
 export interface StatTileProps {
   label: ReactNode;
@@ -53,9 +53,8 @@ export function StatTile({
           />
         )}
       </div>
-      <p className="mt-2 text-title-1 tracking-tight">
-        <CountUp value={value} {...(format ? { format } : {})} />
-      </p>
+      {/* The final figure at once: a number that counts up cannot be read. */}
+      <p className="num mt-2 text-title-1">{(format ?? formatCount)(value)}</p>
       {(delta !== undefined || hint) && (
         <p className="mt-1 flex items-center gap-1.5 text-callout text-text-2">
           {delta !== undefined && (
@@ -81,9 +80,9 @@ export function StatTile({
     </>
   );
   const cls = cn(
-    'group block rounded-card border border-border bg-surface p-5 text-left text-text shadow-card',
+    'group block rounded-card border border-border bg-surface p-5 text-left text-text',
     (href || onOpen) &&
-      'transition-[transform,box-shadow] duration-200 ease-smooth hover:shadow-popover active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+      'transition-[transform,border-color] duration-150 ease-snappy hover:border-border-strong active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
     className,
   );
   if (href)

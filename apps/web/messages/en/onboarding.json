@@ -431,6 +431,15 @@
     "backHome": "Back to your home",
     "overview": "All steps",
     "stepOf": "Step {n} of {total}",
+    "doneOf": "{done} of {total} done",
+    "seeSent": "See what you sent",
+    "stepStatus": {
+      "not_started": "To do",
+      "in_progress": "Started",
+      "submitted": "Sent",
+      "done": "Done",
+      "needs_attention": "Sent back"
+    },
     "previous": "Previous",
     "next": "Next",
     "noneTitle": "Nothing to complete yet",
@@ -447,6 +456,10 @@
     "doneTitle": "Joining formalities verified",
     "doneBody": "Everything has been checked.",
     "go": "Continue",
+    "start": "Start the formalities",
+    "continue": "Continue the formalities",
+    "roleAt": "{position} at {company}",
+    "progress": "Joining formalities done",
     "open": "Open"
   },
   "offerLink": {
@@ -1071,7 +1084,7 @@
       "verified": "Checked by HR"
     },
     "questions": {
-      "noRows": "Nothing to answer until the list it belongs to is filled.",
+      "noRows": "Nothing to answer yet: the list this is about is still empty.",
       "row": "Entry {number}"
     },
     "file": {
@@ -1129,7 +1142,7 @@
       "title": "Your company forms",
       "progress": "{done} of {total} forms signed",
       "questionsTitle": "A few more questions",
-      "questionsBody": "Asked once. Everything else comes from what you already filled in.",
+      "questionsBody": "You answer these once, and they go on every form that needs them.",
       "save": "Save answers",
       "saved": "Answers saved",
       "formsTitle": "The forms",
@@ -1143,7 +1156,33 @@
       "wholeTitle": "The whole kit",
       "wholeBody": "Every form that applies to you, with a cover sheet, as one PDF to read or print.",
       "printAll": "Make the whole kit as a PDF",
-      "openForms": "Open the company forms"
+      "openForms": "Open the company forms",
+      "entryBody": "Your company has its own forms for you to read and sign.",
+      "entryDone": "All of them are signed.",
+      "firstTitle": "Finish these first",
+      "firstBody": "Your forms are filled in from these. Send them, then come back here to sign.",
+      "first": {
+        "answer": "Fill in: {label}",
+        "section": "Complete and send: {label}",
+        "document": "Upload: {label}"
+      },
+      "questionsDone": "You have answered every question.",
+      "questionsChange": "Change answers",
+      "questionsLater": "A few more questions will appear here once you have listed the people or jobs they are about, such as your family, emergency contacts or referees, in your joining formalities.",
+      "look": "Open",
+      "next": {
+        "fill": "Needed first: {items}.",
+        "fillUnknown": "Some of your details are still missing. Check your joining formalities, or ask HR.",
+        "sign": "Ready for you. Read it, then sign.",
+        "paper": "Download it, sign it by hand, then upload a photo or scan.",
+        "again": "Your details changed, so this form needs your signature again.",
+        "waiting": "You are done with this one. Someone else still has a part to complete.",
+        "maybe": "It is not decided yet whether you need this form.",
+        "maybeFill": "It is not decided yet whether you need this form. Still needed from you: {items}."
+      },
+      "paperTitle": "Sign on paper",
+      "paperInstead": "Sign on paper instead",
+      "paperDownload": "Download the form"
     },
     "desk": {
       "overrunTitle": "Printed longer than the paper is meant to be",

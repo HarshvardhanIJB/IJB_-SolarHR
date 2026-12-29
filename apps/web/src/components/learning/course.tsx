@@ -56,7 +56,7 @@ export function CataloguePage() {
               <Link
                 key={row.id}
                 href={`/staff/learning/courses/${row.id}`}
-                className="block h-full rounded-card focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+                className="block h-full rounded-card focus-ring"
                 data-testid="course-card"
                 data-name={row.name}
               >

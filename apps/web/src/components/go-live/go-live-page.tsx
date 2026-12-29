@@ -14,6 +14,12 @@ import {
   Field,
   FileUploader,
   Input,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -184,7 +190,7 @@ function StepCard({ step, number }: { step: Step; number: number }) {
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-title-3">
+            <h2 className="text-headline">
               <span className="num">{number}.</span> {t(`steps.${step.key}.title`)}
             </h2>
             <p className="mt-1 text-callout text-text-2">{t(`steps.${step.key}.text`)}</p>
@@ -393,35 +399,36 @@ function StepCard({ step, number }: { step: Step; number: number }) {
           </div>
         )}
         {review && (
-          <div className="mt-4 overflow-x-auto" data-testid={`rows-${step.key}`}>
-            <table className="w-full text-callout">
-              <thead>
-                <tr className="text-left text-text-2">
-                  <th scope="col">{t('rows.person')}</th>
-                  <th scope="col">{t('rows.what')}</th>
-                  <th scope="col">{t('rows.date')}</th>
-                  <th scope="col" className="text-right">
-                    {t('rows.amount')}
-                  </th>
-                  <th scope="col">
+          <div className="mt-4" data-testid={`rows-${step.key}`}>
+            <Table
+              label={t(`steps.${step.key}.title` as never)}
+              pinFirstColumn
+              bordered={false}
+              className="-mx-4 max-w-none"
+            >
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>{t('rows.person')}</TableHeaderCell>
+                  <TableHeaderCell>{t('rows.what')}</TableHeaderCell>
+                  <TableHeaderCell>{t('rows.date')}</TableHeaderCell>
+                  <TableHeaderCell align="right">{t('rows.amount')}</TableHeaderCell>
+                  <TableHeaderCell>
                     <span className="sr-only">{t('rows.band')}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
+                  </TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
                 {review.map((r) => (
-                  <tr key={r.row}>
-                    <th scope="row" className="text-left font-normal">
-                      {r.person}
-                    </th>
-                    <td>{r.what}</td>
-                    <td>{r.date}</td>
-                    <td className="num text-right">
+                  <TableRow key={r.row}>
+                    <TableCell header>{r.person}</TableCell>
+                    <TableCell className="whitespace-normal">{r.what}</TableCell>
+                    <TableCell>{r.date}</TableCell>
+                    <TableCell align="right">
                       {step.key === 'pay'
                         ? formatMoney(BigInt(r.amount))
                         : t('totals.days', { days: Number(r.amount) / 1000 })}
-                    </td>
-                    <td className="text-right">
+                    </TableCell>
+                    <TableCell className="text-right">
                       {r.outsideBand && (
                         <Button
                           variant={r.accepted ? 'secondary' : 'primary'}
@@ -439,11 +446,11 @@ function StepCard({ step, number }: { step: Step; number: number }) {
                           {r.accepted ? t('rows.reopen') : t('rows.accept')}
                         </Button>
                       )}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
         {waiting && (
@@ -480,35 +487,31 @@ function Totals() {
   return (
     <Card data-testid="totals">
       {query.isError && <LoadError query={query} title={t('page.loadError')} />}
-      <h2 className="text-title-3">{t('totals.title')}</h2>
+      <h2 className="text-headline">{t('totals.title')}</h2>
       <p className="mt-1 text-callout text-text-2">{t('totals.subtitle', { date: r.asOf })}</p>
       <div className="mt-4 grid gap-6 md:grid-cols-2">
         <section aria-label={t('totals.headcount')}>
           <h3 className="text-headline">{t('totals.headcount')}</h3>
-          <table className="mt-2 w-full text-callout">
-            <thead>
-              <tr className="text-left text-text-2">
-                <th scope="col">{t('totals.department')}</th>
-                <th scope="col" className="text-right">
-                  {t('totals.inSystem')}
-                </th>
-                <th scope="col" className="text-right">
-                  {t('totals.inFile')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+          <Table label={t('totals.headcount')} bordered={false} className="-mx-4 mt-2 max-w-none">
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell>{t('totals.department')}</TableHeaderCell>
+                <TableHeaderCell align="right">{t('totals.inSystem')}</TableHeaderCell>
+                <TableHeaderCell align="right">{t('totals.inFile')}</TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
               {r.headcountByDepartment.map((row) => (
-                <tr key={row.department}>
-                  <th scope="row" className="text-left font-normal">
+                <TableRow key={row.department}>
+                  <TableCell header className="whitespace-normal">
                     {row.department}
-                  </th>
-                  <td className="num text-right">{row.count}</td>
-                  <td className="num text-right">{row.inFile ?? '–'}</td>
-                </tr>
+                  </TableCell>
+                  <TableCell align="right">{row.count}</TableCell>
+                  <TableCell align="right">{row.inFile ?? '–'}</TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
           <p className="mt-3 text-callout">
             {t('totals.withoutManager')}: <span className="num">{r.withoutManager}</span>
           </p>
@@ -519,47 +522,46 @@ function Totals() {
           {r.leave.length === 0 ? (
             <p className="mt-2 text-callout text-text-2">{t('totals.leaveEmpty')}</p>
           ) : (
-            <table className="mt-2 w-full text-callout">
-              <thead>
-                <tr className="text-left text-text-2">
-                  <th scope="col">{t('totals.type')}</th>
-                  <th scope="col" className="text-right">
-                    {t('totals.inSystem')}
-                  </th>
-                  <th scope="col" className="text-right">
-                    {t('totals.inFile')}
-                  </th>
-                  <th scope="col">
+            <Table
+              label={t('totals.leave')}
+              pinFirstColumn
+              bordered={false}
+              className="-mx-4 mt-2 max-w-none"
+            >
+              <TableHead>
+                <TableRow>
+                  <TableHeaderCell>{t('totals.type')}</TableHeaderCell>
+                  <TableHeaderCell align="right">{t('totals.inSystem')}</TableHeaderCell>
+                  <TableHeaderCell align="right">{t('totals.inFile')}</TableHeaderCell>
+                  <TableHeaderCell>
                     <span className="sr-only">{t('totals.match')}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
+                  </TableHeaderCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
                 {r.leave.map((row) => (
-                  <tr key={row.type}>
-                    <th scope="row" className="text-left font-normal">
-                      {row.type}
-                    </th>
-                    <td className="num text-right">
+                  <TableRow key={row.type}>
+                    <TableCell header>{row.type}</TableCell>
+                    <TableCell align="right">
                       {t('totals.days', { days: row.systemMilliDays / 1000 })}
-                    </td>
-                    <td className="num text-right">
+                    </TableCell>
+                    <TableCell align="right">
                       {row.fileMilliDays === null
                         ? '–'
                         : t('totals.days', { days: row.fileMilliDays / 1000 })}
-                    </td>
-                    <td className="text-right">
+                    </TableCell>
+                    <TableCell className="text-right">
                       <Badge tone={tone(row.matches)}>{flag(row.matches)}</Badge>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           )}
           <h3 className="mt-6 text-headline">{t('totals.pay')}</h3>
           {r.pay ? (
             <div className="mt-2 flex flex-col gap-1 text-callout" data-testid="pay-total">
-              <p className="text-title-3 num">{formatMoney(BigInt(r.pay.monthlyGrossPaise))}</p>
+              <p className="text-headline num">{formatMoney(BigInt(r.pay.monthlyGrossPaise))}</p>
               <p className="text-text-2">{t('totals.payHint', { people: r.pay.people })}</p>
               {r.pay.fileMonthlyGrossPaise !== null && (
                 <p>

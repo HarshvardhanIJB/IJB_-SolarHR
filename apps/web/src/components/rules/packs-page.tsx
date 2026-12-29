@@ -104,7 +104,7 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
       helper.accessor('unverified', {
         header: t('cols.unverified'),
         cell: (c) => <span className="num">{c.getValue()}</span>,
-        meta: { label: t('cols.unverified') },
+        meta: { label: t('cols.unverified'), align: 'right' },
       }),
       helper.accessor('versionCount', {
         header: t('cols.versions'),
@@ -119,7 +119,7 @@ export function PacksPage({ initial }: { initial: ReadScope }) {
             )}
           </span>
         ),
-        meta: { label: t('cols.versions') },
+        meta: { label: t('cols.versions'), align: 'right' },
       }),
     ],
     [t],

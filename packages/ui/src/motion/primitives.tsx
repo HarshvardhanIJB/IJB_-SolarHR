@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from 'react';
 import { cn } from '../lib/cn';
-import { PAGE_RISE, staggerDelay, timings } from './presets';
+import { PAGE_RISE, timings } from './presets';
 import { usePreset, useReducedMotionPref } from './provider';
 
 /* ------------------------------------------------------------------------------------------------
@@ -75,7 +75,8 @@ export function FadeRise({
 }
 
 /* ------------------------------------------------------------------------------------------------
- * List load: rows stagger in 20 ms apart, capped at 10.
+ * List load: rows appear at once. A fade delays reading, and a contrast check then measures
+ * half-drawn text (docs/DESIGN.md §4). The two names stay so existing lists keep working.
  * ---------------------------------------------------------------------------------------------- */
 export function Stagger({
   children,
@@ -90,19 +91,12 @@ export function Stagger({
   itemClassName?: string;
   role?: string;
 }) {
-  const t = usePreset('smooth');
   const Comp = as;
-  const Item = as === 'div' ? m.div : m.li;
+  const Item = as === 'div' ? 'div' : 'li';
   return (
     <Comp className={className} role={role}>
       {Children.toArray(children).map((child, i) => (
-        <Item
-          key={i}
-          className={itemClassName}
-          initial={{ opacity: 0, y: 6 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ...t, delay: staggerDelay(i) }}
-        >
+        <Item key={i} className={itemClassName}>
           {child}
         </Item>
       ))}
@@ -110,13 +104,12 @@ export function Stagger({
   );
 }
 
-/** Props for a single staggered item when you render the list yourself (e.g. table rows). */
-export function useStaggerItem(index: number) {
-  const t = usePreset('smooth');
+/** Motion props for one item of a list you render yourself: in place from the first frame. */
+export function useStaggerItem(_index: number) {
   return {
-    initial: { opacity: 0, y: 6 },
+    initial: false,
     animate: { opacity: 1, y: 0 },
-    transition: { ...t, delay: staggerDelay(index) },
+    transition: { duration: 0 },
   } as const;
 }
 

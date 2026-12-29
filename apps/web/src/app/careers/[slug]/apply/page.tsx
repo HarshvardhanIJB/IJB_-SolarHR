@@ -40,7 +40,7 @@ export default async function Page({ params, searchParams }: Props) {
     return (
       <section className="mx-auto flex max-w-xl flex-col items-start gap-4">
         <h1 className="text-title-1">{found.title}</h1>
-        <p className="text-headline font-normal text-text-2">{t('closed')}</p>
+        <p className="text-body text-text-2">{t('closed')}</p>
         <Button asChild variant="primary">
           <Link href="/careers">{t('seeAll')}</Link>
         </Button>
@@ -55,7 +55,7 @@ export default async function Page({ params, searchParams }: Props) {
     return (
       <section className="mx-auto flex max-w-xl flex-col items-start gap-4">
         <h1 className="text-title-1">{t('staffTitle')}</h1>
-        <p className="text-headline font-normal text-text-2">{t('staffBody')}</p>
+        <p className="text-body text-text-2">{t('staffBody')}</p>
         <Button asChild variant="primary">
           <Link href="/staff/hiring/openings">{t('staffAction')}</Link>
         </Button>
@@ -63,11 +63,14 @@ export default async function Page({ params, searchParams }: Props) {
     );
   }
   return (
-    <ApplyWizard
-      opening={found.opening}
-      consent={APPLICATION_CONSENT}
-      initialName={/[A-Za-z]/.test(session.name) ? session.name : ''}
-      {...(trackingRef ? { trackingRef } : {})}
-    />
+    // The wizard brings a page gutter of its own: the portal's is taken back so a phone keeps the width.
+    <div className="-mx-4 -mt-4">
+      <ApplyWizard
+        opening={found.opening}
+        consent={APPLICATION_CONSENT}
+        initialName={/[A-Za-z]/.test(session.name) ? session.name : ''}
+        {...(trackingRef ? { trackingRef } : {})}
+      />
+    </div>
   );
 }

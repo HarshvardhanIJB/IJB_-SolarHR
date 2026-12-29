@@ -53,7 +53,7 @@ export function SeatInspector({
     <div className="flex flex-col gap-5" data-testid="seat-inspector">
       <div className="flex flex-wrap items-center gap-2">
         <GradePill grade={node.gradeCode} />
-        <Badge tone={node.vacant ? 'warning' : node.status === 'active' ? 'positive' : 'neutral'}>
+        <Badge tone={node.status === 'active' && !node.vacant ? 'positive' : 'neutral'}>
           {node.vacant ? ts('vacant') : ts(`status.${node.status}`)}
         </Badge>
         {node.pending && <Badge tone="warning">{ts('pending')}</Badge>}
@@ -73,7 +73,7 @@ export function SeatInspector({
         columns={1}
         items={[
           { label: t('title'), value: node.title },
-          { label: t('code'), value: <span className="num">{node.code}</span> },
+          { label: t('code'), value: <span className="code">{node.code}</span> },
           { label: t('department'), value: departmentName },
           {
             label: t('holder'),

@@ -91,8 +91,7 @@ export function CompliancePage() {
   const fy = data ? financialYear(data.fromMonth) : null;
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <ComplianceNav />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<ComplianceNav inHeader />} />
       {query.isError && <LoadError query={query} title={errorText(query.error)} />}
       {query.isLoading && <Skeleton className="h-64" rounded="card" />}
       {data && (
@@ -332,7 +331,7 @@ function MonthView({
           leading={<ChevronLeft />}
           onClick={() => setMonth(addMonths(month, -1))}
         />
-        <h2 className="text-title-3" aria-live="polite">
+        <h2 className="text-headline" aria-live="polite">
           {monthLabel(month)}
         </h2>
         <Button

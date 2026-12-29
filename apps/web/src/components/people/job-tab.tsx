@@ -2,8 +2,6 @@
 
 import {
   Button,
-  Card,
-  CardHeader,
   DatePicker,
   DescriptionList,
   EmptyState,
@@ -20,6 +18,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { RECORD_COLUMNS, RecordSection } from '../org/record-section';
 import { useFormState } from './form';
 import { useErrorText, useLooseT, type Profile, type TimelineEntry } from './hooks';
 import { EditSheet } from './edit-sheet';
@@ -47,40 +46,39 @@ export function JobTab({ personId, profile }: { personId: string; profile: Profi
   });
   const canEdit = full && profile.access.manageEmployment && s.employmentId !== null;
   return (
-    <div className="flex flex-col gap-4">
-      <Card>
-        <CardHeader
-          title={t('title')}
-          // On a phone the two buttons go under the heading, which they would otherwise cover.
-          className="flex-col sm:flex-row"
-          action={
-            canEdit ? (
-              <span className="flex flex-wrap gap-2">
-                {!s.employeeCode && (
-                  <Button
-                    size="sm"
-                    leading={<Hash />}
-                    loading={issue.isPending}
-                    onClick={() => issue.mutate({ personId })}
-                  >
-                    {t('issueCode')}
-                  </Button>
-                )}
-                <Button size="sm" leading={<Pencil />} onClick={() => setEditing(true)}>
-                  {tc('edit')}
-                  <span className="sr-only"> {t('title')}</span>
+    <div>
+      <RecordSection
+        title={t('title')}
+        stackOnPhone
+        action={
+          canEdit ? (
+            <span className="flex flex-wrap gap-2">
+              {!s.employeeCode && (
+                <Button
+                  size="sm"
+                  leading={<Hash />}
+                  loading={issue.isPending}
+                  onClick={() => issue.mutate({ personId })}
+                >
+                  {t('issueCode')}
                 </Button>
-              </span>
-            ) : undefined
-          }
-        />
+              )}
+              <Button size="sm" leading={<Pencil />} onClick={() => setEditing(true)}>
+                {tc('edit')}
+                <span className="sr-only"> {t('title')}</span>
+              </Button>
+            </span>
+          ) : undefined
+        }
+      >
         <DescriptionList
           columns={2}
+          className={RECORD_COLUMNS}
           items={[
             {
               label: t('employeeCode'),
               value: s.employeeCode ? (
-                <span className="num" data-testid="employee-code">
+                <span className="code" data-testid="employee-code">
                   {s.employeeCode}
                 </span>
               ) : (
@@ -157,7 +155,7 @@ export function JobTab({ personId, profile }: { personId: string; profile: Profi
             profile={profile}
           />
         )}
-      </Card>
+      </RecordSection>
       {full ? <OvertimeClassCard personId={personId} /> : null}
       {full ? <TimelineCard personId={personId} /> : null}
     </div>
@@ -332,8 +330,7 @@ function TimelineCard({ personId }: { personId: string }) {
   const sources = new Set((query.data ?? []).map((entry) => entry.source));
   sources.delete('org');
   return (
-    <Card>
-      <CardHeader title={t('timeline.title')} subtitle={t('timeline.subtitle')} />
+    <RecordSection title={t('timeline.title')} subtitle={t('timeline.subtitle')}>
       {query.isError && <LoadError query={query} title={t('timeline.failed')} />}
       {query.isLoading ? (
         <Skeleton className="h-24" />
@@ -354,6 +351,6 @@ function TimelineCard({ personId }: { personId: string }) {
           )}
         </>
       )}
-    </Card>
+    </RecordSection>
   );
 }

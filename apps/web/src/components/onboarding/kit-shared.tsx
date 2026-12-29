@@ -9,6 +9,7 @@ import {
   FileUploader,
   MoneyInput,
   Skeleton,
+  cn,
   formatDate,
   toast,
 } from '@solarhr/ui';
@@ -56,9 +57,17 @@ const STATUS_TONE = {
   verified: 'positive',
 } as const;
 
-export function KitStatusBadge({ status }: { status: KitForm['status'] }) {
+/** `own`: read by the joiner, for whom a form that waits for someone else needs nothing. */
+export function KitStatusBadge({
+  status,
+  own = false,
+}: {
+  status: KitForm['status'];
+  own?: boolean;
+}) {
   const t = useT('kit.status');
-  return <Badge tone={STATUS_TONE[status]}>{t(status)}</Badge>;
+  const tone = own && status === 'waiting' ? 'neutral' : STATUS_TONE[status];
+  return <Badge tone={tone}>{t(status)}</Badge>;
 }
 
 // ------------------------------------------------------------------------------------ questions
@@ -152,7 +161,35 @@ function AnswerInput({
   }
 }
 
-export function QuestionFields({
+/** The question asked for one row of a list, under the name given (the row's, or the question's own). */
+function RowAnswer({
+  question,
+  index,
+  label,
+  answers,
+}: {
+  question: KitQuestion;
+  index: number;
+  label: string;
+  answers: ReturnType<typeof useAnswers>;
+}) {
+  const name = `${question.ref}#${question.rows![index]!.key}`;
+  return (
+    <AnswerInput
+      question={question}
+      label={label}
+      value={answers.value(name)}
+      onChange={(v) => answers.set(name, v)}
+      testId={`answer-${question.ref}-${index}`}
+    />
+  );
+}
+
+/**
+ * The questions as the joiner reads them: those asked about the same people or jobs stand together under
+ * each one's name ("Ravi": town, phone), and a question whose list is still empty is left out.
+ */
+function QuestionsByRow({
   questions,
   answers,
 }: {
@@ -160,6 +197,82 @@ export function QuestionFields({
   answers: ReturnType<typeof useAnswers>;
 }) {
   const t = useT('kit.questions');
+  const groups = new Map<string, KitQuestion[]>();
+  for (const question of questions) {
+    if (question.rows?.length === 0) continue;
+    const list = question.rows
+      ? JSON.stringify(question.rows.map((row) => [row.key, row.label]))
+      : question.ref;
+    groups.set(list, [...(groups.get(list) ?? []), question]);
+  }
+  const legend = 'mb-3 text-headline';
+  return (
+    <div className="flex flex-col gap-6">
+      {[...groups].map(([list, asked]) => {
+        const first = asked[0]!;
+        if (!first.rows)
+          return (
+            <div key={list} data-testid={`question-${first.ref}`}>
+              <AnswerInput
+                question={first}
+                label={first.label}
+                value={answers.value(first.ref)}
+                onChange={(v) => answers.set(first.ref, v)}
+                testId={`answer-${first.ref}`}
+              />
+            </div>
+          );
+        const nameOf = (index: number) =>
+          first.rows![index]!.label || t('row', { number: index + 1 });
+        if (asked.length === 1)
+          return (
+            <fieldset key={list} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+              <legend className={legend}>{first.label}</legend>
+              {first.rows.map((row, index) => (
+                <RowAnswer
+                  key={row.key}
+                  question={first}
+                  index={index}
+                  label={nameOf(index)}
+                  answers={answers}
+                />
+              ))}
+            </fieldset>
+          );
+        return first.rows.map((row, index) => (
+          <fieldset
+            key={`${list}-${row.key}`}
+            className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+          >
+            <legend className={legend}>{nameOf(index)}</legend>
+            {asked.map((question) => (
+              <RowAnswer
+                key={question.ref}
+                question={question}
+                index={index}
+                label={question.label}
+                answers={answers}
+              />
+            ))}
+          </fieldset>
+        ));
+      })}
+    </div>
+  );
+}
+
+export function QuestionFields({
+  questions,
+  answers,
+  byRow = false,
+}: {
+  questions: readonly KitQuestion[];
+  answers: ReturnType<typeof useAnswers>;
+  /** The joiner's own page: grouped by who or what the questions are about. */
+  byRow?: boolean;
+}) {
+  const t = useT('kit.questions');
+  if (byRow) return <QuestionsByRow questions={questions} answers={answers} />;
   return (
     <div className="flex flex-col gap-5">
       {questions.map((question) => {
@@ -289,12 +402,15 @@ export function SlotRow({
   prepare,
   sign,
   openPage,
+  own = false,
 }: {
   slot: KitSlot;
   canSign: boolean;
   prepare: () => Promise<void>;
   sign: (renderId: string, signature: Signature) => Promise<void>;
   openPage: (renderId: string) => Promise<string | null>;
+  /** On the joiner's own page: a plain part of the form's card, in its larger type. */
+  own?: boolean;
 }) {
   const t = useT('kit.slot');
   const errorText = useOnboardingError();
@@ -312,19 +428,22 @@ export function SlotRow({
   };
   return (
     <Card
-      padding="md"
-      className="flex flex-col gap-3 bg-surface-2"
+      padding={own ? 'none' : 'md'}
+      className={cn(
+        'flex flex-col gap-3',
+        own ? 'rounded-none border-0 border-t bg-transparent pt-4' : 'bg-surface-2',
+      )}
       data-testid={`slot-${slot.id}`}
       data-state={slot.state}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-callout font-medium">{slot.title}</p>
+        <p className={own ? 'text-body font-medium' : 'text-callout font-medium'}>{slot.title}</p>
         <Badge tone={signed ? 'positive' : slot.state === 'stale' ? 'warning' : 'neutral'}>
           {t(`state.${slot.state}`)}
         </Badge>
       </div>
       {slot.signedOn !== null && (
-        <p className="text-caption text-text-2">
+        <p className={cn('text-text-2', own ? 'text-callout' : 'text-caption')}>
           {slot.signedBy
             ? t('signedBy', { name: slot.signedBy, date: formatDate(slot.signedOn) })
             : t('signedInk', { date: formatDate(slot.signedOn) })}
@@ -338,7 +457,7 @@ export function SlotRow({
         </p>
       )}
       {!signed && slot.how === 'paper' && (
-        <p className="text-caption text-text-2">{t('paperOnly')}</p>
+        <p className={cn('text-text-2', own ? 'text-callout' : 'text-caption')}>{t('paperOnly')}</p>
       )}
       {!signed && canSign && slot.how !== 'paper' && (
         <>

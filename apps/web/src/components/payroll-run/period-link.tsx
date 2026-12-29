@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge, Button, Card } from '@solarhr/ui';
+import { Badge, Button } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
@@ -24,23 +24,21 @@ export function PayrollRunLinks({ periodId }: { periodId: string }) {
       data-testid="payroll-runs"
     >
       <div>
-        <h2 id="payroll-link-heading" className="text-title-3">
+        <h2 id="payroll-link-heading" className="text-title-2">
           {t('title')}
         </h2>
         <p className="text-callout text-text-2">{t('text')}</p>
       </div>
-      <ul className="flex flex-col gap-2">
+      <ul className="divide-y divide-border rounded-card border border-border bg-surface">
         {runs.data.map((run) => (
-          <li key={run.id}>
-            <Card padding="sm" className="flex flex-wrap items-center gap-3">
-              <span className="min-w-0 basis-full text-headline sm:basis-0 sm:flex-1">
-                {title({ ...run })}
-              </span>
-              <Badge tone={STATUS_TONE[run.status]}>{ts(run.status)}</Badge>
-              <Button asChild size="sm">
-                <Link href={`/staff/payroll/runs/${run.id}`}>{t('open')}</Link>
-              </Button>
-            </Card>
+          <li key={run.id} className="flex flex-wrap items-center gap-3 px-4 py-2">
+            <span className="min-w-0 basis-full text-headline sm:basis-0 sm:flex-1">
+              {title({ ...run })}
+            </span>
+            <Badge tone={STATUS_TONE[run.status]}>{ts(run.status)}</Badge>
+            <Button asChild size="sm">
+              <Link href={`/staff/payroll/runs/${run.id}`}>{t('open')}</Link>
+            </Button>
           </li>
         ))}
       </ul>

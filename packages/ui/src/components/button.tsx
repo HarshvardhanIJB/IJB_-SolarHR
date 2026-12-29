@@ -7,27 +7,33 @@ import { Tooltip } from './tooltip';
 import { Kbd } from './kbd';
 import { useUiT } from '../i18n/use-ui-t';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'destructive' | 'link';
+export type ButtonVariant =
+  'primary' | 'secondary' | 'ghost' | 'destructive' | 'destructive-quiet' | 'link';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 const base =
   'relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-medium ' +
-  'transition-[transform,background-color,color,box-shadow,opacity] duration-150 ease-snappy ' +
+  'transition-[transform,background-color,color,opacity] duration-150 ease-snappy ' +
   'active:scale-[0.97] disabled:pointer-events-none disabled:opacity-40 aria-disabled:pointer-events-none aria-disabled:opacity-40 ' +
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent reduced:active:scale-100';
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus reduced:active:scale-100';
 
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-accent-fill text-on-accent shadow-card hover:bg-accent-fill-hover',
-  secondary: 'bg-surface text-text hairline shadow-card hover:bg-surface-2',
+  primary: 'bg-primary-fill text-on-primary hover:bg-primary-fill-hover',
+  secondary: 'border border-border-strong bg-surface text-text hover:bg-surface-2',
   ghost: 'text-text hover:bg-hover active:bg-pressed',
-  destructive: 'bg-surface text-negative-ink hairline hover:bg-negative-soft',
+  destructive:
+    'bg-negative-fill text-on-negative hover:bg-[color-mix(in_srgb,var(--sh-negative-fill)_88%,var(--sh-text))]',
+  // Opens the confirm step (Reject, Cancel request); the filled red is for the confirm itself.
+  'destructive-quiet':
+    'border border-border-strong bg-surface text-negative-ink hover:bg-surface-2',
   link: 'text-accent-ink underline-offset-4 hover:underline px-0 h-auto active:scale-100',
 };
 
+/* Heights come from the register: 28 / 32 / 40 operational, 44 at least on personal screens. */
 const sizes: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-callout rounded-control [&_svg]:size-4',
-  md: 'h-9 px-4 text-body rounded-control [&_svg]:size-4',
-  lg: 'h-12 px-6 text-headline rounded-card [&_svg]:size-5',
+  sm: 'h-(--sh-control-sm) px-[10px] text-callout rounded-control [&_svg]:size-4',
+  md: 'h-(--sh-control-md) px-[14px] text-body rounded-control [&_svg]:size-4',
+  lg: 'h-(--sh-control-lg) px-5 text-headline rounded-control [&_svg]:size-5',
 };
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -138,7 +144,12 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
   { label, icon, shortcut, tooltip = true, size = 'md', variant = 'ghost', className, ...rest },
   ref,
 ) {
-  const sq = size === 'sm' ? 'w-8 px-0' : size === 'lg' ? 'w-12 px-0' : 'w-9 px-0';
+  const sq =
+    size === 'sm'
+      ? 'w-(--sh-control-sm) px-0'
+      : size === 'lg'
+        ? 'w-(--sh-control-lg) px-0'
+        : 'w-(--sh-control-md) px-0';
   const btn = (
     <Button
       ref={ref}

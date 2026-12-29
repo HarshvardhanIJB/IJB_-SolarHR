@@ -107,7 +107,7 @@ function FloatCard({ float }: { float: FloatView }) {
             </span>
           </span>
           <span className="flex shrink-0 flex-col items-end gap-1">
-            <span className="num text-title-3" data-testid="float-balance">
+            <span className="num text-headline" data-testid="float-balance">
               {money(float.balancePaise)}
             </span>
             <StatusBadge status={float.status} prefix="float_" />

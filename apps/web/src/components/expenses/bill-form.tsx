@@ -147,7 +147,7 @@ export function BillForm({
       )}
       <div hidden={Boolean(photo)}>
         {file ? (
-          <div className="flex items-center gap-3 rounded-card border border-border bg-surface-2 p-3">
+          <div className="flex items-center gap-3 rounded-control bg-surface-2 p-3">
             <FileText aria-hidden="true" className="size-5 shrink-0 text-text-2" />
             <span className="min-w-0 flex-1 truncate text-callout" data-testid="bill-file-name">
               {file.name}
@@ -274,6 +274,7 @@ export function BillForm({
       <div>
         <Button
           variant="link"
+          className="min-h-(--sh-control-sm)"
           leading={<Paperclip />}
           onClick={() => setShowGst((v) => !v)}
           aria-expanded={showGst}

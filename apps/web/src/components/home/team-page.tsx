@@ -134,7 +134,7 @@ function Presence({ data }: { data: TeamData }) {
             <div key={m.personId} data-testid={`team-member-${m.presence}`}>
               <Link
                 href={`/staff/people/${m.personId}`}
-                className="group flex min-h-16 items-center gap-3 px-5 py-3 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                className="group flex min-h-16 items-center gap-3 px-5 py-3 transition-colors hover:bg-hover focus-visible:-outline-offset-2"
               >
                 <Avatar name={m.name} size="md" status={PRESENCE_AVATAR[m.presence]} decorative />
                 <span className="min-w-0 flex-1">
@@ -178,7 +178,7 @@ function Waiting({ data }: { data: TeamData }) {
               <li key={w.requestId}>
                 <Link
                   href={`/staff/approvals?request=${w.requestId}`}
-                  className="flex min-h-14 items-center gap-3 px-5 py-3 transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+                  className="flex min-h-14 items-center gap-3 px-5 py-3 transition-colors hover:bg-hover focus-visible:-outline-offset-2"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-body font-medium">{plain(w.title)}</span>
