@@ -33,7 +33,6 @@ import {
   as,
   at,
   closeAttendancePeriod,
-  lockAugust,
   pinAllClocks,
   seedSettlementsForTest,
   startStory,
@@ -90,8 +89,16 @@ describe.skipIf(!gate.available)('a settlement with nothing to pay (database)', 
   beforeAll(async () => {
     t = await createSeededTestDatabase();
     await seedSettlementsForTest(t);
+    // The company pays every allowance by days worked (the seeded structure pays two whole), so a
+    // month wholly absent pays nothing. Test data, changed before anyone is paid on it.
+    await t.client.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.execute(
+        sql`update salary_structure_versions set components = (select jsonb_agg(c || '{"prorate": true}'::jsonb order by n) from jsonb_array_elements(components) with ordinality as x(c, n)) where org_id = ${t.orgId}`,
+      );
+    });
     st = await startStory(t, { prefix: 'NPX' });
-    await lockAugust(st);
+    // August is left unpaid: with no wage earlier in the year there is no ex gratia to pay either.
     chetanId = st.team.fx.persons.chetan;
     pinAllClocks(at('2026-10-28'));
     // Absent without leave on every day still employed in September: the month earns nothing.
@@ -136,6 +143,7 @@ describe.skipIf(!gate.available)('a settlement with nothing to pay (database)', 
     await as(st, st.preparer, (s) =>
       excludePerson(s, { runId: regular, personId: chetanId, reason: 'Settled separately.' }),
     );
+    await compute(regular);
     await paid(regular, 'NPX-SEP-001');
 
     await as(st, st.preparer, (s) => recomputeSettlement(s, { id }));
