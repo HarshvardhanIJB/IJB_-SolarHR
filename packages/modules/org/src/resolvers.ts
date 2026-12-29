@@ -88,7 +88,7 @@ export async function resolveReportingManager(input: ApproverResolverInput): Pro
  * Everyone whose reporting manager `userId` is on a date: the people below the user's seat up to the
  * next seat that someone who can sign in holds.
  */
-export async function reportsOf(
+export async function peopleReportingTo(
   ex: Executor,
   orgId: string,
   userId: string,

@@ -27,7 +27,7 @@ import {
 import { z } from 'zod';
 import { addDays, shiftSpan } from './engine';
 import { overtimeClassesOn, personCondition } from '@solarhr/module-people';
-import { reportsOf } from '@solarhr/module-org';
+import { peopleReportingTo } from '@solarhr/module-org';
 import { AUDIT, DUTY_REQUEST_ENTITY } from './constants';
 import { attendancePermissions as p } from './permissions';
 import { now as clockNow } from './clock';
@@ -422,7 +422,7 @@ export async function myDutyReports(
   if (!s.actor.userId) throw new AccessDeniedError();
   const orgId = s.actor.orgId;
   const today = businessDate(await timeZoneOf(s.tx, orgId), options.now ?? clockNow());
-  const reports = await reportsOf(s.tx, orgId, s.actor.userId, today);
+  const reports = await peopleReportingTo(s.tx, orgId, s.actor.userId, today);
   if (reports.length === 0) return [];
   const classes = await overtimeClassesOn(
     s.tx,
@@ -451,7 +451,7 @@ export async function proposeDuty(
   const input = parsed.data;
   const orgId = s.actor.orgId;
   const at = options.now ?? clockNow();
-  const report = (await reportsOf(s.tx, orgId, s.actor.userId, input.workDate)).find(
+  const report = (await peopleReportingTo(s.tx, orgId, s.actor.userId, input.workDate)).find(
     (r) => r.personId === input.personId,
   );
   // Someone who cannot sign in could never accept: nothing is proposed to them.

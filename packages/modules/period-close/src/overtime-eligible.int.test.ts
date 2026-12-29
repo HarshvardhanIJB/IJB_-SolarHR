@@ -123,7 +123,7 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
   const waiting = async () =>
     (await as(hr, (s) => preCloseChecks(s, { periodId }, { now: NOW }))).checks.find(
       (c) => c.key === 'register_unverified',
-    )!.count;
+    )?.count ?? 0;
 
   /** The company's choices from September: what is given, over everything off. */
   const choose = async (choices: Partial<OvertimeRules>) => {
@@ -297,7 +297,7 @@ describe.skipIf(!gate.available)('overtime of the eligible (database)', () => {
       setPeriodCloseClockOverride(() => later);
       const checks = await as(hr, (s) => preCloseChecks(s, { periodId }, { now: later }));
       setPeriodCloseClockOverride(() => NOW);
-      return checks.checks.find((c) => c.key === 'rest_day_overdue')!.count;
+      return checks.checks.find((c) => c.key === 'rest_day_overdue')?.count ?? 0;
     };
     expect(await overdue()).toBe(0);
     await choose({ registerRequired: true, restDayBinds: true });

@@ -20,8 +20,8 @@ export {
   type RequisitionDraft,
 } from './chart/service';
 export {
+  peopleReportingTo,
   registerOrgResolvers,
-  reportsOf,
   resolveDepartmentHead,
   resolveReportingManager,
 } from './resolvers';

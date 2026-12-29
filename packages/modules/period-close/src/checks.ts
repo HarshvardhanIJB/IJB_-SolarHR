@@ -79,6 +79,11 @@ export function evaluateChecks(
   pendingOvertime: readonly { personId: string }[],
   uncounted: readonly { personId: string; date: string; reason: string }[] = [],
   waiting: readonly { personId: string; date: string; id: string; status: string }[] = [],
+  /** What overtime holds the close with, only where the company has chosen that it does. */
+  overtime: {
+    unverified: readonly string[];
+    overdueRest: readonly { personId: string; workedOn: string }[];
+  } = { unverified: [], overdueRest: [] },
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -149,38 +154,29 @@ export function evaluateChecks(
       refId: w.id,
     })),
   );
-  // Only where the company asks for it: the register is verified as it stands before the close.
-  add(
-    'register_unverified',
-    true,
-    (await registerWaits(t, state.period, state.today, clockNow())).map((id) => ({
-      personId: id,
-      personName: name(id),
-      date: null,
-      kind: 'register_unverified',
-    })),
-  );
-  // Recorded and shown always; holds the close only where the company has chosen that it does.
-  const binds = (await overtimeRulesOn(t.tx, t.actor.orgId, state.period.toDate)).restDayBinds;
-  add(
-    'rest_day_overdue',
-    true,
-    (binds
-      ? await restDaysOwedTo(
-          t,
-          state.people.map((x) => x.personId),
-          { now: clockNow() },
-        )
-      : []
-    )
-      .filter((o) => o.overdue)
-      .map((o) => ({
+  // Listed only where the company has chosen that they hold the close, and something does.
+  if (overtime.unverified.length > 0)
+    add(
+      'register_unverified',
+      true,
+      overtime.unverified.map((id) => ({
+        personId: id,
+        personName: name(id),
+        date: null,
+        kind: 'register_unverified',
+      })),
+    );
+  if (overtime.overdueRest.length > 0)
+    add(
+      'rest_day_overdue',
+      true,
+      overtime.overdueRest.map((o) => ({
         personId: o.personId,
-        personName: o.name,
+        personName: name(o.personId),
         date: o.workedOn,
         kind: 'rest_day_overdue',
       })),
-  );
+    );
   const gaveNothing = (missing: boolean) =>
     uncounted
       .filter((u) => (u.reason === 'no_claim') === missing)
@@ -267,6 +263,22 @@ async function pendingOvertimeOf(t: ScopedSession, periodId: string) {
     );
 }
 
+/** The register not yet verified and rest days overdue, where the company has made either bind. */
+async function overtimeHolds(t: ScopedSession, state: PeriodState) {
+  const binds = (await overtimeRulesOn(t.tx, t.actor.orgId, state.period.toDate)).restDayBinds;
+  const owed = binds
+    ? await restDaysOwedTo(
+        t,
+        state.people.map((x) => x.personId),
+        { now: clockNow() },
+      )
+    : [];
+  return {
+    unverified: await registerWaits(t, state.period, state.today, clockNow()),
+    overdueRest: owed.filter((o) => o.overdue),
+  };
+}
+
 /** Checks on a loaded state (used by the close decision, which re-runs them). */
 export async function runChecks(
   t: ScopedSession,
@@ -293,6 +305,7 @@ export async function runChecks(
     await pendingOvertimeOf(t, state.period.id),
     uncounted,
     await waitingDutyOf(t, state),
+    await overtimeHolds(t, state),
   );
   return withCloseItems(t, state, own, reader);
 }
