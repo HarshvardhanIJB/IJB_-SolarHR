@@ -6,7 +6,7 @@ import {
   type CommandItem,
   type CommandSearch,
 } from '@solarhr/ui';
-import { keepPreviousData } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   CalendarCheck,
   CheckCheck,
@@ -23,19 +23,26 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { SearchGroupKind, SearchHit } from '../../server/routers/search';
 import { trpc } from '../../trpc/client';
+import { holds, matchWaiting, searchStatus, searchWords } from './search-state';
 
 /*
- * The palette's server search (UI-07). Nothing is asked until something is typed in the open
- * palette; a request goes when the typing pauses, and the one before it is dropped. The answer to
- * the text before stays on screen while the next is on its way, so the list does not jump.
+ * The palette's search (UI-07). Nothing is asked until something is typed in the open palette. The
+ * server is asked when the typing pauses, by POST so that the words are not in the request address,
+ * and the request before is dropped. The answer to the text before stays listed while the next is on
+ * its way, for as long as what it was matched on still holds the words. Approvals waiting are the
+ * person's own inbox, asked for once and matched here: the inbox is too dear to read on every key.
+ *
+ * Both are asked even when the browser says it is offline (`networkMode: 'always'`), so that they
+ * fail and say so instead of waiting silently and looking like "nothing found".
  */
 
 /** How long the typing pauses before the search is asked. */
 const PAUSE_MS = 150;
-/** The server answers from two characters. */
-const MIN_LENGTH = 2;
 
-const ICONS: Record<SearchGroupKind, ReactNode> = {
+type FoundKind = SearchGroupKind | 'approvals';
+type Shown = Omit<SearchHit, 'matched'>;
+
+const ICONS: Record<FoundKind, ReactNode> = {
   people: <UserRound />,
   candidates: <Users />,
   documents: <FileText />,
@@ -48,7 +55,7 @@ const ICONS: Record<SearchGroupKind, ReactNode> = {
 };
 
 /** Where each kind's statuses are already put into words. */
-const STATUS_KEYS: Partial<Record<SearchGroupKind, string>> = {
+const STATUS_KEYS: Partial<Record<FoundKind, string>> = {
   leave: 'leave.request.states',
   corrections: 'attendance.requests.states',
   expenses: 'expenses.status',
@@ -65,43 +72,47 @@ function useDebounced(value: string): string {
   return settled;
 }
 
-/** Puts the server search into the command palette of the shell inside it. */
+/** Puts the search into the command palette of the shell inside it. */
 export function PaletteSearch({ children }: { children: ReactNode }) {
   const t = useTranslations('search');
   const tx = useTranslations();
   const locale = useLocale();
   const router = useRouter();
+  const client = trpc.useUtils().client;
   const [typed, setTyped] = useState('');
   const text = typed.trim();
   const asked = useDebounced(text);
-  const wanted = text.length >= MIN_LENGTH;
-  const result = trpc.search.query.useQuery(
-    { q: asked },
-    {
-      enabled: wanted && asked.length >= MIN_LENGTH,
-      retry: false,
-      staleTime: 10_000,
-      gcTime: 60_000,
-      placeholderData: keepPreviousData,
-      // Text that has moved on cancels the request for the text before it.
-      trpc: { abortOnUnmount: true },
-    },
+  const wanted = searchWords(text).length > 0;
+
+  const result = useQuery({
+    queryKey: ['palette-search', asked],
+    // The signal cancels the request once the text has moved on.
+    queryFn: ({ signal }) => client.search.query.mutate({ q: asked }, { signal }),
+    enabled: wanted && searchWords(asked).length > 0,
+    retry: false,
+    staleTime: 10_000,
+    gcTime: 60_000,
+    placeholderData: keepPreviousData,
+    networkMode: 'always',
+  });
+  const waiting = trpc.approvals.inbox.list.useQuery(
+    { limit: 200 },
+    { enabled: wanted, retry: false, staleTime: 60_000, networkMode: 'always' },
   );
 
-  const status: CommandSearch['status'] = !wanted
-    ? 'idle'
-    : asked !== text || result.isFetching
-      ? 'loading'
-      : result.isError
-        ? 'error'
-        : 'idle';
+  const status = searchStatus({
+    wanted,
+    behind: asked !== text,
+    fetching: result.isFetching || (waiting.isFetching && !waiting.data),
+    failed: result.isError || waiting.isError,
+  });
 
   const data = wanted ? result.data : undefined;
-  // While the next answer is on its way, only what still holds the typed words stays listed.
+  const inbox = waiting.data;
   const stale = asked !== text || result.isPlaceholderData;
   const items = useMemo<CommandItem[]>(() => {
     const day = (value: string) => formatDate(value, locale, 'short');
-    const context = (kind: SearchGroupKind, hit: SearchHit) => {
+    const context = (kind: FoundKind, hit: Shown) => {
       const dates = hit.from
         ? hit.to && hit.to !== hit.from
           ? `${day(hit.from)} – ${day(hit.to)}`
@@ -120,26 +131,37 @@ export function PaletteSearch({ children }: { children: ReactNode }) {
         router.push(href);
       }
     };
-    const words = text.toLowerCase().split(/\s+/);
-    const holds = (item: CommandItem) => {
-      const shown = `${item.label} ${item.hint}`.toLowerCase();
-      return words.every((word) => shown.includes(word));
-    };
-    const all = (data ?? []).flatMap((group) =>
-      group.items.map((hit) => ({
-        id: `found-${group.kind}-${hit.id}`,
-        label: hit.title,
-        group: t(`groups.${group.kind}`),
-        icon: ICONS[group.kind],
-        hint: context(group.kind, hit),
-        onRun: () => open(hit.href),
-      })),
+    const item = (kind: FoundKind, hit: Shown): CommandItem => ({
+      id: `found-${kind}-${hit.id}`,
+      label: hit.title,
+      group: t(`groups.${kind}`),
+      icon: ICONS[kind],
+      hint: context(kind, hit),
+      onRun: () => open(hit.href),
+    });
+    const words = searchWords(text);
+    const found = (data ?? []).flatMap((group) =>
+      group.items
+        .filter((hit) => !stale || holds(hit.matched, words))
+        .map((hit) => item(group.kind, hit)),
     );
-    return stale ? all.filter(holds) : all;
-  }, [data, stale, text, locale, router, t, tx]);
+    const approvals = matchWaiting(wanted ? (inbox ?? []) : [], words).map((request) =>
+      item('approvals', {
+        id: request.requestId,
+        href: `/staff/approvals?request=${request.requestId}`,
+        title: request.title,
+        details: [request.stepName],
+      }),
+    );
+    return [...found, ...approvals];
+  }, [data, inbox, wanted, stale, text, locale, router, t, tx]);
 
   const { refetch } = result;
-  const retry = useCallback(() => void refetch(), [refetch]);
+  const { refetch: refetchWaiting } = waiting;
+  const retry = useCallback(() => {
+    void refetch();
+    void refetchWaiting();
+  }, [refetch, refetchWaiting]);
   const search = useMemo<CommandSearch>(
     () => ({
       onQueryChange: setTyped,

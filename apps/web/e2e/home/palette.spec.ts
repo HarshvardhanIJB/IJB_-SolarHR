@@ -38,9 +38,13 @@ async function holdSearch(page: Page) {
   return release;
 }
 
-/** The answer to the search for exactly this text. */
+/** The answer to the search for exactly this text (it goes by POST, so the text is in the body). */
 const answerFor = (page: Page, q: string) =>
-  page.waitForResponse((response) => decodeURIComponent(response.url()).includes(`"q":"${q}"`));
+  page.waitForResponse(
+    (response) =>
+      SEARCH(new URL(response.url())) &&
+      (response.request().postData() ?? '').includes(`"q":"${q}"`),
+  );
 
 const group = (page: Page, name: string) => page.getByRole('group', { name, exact: true });
 
@@ -184,6 +188,29 @@ test.describe('search', () => {
     await expect(page.locator('[cmdk-input]')).toHaveCount(0);
   });
 
+  /** The row under the results: searching, or the failure with its button. */
+  const statusRow = (page: Page) => page.locator('[data-search-status]');
+  /** Whether that row is after the list, where the list's re-ordering cannot move it. */
+  const afterTheList = (page: Page) =>
+    page.evaluate(() => {
+      const list = document.querySelector('[cmdk-list]')!;
+      const row = document.querySelector('[data-search-status]')!;
+      return (
+        !list.contains(row) &&
+        !!(list.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)
+      );
+    });
+
+  /** Tab from the box to "Try again" and press it, as a keyboard user does. */
+  async function tryAgain(page: Page) {
+    const retry = page.getByRole('button', { name: 'Try again' });
+    for (let i = 0; i < 4 && !(await retry.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(retry).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+
   test('a failed search says so and can be asked again, never "nothing found"', async ({
     page,
   }) => {
@@ -191,16 +218,54 @@ test.describe('search', () => {
     await page.route(SEARCH, (route) => route.abort());
     await open(page);
     await page.keyboard.type(PEOPLE.asha, { delay: 0 });
-    const retry = page.getByRole('option', { name: /Search failed/ });
-    await expect(retry).toBeVisible({ timeout: 30_000 });
+    await expect(statusRow(page)).toContainText('Search failed', { timeout: 30_000 });
     await expect(page.getByText(/Nothing matches/)).toHaveCount(0);
     await page.unroute(SEARCH);
-    // It is the only choice: the arrow selects it (if it was not already), Enter asks again.
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Enter');
+    await tryAgain(page);
     await expect(group(page, 'People').getByRole('option').first()).toContainText(PEOPLE.asha, {
       timeout: 30_000,
     });
+  });
+
+  test('a failure and the wait stay under the pages that match, and Enter still opens one', async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.route(SEARCH, (route) => route.abort());
+    await open(page);
+    for (const q of ['pay', 'payr', 'payroll']) {
+      await page.locator('[cmdk-input]').fill(q);
+      await expect(statusRow(page)).toContainText('Search failed', { timeout: 30_000 });
+      expect(await afterTheList(page), q).toBe(true);
+      await expect(selected(page)).toContainText('Pay');
+    }
+    await page.unroute(SEARCH);
+    const release = await holdSearch(page);
+    await page.locator('[cmdk-input]').fill('pay groups');
+    await expect(page.locator('[data-search-status="loading"]')).toHaveCount(1);
+    expect(await afterTheList(page)).toBe(true);
+    release();
+    await expect(statusRow(page)).toHaveCount(0, { timeout: 30_000 });
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/staff\/payroll\/groups$/);
+  });
+
+  test('with no connection the search says it failed, not that nothing matches', async ({
+    page,
+    context,
+  }) => {
+    test.setTimeout(120_000);
+    await open(page);
+    await context.setOffline(true);
+    try {
+      await page.keyboard.type('zzqqxx', { delay: 0 });
+      await expect(statusRow(page)).toContainText('Search failed', { timeout: 30_000 });
+      await expect(page.getByText(/Nothing matches/)).toHaveCount(0);
+    } finally {
+      await context.setOffline(false);
+    }
+    await tryAgain(page);
+    await expect(page.getByText('Nothing matches “zzqqxx”')).toBeVisible({ timeout: 30_000 });
   });
 
   test.describe('as an employee', () => {

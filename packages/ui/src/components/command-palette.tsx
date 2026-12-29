@@ -10,6 +10,7 @@ import { MODAL_SCALE } from '../motion/presets';
 import { usePreset } from '../motion/provider';
 import { useUiT } from '../i18n/use-ui-t';
 import { rankCommand, scoreCommand } from './command-score';
+import { Button } from './button';
 import { Kbd } from './kbd';
 import { Skeleton } from './skeleton';
 
@@ -165,75 +166,91 @@ export function CommandPalette({
                       />
                       <Kbd combo="esc" />
                     </div>
-                    <Command.List className="max-h-[min(60vh,440px)] overflow-y-auto overscroll-contain p-2">
-                      {/* "Nothing found" only once there is an answer to say it about. */}
-                      {(!search || search.status === 'idle') && (
-                        <Command.Empty className="py-12 text-center text-body text-text-2">
-                          {t('palette.empty', { query })}
-                        </Command.Empty>
-                      )}
-                      {groups.map(({ key, name, list }) => (
-                        <Command.Group
-                          key={key}
-                          value={key}
-                          heading={name}
-                          className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-caption [&_[cmdk-group-heading]]:text-text-2"
-                        >
-                          {list.map((it) => (
-                            <Command.Item
-                              key={it.id}
-                              value={`${it.group}:${it.id}`}
-                              keywords={[
-                                it.label,
-                                ...(it.hint ? [it.hint] : []),
-                                ...(it.keywords ?? []),
-                              ]}
-                              onSelect={() => {
-                                onOpenChange(false);
-                                setQuery('');
-                                it.onRun();
-                              }}
-                              className="group flex h-11 cursor-default select-none items-center gap-3 rounded-control px-3 text-body data-[selected=true]:bg-primary-fill data-[selected=true]:text-on-primary"
-                            >
-                              {it.leading ?? (
-                                <span className="grid size-7 place-items-center rounded-control bg-surface-2 text-text-2 group-data-[selected=true]:bg-on-primary/20 group-data-[selected=true]:text-on-primary [&_svg]:size-4">
-                                  {it.icon}
-                                </span>
-                              )}
-                              <span className="min-w-0 flex-1 truncate">{it.label}</span>
-                              {it.hint && (
-                                <span className="max-w-[45%] truncate text-callout text-text-2 group-data-[selected=true]:text-on-primary">
-                                  {it.hint}
-                                </span>
-                              )}
-                              {it.shortcut && <Kbd combo={it.shortcut} />}
-                              <CornerDownLeft
-                                aria-hidden="true"
-                                className={cn('hidden size-4 group-data-[selected=true]:block')}
-                              />
-                            </Command.Item>
-                          ))}
-                        </Command.Group>
-                      ))}
-                      {/* At the end of the list, one row high, so what is above does not move. */}
+                    {/* One scrolling box: the results, then what the search has to say for itself. The
+                        list re-orders its own contents as answers arrive, so those rows are not in it. */}
+                    <div className="max-h-[min(60vh,440px)] overflow-y-auto overscroll-contain p-2">
+                      <Command.List>
+                        {/* "Nothing found" only once there is an answer to say it about. */}
+                        {(!search || search.status === 'idle') && (
+                          <Command.Empty className="py-12 text-center text-body text-text-2">
+                            {t('palette.empty', { query })}
+                          </Command.Empty>
+                        )}
+                        {groups.map(({ key, name, list }) => (
+                          <Command.Group
+                            key={key}
+                            value={key}
+                            heading={name}
+                            className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-caption [&_[cmdk-group-heading]]:text-text-2"
+                          >
+                            {list.map((it) => (
+                              <Command.Item
+                                key={it.id}
+                                value={`${it.group}:${it.id}`}
+                                keywords={[
+                                  it.label,
+                                  ...(it.hint ? [it.hint] : []),
+                                  ...(it.keywords ?? []),
+                                ]}
+                                onSelect={() => {
+                                  onOpenChange(false);
+                                  setQuery('');
+                                  it.onRun();
+                                }}
+                                className="group flex h-11 cursor-default select-none items-center gap-3 rounded-control px-3 text-body data-[selected=true]:bg-primary-fill data-[selected=true]:text-on-primary"
+                              >
+                                {it.leading ?? (
+                                  <span className="grid size-7 place-items-center rounded-control bg-surface-2 text-text-2 group-data-[selected=true]:bg-on-primary/20 group-data-[selected=true]:text-on-primary [&_svg]:size-4">
+                                    {it.icon}
+                                  </span>
+                                )}
+                                <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                                {it.hint && (
+                                  <span className="max-w-[45%] truncate text-callout text-text-2 group-data-[selected=true]:text-on-primary">
+                                    {it.hint}
+                                  </span>
+                                )}
+                                {it.shortcut && <Kbd combo={it.shortcut} />}
+                                <CornerDownLeft
+                                  aria-hidden="true"
+                                  className={cn('hidden size-4 group-data-[selected=true]:block')}
+                                />
+                              </Command.Item>
+                            ))}
+                          </Command.Group>
+                        ))}
+                      </Command.List>
+                      {/* At the end, one row high, so what is above does not move. */}
                       {search?.status === 'loading' && (
-                        <div aria-hidden="true" className="flex h-11 items-center gap-3 px-3">
+                        <div
+                          data-search-status="loading"
+                          aria-hidden="true"
+                          className="flex h-11 items-center gap-3 px-3"
+                        >
                           <Skeleton className="size-7" />
                           <Skeleton className="h-3 w-48" rounded="xs" />
                         </div>
                       )}
                       {search?.status === 'error' && (
-                        <Command.Item
-                          forceMount
-                          value="search-retry"
-                          onSelect={search.onRetry}
-                          className="group flex min-h-11 cursor-default select-none items-center gap-3 rounded-control px-3 text-body data-[selected=true]:bg-primary-fill data-[selected=true]:text-on-primary"
+                        <div
+                          data-search-status="error"
+                          className="flex min-h-11 items-center gap-3 px-3 text-body"
                         >
-                          <span className="min-w-0 flex-1">{search.labels.failed}</span>
-                          <span className="text-callout font-semibold">{search.labels.retry}</span>
-                        </Command.Item>
+                          <span className="min-w-0 flex-1 text-text-2">{search.labels.failed}</span>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={search.onRetry}
+                            // Enter here presses this button, not the selected result.
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') e.stopPropagation();
+                            }}
+                          >
+                            {search.labels.retry}
+                          </Button>
+                        </div>
                       )}
-                    </Command.List>
+                    </div>
                     <div role="status" className="sr-only">
                       {search?.status === 'loading' && search.labels.loading}
                       {search?.status === 'error' && search.labels.failed}

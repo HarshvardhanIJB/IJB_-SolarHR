@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { AccessDeniedError, listInbox, type ScopedSession } from '@solarhr/core';
+import { AccessDeniedError, type ScopedSession } from '@solarhr/core';
 import { findRegularisations } from '@solarhr/module-attendance';
 import { findClaims } from '@solarhr/module-expenses';
 import { findCases } from '@solarhr/module-helpdesk';
@@ -7,25 +7,21 @@ import { findLeaveRequests } from '@solarhr/module-leave';
 import { findPeople, findPersonDocuments } from '@solarhr/module-people';
 import { findCandidates } from '@solarhr/module-recruitment';
 import { findTrips } from '@solarhr/module-travel';
+import { SEARCH_LIMIT, searchWords } from '../../components/search/search-state';
 import { authedProcedure, router } from '../trpc';
 
 /*
  * Global search (UI-07), for the command palette. Each group is one module's own finder, which
  * applies the rules of the screen it links to and returns nothing to a person without them, so a
  * group that is empty and a group that is not allowed look the same. Pages and actions are matched
- * in the browser, from what the server already offered the person (`home.nav`).
+ * in the browser, from what the server already offered the person (`home.nav`), and so are the
+ * approvals waiting, from the person's own inbox (`approvals.inbox.list`): reading the inbox costs
+ * more the more waits in it, too much to repeat on every pause in the typing.
  *
- * Only names, titles, numbers, dates and statuses leave this file: no amounts, no identifiers, no
- * phone or personal e-mail, no file content and no message text. Confidential matters are not
- * searched at all.
+ * Only names, titles, numbers, work e-mail, dates and statuses leave this file: no amounts, no
+ * identifiers, no phone or personal e-mail, no file content and no message text. Confidential
+ * matters are not searched at all.
  */
-
-/** Matches per group. */
-export const SEARCH_LIMIT = 5;
-/** Fewer typed characters than this find nothing. */
-export const SEARCH_MIN_LENGTH = 2;
-/** Approvals waiting are matched on their title among this many, oldest first (as the inbox lists). */
-const INBOX_SCAN = 200;
 
 export type SearchGroupKind =
   | 'people'
@@ -35,8 +31,7 @@ export type SearchGroupKind =
   | 'corrections'
   | 'expenses'
   | 'travel'
-  | 'helpdesk'
-  | 'approvals';
+  | 'helpdesk';
 
 export interface SearchHit {
   id: string;
@@ -44,6 +39,11 @@ export interface SearchHit {
   title: string;
   /** Plain pieces of the context line, as recorded. */
   details: string[];
+  /**
+   * What the words were looked for in, lower case. The screen keeps a result listed while the next
+   * answer is on its way only if this still holds what has been typed since.
+   */
+  matched: string;
   /** Dates of the context line, formatted by the screen. */
   from?: string;
   to?: string;
@@ -59,11 +59,8 @@ export interface SearchGroup {
 const present = (parts: (string | null | undefined)[]): string[] =>
   parts.filter((part): part is string => !!part);
 
-/** The words to find: lower case, at most five. */
-export function searchWords(q: string): string[] {
-  const text = q.trim().toLowerCase();
-  return text.length < SEARCH_MIN_LENGTH ? [] : text.split(/\s+/).slice(0, 5);
-}
+const matched = (...parts: (string | null | undefined)[]): string =>
+  present(parts).join(' ').toLowerCase();
 
 /** One after another: everything reads on the session's one connection. */
 export async function globalSearch(s: ScopedSession, q: string): Promise<SearchGroup[]> {
@@ -82,6 +79,7 @@ export async function globalSearch(s: ScopedSession, q: string): Promise<SearchG
       href: `/staff/people/${p.personId}`,
       title: p.fullName,
       details: present([p.employeeCode, p.title, p.department]),
+      matched: matched(p.fullName, p.workEmail, p.employeeCode, p.title, p.department),
     })),
   );
   add(
@@ -91,6 +89,7 @@ export async function globalSearch(s: ScopedSession, q: string): Promise<SearchG
       href: `/staff/hiring/candidates/${c.id}`,
       title: c.fullName,
       details: present([c.openingTitle, c.stageName]),
+      matched: matched(c.fullName),
     })),
   );
   add(
@@ -100,6 +99,7 @@ export async function globalSearch(s: ScopedSession, q: string): Promise<SearchG
       href: `/staff/people/${d.personId}?tab=documents`,
       title: d.title,
       details: [d.typeName, d.personName],
+      matched: matched(d.title),
     })),
   );
   add(
@@ -109,6 +109,7 @@ export async function globalSearch(s: ScopedSession, q: string): Promise<SearchG
       href: r.mine ? '/staff/leave' : '/staff/leave/requests',
       title: r.personName,
       details: [r.typeName],
+      matched: matched(r.personName, r.typeName),
       from: r.fromDate,
       to: r.toDate,
       status: r.status,
@@ -121,6 +122,7 @@ export async function globalSearch(s: ScopedSession, q: string): Promise<SearchG
       href: r.mine ? '/staff/attendance' : '/staff/attendance/regularisations',
       title: r.personName,
       details: [],
+      matched: matched(r.personName),
       from: r.workDate,
       status: r.status,
     })),
@@ -132,6 +134,7 @@ export async function globalSearch(s: ScopedSession, q: string): Promise<SearchG
       href: c.mine ? `/staff/me/claims/${c.id}` : `/staff/expenses/claims/${c.id}`,
       title: present([c.serial, c.purpose]).join(' · '),
       details: [c.personName],
+      matched: matched(c.serial, c.purpose, c.personName),
       status: c.status,
     })),
   );
@@ -142,6 +145,7 @@ export async function globalSearch(s: ScopedSession, q: string): Promise<SearchG
       href: t.mine ? `/staff/me/trips/${t.id}` : `/staff/travel/${t.id}`,
       title: present([t.serial, t.purpose]).join(' · '),
       details: [t.personName],
+      matched: matched(t.serial, t.purpose, t.personName),
       ...(t.startsOn ? { from: t.startsOn } : {}),
       status: t.status,
     })),
@@ -153,32 +157,20 @@ export async function globalSearch(s: ScopedSession, q: string): Promise<SearchG
       href: `/staff/help/${c.id}`,
       title: `${c.reference} · ${c.subject}`,
       details: [c.categoryName],
+      matched: matched(c.reference, c.subject, c.requesterName),
       status: c.status,
-    })),
-  );
-
-  // The engine's own inbox: only what waits for this person, directly or by delegation.
-  const waiting = await listInbox(s, { limit: INBOX_SCAN });
-  const matched = new Map(
-    waiting
-      .filter((item) => words.every((word) => item.title.toLowerCase().includes(word)))
-      .map((item) => [item.requestId, item]),
-  );
-  add(
-    'approvals',
-    [...matched.values()].slice(0, SEARCH_LIMIT).map((item) => ({
-      id: item.requestId,
-      href: `/staff/approvals?request=${item.requestId}`,
-      title: item.title,
-      details: [item.stepName],
     })),
   );
   return groups;
 }
 
 export const search = router({
-  /** What the palette shows as the person types. */
+  /**
+   * What the palette shows as the person types. A read, sent as a mutation so that it goes by POST:
+   * what somebody types (or pastes) is then not part of the request address, and stays out of access
+   * logs.
+   */
   query: authedProcedure
     .input(z.object({ q: z.string().max(100) }))
-    .query(({ ctx, input }) => ctx.scope((s) => globalSearch(s, input.q))),
+    .mutation(({ ctx, input }) => ctx.scope((s) => globalSearch(s, input.q))),
 });

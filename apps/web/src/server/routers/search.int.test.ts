@@ -13,7 +13,8 @@ import {
 import { registerAttendanceApprovals, requestRegularisation } from '@solarhr/module-attendance';
 import { proposePayAssignment } from '@solarhr/module-compensation';
 import { createClaim } from '@solarhr/module-expenses';
-import { raiseCase } from '@solarhr/module-helpdesk';
+import { raiseCase, raiseMatter } from '@solarhr/module-helpdesk';
+import { addLogin, seatMember } from '@solarhr/module-helpdesk/testing';
 import {
   addEmployeeLogin,
   grantRole,
@@ -24,17 +25,23 @@ import {
 import { applyForLeave, registerLeaveSeams, runAccrual } from '@solarhr/module-leave';
 import { proposeBankAccount, proposeIdentifier } from '@solarhr/module-people';
 import { enterApplication } from '@solarhr/module-recruitment';
-import { createCandidate, createStaffWithRole } from '@solarhr/module-recruitment/testing';
+import {
+  createCandidate,
+  createStaffWithRole,
+  openingOnOwnSeat,
+} from '@solarhr/module-recruitment/testing';
 import { seedTravel } from '@solarhr/module-travel/seed';
+import { matchWaiting } from '../../components/search/search-state';
 import { createCallerFactory, type Context, type SessionUser } from '../trpc';
 import { appRouter } from './_app';
 import { globalSearch, type SearchGroup, type SearchGroupKind } from './search';
 
 /*
  * Global search (UI-07). Every group is asked by people who may see its records and by people who may
- * not: no permission, the wrong scope, somebody else's. Pay, identifiers, bank details, phones and
- * personal e-mail are never matched, even by HR. The demo staff are invented; Sameer is an employee
- * who reports to Farhan, Kavita is HR. Every record made for the search carries an invented word.
+ * not: no permission, the wrong scope, another team's, somebody else's. Pay, identifiers, bank
+ * details, phones, personal e-mail and free text are never matched, even by HR, and a confidential
+ * matter is never found. The demo staff are invented; Sameer is an employee who reports to Farhan,
+ * Neha is in another team, Kavita is HR. Every record made for the search carries an invented word.
  */
 
 const createCaller = createCallerFactory(appRouter);
@@ -42,6 +49,10 @@ const gate = await databaseTestGate();
 const NOW = ist('2026-11-06', '10:00');
 
 const WORD = 'quillfeather';
+/** The word of the records of somebody outside Farhan's team. */
+const OTHER = 'wintergreen';
+const APPLICANT_EMAIL = 'applicant.search@example.test';
+const HIDDEN_ROLE = 'Wintergreen Hidden Role';
 const PAN = 'QXPZS4821K';
 const ACCOUNT = '447812300991';
 const ANNUAL_PAISE = '123456700';
@@ -60,7 +71,13 @@ describe.skipIf(!gate.available)('global search (database)', () => {
   let elsewhere: Actor;
   /** A help desk worker who is not in the group that owns the sensitive category. */
   let desk: Actor;
+  /** Reads applications of one department only. */
+  let oneDepartment: Actor;
   let sameerPerson: string;
+  let candidatePhone: string;
+  let openingTitle: string;
+  let matterReference: string;
+  let committeeMember: Actor;
 
   const as = <R>(actor: Actor, work: Parameters<typeof withScope<R>>[2]) =>
     withScope(t.client.db, actor, work);
@@ -73,6 +90,67 @@ describe.skipIf(!gate.available)('global search (database)', () => {
   const kinds = (groups: SearchGroup[]) => groups.map((g) => g.kind).sort();
   const titles = (groups: SearchGroup[], kind: SearchGroupKind) =>
     (groups.find((g) => g.kind === kind)?.items ?? []).map((item) => item.title);
+
+  const seatOf = (personId: string) =>
+    one<{
+      legal_entity_id: string;
+      department_id: string;
+      employment_id: string;
+      user_id: string;
+    }>(
+      `select v.legal_entity_id, v.department_id, e.id as employment_id, p.user_id
+         from people p
+         join employments e on e.person_id = p.id and e.end_date is null
+         join position_versions v on v.position_id = e.position_id and v.effective_to is null
+        where p.id = $1`,
+      [personId],
+    );
+
+  /** Leave, a correction, a handed-in claim and a handed-in trip of one person. */
+  async function records(actor: Actor, personId: string, word: string, code: string) {
+    const earned = await one<{ id: string }>(
+      `select id from leave_types where org_id = $1 and code = 'EL'`,
+      [t.orgId],
+    );
+    await as(actor, (s) =>
+      applyForLeave(s, {
+        leaveTypeId: earned.id,
+        fromDate: '2026-11-10',
+        toDate: '2026-11-11',
+        startPortion: 'full',
+        endPortion: 'full',
+        reason: 'Marmalade tasting out of town',
+      }),
+    );
+    await as(actor, (s) =>
+      requestRegularisation(
+        s,
+        { workDate: '2026-11-05', kind: 'wfh', reason: 'Persimmon: worked from home' },
+        { now: NOW },
+      ),
+    );
+    const claim = await as(actor, (s) => createClaim(s, { purpose: `${word} site survey` }));
+    await t.client.pool.query(
+      `update expense_claims set status = 'submitted', serial = $2 where id = $1`,
+      [claim.id, `EXP-${code}-1`],
+    );
+    const trip = await draftTrip(personId, `${word} plant visit`);
+    await t.client.pool.query(
+      `update travel_trips set status = 'submitted', serial = $2 where id = $1`,
+      [trip, `TRV-${code}-1`],
+    );
+  }
+
+  async function draftTrip(personId: string, purpose: string): Promise<string> {
+    const seat = await seatOf(personId);
+    const row = await one<{ id: string }>(
+      `insert into travel_trips
+         (org_id, person_id, claimant_user_id, legal_entity_id, department_id, purpose)
+       values ($1, $2, $3, $4, $5, $6) returning id`,
+      [t.orgId, personId, seat.user_id, seat.legal_entity_id, seat.department_id, purpose],
+    );
+    return row.id;
+  }
 
   async function login(roleKey: string, permissions: string[], department?: string) {
     const role = await one<{ id: string }>(
@@ -107,77 +185,28 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     sameerPerson = t.id('person:POS-0005');
     await as(hr, (s) => runAccrual(s, { from: '2026-01-01', to: '2026-11-06' }, { now: NOW }));
 
-    // Leave and a correction, both waiting for Farhan.
-    const earned = await one<{ id: string }>(
-      `select id from leave_types where org_id = $1 and code = 'EL'`,
-      [t.orgId],
-    );
-    await as(sameer, (s) =>
-      applyForLeave(s, {
-        leaveTypeId: earned.id,
-        fromDate: '2026-11-10',
-        toDate: '2026-11-11',
-        startPortion: 'full',
-        endPortion: 'full',
-        reason: 'Family function out of town',
-      }),
-    );
-    await as(sameer, (s) =>
-      requestRegularisation(
-        s,
-        { workDate: '2026-11-05', kind: 'wfh', reason: 'Worked from home on Thursday' },
-        { now: NOW },
-      ),
-    );
-
-    // A claim that was handed in and one still a draft.
-    const handedIn = await as(sameer, (s) => createClaim(s, { purpose: `${WORD} site survey` }));
-    await t.client.pool.query(
-      `update expense_claims set status = 'submitted', serial = 'EXP-QF-1' where id = $1`,
-      [handedIn.id],
-    );
+    // Leave, a correction, a claim and a trip: Sameer's (in Farhan's team) and Neha's (not). Each
+    // also keeps a draft that only its owner may see.
+    await records(sameer, sameerPerson, WORD, 'QF');
     await as(sameer, (s) => createClaim(s, { purpose: `${WORD} draft only` }));
+    await draftTrip(sameerPerson, `${WORD} draft visit`);
+    const nehaPerson = t.id('person:POS-0012');
+    const neha = await addEmployeeLogin(t, { name: 'Neha Demo-Kapoor', personId: nehaPerson });
+    await records(neha, nehaPerson, OTHER, 'WG');
 
-    // A trip handed in, and documents on Sameer's record: an ordinary and a sensitive one.
-    const seat = await one<{
-      legal_entity_id: string;
-      department_id: string;
-      employment_id: string;
-      user_id: string;
-    }>(
-      `select v.legal_entity_id, v.department_id, e.id as employment_id, p.user_id
-         from people p
-         join employments e on e.person_id = p.id and e.end_date is null
-         join position_versions v on v.position_id = e.position_id and v.effective_to is null
-        where p.id = $1`,
-      [sameerPerson],
-    );
-    const trip = await one<{ id: string }>(
-      `insert into travel_trips
-         (org_id, person_id, claimant_user_id, legal_entity_id, department_id, purpose)
-       values ($1, $2, $3, $4, $5, $6) returning id`,
-      [
-        t.orgId,
-        sameerPerson,
-        seat.user_id,
-        seat.legal_entity_id,
-        seat.department_id,
-        `${WORD} plant visit`,
-      ],
-    );
-    await t.client.pool.query(
-      `update travel_trips set status = 'submitted', serial = 'TRV-QF-1' where id = $1`,
-      [trip.id],
-    );
-    for (const [key, title, sensitive] of [
-      ['search_note', `${WORD} welcome note`, false],
-      ['search_secret', `${WORD} sealed note`, true],
+    // Documents on Sameer's record: ordinary, sensitive, and one whose type asks for its own
+    // permission.
+    const seat = await seatOf(sameerPerson);
+    for (const [key, title, sensitive, permission] of [
+      ['search_note', `${WORD} welcome note`, false, null],
+      ['search_secret', `${WORD} sealed note`, true, null],
+      ['search_restricted', `${WORD} restricted note`, false, 'people.bank.read'],
     ] as const) {
       const type = await one<{ id: string }>(
         `insert into document_types
-           (org_id, key, name, allowed_media_types, max_size_bytes, sensitive)
-         values ($1, $2, $2, '{application/pdf}', 1000000, $3) returning id`,
-        [t.orgId, key, sensitive],
+           (org_id, key, name, allowed_media_types, max_size_bytes, sensitive, read_permission)
+         values ($1, $2, $2, '{application/pdf}', 1000000, $3, $4) returning id`,
+        [t.orgId, key, sensitive, permission],
       );
       await t.client.pool.query(
         `insert into documents
@@ -206,28 +235,83 @@ describe.skipIf(!gate.available)('global search (database)', () => {
         [t.orgId, category],
       );
       await as(sameer, (s) =>
-        raiseCase(s, { categoryId: row.id, subject, body: 'Invented question for a test.' }),
+        raiseCase(s, { categoryId: row.id, subject, body: 'Invented gooseberry question.' }),
       );
     }
 
-    // A candidate who applied to the published demo opening.
-    const opening = await one<{ id: string; department_id: string }>(
-      `select id, department_id from job_openings
+    // A candidate who applied to the published demo opening, and later to one in another department.
+    const opening = await one<{ id: string; department_id: string; public_title: string }>(
+      `select id, department_id, public_title from job_openings
         where org_id = $1 and slug = 'quality-engineer-ahmedabad-demo'`,
       [t.orgId],
     );
-    const phone = await nextTestPhone(t.client.pool);
-    await as(hr, (s) =>
-      enterApplication(s, {
-        openingId: opening.id,
-        fullName: 'Quillfeather Demo-Applicant',
-        phone,
-        email: 'applicant.search@example.test',
-        sourceKey: 'walk_in',
-        consentMethod: 'paper',
-        consentConfirmed: true,
+    openingTitle = opening.public_title;
+    /** Departments that are neither under nor over the ones given. */
+    const apartFrom = (ids: string[]) =>
+      one<{ id: string; code: string }>(
+        `with recursive up as (
+           select id, parent_id from departments where id = any($2::uuid[])
+           union
+           select d.id, d.parent_id from departments d join up on d.id = up.parent_id
+         ), down as (
+           select id from departments where id = any($2::uuid[])
+           union
+           select d.id from departments d join down on d.parent_id = down.id
+         )
+         select id, code from departments
+          where org_id = $1 and id not in (select id from up) and id not in (select id from down)
+          order by code limit 1`,
+        [t.orgId, ids],
+      );
+    const away = await apartFrom([seat.department_id, opening.department_id]);
+    const other = await apartFrom([seat.department_id, opening.department_id, away.id]);
+    const hiddenSlug = await openingOnOwnSeat(
+      t.client.pool,
+      t.orgId,
+      'quality-engineer-ahmedabad-demo',
+      'search',
+    );
+    const hidden = await one<{ id: string }>(
+      `update job_openings set department_id = $3, public_title = $4
+        where org_id = $1 and slug = $2 returning id`,
+      [t.orgId, hiddenSlug, other.id, HIDDEN_ROLE],
+    );
+    candidatePhone = await nextTestPhone(t.client.pool);
+    for (const openingId of [opening.id, hidden.id]) {
+      await as(hr, (s) =>
+        enterApplication(s, {
+          openingId,
+          fullName: 'Quillfeather Demo-Applicant',
+          phone: candidatePhone,
+          email: APPLICANT_EMAIL,
+          sourceKey: 'walk_in',
+          consentMethod: 'paper',
+          consentConfirmed: true,
+        }),
+      );
+    }
+
+    // A grievance, raised by Sameer to a committee of two.
+    const chair = await addLogin(t, { name: 'Chair Demo-Committee', roleKey: 'employee' });
+    committeeMember = await addLogin(t, { name: 'Member Demo-Committee', roleKey: 'employee' });
+    const by = { proposedBy: (await t.actor('admin')).userId!, decidedBy: hr.userId! };
+    await seatMember(t, { kind: 'grievance', userId: chair.userId!, role: 'presiding', ...by });
+    await seatMember(t, {
+      kind: 'grievance',
+      userId: committeeMember.userId!,
+      role: 'member',
+      ...by,
+    });
+    const matter = await as(sameer, (s) =>
+      raiseMatter(s, {
+        kind: 'grievance',
+        words: 'Tamarind complaint, written in my own words.',
+        respondents: [],
+        named: [],
+        aboutManager: false,
       }),
     );
+    matterReference = matter.reference;
 
     // Values that must never be found: sealed identifiers and pay, a phone and a personal address.
     await as(hr, (s) =>
@@ -272,18 +356,12 @@ describe.skipIf(!gate.available)('global search (database)', () => {
       'travel.trip.read',
       'recruitment.application.read',
     ];
-    const away = await one<{ code: string }>(
-      `with recursive chain as (
-         select id, parent_id from departments where id = any($2::uuid[])
-         union
-         select d.id, d.parent_id from departments d join chain c on d.id = c.parent_id
-       )
-       select code from departments
-        where org_id = $1 and id not in (select id from chain) order by code limit 1`,
-      [t.orgId, [seat.department_id, opening.department_id]],
-    );
     wide = await login('search_wide', reads);
     elsewhere = await login('search_elsewhere', reads, away.code);
+    const home = await one<{ code: string }>(`select code from departments where id = $1`, [
+      opening.department_id,
+    ]);
+    oneDepartment = await login('search_opening', ['recruitment.application.read'], home.code);
     desk = await login('search_desk', ['helpdesk.case.read', 'helpdesk.case.work']);
     const nobody = await createStaffWithRole(t, { name: 'Outside Demo-Person', roleKey: 'none' });
     stranger = await loadActor(t.client.db, { orgId: t.orgId, userId: nobody.id });
@@ -298,11 +376,13 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     const found = await search(hr, WORD);
     expect(kinds(found)).toEqual(['candidates', 'documents', 'expenses', 'helpdesk', 'travel']);
     expect(titles(found, 'documents').sort()).toEqual([
+      `${WORD} restricted note`,
       `${WORD} sealed note`,
       `${WORD} welcome note`,
     ]);
-    // A draft stays with its claimant.
+    // A draft stays with its owner.
     expect(titles(found, 'expenses')).toEqual([`EXP-QF-1 · ${WORD} site survey`]);
+    expect(titles(found, 'travel')).toEqual([`TRV-QF-1 · ${WORD} plant visit`]);
     for (const item of found.flatMap((g) => g.items)) {
       expect(item.title).not.toBe('');
       expect(item.href).toMatch(/^\/staff\//);
@@ -334,6 +414,10 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     ]) {
       expect(titles(await search(hr, q), 'people'), q).toContain('Sameer Demo-Patil');
     }
+    // What a result was matched on goes with it, the e-mail included: typing more of the address
+    // keeps the result listed while the answer is on its way.
+    const [byMail] = await search(hr, facts.work_email!);
+    expect(byMail!.items[0]!.matched).toContain(facts.work_email!.toLowerCase());
   });
 
   it('gives the owner their own records and no candidate, and the draft too', async () => {
@@ -342,17 +426,46 @@ describe.skipIf(!gate.available)('global search (database)', () => {
       `EXP-QF-1 · ${WORD} site survey`,
       `${WORD} draft only`,
     ]);
+    expect(titles(found, 'travel').sort()).toEqual([
+      `TRV-QF-1 · ${WORD} plant visit`,
+      `${WORD} draft visit`,
+    ]);
     expect(kinds(found)).not.toContain('candidates');
     const links = found.flatMap((g) => g.items.map((item) => item.href));
     expect(links.filter((href) => href.startsWith('/staff/expenses/'))).toEqual([]);
   });
 
-  it('gives the manager the work waiting for them', async () => {
-    const found = await search(farhan, 'leave');
-    const waiting = found.find((g) => g.kind === 'approvals');
-    expect(waiting?.items[0]?.title).toMatch(/^Leave, /);
-    expect(waiting?.items[0]?.href).toMatch(/^\/staff\/approvals\?request=/);
-    expect((await search(sameer, 'leave')).map((g) => g.kind)).not.toContain('approvals');
+  const callerFor = (userId: string, userType: SessionUser['userType'] = 'staff', mfa = true) => {
+    const session: SessionUser = { userId, orgId: t.orgId, userType, twoFactorEnabled: mfa };
+    const context: Context = {
+      pingDb: () => t.client.ping(),
+      getDb: () => t.client.db,
+      getSessionUser: async () => session,
+      request: { requestId: 'test-request', ipAddress: '10.1.1.1' },
+    };
+    return createCaller(context);
+  };
+
+  it('gives a manager their own team’s records and not another team’s', async () => {
+    const own = await search(farhan, 'sameer patil');
+    expect(kinds(own)).toEqual(
+      expect.arrayContaining(['corrections', 'expenses', 'leave', 'people', 'travel']),
+    );
+    // Neha's records are there to be found: HR finds them by the same words.
+    expect(kinds(await search(hr, 'neha kapoor'))).toEqual(
+      expect.arrayContaining(['corrections', 'expenses', 'leave', 'people', 'travel']),
+    );
+    expect(kinds(await search(hr, OTHER))).toEqual(['expenses', 'travel']);
+    for (const q of ['neha kapoor', OTHER]) expect(await search(farhan, q), q).toEqual([]);
+  });
+
+  it('matches the manager’s own inbox, which the palette reads for the approvals', async () => {
+    const inbox = await callerFor(farhan.userId!).approvals.inbox.list({ limit: 200 });
+    const waiting = matchWaiting(inbox, ['leave']);
+    expect(waiting.length).toBeGreaterThan(0);
+    expect(waiting[0]!.title).toMatch(/^Leave, /);
+    const none = await callerFor(sameer.userId!).approvals.inbox.list({ limit: 200 });
+    expect(matchWaiting(none, ['leave'])).toEqual([]);
   });
 
   it('gives a login with no role nothing at all', async () => {
@@ -373,14 +486,120 @@ describe.skipIf(!gate.available)('global search (database)', () => {
   it('keeps every group to the scope of the permission', async () => {
     const everything = await search(wide, WORD);
     expect(kinds(everything)).toEqual(['candidates', 'documents', 'expenses', 'travel']);
+    expect(titles(everything, 'travel')).toEqual([`TRV-QF-1 · ${WORD} plant visit`]);
     expect(kinds(await search(wide, 'sameer patil'))).toEqual(
       expect.arrayContaining(['corrections', 'leave', 'people']),
     );
     for (const q of [WORD, 'sameer patil']) expect(await search(elsewhere, q), q).toEqual([]);
   });
 
-  it('shows a sensitive document only to those who may open it', async () => {
+  it('shows a sensitive or restricted document only to those who may open it', async () => {
     expect(titles(await search(wide, WORD), 'documents')).toEqual([`${WORD} welcome note`]);
+    const bank = await login('search_bank', [
+      'people.profile.read',
+      'documents.document.read',
+      'people.bank.read',
+    ]);
+    expect(titles(await search(bank, WORD), 'documents').sort()).toEqual([
+      `${WORD} restricted note`,
+      `${WORD} welcome note`,
+    ]);
+  });
+
+  it('shows no document to somebody who may not open the full record it is on', async () => {
+    const basic = await login('search_basic', [
+      'people.profile.basic.read',
+      'documents.document.read',
+    ]);
+    const bare = await login('search_documents', ['documents.document.read']);
+    for (const actor of [basic, bare]) expect(await search(actor, WORD)).toEqual([]);
+  });
+
+  it('never matches a candidate’s phone or e-mail', async () => {
+    for (const actor of [hr, wide, farhan]) {
+      for (const q of [
+        candidatePhone,
+        candidatePhone.slice(-10),
+        APPLICANT_EMAIL,
+        'applicant.search',
+      ]) {
+        expect(await search(actor, q), q).toEqual([]);
+      }
+    }
+  });
+
+  it('gives a candidate’s context only from applications the reader may see', async () => {
+    const context = async (actor: Actor) =>
+      (await search(actor, WORD)).find((g) => g.kind === 'candidates')!.items;
+    const all = await context(hr);
+    // One person with two applications: the later one is what somebody who may see both is shown.
+    expect(all).toHaveLength(1);
+    expect(all[0]!.details[0]).toBe(HIDDEN_ROLE);
+    const some = await context(oneDepartment);
+    expect(some).toHaveLength(1);
+    expect(some[0]!.details[0]).toBe(openingTitle);
+    expect(JSON.stringify(some)).not.toContain(HIDDEN_ROLE);
+  });
+
+  it('never searches a reason or a message', async () => {
+    const stored = await one<{ n: number }>(
+      `select ((select count(*) from leave_requests where reason like 'Marmalade%')
+             + (select count(*) from attendance_regularisations where reason like 'Persimmon%')
+             + (select count(*) from helpdesk_messages where body like '%gooseberry%'))::int as n`,
+    );
+    expect(stored.n).toBeGreaterThanOrEqual(3);
+    for (const actor of [hr, sameer, farhan, desk]) {
+      for (const q of ['marmalade', 'persimmon', 'gooseberry']) {
+        expect(await search(actor, q), q).toEqual([]);
+      }
+    }
+  });
+
+  it('never finds a confidential matter, even for those who may read it', async () => {
+    for (const actor of [sameer, committeeMember, hr, farhan]) {
+      for (const q of ['tamarind', matterReference, 'tamarind complaint']) {
+        expect(await search(actor, q), q).toEqual([]);
+      }
+    }
+  });
+
+  it('gives an external committee member nothing', async () => {
+    const external = await addLogin(t, {
+      name: 'Outside Demo-Member',
+      roleKey: 'external_member',
+    });
+    for (const q of [WORD, OTHER, 'sameer', 'tamarind', 'demo']) {
+      expect(await search(external, q), q).toEqual([]);
+    }
+  });
+
+  it('gives payroll and a director what their own screens show', async () => {
+    const payroll = await t.actor('payroll');
+    const paid = await search(payroll, WORD);
+    // No sensitive document, no candidate, and only the help case outside the sensitive category.
+    expect(kinds(paid)).toEqual(['documents', 'expenses', 'helpdesk', 'travel']);
+    expect(titles(paid, 'documents').sort()).toEqual([
+      `${WORD} restricted note`,
+      `${WORD} welcome note`,
+    ]);
+    expect(titles(paid, 'helpdesk')).toHaveLength(1);
+    expect(kinds(await search(payroll, 'sameer patil'))).toEqual([
+      'expenses',
+      'helpdesk',
+      'leave',
+      'people',
+      'travel',
+    ]);
+    // A director sees job facts, not full records: no document, and nobody else's help case.
+    const director = await t.actor('director');
+    expect(kinds(await search(director, WORD))).toEqual(['expenses', 'travel']);
+    expect(kinds(await search(director, 'sameer patil'))).toEqual([
+      'corrections',
+      'expenses',
+      'leave',
+      'people',
+      'travel',
+    ]);
   });
 
   it('keeps a sensitive help case to the group that owns its category', async () => {
@@ -420,11 +639,12 @@ describe.skipIf(!gate.available)('global search (database)', () => {
   });
 
   /** Statements sent to the database while `work` runs. */
-  async function statements(work: () => Promise<unknown>): Promise<number> {
+  async function statements(work: () => Promise<unknown>): Promise<string[]> {
     const original = pg.Client.prototype.query;
-    let count = 0;
+    const sent: string[] = [];
     pg.Client.prototype.query = function counted(this: pg.Client, ...args: unknown[]) {
-      count += 1;
+      const first = args[0] as string | { text?: string };
+      sent.push(typeof first === 'string' ? first : (first.text ?? ''));
       return (original as (...a: unknown[]) => unknown).apply(this, args);
     } as typeof original;
     try {
@@ -432,45 +652,53 @@ describe.skipIf(!gate.available)('global search (database)', () => {
     } finally {
       pg.Client.prototype.query = original;
     }
-    return count;
+    return sent;
   }
 
-  it('takes a fixed number of statements, however much is found', async () => {
-    const bare = await statements(() => as(hr, async () => undefined));
+  it('takes a fixed number of statements, however much is found or waiting', async () => {
+    const count = async (actor: Actor, q: string) =>
+      (await statements(() => search(actor, q))).length;
+    const bare = (await statements(() => as(hr, async () => undefined))).length;
     expect(bare).toBeGreaterThan(0);
-    // Too short to search: nothing is read.
-    expect(await statements(() => search(hr, 'q'))).toBe(bare);
-    const nothing = await statements(() => search(hr, 'zzqqxxnothing'));
-    const much = await statements(() => search(hr, 'demo'));
-    expect(much).toBe(nothing);
-    expect(await statements(() => search(hr, WORD))).toBe(nothing);
-    // Nine groups' own queries and what they need first; see the constant below.
+    // No word of two characters: nothing is read.
+    for (const q of ['q', 'a e']) expect(await count(hr, q), q).toBe(bare);
+    const nothing = await count(hr, 'zzqqxxnothing');
+    for (const q of ['demo', WORD]) expect(await count(hr, q), q).toBe(nothing);
     expect(nothing - bare).toBe(STATEMENTS_FOR_HR);
+    // Farhan has approvals waiting: the search does not read them, whatever their number.
+    const sent = await statements(() => search(farhan, 'demo'));
+    expect(sent.length).toBe(await count(farhan, 'zzqqxxnothing'));
+    expect(sent.filter((text) => text.includes('approval_'))).toEqual([]);
   });
 
-  it('answers the same through the router, and refuses a candidate', async () => {
-    const context = (session: SessionUser): Context => ({
-      pingDb: () => t.client.ping(),
-      getDb: () => t.client.db,
-      getSessionUser: async () => session,
-      request: { requestId: 'test-request', ipAddress: '10.1.1.1' },
-    });
-    const caller = (userId: string, userType: SessionUser['userType']) =>
-      createCaller(context({ userId, orgId: t.orgId, userType, twoFactorEnabled: true }));
-    const found = await caller(t.userId('hradmin'), 'staff').search.query({ q: WORD });
+  it('answers through the router, and refuses a candidate and a missing second factor', async () => {
+    const found = await callerFor(t.userId('hradmin')).search.query({ q: WORD });
     expect(found.map((g) => g.kind)).toContain('documents');
+    const code = async (work: Promise<unknown>) =>
+      work.then(
+        () => 'OK',
+        (error: unknown) =>
+          error instanceof TRPCError ? `${error.code} ${error.message}` : String(error),
+      );
     const candidate = await createCandidate(t);
-    await expect(caller(candidate.id, 'candidate').search.query({ q: WORD })).rejects.toSatisfy(
-      (error) => error instanceof TRPCError && error.code === 'FORBIDDEN',
+    expect(await code(callerFor(candidate.id, 'candidate').search.query({ q: WORD }))).toMatch(
+      /^FORBIDDEN/,
     );
+    await t.client.db.update(orgs).set({ requireStaffMfa: true }).where(eq(orgs.id, t.orgId));
+    try {
+      expect(
+        await code(callerFor(t.userId('hradmin'), 'staff', false).search.query({ q: WORD })),
+      ).toBe('FORBIDDEN errors.auth.mfaEnrolmentRequired');
+    } finally {
+      await t.client.db.update(orgs).set({ requireStaffMfa: false }).where(eq(orgs.id, t.orgId));
+    }
   });
 });
 
 /**
  * What `globalSearch` adds to an empty transaction for HR, who sees the whole company: one query
  * for each of people, candidates, documents, leave, corrections, claims, trips and help cases (8),
- * today's date for people (1), the document types (1), and the engine's inbox (4: today, the
- * delegations, its requests and the assignments). Somebody with a team or own-records scope takes a
- * few more, to work out who they are.
+ * today's date for people (1) and the document types (1). Somebody with a team or own-records scope
+ * takes a few more, to work out who they are.
  */
-const STATEMENTS_FOR_HR = 14;
+const STATEMENTS_FOR_HR = 10;

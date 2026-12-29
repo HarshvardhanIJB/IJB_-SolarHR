@@ -937,6 +937,7 @@ export interface CaseMatch {
   reference: string;
   subject: string;
   categoryName: string;
+  requesterName: string;
   status: CaseStatus;
 }
 
@@ -976,6 +977,7 @@ export async function findCases(
       reference: helpdeskCases.reference,
       subject: helpdeskCases.subject,
       categoryName: helpdeskCategories.name,
+      requesterName: users.name,
       status: helpdeskCases.status,
     })
     .from(helpdeskCases)

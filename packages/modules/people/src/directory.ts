@@ -196,6 +196,7 @@ export async function peopleNames(
 export interface PersonMatch {
   personId: string;
   fullName: string;
+  workEmail: string | null;
   employeeCode: string | null;
   title: string | null;
   department: string | null;
@@ -228,11 +229,13 @@ export async function findPeople(
   const result = await s.tx.execute<{
     person_id: string;
     full_name: string;
+    work_email: string | null;
     employee_code: string | null;
     title: string | null;
     department: string | null;
   }>(sql`
-    select people.id as person_id, people.full_name, ed.employee_code, v.title, d.name as department
+    select people.id as person_id, people.full_name, people.work_email, ed.employee_code, v.title,
+           d.name as department
       from people
       left join lateral (
         select * from employments x where x.person_id = people.id and x.org_id = people.org_id
@@ -257,6 +260,7 @@ export async function findPeople(
   return result.rows.map((row) => ({
     personId: row.person_id,
     fullName: row.full_name,
+    workEmail: row.work_email,
     employeeCode: row.employee_code,
     title: row.title,
     department: row.department,
