@@ -114,7 +114,7 @@ async function overtimeRows(
   runIds: readonly string[],
   closes: readonly CloseUsed[],
 ): Promise<{ rows: Record<string, Cell>[]; note?: string }> {
-  const registers = [];
+  const registers: Awaited<ReturnType<typeof closedOvertimeRegister>>[] = [];
   for (const periodId of new Set(closes.map((c) => c.periodId)))
     registers.push(
       await closedOvertimeRegister(delegated(s, ['period.snapshot.read']), { periodId }),

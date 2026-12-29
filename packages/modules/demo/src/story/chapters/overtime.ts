@@ -36,7 +36,7 @@ import {
   overtimeClassesOn,
   proposeOvertimeClass,
 } from '@solarhr/module-people';
-import { periodsFor, verifyOvertimeRegister } from '@solarhr/module-period-close';
+import { overtimeRegister, periodsFor, verifyOvertimeRegister } from '@solarhr/module-period-close';
 import { addDays, weekday } from '../clock';
 import type { StoryContext, Tally } from '../context';
 import type { Timeline } from '../timeline';
@@ -579,8 +579,12 @@ export async function verifyRegisters(
     if (done) continue;
     ctx.clock.pin(at);
     await part(tally, `the overtime register of ${entity.code}`, async () => {
+      // Verified as shown: the hash of what that person has just read goes back with it.
       const verify = (by: string) =>
-        ctx.as(by, (s) => verifyOvertimeRegister(s, { periodId: period.id }, { now: at }));
+        ctx.as(by, async (s) => {
+          const { hash } = await overtimeRegister(s, { periodId: period.id }, { now: at });
+          await verifyOvertimeRegister(s, { periodId: period.id, hash }, { now: at });
+        });
       try {
         // Whoever is in the register or approved something in it leaves it to the other.
         await verify(HR).catch((error: { code?: string }) => {
