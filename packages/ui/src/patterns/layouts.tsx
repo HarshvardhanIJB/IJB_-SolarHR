@@ -17,7 +17,7 @@ import {
 } from '../components/skeleton';
 import { Tabs, type TabItem } from '../components/tabs';
 import { EmptyState, type EmptyStateProps } from '../components/empty-state';
-import { Page, PageHeader, type PageHeaderProps, type PageProps } from './page';
+import { Page, PageFrame, PageHeader, type PageHeaderProps, type PageProps } from './page';
 
 /* ======================================================================================== Collection */
 export interface CollectionPageProps {
@@ -461,7 +461,7 @@ export function PageSkeleton({
 }) {
   return (
     <LoadingRegion label={label}>
-      <Page>
+      <PageFrame>
         {/* The page header's own two lines. */}
         <div className="mb-(--sh-header-gap) flex flex-col gap-[4px]">
           <Skeleton className="h-(--sh-page-title-lh) w-72 max-w-full" />
@@ -512,7 +512,7 @@ export function PageSkeleton({
             ))}
           </div>
         )}
-      </Page>
+      </PageFrame>
     </LoadingRegion>
   );
 }

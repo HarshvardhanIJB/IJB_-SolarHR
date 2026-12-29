@@ -145,7 +145,11 @@ function MonthGrid({
                   disabled={disabled}
                   onClick={() => onPick(d)}
                   onMouseEnter={() => onHover?.(d)}
-                  onFocus={() => d !== focused && onFocusChange(d)}
+                  // A day of the month before or after is picked, not followed: pressing on it focuses it, and
+                  // moving the calendar to its month then would replace the button before the click lands, so
+                  // the click would pick nothing and the calendar would only turn the page. (Arrow keys reach
+                  // such a day through `focused`, not through this.)
+                  onFocus={() => d !== focused && !outside && onFocusChange(d)}
                   aria-label={formatDate(d, locale, 'long')}
                   aria-current={d === today ? 'date' : undefined}
                   className={cn(

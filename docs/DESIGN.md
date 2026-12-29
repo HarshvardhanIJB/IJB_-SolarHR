@@ -94,6 +94,15 @@ Built on the Motion library plus the View Transitions API. Only `transform` and 
 
 Motion answers an action: a drawer slides from the right with the page dimming 8%, a dialog scales from 0.96, a dragged card lifts, a press scales to 0.97, a skeleton shimmers slowly. Rows and lists appear at once: no stagger, no fade-in (it delays reading and makes contrast checks measure half-drawn text). Money does not count up in operational screens. One authored moment is allowed per flow (offer accepted, payroll locked). Budget: nothing over 300 ms in operational screens, 500 ms elsewhere; nothing blocks input; `prefers-reduced-motion` swaps movement for a 150 ms fade.
 
+**Navigation.** Measured on the live demo (December 2026), before the skeleton fix: every screen change ran a view transition of about 330 ms, during which clicks are ignored; on a first visit, with the skeleton showing 0.5 to 1.4 s, one click ran two or three of them (old page leaving, skeleton entering, real page entering again) and shifted the layout by up to 0.053. A return visit ran one and felt smooth. Tabs, menus, rows and sheets inside pages stayed within 150 to 290 ms. So:
+
+1. **One entrance per navigation**, played when the real content arrives. A loading skeleton has no entrance or exit of its own; it is swapped for the page in place (`PageFrame`, not `Page`).
+2. Overlapping layers (old page, skeleton, new page) fade as one group, never as stacked separate fades.
+3. A page transition is at most 250 ms with no more than 40 ms delay. A navigation that is waiting for data shows its skeleton at once and starts no transition for it.
+4. Show a loading state only when the wait needs one (nothing under about 100 ms); once shown, a skeleton stays at least 400 ms so it does not flicker.
+5. Animate only `transform` and `opacity` (`filter` at small radii); name the properties, never `transition: all`.
+6. A frame over 50 ms during a navigation is a fault. The target is 60 fps; there is no 24 fps floor.
+
 ## 5. App shell
 
 - **Sidebar** (opaque, 248 px, collapsible to icons): sections are groups that open and close. Only the section holding the current page is open; the rest start closed and remember what the person opened or closed. The active link is always in view. A closed section shows the sum of its counts. Rows are 30 px, 13 px text. Shows only what the role can use.
@@ -182,10 +191,11 @@ Each component: all states (hover, focus, active, disabled, loading, error), lig
 - Accessibility AA: text contrast, labelled controls, a visible focus ring on every control, primary actions reachable by Tab in a sensible order.
 - No sideways scrolling of the page from 360 px to ultrawide; nothing sticks out of its box.
 - Layout shift under 0.05; interaction latency under 100 ms.
+- Motion is measured, not assumed: the Navigation rules in section 4 are checked on a built app with motion on (not reduced), on a first and a return visit, with the CPU slowed 4 times, over at least ten screens: view transitions per click (one), layout shift per click, frames over 50 ms, time a skeleton shows. The browser specs run with reduced motion and cannot see these.
 - Light and dark both looked at for every changed screen, at 1440×900 and 375×800.
 - Print styles for letters, payslips and vouchers are unchanged by screen work.
 - A design review by someone who did not write the change, against this document.
 
 ## 11. Not allowed
 
-Raw colours or ad-hoc durations in screens · white text on amber · amber as decoration · a fill on a normal state · a card inside a card · a shadow on anything that does not float · translucent or blurred surfaces · a grid of identical figure tiles at the top of a page · more than one tab row · a hand-built table · mixed money formats in one view · rounding money on the screen · monospace for money or for looks · all-caps or letter-spaced labels · a label above a heading · spinners where a skeleton fits · rows that fade in · a dialog for a task that needs comparing · hover-only actions · copied brand assets or bundled proprietary fonts.
+Raw colours or ad-hoc durations in screens · a skeleton with its own entrance or exit animation · two page entrances for one navigation · white text on amber · amber as decoration · a fill on a normal state · a card inside a card · a shadow on anything that does not float · translucent or blurred surfaces · a grid of identical figure tiles at the top of a page · more than one tab row · a hand-built table · mixed money formats in one view · rounding money on the screen · monospace for money or for looks · all-caps or letter-spaced labels · a label above a heading · spinners where a skeleton fits · rows that fade in · a dialog for a task that needs comparing · hover-only actions · copied brand assets or bundled proprietary fonts.

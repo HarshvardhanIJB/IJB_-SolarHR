@@ -33,8 +33,11 @@ export interface PageProps {
 /** `guess`: under the top bar alone. */
 const PAGE_FILL = { gap: 0, floor: 560, guess: 56 };
 
-/** Every page's outer frame: width, gutters, and the page-change transition. */
-export function Page({
+/**
+ * The page's outer frame (width, gutters, fill) with no motion. A loading skeleton uses this: it
+ * appears and leaves as a plain swap, so one navigation plays one entrance, the real page's.
+ */
+export function PageFrame({
   children,
   width = 'content',
   register,
@@ -44,22 +47,29 @@ export function Page({
   useBodyRegister(register, 'page');
   const left = useFillHeight(fill, PAGE_FILL);
   return (
+    <div
+      ref={left.ref}
+      data-register={register}
+      style={fill ? ({ '--page-fill': left.height } as CSSProperties) : undefined}
+      className={cn(
+        'mx-auto w-full px-[16px] pb-16 pt-[16px] md:px-[24px] md:pt-[20px]',
+        width === 'content' && 'max-w-(--container-content)',
+        width === 'reading' && 'max-w-(--container-reading)',
+        width === 'full' && 'max-w-none',
+        fill && 'flex flex-col md:h-(--page-fill)',
+        className,
+      )}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** Every page's outer frame: width, gutters, and the page-change transition. */
+export function Page(props: PageProps) {
+  return (
     <PageTransition>
-      <div
-        ref={left.ref}
-        data-register={register}
-        style={fill ? ({ '--page-fill': left.height } as CSSProperties) : undefined}
-        className={cn(
-          'mx-auto w-full px-[16px] pb-16 pt-[16px] md:px-[24px] md:pt-[20px]',
-          width === 'content' && 'max-w-(--container-content)',
-          width === 'reading' && 'max-w-(--container-reading)',
-          width === 'full' && 'max-w-none',
-          fill && 'flex flex-col md:h-(--page-fill)',
-          className,
-        )}
-      >
-        {children}
-      </div>
+      <PageFrame {...props} />
     </PageTransition>
   );
 }
