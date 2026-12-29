@@ -813,8 +813,9 @@ export async function myOvertimeMinimum(
 }
 
 /**
- * People whose settlement went ahead without this month's extra work, with approved time over and no
- * overtime worked out for the month: closed like this, what they are owed would be worth nothing.
+ * People whose settlement went ahead without this month's extra work, with an approved day of time
+ * over that the month's overtime does not hold (no row, a day worked after it was last worked out, or
+ * worked longer since): closed like this, what they are owed for that day would be lost.
  */
 export async function owedUncomputed(
   t: ScopedSession,
@@ -834,18 +835,21 @@ export async function owedUncomputed(
       ),
     );
   if (owed.length === 0) return [];
-  const worked = new Set(
+  const waiting = [...new Set(owed.map((o) => o.personId))];
+  const kept = new Map(
     (
       await t.tx
-        .select({ personId: periodCloseOvertime.personId })
+        .select({ personId: periodCloseOvertime.personId, days: periodCloseOvertime.days })
         .from(periodCloseOvertime)
         .where(
-          and(eq(periodCloseOvertime.orgId, orgId), eq(periodCloseOvertime.periodId, period.id)),
+          and(
+            eq(periodCloseOvertime.orgId, orgId),
+            eq(periodCloseOvertime.periodId, period.id),
+            inArray(periodCloseOvertime.personId, waiting),
+          ),
         )
-    ).map((r) => r.personId),
+    ).map((r) => [r.personId, r.days]),
   );
-  const waiting = [...new Set(owed.map((o) => o.personId))].filter((id) => !worked.has(id));
-  if (waiting.length === 0) return [];
   // Only someone eligible for the month gets a row when it is worked out: nobody else is held for.
   const classes = await overtimeClassesOn(t.tx, orgId, waiting, period.fromDate, {
     periodTo: period.toDate,
@@ -859,7 +863,7 @@ export async function owedUncomputed(
       const approved = approvals.get(`${personId}|${r.workDate}|overtime`);
       const policy = readOvertimePolicy(book, r.gradeCode, r.workDate);
       if (!approved || !policy || r.dayType !== 'working') continue;
-      const { rawMinutes } = computeOvertime(
+      const { rawMinutes, countedMinutes } = computeOvertime(
         [
           {
             date: r.workDate,
@@ -871,7 +875,9 @@ export async function owedUncomputed(
         ],
         { ...policy, eligible: true },
       );
-      if (rawMinutes > 0) found.push({ personId, date: r.workDate });
+      const day = kept.get(personId)?.find((d) => d.date === r.workDate);
+      if (rawMinutes > 0 && (!day || day.countedMinutes < countedMinutes))
+        found.push({ personId, date: r.workDate });
     }
   }
   return found;

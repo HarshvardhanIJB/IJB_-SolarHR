@@ -39,7 +39,12 @@ import {
   sendForVerification as sendRun,
   verifyRun,
 } from '@solarhr/module-payroll-run';
-import { closedOvertimeRegister, periodsFor, preCloseChecks } from '@solarhr/module-period-close';
+import {
+  closedOvertimeRegister,
+  computePeriodOvertime,
+  periodsFor,
+  preCloseChecks,
+} from '@solarhr/module-period-close';
 import { addWorkedDay } from '@solarhr/module-period-close/testing';
 import type { SettlementResult } from '@solarhr/payroll';
 import {
@@ -413,6 +418,18 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       blocking: true,
       items: [expect.objectContaining({ personId: chetanId, date: WORK_DAY })],
     });
+    const held = async () =>
+      (
+        await as(st, st.team.hr, (s) => preCloseChecks(s, { periodId: period!.id }, { now }))
+      ).checks.find((c) => c.key === 'owed_overtime_uncomputed')?.items;
+    // Worked out with that day in it, nothing waits; another approved day worked afterwards does.
+    await as(st, st.team.hr, (s) => computePeriodOvertime(s, { periodId: period!.id }, { now }));
+    expect(await held()).toBeUndefined();
+    await addWorkedDay(t.client.db, t.orgId, chetanId, LATE_DAY, '09:00', '20:00');
+    await as(st, st.team.hr, (s) =>
+      recomputeForPeople(s, { personIds: [chetanId], from: LATE_DAY, to: LATE_DAY }, { now }),
+    );
+    expect(await held()).toMatchObject([{ personId: chetanId, date: LATE_DAY }]);
     // Looking at the checks wrote each day of the month down as it then stood, with no punches yet.
     // The next test punches the month by hand, which recomputes nothing: cleared, to be worked out.
     await t.client.db
