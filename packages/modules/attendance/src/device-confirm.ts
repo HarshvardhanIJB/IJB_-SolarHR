@@ -12,7 +12,7 @@ import {
   ValidationError,
   type ScopedSession,
 } from '@solarhr/core';
-import { confirmReads } from './device-import';
+import { assertPlanAsShown, confirmReads } from './device-import';
 import { DEVICE_IMPORT_APPROVAL } from './devices';
 import { attendancePermissions as p } from './permissions';
 
@@ -95,6 +95,10 @@ export function registerDeviceImportApproval(): void {
     subject: 'optional',
     currentSubjects: (s, request) => peopleAwaiting(s, request.entityId),
     readPermission: p['attendance.device.import'],
+    beforeApprove: async ({ session, request }) => {
+      const imported = await importOf(session, request.entityId);
+      await assertPlanAsShown(session, { deviceId: imported.deviceId, importId: imported.id });
+    },
     onApproved: async ({ session, request }) => {
       const imported = await importOf(session, request.entityId);
       await confirmReads(session, {

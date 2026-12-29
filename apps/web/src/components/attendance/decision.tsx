@@ -30,11 +30,14 @@ export function DecisionButtons({
   requestId,
   subject,
   onDone,
+  onRefused,
 }: {
   requestId: string;
   /** Names the record for assistive technology: "Approve Sameer, 18 Nov". */
   subject: string;
   onDone: () => void;
+  /** The approval was refused: a screen may show what stands now. */
+  onRefused?: () => void;
 }) {
   const t = useTranslations('attendance.decision');
   const errorText = useErrorText();
@@ -65,6 +68,7 @@ export function DecisionButtons({
             await refresh();
           } catch (error) {
             toast({ tone: 'negative', title: errorText(error) });
+            onRefused?.();
           }
         }}
       >

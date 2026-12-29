@@ -837,3 +837,20 @@ export const attendanceDeviceLines = pgTable(
     orgIsolation(t.orgId),
   ],
 );
+
+/** The company's rule for device reads: how old one may be before a second person confirms it. */
+export const attendanceDeviceSettings = pgTable(
+  'attendance_device_settings',
+  {
+    id: id(),
+    orgId: orgRef(),
+    confirmOlderThanDays: integer('confirm_older_than_days').notNull().default(45),
+    ...makers(),
+    ...timestamps(),
+  },
+  (t) => [
+    unique('attendance_device_settings_org_uq').on(t.orgId),
+    check('attendance_device_settings_days_ck', sql`${t.confirmOlderThanDays} between 1 and 3650`),
+    orgIsolation(t.orgId),
+  ],
+);

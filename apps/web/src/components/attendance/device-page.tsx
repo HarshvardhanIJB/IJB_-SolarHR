@@ -132,13 +132,7 @@ function ImportCard({ device }: { device: DeviceRow }) {
       { ...request(shown.of, hold), expect: shown.data.fingerprint },
       {
         onSuccess: (done) => {
-          toast({
-            title:
-              done.toConfirm > 0
-                ? t('sent', { count: done.toConfirm })
-                : t('done', { count: done.toImport }),
-            tone: 'positive',
-          });
+          toast({ title: t('done', { count: done.toImport }), tone: 'positive' });
           setReport({ of: shown.of, data: done, done: done.recompute });
           void utils.devices.invalidate();
         },
@@ -207,14 +201,14 @@ function ImportCard({ device }: { device: DeviceRow }) {
           )}
           {report.done && (
             <div data-testid="import-outcome">
-              <Banner
-                tone="positive"
-                title={
-                  r.toConfirm > 0
-                    ? t('sent', { count: r.toConfirm })
-                    : t('done', { count: r.toImport })
-                }
-              >
+              {r.toConfirm > 0 && (
+                <div className="mb-2" data-testid="sent-for-confirmation">
+                  <Banner tone="info" title={t('sent', { count: r.toConfirm })}>
+                    <p>{t('whoConfirms')}</p>
+                  </Banner>
+                </div>
+              )}
+              <Banner tone="positive" title={t('done', { count: r.toImport })}>
                 {report.done.skipped > 0 && <p>{t('skipped', { count: report.done.skipped })}</p>}
                 {report.done.unraised > 0 && (
                   <p>{t('unraised', { count: report.done.unraised })}</p>
@@ -247,9 +241,11 @@ function ImportCard({ device }: { device: DeviceRow }) {
                   onClick={() => commit(report)}
                   data-testid="import-commit"
                 >
-                  {r.toConfirm > 0
-                    ? t('send', { count: r.toConfirm })
-                    : t('commit', { count: r.toImport })}
+                  {r.toConfirm === 0
+                    ? t('commit', { count: r.toImport })
+                    : r.toImport === 0
+                      ? t('send', { count: r.toConfirm })
+                      : t('commitAndSend', { count: r.toImport, confirm: r.toConfirm })}
                 </Button>
               </div>
             </>
@@ -307,6 +303,9 @@ export function Report({ report: r }: { report: DeviceReport }) {
         </div>
       )}
       {r.ownReads > 0 && <Banner tone="info" title={t('ownReads', { count: r.ownReads })} />}
+      {r.oldReads > 0 && (
+        <Banner tone="info" title={t('oldReads', { count: r.oldReads, days: r.olderThanDays })} />
+      )}
       {r.worse.length > 0 && (
         <div data-testid="worse-days">
           <Banner tone="negative" title={t('worseTitle', { count: r.worse.length })}>

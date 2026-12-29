@@ -1,11 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, asc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
 import {
   attendanceDailyRecords,
   attendanceDeviceImports,
   attendanceDeviceLines,
   attendanceDeviceUsers,
   attendancePunches,
+  auditLog,
   people,
 } from '@solarhr/db';
 import {
@@ -17,6 +18,7 @@ import {
 import { now as clockNow } from './clock';
 import { loadDirectory, orgTimeZone, recomputeDays, trustedSession } from './compute';
 import { owningDayIn } from './device-days';
+import { decidedDays } from './device-decisions';
 import { dayEffects, statusRank } from './device-effect';
 import { closedDays, dayKey } from './device-seams';
 import {
@@ -27,6 +29,7 @@ import {
   personLabels,
   type DeviceRow,
 } from './devices';
+import { confirmOlderThanDays } from './device-settings';
 import { addDays, dayStartMs, zonedMs } from './engine';
 import { attendancePermissions as p } from './permissions';
 import { writePunch } from './punch';
@@ -78,7 +81,7 @@ export type WaitingReason =
   | 'columns'
   /** The importer's own read: someone else has to confirm it. */
   | 'own'
-  /** Waiting for a second person, because a day already worked out would change. */
+  /** Waiting for a second person: the day has punches or a decision, or the read is old. */
   | 'confirm'
   | 'rejected';
 
@@ -139,8 +142,11 @@ export interface DeviceImportReport {
   /** Reads that wait for a second person, and why. */
   toConfirm: number;
   ownReads: number;
-  /** Days already worked out whose status would change. */
+  /** Days with punches or a decision whose status would change, or that would come out worse. */
   statusChanges: number;
+  /** Reads older than the company's limit, which therefore wait for a second person. */
+  oldReads: number;
+  olderThanDays: number;
   /** Of those, the days that would come out worse. */
   worse: {
     date: string;
@@ -398,7 +404,7 @@ async function resolve(
   holdOpenDays: boolean,
   /** The importer's own person: their reads are never taken by their own import. */
   importer: string | null,
-): Promise<DayProblem[]> {
+): Promise<{ problems: DayProblem[]; punched: Set<string> }> {
   const mappings = await s.tx
     .select()
     .from(attendanceDeviceUsers)
@@ -432,7 +438,7 @@ async function resolve(
     else if (!inScope.has(c.personId!)) c.outcome = 'outsideAccess';
   }
   const open = candidates.filter((c) => !c.outcome);
-  if (open.length === 0) return [];
+  if (open.length === 0) return { problems: [], punched: new Set() };
   const people = [...new Set(open.map((c) => c.personId!))];
   const dates = open.map((c) => c.deviceDate).sort();
   const from = addDays(dates[0]!, -2);
@@ -475,12 +481,15 @@ async function resolve(
     if (!list) timeline.set(personId, (list = []));
     return list;
   };
+  const punched = new Set<string>();
   for (const punch of existing) {
+    const day = owningDayIn(directory, timeZone, punch.personId, punch.at).date;
+    punched.add(dayKey(punch.personId, day));
     if (punch.source === 'system') continue;
     listOf(punch.personId).push({
       ms: punch.at.getTime(),
       direction: punch.direction as 'in' | 'out',
-      date: owningDayIn(directory, timeZone, punch.personId, punch.at).date,
+      date: day,
       own: punch.source === 'web' || punch.source === 'phone',
     });
   }
@@ -536,7 +545,7 @@ async function resolve(
       if (other.outcome === 'import' && dayKey(other.personId!, other.workDate!) === key)
         other.outcome = 'held';
   }
-  return problems;
+  return { problems, punched };
 }
 
 /** The person behind the signed-in login, if any. */
@@ -579,7 +588,7 @@ async function plan(
     );
     rows = candidates.length;
   }
-  const problems = await resolve(
+  const { problems, punched } = await resolve(
     s,
     device,
     candidates,
@@ -587,22 +596,40 @@ async function plan(
     input.holdOpenDays ?? false,
     await importerPerson(s),
   );
-  // What the reads that could go in would do to days already worked out. Any change waits for a
-  // second person, unless this is that person confirming.
+  // Which person-days need a second person. An ordinary import (a day with no punch and nothing
+  // decided, not long past) goes straight in, although the day was worked out as absent.
+  const ready = candidates.filter((c) => c.outcome === 'import');
   const effects = await dayEffects(
     s,
-    candidates.flatMap((c) =>
-      c.outcome === 'import'
-        ? [{ personId: c.personId!, workDate: c.workDate!, at: c.at, direction: c.as! }]
-        : [],
-    ),
+    ready.map((c) => ({
+      personId: c.personId!,
+      workDate: c.workDate!,
+      at: c.at,
+      direction: c.as!,
+    })),
     at,
   );
-  const changes = effects.filter((e) => e.before !== null && e.after !== e.before);
-  const worse = changes.filter((e) => statusRank(e.after ?? 'absent') < statusRank(e.before!));
-  if (!confirming && changes.length > 0)
-    for (const c of candidates) if (c.outcome === 'import') c.outcome = 'confirm';
-
+  const decided = await decidedDays(
+    trustedSession(s),
+    effects.map((e) => ({ personId: e.personId, date: e.date })),
+  );
+  const rank = (status: string | null) => (status === null ? 0 : statusRank(status));
+  const worse = effects.filter((e) => e.before !== null && rank(e.after) < rank(e.before));
+  const changes = effects.filter((e) => {
+    const key = dayKey(e.personId, e.date);
+    const touched = punched.has(key) || decided.has(key);
+    return e.after !== e.before && (touched || worse.includes(e));
+  });
+  const olderThanDays = await confirmOlderThanDays(s);
+  const oldest = addDays(localDate(at, await orgTimeZone(s)), -olderThanDays);
+  const old = ready.filter((c) => c.workDate! < oldest);
+  if (!confirming) {
+    const wait = new Set([
+      ...changes.map((e) => dayKey(e.personId, e.date)),
+      ...old.map((c) => dayKey(c.personId!, c.workDate!)),
+    ]);
+    for (const c of ready) if (wait.has(dayKey(c.personId!, c.workDate!))) c.outcome = 'confirm';
+  }
   const of = (outcome: Outcome) => candidates.filter((c) => c.outcome === outcome);
   // Those that will be punches now, and those that will be once someone confirms them.
   const imports = candidates.filter((c) => c.outcome === 'import' || c.outcome === 'confirm');
@@ -651,8 +678,12 @@ async function plan(
   const seenDates = candidates.map((c) => c.workDate ?? c.deviceDate).sort();
   const fingerprint = createHash('sha256')
     .update(
-      candidates
-        .map((c) => `${c.userId}|${c.at.getTime()}|${c.outcome}|${c.as ?? ''}|${c.personId ?? ''}`)
+      [
+        ...candidates.map(
+          (c) => `${c.userId}|${c.at.getTime()}|${c.outcome}|${c.as ?? ''}|${c.personId ?? ''}`,
+        ),
+        ...effects.map((e) => `${e.personId}|${e.date}|${e.before}|${e.after}`),
+      ]
         .sort()
         .join('\n'),
     )
@@ -707,6 +738,8 @@ async function plan(
       toConfirm: of('confirm').length + of('own').length,
       ownReads: of('own').length,
       statusChanges: changes.length,
+      oldReads: old.length,
+      olderThanDays,
       worse: worse
         .map((x) => ({
           date: x.date,
@@ -930,14 +963,66 @@ export async function runDeviceImport(
   return { ...report, importId, recompute };
 }
 
-/** The dry run of the reads an import left for a second person, as that person would take them. */
+/** What the audit trail records each time a second person is shown a waiting import. */
+const VIEWED = 'attendance.device.confirmation_viewed';
+
+/**
+ * The dry run of the reads an import left for a second person, as that person would take them. That
+ * they were shown it, and what it said, is recorded: approving is checked against it.
+ */
 export async function previewConfirmation(
   s: ScopedSession,
   input: { deviceId: string; importId: string },
   options: { now?: Date } = {},
 ): Promise<DeviceImportReport> {
-  return (await plan(s, { deviceId: input.deviceId }, options.now ?? clockNow(), input.importId))
-    .report;
+  const { report } = await plan(
+    s,
+    { deviceId: input.deviceId },
+    options.now ?? clockNow(),
+    input.importId,
+  );
+  await s.audit({
+    action: VIEWED,
+    entityType: DEVICE_AUDIT.import,
+    entityId: input.importId,
+    metadata: { fingerprint: report.fingerprint },
+  });
+  return report;
+}
+
+/**
+ * Refuses an approval unless the approver has been shown what would go in and it is still so: a
+ * match changed, a period closed or another import in between would otherwise go in unseen.
+ */
+export async function assertPlanAsShown(
+  s: ScopedSession,
+  input: { deviceId: string; importId: string },
+  options: { now?: Date } = {},
+): Promise<void> {
+  // Held until the decision commits, so nothing moves between this and the write.
+  await takeTurn(s);
+  const [seen] = await s.tx
+    .select({ metadata: auditLog.metadata })
+    .from(auditLog)
+    .where(
+      and(
+        eq(auditLog.orgId, s.actor.orgId),
+        eq(auditLog.action, VIEWED),
+        eq(auditLog.entityId, input.importId),
+        eq(auditLog.actorUserId, s.actor.userId!),
+      ),
+    )
+    .orderBy(desc(auditLog.seq))
+    .limit(1);
+  if (!seen) throw new ValidationError('errors.attendance.deviceLookFirst');
+  const { report } = await plan(
+    s,
+    { deviceId: input.deviceId },
+    options.now ?? clockNow(),
+    input.importId,
+  );
+  if ((seen.metadata as Record<string, unknown>).fingerprint !== report.fingerprint)
+    throw new ConflictError('errors.attendance.deviceChanged');
 }
 
 /**

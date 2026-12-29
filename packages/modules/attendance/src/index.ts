@@ -46,5 +46,6 @@ export * from './pure/device-log';
 export * from './worked-time-change';
 export * from './device-effect';
 export * from './device-confirm';
+export * from './device-settings';
 
 registerAttendanceApprovals();

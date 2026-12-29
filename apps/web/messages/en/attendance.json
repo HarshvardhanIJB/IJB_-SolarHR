@@ -101,7 +101,10 @@
     "deviceNoReads": "No line of this file could be read. Check the column settings of the device.",
     "devicePlanChanged": "Something changed since the dry run, so nothing was imported.",
     "deviceUserDate": "This id already stands for someone. Give the date it goes to the new person.",
-    "deviceResubmit": "These reads were released when the request was sent back. Import the file or run the waiting reads again."
+    "deviceResubmit": "These reads were released when the request was sent back. Import the file or run the waiting reads again.",
+    "deviceAge": "The number of days is between 1 and 3650.",
+    "deviceLookFirst": "Look at what would go in before you approve.",
+    "deviceChanged": "Something changed since you looked, so it is not approved. Check what would go in now."
   },
   "punch": {
     "titleIn": "Ready to start?",
@@ -939,10 +942,13 @@
       "sent": "{count, plural, one {# read sent to a second person.} other {# reads sent to a second person.}}",
       "nearPunch": "{count, plural, one {# read is the same event as a web or phone punch and is not counted again.} other {# reads are the same events as web or phone punches and are not counted again.}}",
       "pending": "{count, plural, one {# read is already waiting for a second person.} other {# reads are already waiting for a second person.}}",
-      "statusChanges": "{count, plural, one {# day already worked out would change status, so a second person confirms this import.} other {# days already worked out would change status, so a second person confirms this import.}}",
+      "statusChanges": "{count, plural, one {# day with punches or a decision would change status, or a day would get worse, so a second person confirms it.} other {# days with punches or a decision would change status, or days would get worse, so a second person confirms them.}}",
       "ownReads": "{count, plural, one {# read is your own, so someone else confirms it.} other {# reads are your own, so someone else confirms them.}}",
       "worseTitle": "{count, plural, one {# day would get worse} other {# days would get worse}}",
-      "worseDay": "{name}, {date}: {before} becomes {after}"
+      "worseDay": "{name}, {date}: {before} becomes {after}",
+      "oldReads": "{count, plural, one {# read is older than {days} days, so a second person confirms it.} other {# reads are older than {days} days, so a second person confirms them.}}",
+      "commitAndSend": "Import {count} and send {confirm} for confirmation",
+      "whoConfirms": "An HR administrator confirms them: not you, and nobody whose own days are among them. If they are rejected or sent back, the reads are released to be imported again."
     },
     "users": {
       "title": "Who each user id is",
@@ -998,7 +1004,7 @@
     },
     "confirm": {
       "title": "Device reads to confirm",
-      "text": "These would change days already worked out, or are the importer’s own, so another person decides.",
+      "text": "These would change days that have punches or a decision, are old, or are the importer’s own. An HR administrator decides, never the person who sent them or one whose own days are among them. Rejecting or sending back releases the reads, to be imported again.",
       "row": "{device}, sent by {by} on {date}",
       "see": "What it would do",
       "another": "Another person decides"
@@ -1007,6 +1013,13 @@
       "title": "Days a release worked out again that got worse",
       "text": "The real check-out now stands in place of the automatic one, so these days show less than before.",
       "row": "{name}, {date}: {before} became {after}"
+    },
+    "age": {
+      "title": "Old reads",
+      "text": "Reads older than this are confirmed by a second person before they change anything.",
+      "label": "Days",
+      "save": "Save",
+      "saved": "Saved."
     }
   }
 }

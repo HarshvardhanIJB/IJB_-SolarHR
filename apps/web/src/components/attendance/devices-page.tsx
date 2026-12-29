@@ -5,6 +5,8 @@ import {
   Button,
   Card,
   EmptyState,
+  Field,
+  Input,
   MonthPicker,
   Page,
   PageHeader,
@@ -95,6 +97,7 @@ export function DevicesPage() {
         />
       )}
       {list.data && list.data.length > 0 && <WorseDays />}
+      {access.deviceManage && <AgeSetting />}
       {adding && <DeviceDialog device={null} onClose={() => setAdding(false)} />}
     </Page>
   );
@@ -217,18 +220,21 @@ function Confirmations() {
                 >
                   {t('see')}
                 </Button>
-                {decidable.has(x.requestId) ? (
-                  <DecisionButtons
-                    requestId={x.requestId}
-                    subject={what}
-                    onDone={() => {
-                      look.reset();
-                      void utils.devices.invalidate();
-                    }}
-                  />
-                ) : (
-                  <Badge tone="neutral">{t('another')}</Badge>
-                )}
+                {!decidable.has(x.requestId) && <Badge tone="neutral">{t('another')}</Badge>}
+                {/* Decided only with what would go in on screen. */}
+                {decidable.has(x.requestId) &&
+                  look.data &&
+                  look.variables?.importId === x.importId && (
+                    <DecisionButtons
+                      requestId={x.requestId}
+                      subject={what}
+                      onDone={() => {
+                        look.reset();
+                        void utils.devices.invalidate();
+                      }}
+                      onRefused={() => look.mutate({ deviceId: x.deviceId, importId: x.importId })}
+                    />
+                  )}
               </div>
               {look.data && look.variables?.importId === x.importId && (
                 <div className="flex flex-col gap-4">
@@ -269,6 +275,61 @@ function WorseDays() {
           </li>
         ))}
       </ul>
+    </Card>
+  );
+}
+
+/** How old a read may be before a second person confirms it. */
+function AgeSetting() {
+  const errorText = useErrorText();
+  const settings = trpc.devices.settings.useQuery(undefined, { retry: false });
+  if (settings.isLoadingError)
+    return <LoadError query={settings} title={errorText(settings.error)} />;
+  if (!settings.data) return <Skeleton className="mt-6 h-32" rounded="card" />;
+  return (
+    <>
+      {settings.isError && <LoadError query={settings} title={errorText(settings.error)} />}
+      <AgeForm days={settings.data.confirmOlderThanDays} />
+    </>
+  );
+}
+
+function AgeForm({ days }: { days: number }) {
+  const t = useTranslations('attendance.devices.age');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const [typed, setTyped] = useState(String(days));
+  const save = trpc.devices.saveSettings.useMutation({
+    onSuccess: () => {
+      toast({ title: t('saved'), tone: 'positive' });
+      void utils.devices.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const value = Number(typed);
+  return (
+    <Card padding="md" className="mt-6" data-testid="age-setting">
+      <h2 className="text-headline">{t('title')}</h2>
+      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      <div className="mt-3 flex items-end gap-3">
+        <Field label={t('label')}>
+          <Input
+            type="number"
+            min={1}
+            max={3650}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+            className="w-28"
+          />
+        </Field>
+        <Button
+          loading={save.isPending}
+          disabled={!/^\d+$/.test(typed) || value < 1 || value > 3650}
+          onClick={() => save.mutate({ confirmOlderThanDays: value })}
+        >
+          {t('save')}
+        </Button>
+      </div>
     </Card>
   );
 }

@@ -47,9 +47,21 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'devices.pending': (c) => c.devices.pending(),
   'devices.confirmation': (c) => c.devices.confirmation({ deviceId: ID, importId: ID }),
   'devices.worseDays': (c) => c.devices.worseDays(),
+  'devices.settings': (c) => c.devices.settings(),
+  'devices.saveSettings': (c) => c.devices.saveSettings({ confirmOlderThanDays: 45 }),
 };
 
-const READ = ['formats', 'list', 'get', 'users', 'imports', 'onlyDays', 'origin', 'worseDays'];
+const READ = [
+  'formats',
+  'list',
+  'get',
+  'users',
+  'imports',
+  'onlyDays',
+  'origin',
+  'worseDays',
+  'settings',
+];
 
 /** Who may call what (a login also has `origin` wherever it may read attendance records). */
 const MAY: Record<string, string[]> = {

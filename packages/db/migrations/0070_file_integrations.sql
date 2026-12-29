@@ -41,6 +41,19 @@ CREATE TABLE "attendance_device_lines" (
 );
 --> statement-breakpoint
 ALTER TABLE "attendance_device_lines" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+CREATE TABLE "attendance_device_settings" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" uuid NOT NULL,
+	"confirm_older_than_days" integer DEFAULT 45 NOT NULL,
+	"created_by" uuid,
+	"updated_by" uuid,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "attendance_device_settings_org_uq" UNIQUE("org_id"),
+	CONSTRAINT "attendance_device_settings_days_ck" CHECK ("attendance_device_settings"."confirm_older_than_days" between 1 and 3650)
+);
+--> statement-breakpoint
+ALTER TABLE "attendance_device_settings" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 CREATE TABLE "attendance_device_users" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
@@ -93,6 +106,7 @@ ALTER TABLE "attendance_device_lines" ADD CONSTRAINT "attendance_device_lines_or
 ALTER TABLE "attendance_device_lines" ADD CONSTRAINT "attendance_device_lines_device_id_attendance_devices_id_fk" FOREIGN KEY ("device_id") REFERENCES "public"."attendance_devices"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attendance_device_lines" ADD CONSTRAINT "attendance_device_lines_import_id_attendance_device_imports_id_fk" FOREIGN KEY ("import_id") REFERENCES "public"."attendance_device_imports"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attendance_device_lines" ADD CONSTRAINT "attendance_device_lines_punch_id_attendance_punches_id_fk" FOREIGN KEY ("punch_id") REFERENCES "public"."attendance_punches"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "attendance_device_settings" ADD CONSTRAINT "attendance_device_settings_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attendance_device_users" ADD CONSTRAINT "attendance_device_users_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attendance_device_users" ADD CONSTRAINT "attendance_device_users_device_id_attendance_devices_id_fk" FOREIGN KEY ("device_id") REFERENCES "public"."attendance_devices"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "attendance_device_users" ADD CONSTRAINT "attendance_device_users_person_id_people_id_fk" FOREIGN KEY ("person_id") REFERENCES "public"."people"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
@@ -108,6 +122,7 @@ ALTER TABLE "payroll_output_settings" ADD CONSTRAINT "payroll_output_settings_co
 ALTER TABLE "payroll_output_settings" ADD CONSTRAINT "payroll_output_settings_settlement_ck" CHECK ("payroll_output_settings"."settlement_posting" in ('with_run', 'separate'));--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "attendance_device_imports" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_device_imports"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_device_imports"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "attendance_device_lines" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_device_lines"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_device_lines"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
+CREATE POLICY "org_isolation" ON "attendance_device_settings" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_device_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_device_settings"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "attendance_device_users" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_device_users"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_device_users"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 CREATE POLICY "org_isolation" ON "attendance_devices" AS PERMISSIVE FOR ALL TO "solarhr_app" USING ("attendance_devices"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid) WITH CHECK ("attendance_devices"."org_id" = nullif(current_setting('app.org_id', true), '')::uuid);--> statement-breakpoint
 -- Guards (WP-63a), hand written: keep word for word when the migration is regenerated.
@@ -146,4 +161,4 @@ CREATE TRIGGER attendance_device_lines_guard_ck
 --> statement-breakpoint
 REVOKE UPDATE, DELETE, TRUNCATE ON attendance_device_imports FROM solarhr_app;
 --> statement-breakpoint
-REVOKE DELETE, TRUNCATE ON attendance_devices, attendance_device_users, attendance_device_lines FROM solarhr_app;
+REVOKE DELETE, TRUNCATE ON attendance_devices, attendance_device_users, attendance_device_lines, attendance_device_settings FROM solarhr_app;

@@ -222,7 +222,9 @@
     "offboarding_settlementFailed": "The final settlement could not be opened. The exit is approved; HR opens the settlement again from the exit once the cause is fixed.",
     "attendance_dutyPeriodClosed": "That month is closed. It must be reopened before this can be approved.",
     "attendance_dutyDayNotWorkedOut": "The day could not be worked out (no seat or no attendance policy for the grade), so this cannot be approved yet.",
-    "attendance_dutyNoClaim": "The comp off claim for this day could not be raised (the holiday-work approval route is missing), so this cannot be approved yet."
+    "attendance_dutyNoClaim": "The comp off claim for this day could not be raised (the holiday-work approval route is missing), so this cannot be approved yet.",
+    "attendance_deviceLookFirst": "Open the devices screen and look at what would go in before you approve.",
+    "attendance_deviceChanged": "Something changed since you looked, so it is not approved. Check what would go in now."
   },
   "me": {
     "greeting": "Hello, {name}",

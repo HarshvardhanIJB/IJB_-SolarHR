@@ -4,6 +4,7 @@ import {
   LOG_LIMITS,
   deviceImports,
   deviceOnlyDays,
+  deviceSettings,
   deviceSites,
   deviceUsers,
   getDevice,
@@ -18,6 +19,7 @@ import {
   punchOrigin,
   runDeviceImport,
   saveDevice,
+  saveDeviceSettings,
 } from '@solarhr/module-attendance';
 import { permissionProcedure, router } from '../trpc';
 
@@ -114,6 +116,10 @@ export const devices = router({
     .input(z.object({ deviceId: id, importId: id }))
     .mutation(({ ctx, input }) => ctx.scope((s) => previewConfirmation(s, input))),
   worseDays: read.query(({ ctx }) => ctx.scope((s) => releaseWorseDays(s))),
+  settings: read.query(({ ctx }) => ctx.scope((s) => deviceSettings(s))),
+  saveSettings: manage
+    .input(z.object({ confirmOlderThanDays: z.number().int().min(1).max(3650) }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => saveDeviceSettings(s, input))),
   origin: records
     .input(z.object({ punchId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => punchOrigin(s, input.punchId))),

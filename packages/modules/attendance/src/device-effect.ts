@@ -14,7 +14,7 @@ import { dayKey } from './device-seams';
 export interface DayEffect {
   personId: string;
   date: string;
-  /** Null when the day was not worked out yet. */
+  /** The status without the reads; null when the day cannot be worked out. */
   before: string | null;
   after: string | null;
 }
@@ -65,6 +65,14 @@ export async function dayEffects(
   try {
     await s.tx.transaction(async (inner) => {
       const trial = new ScopedSession(inner, systemActor(s.actor.orgId), getFieldCipher());
+      const workOut = async () => {
+        for (const date of dates) {
+          const ids = [...new Set(reads.filter((r) => r.workDate === date).map((r) => r.personId))];
+          await recomputeDays(trial, { personIds: ids, from: date, to: date, now });
+        }
+      };
+      // A day nobody has worked out yet is worked out first, so before and after compare.
+      await workOut();
       const before = await statuses(trial);
       for (let i = 0; i < reads.length; i += 500)
         await trial.tx.insert(attendancePunches).values(
@@ -78,10 +86,7 @@ export async function dayEffects(
             idempotencyKey: `trial:${randomUUID()}`,
           })),
         );
-      for (const date of dates) {
-        const ids = [...new Set(reads.filter((r) => r.workDate === date).map((r) => r.personId))];
-        await recomputeDays(trial, { personIds: ids, from: date, to: date, now });
-      }
+      await workOut();
       const after = await statuses(trial);
       for (const [key, r] of days)
         effects.push({

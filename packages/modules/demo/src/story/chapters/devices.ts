@@ -1,12 +1,6 @@
 import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { attendanceDailyRecords, attendanceDeviceImports, locations } from '@solarhr/db';
 import {
-  approvalRequests,
-  attendanceDailyRecords,
-  attendanceDeviceImports,
-  locations,
-} from '@solarhr/db';
-import {
-  DEVICE_IMPORT_APPROVAL,
   DEVICE_LOG_FORMATS,
   mapDeviceUser,
   runDeviceImport,
@@ -14,14 +8,14 @@ import {
 } from '@solarhr/module-attendance';
 import type { StoryContext, Tally } from '../context';
 import { timeline } from '../timeline';
-import { HR, HR_CHECKER, personByName, type Chapter, type PersonRef } from './shared';
+import { HR, personByName, type Chapter, type PersonRef } from './shared';
 
 /*
  * A biometric gate at the Gujarat demo site. The time chapter leaves these people's latest working
  * days without punches until the gate's log is in; this chapter registers the device, matches its
  * user ids and imports an invented log through the ordinary import, with one id that matches nobody
- * so the screen has something to sort out. The days it fills were worked out as absent, so the
- * second HR administrator confirms it, as at any company. Told once: a later release adds nothing.
+ * so the screen has something to sort out. Recent days with no punch go straight in. Told once: a
+ * later release adds nothing.
  */
 
 export const DEVICE_PEOPLE = [
@@ -93,7 +87,7 @@ export const devicesChapter: Chapter = {
   key: 'devices',
   dependsOn: ['time'],
   // A guess (one device, some thirty reads over five days), to be set from GitHub's printed count.
-  statementBudget: 800,
+  statementBudget: 1500,
   order: ['punches from the gate'],
   async run(ctx: StoryContext, tally: Tally) {
     if (await devicesTold(ctx)) return;
@@ -119,7 +113,7 @@ export const devicesChapter: Chapter = {
     }
     const format = DEVICE_LOG_FORMATS.find((f) => f.key === 'attlog')!;
     const ids = people.map((_, i) => String(101 + i));
-    const importId = await ctx.as(HR, async (s) => {
+    await ctx.as(HR, async (s) => {
       const device = await saveDevice(s, {
         name: 'Gujarat site gate',
         locationId: site.id,
@@ -144,20 +138,7 @@ export const devicesChapter: Chapter = {
         },
         { now: ctx.clock.now },
       );
-      tally.add('punches from the gate', done.toImport + done.toConfirm);
-      return done.importId;
+      tally.add('punches from the gate', done.toImport);
     });
-    const [request] = await ctx.db
-      .select({ id: approvalRequests.id })
-      .from(approvalRequests)
-      .where(
-        and(
-          eq(approvalRequests.orgId, ctx.orgId),
-          eq(approvalRequests.entityType, DEVICE_IMPORT_APPROVAL),
-          eq(approvalRequests.entityId, importId),
-          eq(approvalRequests.status, 'pending'),
-        ),
-      );
-    if (request) await ctx.approve(request.id, HR_CHECKER, ctx.clock.now);
   },
 };
