@@ -12,7 +12,7 @@ import { SegmentedControl } from '../components/segmented-control';
 import { Skeleton, SkeletonRow, SkeletonText, LoadingRegion } from '../components/skeleton';
 import { Tabs, type TabItem } from '../components/tabs';
 import { EmptyState, type EmptyStateProps } from '../components/empty-state';
-import { Page, PageHeader, type PageHeaderProps } from './page';
+import { Page, PageFrame, PageHeader, type PageHeaderProps } from './page';
 
 /* ======================================================================================== Collection */
 export interface CollectionPageProps {
@@ -442,7 +442,7 @@ export function PageSkeleton({
 }) {
   return (
     <LoadingRegion label={label}>
-      <Page>
+      <PageFrame>
         <div className="mb-8 flex flex-col gap-3">
           <Skeleton className="h-10 w-72" />
           <Skeleton className="h-4 w-48" rounded="xs" />
@@ -494,7 +494,7 @@ export function PageSkeleton({
             ))}
           </div>
         )}
-      </Page>
+      </PageFrame>
     </LoadingRegion>
   );
 }
