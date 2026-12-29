@@ -253,6 +253,8 @@ export async function formerEmployeeOptions(
     personName: string;
     employeeCode: string | null;
     exitDate: string;
+    /** Their final settlement is not paid yet: listed, and cannot be chosen. */
+    blocked: boolean;
   }[]
 > {
   require_(s, p['payroll.run.prepare']);
@@ -269,11 +271,15 @@ export async function formerEmployeeOptions(
   const haveIds = new Set(have.map((h) => h.personId));
   const listed = [...formers.values()].filter((f) => !haveIds.has(f.personId));
   const elsewhere = await notThroughPayroll(s, listed);
-  // Someone allowed only some lines can still be added: for those lines.
-  const candidates = listed.filter((f) => {
-    const found = elsewhere.get(f.personId);
-    return !found || Boolean(found.only);
-  });
+  // Someone allowed only some lines can still be added: for those lines. Someone whose settlement
+  // is unpaid is listed so payroll sees why; a death is not listed at all.
+  const candidates = listed.filter(
+    (f) => elsewhere.get(f.personId)?.reason !== 'not_through_payroll',
+  );
+  const blocked = (personId: string) => {
+    const found = elsewhere.get(personId);
+    return Boolean(found && !found.only);
+  };
   const groups = await lastPayGroups(s, {
     legalEntityId: run.legalEntityId,
     personIds: candidates.map((c) => c.personId),
@@ -287,6 +293,7 @@ export async function formerEmployeeOptions(
       personName: c.personName,
       employeeCode: c.employeeCode,
       exitDate: c.exitDate,
+      blocked: blocked(c.personId),
     }));
 }
 

@@ -146,7 +146,12 @@ async function namesById(s: ScopedSession, ids: readonly string[]): Promise<stri
 export async function overtimeComparisons(
   s: ScopedSession,
   input: { periodId: string },
-): Promise<{ rows: OvertimeComparisonRow[]; notCompared: string[]; paidAfterExit: string[] }> {
+): Promise<{
+  rows: OvertimeComparisonRow[];
+  notCompared: string[];
+  paidAfterExit: string[];
+  byAdjustment: string[];
+}> {
   require_(s, p['payroll.run.read']);
   require_(s, p['payroll.result.read']);
   const runs = await s.list(runsResource, {
@@ -166,12 +171,17 @@ export async function overtimeComparisons(
     );
   // Only for a company whose runs of this month the reader may see.
   const readable = period && runs.some((r) => r.legalEntityId === period.legalEntityId);
+  const leftOut = [...(readable ? await paidAfterExitPeople(s, period) : [])];
   const paidAfterExit = await namesById(
     s,
-    readable ? [...(await paidAfterExitPeople(s, period))] : [],
+    leftOut.filter(([, how]) => how === 'after_exit').map(([id]) => id),
   );
-  if (found.rows.length === 0 && found.notCompared.length === 0 && paidAfterExit.length === 0)
-    return { rows: [], notCompared: [], paidAfterExit: [] };
+  const byAdjustment = await namesById(
+    s,
+    leftOut.filter(([, how]) => how !== 'after_exit').map(([id]) => id),
+  );
+  if (found.rows.length === 0 && found.notCompared.length === 0 && leftOut.length === 0)
+    return { rows: [], notCompared: [], paidAfterExit: [], byAdjustment: [] };
   await s.audit({
     action: 'payroll.result.read_overtime_comparison',
     entityType: AUDIT.run,
@@ -190,6 +200,7 @@ export async function overtimeComparisons(
     ),
     notCompared: await namesById(s, found.notCompared),
     paidAfterExit,
+    byAdjustment,
   };
 }
 

@@ -82,6 +82,8 @@ export function OvertimeRegister({ periodId }: { periodId: string }) {
               {line.basis ? ` · ${t(line.basis)}` : ''}
               {line.rejected ? ` · ${t('rejected')}` : ''}
               {line.paidAfterExit ? ` · ${t('paidAfterExit')}` : ''}
+              {line.adjustment === 'owed' ? ` · ${t('owedByAdjustment')}` : ''}
+              {line.adjustment === 'settled' ? ` · ${t('settledByAdjustment')}` : ''}
               {line.approvedByNames.length > 0
                 ? ` · ${t('approvedBy', { names: line.approvedByNames.join(', ') })}`
                 : ''}

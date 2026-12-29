@@ -62,6 +62,8 @@ export interface CheckItem {
   /** Issue kind, group key or what changed. */
   kind: string;
   refId?: string | undefined;
+  /** A day of the month whose run is waited for, where the kind's words name it. */
+  month?: string | undefined;
 }
 
 export interface Check {
@@ -106,6 +108,7 @@ export function evaluateChecks(
       date: string;
       rehired: boolean;
       more: boolean;
+      lastDay: string;
     }[];
     uncomputed: readonly { personId: string; date: string }[];
   } = {
@@ -242,6 +245,7 @@ export function evaluateChecks(
         personId: o.personId,
         personName: o.personName,
         date: o.date,
+        month: o.lastDay,
         kind: o.more
           ? 'leaver_owed_difference'
           : o.rehired

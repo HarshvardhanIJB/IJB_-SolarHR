@@ -397,7 +397,7 @@
       "EMPLOYED_IN_PERIOD": "Employed this month: add them as a one-off person instead",
       "NOT_FORMER_EMPLOYEE": "No longer a former employee of this entity for the month",
       "NOT_THROUGH_PAYROLL": "Not paid through payroll after leaving: ask HR",
-      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid. Pay the run of the month they left first: it carries their final salary and settlement, and tax on this payment depends on it. Leave this person out of this run, or cancel the run",
+      "SETTLEMENT_UNPAID": "Final settlement approved and not yet paid. Pay the run of the month they left first: it carries their final salary and settlement, and tax on this payment depends on it. Where this run pays extra work owed to them, remove the other lines you added for them and calculate again. Otherwise leave this person out, or cancel the run",
       "OVERTIME_WAGE_UNKNOWN": "Statutory overtime cannot be worked out: the wage it is paid on is missing from this pay structure"
     }
   },
@@ -456,7 +456,8 @@
       "left": "Left {date}",
       "label": "Former employees",
       "add": "Add to the run",
-      "added": "{count, plural, one {# former employee added} other {# former employees added}}. Calculate the run again."
+      "added": "{count, plural, one {# former employee added} other {# former employees added}}. Calculate the run again.",
+      "blocked": "final settlement not paid: pay the run of the month they left first"
     }
   },
   "variance": {

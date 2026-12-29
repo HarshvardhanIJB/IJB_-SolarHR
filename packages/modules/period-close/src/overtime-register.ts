@@ -362,6 +362,8 @@ export type RegisterLine = Omit<OvertimeRegisterEntry, 'approvedBy'> & {
   approvedByNames: string[];
   /** Left out of this month's pay by a settlement, and paid after exit. */
   paidAfterExit: boolean;
+  /** Left out, for someone since taken on again: owed, or settled, by an adjustment. */
+  adjustment: 'owed' | 'settled' | null;
 };
 
 export interface OvertimeRegisterView {
@@ -441,7 +443,13 @@ async function named(
     .map(({ approvedBy, ...e }) => ({
       ...e,
       name: names.get(e.personId) ?? '',
-      paidAfterExit: after.has(e.personId),
+      paidAfterExit: after.get(e.personId) === 'after_exit',
+      adjustment:
+        after.get(e.personId) === 'owed_by_adjustment'
+          ? ('owed' as const)
+          : after.get(e.personId) === 'settled_by_adjustment'
+            ? ('settled' as const)
+            : null,
       approvedByNames: (approvedBy?.split(',') ?? []).map((id) => approverNames.get(id) ?? ''),
     }))
     .sort((a, b) => a.name.localeCompare(b.name) || a.date.localeCompare(b.date));

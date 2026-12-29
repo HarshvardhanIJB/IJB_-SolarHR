@@ -33,6 +33,7 @@ export interface OvertimePaidPerson {
     restDayTakenOn: string | null;
     rejected: boolean;
     paidAfterExit: boolean;
+    adjustment?: 'owed' | 'settled' | null;
     verifiedBy: string;
   }[];
 }
@@ -40,6 +41,8 @@ export interface OvertimePaidPerson {
 export const NOT_IN_REGISTER = 'Paid, not in the register';
 export const REJECTED = 'Rejected: not paid';
 export const PAID_AFTER_EXIT = 'Paid after exit';
+export const OWED_BY_ADJUSTMENT = 'Owed, to be settled by adjustment';
+export const SETTLED_BY_ADJUSTMENT = 'Settled by adjustment';
 
 const hours = (minutes: number) => Math.round((minutes / 60) * 100) / 100;
 
@@ -100,9 +103,15 @@ export function overtimeRegisterRows(person: OvertimePaidPerson): Record<string,
     basis: line.basis ?? '',
     paid_as: line.rejected
       ? REJECTED
-      : line.paidAfterExit && paid === 0n
-        ? PAID_AFTER_EXIT
-        : paidAs,
+      : paid !== 0n
+        ? paidAs
+        : line.adjustment === 'owed'
+          ? OWED_BY_ADJUSTMENT
+          : line.adjustment === 'settled'
+            ? SETTLED_BY_ADJUSTMENT
+            : line.paidAfterExit
+              ? PAID_AFTER_EXIT
+              : paidAs,
     rate: total === 0 ? 0n : (paid * 60n) / BigInt(total),
     amount: amounts[i]!,
     // Compared only for someone eligible whom a run worked out.

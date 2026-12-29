@@ -20,7 +20,12 @@ export function OvertimeComparison({ periodId }: { periodId: string }) {
   const error = list.isError && <LoadError query={list} title={errorText(list.error)} />;
   const data = list.data;
   const nothing =
-    data && data.rows.length + data.notCompared.length + data.paidAfterExit.length === 0;
+    data &&
+    data.rows.length +
+      data.notCompared.length +
+      data.paidAfterExit.length +
+      data.byAdjustment.length ===
+      0;
   if (!data || nothing) return <>{error}</>;
   return (
     <Card className="mt-6">
@@ -37,6 +42,11 @@ export function OvertimeComparison({ periodId }: { periodId: string }) {
       {data.paidAfterExit.length > 0 && (
         <p className="mb-2 text-callout text-text-2" data-testid="paid-after-exit">
           {t('paidAfterExit', { names: data.paidAfterExit.join(', ') })}
+        </p>
+      )}
+      {data.byAdjustment.length > 0 && (
+        <p className="mb-2 text-callout text-text-2" data-testid="paid-after-exit">
+          {t('byAdjustment', { names: data.byAdjustment.join(', ') })}
         </p>
       )}
       <ul className="flex flex-col divide-y divide-border" data-testid="overtime-comparison">

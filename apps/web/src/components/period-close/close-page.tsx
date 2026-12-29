@@ -27,6 +27,7 @@ import { AttendanceSectionNav } from '../attendance/section-nav';
 import { ApprovalCard, ApprovalDecisionBar, type ApprovalTexts } from '../hiring/approval-card';
 import {
   formatDay,
+  formatMonth,
   useCloseAccess,
   useErrorText,
   usePeriodLabel,
@@ -298,7 +299,12 @@ function CheckCard({ check, locale }: { check: CheckRow; locale: string }) {
                   <span className="text-text-2">{t('sourceFailed')}</span>
                 )}
                 {WORDED.has(check.key) && (
-                  <span className="text-text-2">{t(`itemKind.${item.kind}` as never)}</span>
+                  <span className="text-text-2">
+                    {t(
+                      `itemKind.${item.kind}` as never,
+                      (item.month ? { month: formatMonth(item.month, locale, true) } : {}) as never,
+                    )}
+                  </span>
                 )}
               </li>
             ))}

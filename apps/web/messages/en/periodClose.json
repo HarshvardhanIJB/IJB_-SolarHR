@@ -273,7 +273,7 @@
       },
       "leaver_extra_owed": {
         "title": "Extra work owed to people who have left",
-        "text": "Their settlements went ahead without it. Once its month is closed and the run of the month they left has paid them, add them as former employees to a supplementary run."
+        "text": "Their settlements went ahead without it. Once its month is closed and the run of the month they left has carried the settlement, add them as former employees to a supplementary run. Until then they are listed there but cannot be chosen."
       },
       "overtime_uncomputed": {
         "title": "Overtime not worked out for every approved day",
@@ -304,7 +304,7 @@
       "rest_day_overdue": "weekly off worked",
       "proposal_unanswered": "proposed, not answered",
       "earlier_period_open": "earlier month open",
-      "leaver_extra_owed": "owed after exit",
+      "leaver_extra_owed": "owed after exit: add them after the {month} run has carried the settlement",
       "leaver_rehired_owed": "owed; rehired: check their pay, then adjust",
       "leaver_owed_difference": "closed again with more since it was paid: settle the difference by an adjustment",
       "overtime_uncomputed": "approved day not worked out"
@@ -524,7 +524,9 @@
     "restTaken": "rest day given {date}",
     "byStatute": "{hours} by the statute",
     "rejected": "rejected: not paid",
-    "paidAfterExit": "paid after exit"
+    "paidAfterExit": "paid after exit",
+    "owedByAdjustment": "owed, to be settled by adjustment",
+    "settledByAdjustment": "settled by adjustment"
   },
   "comparison": {
     "title": "Overtime paid and the statutory figure",
@@ -536,6 +538,7 @@
     "difference": "Difference {amount}.",
     "notCompared": "{count, plural, one {# person} other {# people}} not compared: {names}.",
     "rejected": "This month’s overtime was rejected.",
-    "paidAfterExit": "Paid after exit, so not compared here: {names}."
+    "paidAfterExit": "Paid after exit, so not compared here: {names}.",
+    "byAdjustment": "Settled by adjustment, so not compared here: {names}."
   }
 }

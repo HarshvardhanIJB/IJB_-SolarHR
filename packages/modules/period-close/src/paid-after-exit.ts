@@ -1,23 +1,32 @@
-import { and, eq, gt, inArray, lte, ne } from '@solarhr/db/orm';
+import { and, eq, gt, inArray, ne } from '@solarhr/db/orm';
 import { employments, settlementOvertimeOwed, settlements } from '@solarhr/db';
 import type { ScopedSession } from '@solarhr/core';
 import { closedPersonMonth, paysExtra } from './closed-months';
 
 /**
- * Whose extra work of a month a settlement left out of that month's pay, to be paid after exit: the
- * register and the comparison say so of them. Not the dead, whom payroll pays nothing; not someone
- * taken on again within the month, whose new job's run pays it; not a month closed with nothing to pay.
+ * How the extra work a settlement left out of a month's pay reaches the person: paid after exit, or,
+ * for someone taken on again later, whom no payment after exit pays, by an adjustment HR still owes
+ * or has settled.
+ */
+export type LeftOutOfPay = 'after_exit' | 'owed_by_adjustment' | 'settled_by_adjustment';
+
+/**
+ * Whose extra work of a month a settlement left out of that month's pay: the register and the
+ * comparison say so of them. Not the dead, whom payroll pays nothing; not someone taken on again
+ * within the month, whose new job's run pays it; not a month closed with nothing to pay.
  */
 export async function paidAfterExitPeople(
   t: ScopedSession,
   period: { legalEntityId: string; fromDate: string; toDate: string },
-): Promise<Set<string>> {
+): Promise<Map<string, LeftOutOfPay>> {
   const orgId = t.actor.orgId;
   const rows = await t.tx
     .select({
       personId: settlementOvertimeOwed.personId,
       employmentId: settlements.employmentId,
       lastDay: settlements.lastWorkingDay,
+      paidAt: settlementOvertimeOwed.paidAt,
+      paidRunId: settlementOvertimeOwed.paidRunId,
     })
     .from(settlementOvertimeOwed)
     .innerJoin(settlements, eq(settlements.id, settlementOvertimeOwed.settlementId))
@@ -30,10 +39,10 @@ export async function paidAfterExitPeople(
         ne(settlements.reason, 'death'),
       ),
     );
-  const out = new Set<string>();
+  const out = new Map<string, LeftOutOfPay>();
   for (const row of rows) {
     const [again] = await t.tx
-      .select({ id: employments.id })
+      .select({ startDate: employments.startDate })
       .from(employments)
       .where(
         and(
@@ -41,18 +50,25 @@ export async function paidAfterExitPeople(
           eq(employments.personId, row.personId),
           ne(employments.id, row.employmentId),
           gt(employments.startDate, row.lastDay),
-          lte(employments.startDate, period.toDate),
         ),
       )
+      .orderBy(employments.startDate)
       .limit(1);
-    if (again) continue;
+    if (again && again.startDate <= period.toDate) continue;
     const month = await closedPersonMonth(t, {
       personId: row.personId,
       legalEntityId: period.legalEntityId,
       periodFrom: period.fromDate,
     });
     if (month && !paysExtra(month)) continue;
-    out.add(row.personId);
+    out.set(
+      row.personId,
+      !again || row.paidRunId
+        ? 'after_exit'
+        : row.paidAt
+          ? 'settled_by_adjustment'
+          : 'owed_by_adjustment',
+    );
   }
   return out;
 }

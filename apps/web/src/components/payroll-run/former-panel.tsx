@@ -23,7 +23,8 @@ export function FormerPanel({ run }: { run: RunDetail }) {
   const options = trpc.payrollRun.runs.formerOptions.useQuery({ runId: run.id }, { retry: false });
   const [picked, setPicked] = useState<string[] | null>(null);
   const list = options.data ?? [];
-  const chosen = picked ?? (wanted && list.some((o) => o.personId === wanted) ? [wanted] : []);
+  const chosen =
+    picked ?? (wanted && list.some((o) => o.personId === wanted && !o.blocked) ? [wanted] : []);
   const add = trpc.payrollRun.runs.addFormer.useMutation({
     onSuccess: (count) => {
       toast({ title: t('added', { count }), tone: 'positive' });
@@ -56,6 +57,7 @@ export function FormerPanel({ run }: { run: RunDetail }) {
                 <li key={o.personId} data-testid="former-option" data-person={o.personId}>
                   <Checkbox
                     checked={chosen.includes(o.personId)}
+                    disabled={o.blocked}
                     onCheckedChange={(v) =>
                       setPicked(
                         v === true
@@ -63,7 +65,7 @@ export function FormerPanel({ run }: { run: RunDetail }) {
                           : chosen.filter((id) => id !== o.personId),
                       )
                     }
-                    label={`${o.personName}${o.employeeCode ? ` · ${o.employeeCode}` : ''} · ${t('left', { date: day(o.exitDate) })}`}
+                    label={`${o.personName}${o.employeeCode ? ` · ${o.employeeCode}` : ''} · ${t('left', { date: day(o.exitDate) })}${o.blocked ? ` · ${t('blocked')}` : ''}`}
                   />
                 </li>
               ))}
