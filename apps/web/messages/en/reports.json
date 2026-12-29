@@ -118,8 +118,8 @@
     "savedTitle": "Saved report",
     "back": "Reports",
     "boards": "Your dashboards",
-    "boardsHint": "Tiles made from saved reports. Each shows only what the person looking may see.",
-    "builderHint": "Pick the records, the columns and what to keep. You see your own rows, never more.",
+    "boardsHint": "Tiles from saved reports, seen with your own access.",
+    "builderHint": "Your own rows only, never more.",
     "noData": "There are no records you may build a report from.",
     "noSaved": "No saved reports yet",
     "noSavedHint": "Build one from the records you may read, and save it to open again.",
@@ -290,7 +290,7 @@
     "noBoardsHint": "Make one, then add tiles from your saved reports.",
     "tileCount": "{count, plural, one {# tile} other {# tiles}}",
     "boardBy": "Shared by {owner}",
-    "boardHint": "Add tiles and put them in the order you want.",
+    "boardHint": "Add tiles and put them in order.",
     "noTiles": "No tiles yet",
     "noTilesHint": "Add a number, a table or a chart from a saved report.",
     "noTilesOther": "Its owner has added nothing yet.",
@@ -350,6 +350,11 @@
     "ringAsBars": "Shown as bars: not everything is here, so shares of a whole would mislead.",
     "keepOther": "Keep {name}, who is not in your list",
     "sharedExcept": "Shared, but {people} could not be added to some of your reports because they are not in your list. Untick them here to take them off the dashboard.",
-    "fileOutOfReach": "The report was removed or is no longer shared with you, so this file cannot be opened."
+    "fileOutOfReach": "The report was removed or is no longer shared with you, so this file cannot be opened.",
+    "section": "Reports sections",
+    "tabReports": "Reports",
+    "owner": "By",
+    "you": "You",
+    "tiles": "Tiles"
   }
 }

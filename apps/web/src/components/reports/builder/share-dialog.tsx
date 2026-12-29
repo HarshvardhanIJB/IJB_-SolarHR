@@ -1,6 +1,6 @@
 'use client';
 
-import { Banner, Button, Checkbox, Dialog, DialogContent, Skeleton } from '@solarhr/ui';
+import { Banner, Button, Checkbox, Sheet, SheetContent, Skeleton } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
 import { trpc } from '../../../trpc/client';
@@ -12,7 +12,7 @@ export interface SharesValue {
   userIds: string[];
 }
 
-/** Choose the roles and people a report or dashboard is shared with. */
+/** Choose the roles and people a report or dashboard is shared with: a drawer, the list behind. */
 export function ShareDialog({
   open,
   onOpenChange,
@@ -36,7 +36,7 @@ export function ShareDialog({
   onSave: (value: SharesValue) => void;
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={onOpenChange}>
       {open && (
         <ShareBody
           title={title}
@@ -48,7 +48,7 @@ export function ShareDialog({
           onSave={onSave}
         />
       )}
-    </Dialog>
+    </Sheet>
   );
 }
 
@@ -113,9 +113,10 @@ function ShareBody({
     </fieldset>
   );
   return (
-    <DialogContent
+    <SheetContent
       title={title}
       description={hint}
+      size="sm"
       footer={
         <Button
           variant="primary"
@@ -152,6 +153,6 @@ function ShareBody({
           </>
         )}
       </div>
-    </DialogContent>
+    </SheetContent>
   );
 }

@@ -4,7 +4,6 @@ import { isComplete, isPeriodComplete, type QueryDef } from '@solarhr/module-rep
 import {
   Banner,
   Button,
-  Card,
   ConfirmDialog,
   Field,
   Input,
@@ -12,6 +11,7 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  SkeletonTable,
   toast,
 } from '@solarhr/ui';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -153,7 +153,7 @@ function Builder({
           </ul>
         </Banner>
       )}
-      <Card padding="md">
+      <div className="max-w-[560px]">
         <Field label={t('dataset')} hint={dataset.note}>
           <Select
             aria-label={t('dataset')}
@@ -170,7 +170,7 @@ function Builder({
             options={datasets.map((d) => ({ value: d.id, label: d.title }))}
           />
         </Field>
-      </Card>
+      </div>
 
       <QueryEditor
         dataset={dataset}
@@ -203,10 +203,14 @@ function Builder({
           {errorText(preview.error)}
         </p>
       )}
-      {preview.isPending && <Skeleton className="h-48" rounded="card" />}
+      {preview.isPending && (
+        <div className="rounded-card border border-border bg-surface">
+          <SkeletonTable rows={8} />
+        </div>
+      )}
       {current && !preview.isPending && <ResultTable data={current} label={t('preview')} />}
 
-      <Card padding="md">
+      <div className="border-t border-border pt-4">
         <form
           className="flex flex-wrap items-end gap-3"
           onSubmit={(e) => {
@@ -240,7 +244,7 @@ function Builder({
             </p>
           )}
         </form>
-      </Card>
+      </div>
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

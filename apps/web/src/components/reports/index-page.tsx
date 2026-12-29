@@ -1,13 +1,14 @@
 'use client';
 
-import { Card, Page, PageHeader, Skeleton } from '@solarhr/ui';
-import { ChevronRight } from 'lucide-react';
+import { Button, Card, Page, PageHeader, Skeleton } from '@solarhr/ui';
+import { ChevronRight, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { SavedList } from './builder/saved-list';
 import { SchedulePanel } from './builder/schedule-panel';
+import { ReportsSectionNav } from './builder/section-nav';
 import { FilesPanel } from './files-panel';
 import { reportHref, useErrorText } from './hooks';
 
@@ -19,10 +20,21 @@ export function ReportsIndexPage() {
   const groups = [...new Set((list.data ?? []).map((r) => r.group))];
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        actions={
+          <Button asChild variant="primary">
+            <Link href="/staff/reports/builder" data-testid="new-report">
+              <Plus aria-hidden="true" />
+              {t('builder.newTitle')}
+            </Link>
+          </Button>
+        }
+        tabs={<ReportsSectionNav />}
+      />
       <div className="flex flex-col gap-6">
         <SavedList />
-        <SchedulePanel />
         {list.isLoading && <Skeleton className="h-64" rounded="card" />}
         {list.isError && <LoadError query={list} title={errorText(list.error)} />}
         <FilesPanel />
@@ -53,6 +65,7 @@ export function ReportsIndexPage() {
             </Card>
           </section>
         ))}
+        <SchedulePanel />
       </div>
     </Page>
   );

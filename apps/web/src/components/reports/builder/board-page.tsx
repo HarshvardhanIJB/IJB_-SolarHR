@@ -1,13 +1,18 @@
 'use client';
 
-import { COUNT_KEY, showCell, sumKey, type FieldType } from '@solarhr/module-reports/client';
+import {
+  COUNT_KEY,
+  formatPaise,
+  isNumeric,
+  showCell,
+  sumKey,
+  type FieldType,
+} from '@solarhr/module-reports/client';
 import {
   Button,
   Card,
   Checkbox,
   ConfirmDialog,
-  Dialog,
-  DialogContent,
   EmptyState,
   Field,
   IconButton,
@@ -15,7 +20,15 @@ import {
   Page,
   PageHeader,
   Select,
+  Sheet,
+  SheetContent,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   toast,
 } from '@solarhr/ui';
 import { BarChart, DonutChart, LineChart } from '@solarhr/ui/charts';
@@ -133,6 +146,37 @@ function Board({ board, notice }: { board: BoardView; notice?: ReactNode }) {
     }
   };
 
+  /** The owner's controls under a tile: earlier, later, remove. */
+  const arrange = (tile: BoardView['tiles'][number], index: number) =>
+    board.mine && (
+      <div className="mt-2 flex justify-end gap-1">
+        <IconButton
+          variant="ghost"
+          size="sm"
+          label={t('moveEarlier', { title: tile.title ?? '' })}
+          icon={<ArrowLeft />}
+          disabled={index === 0 || update.isPending}
+          onClick={() => move(index, -1)}
+        />
+        <IconButton
+          variant="ghost"
+          size="sm"
+          label={t('moveLater', { title: tile.title ?? '' })}
+          icon={<ArrowRight />}
+          disabled={index === board.tiles.length - 1 || update.isPending}
+          onClick={() => move(index, 1)}
+        />
+        <IconButton
+          variant="ghost"
+          size="sm"
+          label={t('removeTile', { title: tile.title ?? '' })}
+          icon={<X />}
+          disabled={update.isPending}
+          onClick={() => save(tiles.filter((x) => x.key !== tile.key))}
+        />
+      </div>
+    );
+
   return (
     <Page>
       <PageHeader
@@ -166,51 +210,40 @@ function Board({ board, notice }: { board: BoardView; notice?: ReactNode }) {
       {notice}
       {board.tiles.length === 0 ? (
         <EmptyState
-          illustration="chart"
+          illustration={false}
           title={t('noTiles')}
           description={board.mine ? t('noTilesHint') : t('noTilesOther')}
         />
       ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {board.tiles.map((tile, index) => (
-            <Card key={tile.key} padding="md" data-testid={`board-tile-${tile.key}`}>
-              <TileView boardId={board.id} tileKey={tile.key} />
-              {board.mine && (
-                <div className="mt-3 flex justify-end gap-1">
-                  <IconButton
-                    variant="ghost"
-                    size="sm"
-                    label={t('moveEarlier', { title: tile.title ?? '' })}
-                    icon={<ArrowLeft />}
-                    disabled={index === 0 || update.isPending}
-                    onClick={() => move(index, -1)}
-                  />
-                  <IconButton
-                    variant="ghost"
-                    size="sm"
-                    label={t('moveLater', { title: tile.title ?? '' })}
-                    icon={<ArrowRight />}
-                    disabled={index === board.tiles.length - 1 || update.isPending}
-                    onClick={() => move(index, 1)}
-                  />
-                  <IconButton
-                    variant="ghost"
-                    size="sm"
-                    label={t('removeTile', { title: tile.title ?? '' })}
-                    icon={<X />}
-                    disabled={update.isPending}
-                    onClick={() => save(tiles.filter((x) => x.key !== tile.key))}
-                  />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {runsOf(board.tiles).map((run) =>
+            run.figures ? (
+              // Numbers next to each other read as one line of figures, not a row of boxes.
+              <Card key={run.tiles[0]!.tile.key} padding="md" className="lg:col-span-2">
+                <div className="flex flex-wrap items-start gap-x-12 gap-y-4">
+                  {run.tiles.map(({ tile, index }) => (
+                    <div key={tile.key} className="min-w-40" data-testid={`board-tile-${tile.key}`}>
+                      <TileView boardId={board.id} tileKey={tile.key} />
+                      {arrange(tile, index)}
+                    </div>
+                  ))}
                 </div>
-              )}
-            </Card>
-          ))}
+              </Card>
+            ) : (
+              run.tiles.map(({ tile, index }) => (
+                <Card key={tile.key} padding="md" data-testid={`board-tile-${tile.key}`}>
+                  <TileView boardId={board.id} tileKey={tile.key} />
+                  {arrange(tile, index)}
+                </Card>
+              ))
+            ),
+          )}
         </div>
       )}
 
-      <Dialog open={adding} onOpenChange={setAdding}>
+      <Sheet open={adding} onOpenChange={setAdding}>
         {adding && <AddTile saving={update.isPending} onAdd={(tile) => save([...tiles, tile])} />}
-      </Dialog>
+      </Sheet>
       {board.shares && (
         <ShareDialog
           open={sharing}
@@ -244,9 +277,24 @@ function Board({ board, notice }: { board: BoardView; notice?: ReactNode }) {
   );
 }
 
-/** Rupees for a chart only: the figures beside it are exact. */
+/** A figure as a chart plots it: money in rupees with its paise, so none is rounded away. */
 const plotted = (type: FieldType, value: string) =>
-  type === 'money' ? Number(BigInt(value) / 100n) : Number(value);
+  type === 'money' ? Number(BigInt(value)) / 100 : Number(value);
+
+const isNumber = (type: FieldType) => type !== 'choice' && isNumeric(type);
+
+/** Tiles in order, neighbouring numbers gathered into one run. */
+function runsOf(tiles: BoardView['tiles']) {
+  const runs: { figures: boolean; tiles: { tile: BoardView['tiles'][number]; index: number }[] }[] =
+    [];
+  tiles.forEach((tile, index) => {
+    const figures = tile.kind === 'number';
+    const last = runs.at(-1);
+    if (last && last.figures === figures) last.tiles.push({ tile, index });
+    else runs.push({ figures, tiles: [{ tile, index }] });
+  });
+  return runs;
+}
 
 function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
   const t = useTranslations('reports.builder');
@@ -268,7 +316,9 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
     );
   }
   const format = (n: number) =>
-    (data.kind !== 'table' && data.type === 'money' ? '₹' : '') + n.toLocaleString('en-IN');
+    data.kind !== 'table' && data.type === 'money'
+      ? formatPaise(BigInt(Math.round(n * 100)))
+      : n.toLocaleString('en-IN');
   return (
     <div className="flex flex-col gap-2">
       {failure}
@@ -279,28 +329,28 @@ function TileView({ boardId, tileKey }: { boardId: string; tileKey: string }) {
         </p>
       )}
       {data.kind === 'table' && (
-        <table className="w-full text-callout">
-          <thead>
-            <tr>
+        <Table label={data.title} bordered={false} density="compact" maxHeight="none">
+          <TableHead>
+            <TableRow>
               {data.columns.map((c) => (
-                <th key={c.key} className="py-1 pr-2 text-left font-medium text-text-2">
+                <TableHeaderCell key={c.key} align={isNumber(c.type) ? 'right' : 'left'}>
                   {c.label}
-                </th>
+                </TableHeaderCell>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHead>
+          <TableBody>
             {data.rows.map((row, i) => (
-              <tr key={i} className="border-t border-border">
+              <TableRow key={i}>
                 {data.columns.map((c) => (
-                  <td key={c.key} className="break-words py-1 pr-2">
+                  <TableCell key={c.key} align={isNumber(c.type) ? 'right' : 'left'}>
                     {showCell(c.type, row[c.key])}
-                  </td>
+                  </TableCell>
                 ))}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
       {data.kind === 'table' && (data.more.rows > 0 || data.more.columns > 0) && (
         <p className="text-callout text-text-2" data-testid="tile-cut">
@@ -425,8 +475,9 @@ function AddTile({ saving, onAdd }: { saving: boolean; onAdd: (tile: KeptTile) =
   const chart = kind === 'bar' || kind === 'line' || kind === 'donut';
   const usable = !chart || grouped;
   return (
-    <DialogContent
+    <SheetContent
       title={t('addTile')}
+      size="sm"
       footer={
         <Button
           variant="primary"
@@ -487,6 +538,6 @@ function AddTile({ saving, onAdd }: { saving: boolean; onAdd: (tile: KeptTile) =
           <Input value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} />
         </Field>
       </div>
-    </DialogContent>
+    </SheetContent>
   );
 }

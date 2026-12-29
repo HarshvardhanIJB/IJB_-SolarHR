@@ -10,7 +10,7 @@ import {
   Input,
   Page,
   PageHeader,
-  Skeleton,
+  SkeletonTable,
   toast,
 } from '@solarhr/ui';
 import { Copy, Pencil, Share2, Trash2 } from 'lucide-react';
@@ -133,7 +133,11 @@ export function SavedReportPage({ id }: { id: string }) {
         }
       />
       <div className="flex flex-col gap-6">
-        {(saved.isLoading || run.isLoading) && <Skeleton className="h-64" rounded="card" />}
+        {(saved.isLoading || run.isLoading) && (
+          <div className="rounded-card border border-border bg-surface">
+            <SkeletonTable rows={8} />
+          </div>
+        )}
         {saved.isError && <LoadError query={saved} title={errorText(saved.error)} />}
         {run.isError && <LoadError query={run} title={errorText(run.error)} />}
         {view?.blocked && <Banner tone="warning" title={t('blocked')} />}

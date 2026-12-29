@@ -75,7 +75,7 @@ export function ResultTable({
           : t('rows', { count: data.total })}
       </p>
       {data.total === 0 ? (
-        <EmptyState illustration="search" title={t('noRows')} description={t('noRowsHint')} />
+        <EmptyState illustration={false} title={t('noRows')} description={t('noRowsHint')} />
       ) : (
         <div data-testid="builder-table">
           <DataTable

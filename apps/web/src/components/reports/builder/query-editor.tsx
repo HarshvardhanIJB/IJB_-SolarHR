@@ -101,9 +101,9 @@ export function QueryEditor({
   const preset = period && 'preset' in period ? period.preset : period ? CUSTOM : 'this_month';
 
   return (
-    <div className="flex flex-col gap-4">
+    <Card padding="none" className="divide-y divide-border">
       {dataset.period && (
-        <Card padding="md">
+        <div className="p-4">
           <div className="flex flex-wrap items-end gap-4">
             <Field label={dataset.period.label}>
               <Select
@@ -143,10 +143,10 @@ export function QueryEditor({
               </>
             )}
           </div>
-        </Card>
+        </div>
       )}
 
-      <Card padding="md">
+      <div className="p-4">
         <fieldset>
           <legend className="mb-2 text-headline">{t('group')}</legend>
           <div className="flex flex-wrap items-end gap-4">
@@ -218,10 +218,10 @@ export function QueryEditor({
             </div>
           )}
         </fieldset>
-      </Card>
+      </div>
 
       {!grouped && (
-        <Card padding="md">
+        <div className="p-4">
           <fieldset>
             <legend className="mb-2 text-headline">{t('columns')}</legend>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
@@ -242,10 +242,10 @@ export function QueryEditor({
               ))}
             </div>
           </fieldset>
-        </Card>
+        </div>
       )}
 
-      <Card padding="md">
+      <div className="p-4">
         <fieldset className="flex flex-col gap-3">
           <legend className="mb-2 text-headline">{t('filters')}</legend>
           {query.filters.map((filter, index) => {
@@ -330,9 +330,9 @@ export function QueryEditor({
             </Button>
           </div>
         </fieldset>
-      </Card>
+      </div>
 
-      <Card padding="md">
+      <div className="p-4">
         <div className="flex flex-wrap items-end gap-4">
           <Field label={t('sortBy')}>
             <Select
@@ -362,8 +362,8 @@ export function QueryEditor({
             </Field>
           )}
         </div>
-      </Card>
-    </div>
+      </div>
+    </Card>
   );
 }
 
