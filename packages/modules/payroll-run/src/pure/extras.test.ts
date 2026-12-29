@@ -88,6 +88,32 @@ describe('overtime on the payslip', () => {
     });
   });
 
+  it('never lets a public holiday’s pay cancel another week’s statutory overtime', () => {
+    // A holiday of eight hours in a week of forty is paid ₹1,000 as holiday work and adds nothing.
+    // A Sunday of eight in a week of fifty-six, taken as comp off, adds eight hours: ₹2,000.
+    const input = {
+      ...base,
+      overtimeMinutes: 0,
+      holidayClaims: 1,
+      offDayClaims: 1,
+      statutory: {
+        ...floored,
+        minutes: 480,
+        offDayMinutes: 480,
+        offWeeks: [{ minutes: 480, claims: 0, earlierClaims: 0, paidDailyMinutes: 0 }],
+      },
+    };
+    const priced = priceExtras(input);
+    expect(lines(input)).toEqual([
+      ['ot.overtime', 'Overtime (statutory, daily basis)', 200_000n],
+      ['ot.holiday_work', 'Work on a holiday', 100_000n],
+    ]);
+    expect(compareOvertime(input, priced)).toMatchObject({
+      coveredPaise: 0n,
+      differencePaise: 0n,
+    });
+  });
+
   it('with the floor on, pays twice the hourly wage where the company figure is under it', () => {
     expect(lines({ ...base, statutory: floored })).toEqual([
       ['ot.overtime', 'Overtime (statutory, daily basis)', 250_000n],
@@ -118,7 +144,12 @@ describe('overtime on the payslip', () => {
       overtimeMinutes: 0,
       holidayClaims: 1,
       offDayClaims: 1,
-      statutory: { ...floored, minutes: 480, offDayMinutes: 480 },
+      statutory: {
+        ...floored,
+        minutes: 480,
+        offDayMinutes: 480,
+        offWeeks: [{ minutes: 480, claims: 1, earlierClaims: 0, paidDailyMinutes: 0 }],
+      },
     };
     const paid = new Map(priceExtras(input).map((x) => [x.earning.code, x.earning.amount]));
     const holiday = paid.get('ot.holiday_work') ?? 0n;

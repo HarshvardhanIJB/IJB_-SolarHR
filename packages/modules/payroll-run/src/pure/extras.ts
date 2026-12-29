@@ -168,17 +168,21 @@ function statutoryPay(
   );
 }
 
-/** Of the carried days' holiday pay, what last period's netting of their daily hours left. */
-function carriedHoliday(
+type OffWeek = NonNullable<StatutoryWorkFigures['offWeeks']>[number];
+
+/**
+ * The holiday-work pay for one week's days off that stands against that week's overtime: this
+ * period's claims, and of the earlier period's what its netting of their daily hours left.
+ */
+function weekHoliday(
   input: ExtrasInput,
-  figures: StatutoryWorkFigures,
+  week: OffWeek,
   price: (minutes: number) => bigint,
 ): bigint {
-  const carried = figures.carried;
-  if (!carried) return 0n;
-  const paid = holidayWork(input, carried.claims)?.value ?? 0n;
-  const netted = price(carried.paidDailyMinutes);
-  return paid - (netted < paid ? netted : paid);
+  const here = holidayWork(input, week.claims)?.value ?? 0n;
+  const earlier = holidayWork(input, week.earlierClaims)?.value ?? 0n;
+  const netted = price(week.paidDailyMinutes);
+  return here + earlier - (netted < earlier ? netted : earlier);
 }
 
 /** The minutes the company's formula is applied to: its own count, or the statutory one if chosen. */
@@ -193,23 +197,16 @@ function boundOvertime(input: ExtrasInput, figures: StatutoryWorkFigures): Price
   const company = companyOvertime(input, paidMinutes(input));
   const floor = figures.statutoryFloor && (input.codeWage ?? 0n) > 0n;
   const multiple = Math.max(figures.multipleHundredths, figures.rateMultipleHundredths);
-  const holiday = holidayWork(input, input.offDayClaims ?? 0);
-  const carriedMinutes = figures.carried?.minutes ?? 0;
-  const ownOffDay = figures.offDayMinutes - carriedMinutes;
   const companyPrice = (minutes: number) => companyOvertime(input, minutes)?.value ?? 0n;
   const statutePrice = (minutes: number) => statutoryPay(input, figures, minutes, multiple);
   const due = overtimeDue({
     companyPaise: company?.value ?? 0n,
-    companyOffDayPaise: figures.statutoryHours ? companyPrice(ownOffDay) : 0n,
-    statutory: floor
-      ? { paise: statutePrice(figures.minutes), offDayPaise: statutePrice(ownOffDay) }
-      : null,
-    offDayHolidayPaise: holiday?.value ?? 0n,
-    carried: {
-      companyPaise: figures.statutoryHours ? companyPrice(carriedMinutes) : 0n,
-      statutoryPaise: floor ? statutePrice(carriedMinutes) : 0n,
-      holidayPaise: carriedHoliday(input, figures, floor ? statutePrice : companyPrice),
-    },
+    statutoryPaise: floor ? statutePrice(figures.minutes) : null,
+    offWeeks: (figures.offWeeks ?? []).map((week) => ({
+      companyPaise: figures.statutoryHours ? companyPrice(week.minutes) : 0n,
+      statutoryPaise: floor ? statutePrice(week.minutes) : 0n,
+      holidayPaise: weekHoliday(input, week, floor ? statutePrice : companyPrice),
+    })),
     weeklyOffMoney: figures.weeklyOffMoney,
   });
   if (due.paise <= 0n) return null;
@@ -253,8 +250,9 @@ export interface OvertimeComparison {
   /** Holiday-work pay for the weekly offs, in full. */
   offDayHolidayPaise: bigint;
   /**
-   * How much of it pays for hours the statutory figure counts: never more than the statute gives for
-   * the weekly-off minutes, so holiday pay for other hours cannot hide a shortfall.
+   * How much of it pays for hours the statutory figure counts: week by week, never more than the
+   * statute gives for what that week's days off added, so holiday pay for other hours cannot hide a
+   * shortfall.
    */
   coveredPaise: bigint;
   statutoryPaise: bigint;
@@ -303,11 +301,11 @@ export function compareOvertime(
   const statutoryPaise = statutoryPay(input, figures, figures.minutes, figures.multipleHundredths);
   const price = (minutes: number) =>
     statutoryPay(input, figures, minutes, figures.multipleHundredths);
-  const carriedMinutes = figures.carried?.minutes ?? 0;
   const lesser = (a: bigint, b: bigint) => (a < b ? a : b);
-  const coveredPaise =
-    lesser(offDayHolidayPaise, price(figures.offDayMinutes - carriedMinutes)) +
-    lesser(carriedHoliday(input, figures, price), price(carriedMinutes));
+  const coveredPaise = (figures.offWeeks ?? []).reduce(
+    (sum, week) => sum + lesser(weekHoliday(input, week, price), price(week.minutes)),
+    0n,
+  );
   return {
     paidMinutes: paidMinutes(input),
     statutoryMinutes: figures.minutes,

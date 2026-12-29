@@ -69,9 +69,8 @@ describe('statutory overtime, from hours to rupees', () => {
     expect(
       overtimeDue({
         companyPaise: 300_000n,
-        companyOffDayPaise: 0n,
-        statutory: { paise: statutory, offDayPaise: 0n },
-        offDayHolidayPaise: 0n,
+        statutoryPaise: statutory,
+        offWeeks: [],
         weeklyOffMoney: 'larger',
       }),
     ).toMatchObject({ paise: 300_000n, basis: 'company' });

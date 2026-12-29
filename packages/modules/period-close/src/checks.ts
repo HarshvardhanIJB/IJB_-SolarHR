@@ -6,6 +6,7 @@ import { convertAbsenceToLossOfPay } from '@solarhr/module-leave';
 import { withCloseItems } from './close-items';
 import { approvedUncounted } from './overtime';
 import { registerWaits } from './overtime-register';
+import { earlierHolidayWorkOpen } from './snapshot';
 import { require_, trustedSession } from './context';
 import { now as clockNow } from './clock';
 import { periodClosePermissions as p } from './permissions';
@@ -37,6 +38,7 @@ export type CheckKey =
   | 'duty_waiting'
   | 'register_unverified'
   | 'rest_day_overdue'
+  | 'earlier_period_open'
   | 'proposal_unanswered'
   | 'missing_punches'
   | 'joined_or_left';
@@ -85,7 +87,8 @@ export function evaluateChecks(
     unverified: readonly string[];
     overdueRest: readonly { personId: string; workedOn: string }[];
     unanswered: readonly { personId: string; date: string }[];
-  } = { unverified: [], overdueRest: [], unanswered: [] },
+    earlierOpen: readonly { personId: string; date: string }[];
+  } = { unverified: [], overdueRest: [], unanswered: [], earlierOpen: [] },
 ): CloseChecks {
   const { period } = state;
   const name = (id: string) => state.names.get(id) ?? '';
@@ -177,6 +180,18 @@ export function evaluateChecks(
         personName: name(o.personId),
         date: o.workedOn,
         kind: 'rest_day_overdue',
+      })),
+    );
+  // Holiday pay of an open month stands against this month's overtime: that month closes first.
+  if (overtime.earlierOpen.length > 0)
+    add(
+      'earlier_period_open',
+      true,
+      overtime.earlierOpen.map((o) => ({
+        personId: o.personId,
+        personName: name(o.personId),
+        date: o.date,
+        kind: 'earlier_period_open',
       })),
     );
   // Listed, never holding the close: they lapse with it.
@@ -310,6 +325,7 @@ async function overtimeHolds(t: ScopedSession, state: PeriodState) {
     unverified: await registerWaits(t, state.period, state.today, clockNow()),
     overdueRest: owed.filter((o) => o.overdue),
     unanswered,
+    earlierOpen: await earlierHolidayWorkOpen(t, state),
   };
 }
 

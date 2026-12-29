@@ -27,6 +27,8 @@ export interface StatutoryPerson {
   result: StatutoryMinutes;
   /** The days off before the period whose hours this period's figure includes. */
   carriedDates: string[];
+  /** The days off behind each of `figures.offWeeks`, to count the claims made for them. */
+  offWeekDates: { dates: string[]; carriedDates: string[] }[];
 }
 
 export interface StatutoryPeriod {
@@ -107,28 +109,38 @@ export async function statutoryPeriod(
       result.carriedMinutes > 0
         ? days.filter((d) => d.dayOff && d.date < period.fromDate).map((d) => d.date)
         : [];
-    const paidDailyMinutes = netted
-      ? days
-          .filter((d) => carriedDates.includes(d.date))
-          .reduce(
-            (sum, d) =>
-              sum +
-              Math.min(
-                roundOvertimeMinutes(Math.max(0, d.workedMinutes - rules.dailyMinutes), rules),
-                d.approvedMinutes,
-              ),
-            0,
-          )
-      : 0;
+    /** The daily overtime of those days, which the period before netted if its rules did. */
+    const paidDaily = (dates: readonly string[]) =>
+      netted
+        ? days
+            .filter((d) => dates.includes(d.date))
+            .reduce(
+              (sum, d) =>
+                sum +
+                Math.min(
+                  roundOvertimeMinutes(Math.max(0, d.workedMinutes - rules.dailyMinutes), rules),
+                  d.approvedMinutes,
+                ),
+              0,
+            )
+        : 0;
     people.set(personId, {
       days,
       result,
       carriedDates,
+      offWeekDates: result.offWeeks.map(({ dates, carriedDates }) => ({ dates, carriedDates })),
       figures: {
         minutes: result.minutes,
         offDayMinutes: result.offDayMinutes,
-        ...(carriedDates.length > 0
-          ? { carried: { minutes: result.carriedMinutes, paidDailyMinutes, claims: 0 } }
+        ...(result.offWeeks.length > 0
+          ? {
+              offWeeks: result.offWeeks.map((w) => ({
+                minutes: w.minutes,
+                claims: 0,
+                earlierClaims: 0,
+                paidDailyMinutes: paidDaily(w.carriedDates),
+              })),
+            }
           : {}),
         basis: weekly ? 'weekly' : 'daily',
         multipleHundredths: rules.multipleHundredths,

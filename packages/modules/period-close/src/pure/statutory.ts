@@ -82,6 +82,11 @@ export interface StatutoryMinutes {
   offDayMinutes: number;
   /** Of those, what days off from before the period added: a week that straddles its start. */
   carriedMinutes: number;
+  /**
+   * Week by week, what the week's days off added, and which days they were: holiday pay for a day
+   * off is set only against what its own week added.
+   */
+  offWeeks: { from: string; minutes: number; dates: string[]; carriedDates: string[] }[];
 }
 
 function minutesOf(
@@ -89,14 +94,14 @@ function minutesOf(
   period: { from: string; to: string },
   rule: StatutoryHours,
   lastDay: string | null,
-): Omit<StatutoryMinutes, 'offDayMinutes' | 'carriedMinutes'> {
+): Omit<StatutoryMinutes, 'offDayMinutes' | 'carriedMinutes' | 'offWeeks'> {
   const weeks = new Map<string, StatutoryWorkDay[]>();
   for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
     const key = weekOf(day.date, rule.firstWeekday).from;
     weeks.set(key, [...(weeks.get(key) ?? []), day]);
   }
   const inPeriod = (date: string) => date >= period.from && date <= period.to;
-  const out: Omit<StatutoryMinutes, 'offDayMinutes' | 'carriedMinutes'> = {
+  const out: Omit<StatutoryMinutes, 'offDayMinutes' | 'carriedMinutes' | 'offWeeks'> = {
     days: [],
     weeks: [],
     minutes: 0,
@@ -153,7 +158,16 @@ export function statutoryMinutes(
   lastDay: string | null = null,
 ): StatutoryMinutes {
   const all = minutesOf(days, period, rule, lastDay);
-  /** What the days picked add: the period's minutes less those without their work. */
+  const inPeriod = (date: string) => date >= period.from && date <= period.to;
+  /** The period's minutes that came of one week. */
+  const ofWeek = (result: typeof all, from: string) =>
+    result.days
+      .filter((d) => weekOf(d.date, rule.firstWeekday).from === from)
+      .reduce((sum, d) => sum + d.minutes, 0) +
+    result.weeks
+      .filter((w) => w.from === from && inPeriod(w.paidOn))
+      .reduce((sum, w) => sum + w.topUpMinutes, 0);
+  /** What the days picked add to each week: its minutes less those without their work. */
   const addedBy = (pick: (d: StatutoryWorkDay) => boolean) => {
     const without = minutesOf(
       days.map((d) => (pick(d) ? { ...d, workedMinutes: 0, approvedMinutes: 0 } : d)),
@@ -161,11 +175,31 @@ export function statutoryMinutes(
       rule,
       lastDay,
     );
-    return Math.max(0, all.minutes - without.minutes);
+    return new Map(
+      all.weeks.map((w) => [w.from, Math.max(0, ofWeek(all, w.from) - ofWeek(without, w.from))]),
+    );
   };
+  const total = (added: Map<string, number>) => [...added.values()].reduce((a, b) => a + b, 0);
+  const offAdded = addedBy((d) => d.dayOff);
+  const offWeeks = all.weeks.flatMap((w) => {
+    const minutes = offAdded.get(w.from) ?? 0;
+    if (minutes === 0) return [];
+    const off = days
+      .filter((d) => d.dayOff && weekOf(d.date, rule.firstWeekday).from === w.from)
+      .map((d) => d.date);
+    return [
+      {
+        from: w.from,
+        minutes,
+        dates: off.filter(inPeriod).sort(),
+        carriedDates: off.filter((date) => date < period.from).sort(),
+      },
+    ];
+  });
   return {
     ...all,
-    offDayMinutes: addedBy((d) => d.dayOff),
-    carriedMinutes: addedBy((d) => d.dayOff && d.date < period.from),
+    offDayMinutes: total(offAdded),
+    carriedMinutes: total(addedBy((d) => d.dayOff && d.date < period.from)),
+    offWeeks,
   };
 }

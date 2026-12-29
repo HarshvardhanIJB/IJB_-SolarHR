@@ -26,15 +26,10 @@ describe('the pay for statutory overtime', () => {
 });
 
 describe('what is paid', () => {
-  const none = {
-    companyOffDayPaise: 0n,
-    offDayHolidayPaise: 0n,
-    weeklyOffMoney: 'larger' as const,
-  };
-  const floor = (paise: bigint) => ({ paise, offDayPaise: 0n });
+  const none = { offWeeks: [], weeklyOffMoney: 'larger' as const };
 
   it('is the company formula where the statutory figure is not a floor', () => {
-    expect(overtimeDue({ ...none, companyPaise: 222_222n, statutory: null })).toMatchObject({
+    expect(overtimeDue({ ...none, companyPaise: 222_222n, statutoryPaise: null })).toMatchObject({
       paise: 222_222n,
       basis: 'company',
     });
@@ -42,20 +37,16 @@ describe('what is paid', () => {
 
   it('is the larger of the two where it is', () => {
     expect(
-      overtimeDue({ ...none, companyPaise: 300_000n, statutory: floor(250_000n) }),
+      overtimeDue({ ...none, companyPaise: 300_000n, statutoryPaise: 250_000n }),
     ).toMatchObject({ paise: 300_000n, basis: 'company' });
     expect(
-      overtimeDue({ ...none, companyPaise: 222_222n, statutory: floor(250_000n) }),
+      overtimeDue({ ...none, companyPaise: 222_222n, statutoryPaise: 250_000n }),
     ).toMatchObject({ paise: 250_000n, basis: 'statutory' });
   });
 
   it('never pays a weekly-off hour twice, and never leaves the two together under the floor', () => {
-    const weeklyOff = {
-      companyPaise: 0n,
-      companyOffDayPaise: 0n,
-      statutory: { paise: 200_000n, offDayPaise: 200_000n },
-      offDayHolidayPaise: 100_000n,
-    };
+    const week = { companyPaise: 0n, statutoryPaise: 200_000n, holidayPaise: 100_000n };
+    const weeklyOff = { companyPaise: 0n, statutoryPaise: 200_000n, offWeeks: [week] };
     // ₹1,000 as holiday work already: ₹1,000 more makes the statutory ₹2,000.
     expect(overtimeDue({ ...weeklyOff, weeklyOffMoney: 'larger' })).toMatchObject({
       paise: 100_000n,
@@ -65,5 +56,20 @@ describe('what is paid', () => {
       paise: 200_000n,
       alreadyPaidPaise: 0n,
     });
+  });
+
+  it('takes holiday pay off only the overtime of its own week', () => {
+    // One week adds nothing but holiday pay; another adds ₹2,000 and no holiday pay. All is owed.
+    expect(
+      overtimeDue({
+        companyPaise: 0n,
+        statutoryPaise: 200_000n,
+        offWeeks: [
+          { companyPaise: 0n, statutoryPaise: 0n, holidayPaise: 100_000n },
+          { companyPaise: 0n, statutoryPaise: 200_000n, holidayPaise: 0n },
+        ],
+        weeklyOffMoney: 'larger',
+      }),
+    ).toMatchObject({ paise: 200_000n, alreadyPaidPaise: 0n });
   });
 });

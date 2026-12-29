@@ -43,43 +43,31 @@ export interface OvertimeDue {
  * What is paid as overtime: the company's formula, or the statutory figure where that is more and the
  * company has chosen to pay at least it. Where weekly-off work is also paid as holiday work and the
  * company pays the larger of the two (not both), what that line covers of those hours comes off, so
- * one hour is never paid twice and the two together are never under the figure chosen.
+ * one hour is never paid twice and the two together are never under the figure chosen. It comes off
+ * week by week: holiday pay for one week's day off never cancels another week's overtime.
  */
 export function overtimeDue(input: {
   companyPaise: bigint;
-  /** What the company's formula gives for the hours weekly-off work added; 0 where it counts none. */
-  companyOffDayPaise: bigint;
-  /** The statutory figure and its weekly-off part; null unless it is the floor. */
-  statutory: { paise: bigint; offDayPaise: bigint } | null;
-  /** Holiday-work pay for the same days off. */
-  offDayHolidayPaise: bigint;
+  /** The statutory figure; null unless it is the floor. */
+  statutoryPaise: bigint | null;
   /**
-   * Days off before the period whose hours it pays, in a week straddling its start: their price, and
-   * what holiday-work pay for them was not already netted last period.
+   * Each week whose days off added overtime: the price of what they added by the company's formula
+   * (0 where it counts none) and by the statute, and the holiday-work pay for those days off.
    */
-  carried?: { companyPaise: bigint; statutoryPaise: bigint; holidayPaise: bigint };
+  offWeeks: readonly { companyPaise: bigint; statutoryPaise: bigint; holidayPaise: bigint }[];
   weeklyOffMoney: 'larger' | 'both';
 }): OvertimeDue {
-  const net = (paise: bigint, offDayPaise: bigint, carriedPaise: bigint) => {
+  const net = (paise: bigint, figure: 'companyPaise' | 'statutoryPaise') => {
     const alreadyPaidPaise =
       input.weeklyOffMoney === 'larger'
-        ? lesser(offDayPaise, input.offDayHolidayPaise) +
-          lesser(carriedPaise, input.carried?.holidayPaise ?? 0n)
+        ? input.offWeeks.reduce((sum, w) => sum + lesser(w[figure], w.holidayPaise), 0n)
         : 0n;
     const left = paise - alreadyPaidPaise;
     return { paise: left > 0n ? left : 0n, alreadyPaidPaise };
   };
-  const company = net(
-    input.companyPaise,
-    input.companyOffDayPaise,
-    input.carried?.companyPaise ?? 0n,
-  );
-  if (!input.statutory) return { ...company, basis: 'company' };
-  const statutory = net(
-    input.statutory.paise,
-    input.statutory.offDayPaise,
-    input.carried?.statutoryPaise ?? 0n,
-  );
+  const company = net(input.companyPaise, 'companyPaise');
+  if (input.statutoryPaise === null) return { ...company, basis: 'company' };
+  const statutory = net(input.statutoryPaise, 'statutoryPaise');
   return company.paise > statutory.paise
     ? { ...company, basis: 'company' }
     : { ...statutory, basis: 'statutory' };

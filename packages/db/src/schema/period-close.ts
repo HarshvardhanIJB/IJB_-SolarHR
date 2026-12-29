@@ -36,10 +36,17 @@ export interface StatutoryWorkFigures {
   /** Of those, what working on days off (weekly offs and public holidays) added. */
   offDayMinutes: number;
   /**
-   * Of those, what days off before the period added, in a week straddling its start: the holiday-work
-   * claims paid for them last period, and the minutes of them already netted there.
+   * Week by week, what that week's days off added: holiday-work pay is set only against its own
+   * week's. `claims` are this period's holiday-work claims for those days off; in a week straddling
+   * the period's start, `earlierClaims` are those the earlier period paid and `paidDailyMinutes` the
+   * minutes of those days already netted there.
    */
-  carried?: { minutes: number; paidDailyMinutes: number; claims: number } | null;
+  offWeeks?: {
+    minutes: number;
+    claims: number;
+    earlierClaims: number;
+    paidDailyMinutes: number;
+  }[];
   /** 'weekly' where a week's figure over its days added to the period. */
   basis: 'daily' | 'weekly';
   /** The statute's multiple, which the comparison always uses. */

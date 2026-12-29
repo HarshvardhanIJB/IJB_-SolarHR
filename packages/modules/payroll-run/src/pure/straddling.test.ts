@@ -24,7 +24,7 @@ const input: ExtrasInput = {
   statutory: {
     minutes: 480,
     offDayMinutes: 480,
-    carried: { minutes: 480, paidDailyMinutes: 0, claims: 1 },
+    offWeeks: [{ minutes: 480, claims: 0, earlierClaims: 1, paidDailyMinutes: 0 }],
     basis: 'weekly',
     multipleHundredths: 200,
     rateMultipleHundredths: 200,
@@ -36,19 +36,27 @@ const input: ExtrasInput = {
     versionIds: [],
   },
 };
-/** What October paid for that Sunday as holiday work. */
-const sunday = priceExtras({ ...input, statutory: null, holidayClaims: 1 }).find(
-  (x) => x.earning.code === 'ot.holiday_work',
-)!.earning.amount;
-
+/*
+ * By hand: the statutory figure of eight hours on ₹26,000 is 26,000 / 26 / 8 = ₹125 an hour, twice
+ * that for eight hours: ₹2,000. October paid the Sunday one extra day's wage as holiday work,
+ * ₹1,000. November's top-up is therefore ₹1,000, and the two together are the ₹2,000.
+ */
 describe('a week straddling two periods', () => {
-  it('never pays the weekly-off hours twice: the top-up is less October’s holiday pay', () => {
-    const floor = 200_000n;
-    expect(sunday).toBeGreaterThan(0n);
-    const november = priceExtras(input).find((x) => x.earning.code === 'ot.overtime');
-    expect(sunday + (november?.earning.amount ?? 0n)).toBe(sunday > floor ? sunday : floor);
-    const compared = compareOvertime(input, priceExtras(input))!;
-    expect(compared.coveredPaise).toBe(sunday < floor ? sunday : floor);
+  it('pays in November what October’s holiday pay left of the top-up', () => {
+    const sunday = priceExtras({ ...input, statutory: null, holidayClaims: 1 });
+    expect(sunday.map((x) => [x.earning.code, x.earning.amount])).toEqual([
+      ['ot.holiday_work', 100_000n],
+    ]);
+    const november = priceExtras(input);
+    expect(november.map((x) => [x.earning.code, x.earning.amount])).toEqual([
+      ['ot.overtime', 100_000n],
+    ]);
+    expect(compareOvertime(input, november)).toMatchObject({
+      statutoryPaise: 200_000n,
+      overtimePaise: 100_000n,
+      coveredPaise: 100_000n,
+      differencePaise: 0n,
+    });
   });
 
   it('pays both where the company pays both', () => {

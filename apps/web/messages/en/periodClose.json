@@ -266,6 +266,10 @@
       "proposal_unanswered": {
         "title": "Proposals of extra work not answered",
         "text": "They lapse when the month closes, and both people are told."
+      },
+      "earlier_period_open": {
+        "title": "An earlier month is still open",
+        "text": "Holiday work paid there counts against this month’s overtime. Close that month first."
       }
     },
     "itemKind": {
@@ -290,7 +294,8 @@
       "began_first": "Approved after the work began",
       "register_unverified": "overtime to verify",
       "rest_day_overdue": "weekly off worked",
-      "proposal_unanswered": "proposed, not answered"
+      "proposal_unanswered": "proposed, not answered",
+      "earlier_period_open": "earlier month open"
     },
     "convertTitle": "{count, plural, one {Turn # absence into loss of pay?} other {Turn # absences into loss of pay?}}",
     "convertText": "Each absence or half day nothing explains becomes loss of pay, one entry per day, kept in the leave register. Days that leave, a correction or loss of pay already explains are left alone.",

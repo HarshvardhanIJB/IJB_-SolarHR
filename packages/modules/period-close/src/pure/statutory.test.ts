@@ -57,4 +57,26 @@ describe('statutory overtime minutes', () => {
     expect(leaver.minutes).toBe(300);
     expect(leaver.weeks[0]).toMatchObject({ topUpMinutes: 300, paidOn: '2026-10-23' });
   });
+
+  it('says week by week what the days off added, so holiday pay meets only its own week', () => {
+    // A public holiday of eight hours on Monday the 5th in a week of forty: nothing added. Sunday
+    // the 11th, eight hours, then six days of eight: fifty-six, eight over, all from the Sunday.
+    const work = (date: string, dayOff: boolean, approved: number) => ({
+      date: `2026-10-${date}`,
+      workedMinutes: 480,
+      approvedMinutes: approved,
+      dayOff,
+    });
+    const days = [
+      work('05', true, 480),
+      ...['06', '07', '08', '09'].map((d) => work(d, false, 0)),
+      work('11', true, 480),
+      ...['12', '13', '14', '15', '16', '17'].map((d) => work(d, false, 0)),
+    ];
+    const result = statutoryMinutes(days, { from: '2026-09-26', to: '2026-10-25' }, RULE);
+    expect(result).toMatchObject({ minutes: 480, offDayMinutes: 480 });
+    expect(result.offWeeks).toEqual([
+      { from: '2026-10-11', minutes: 480, dates: ['2026-10-11'], carriedDates: [] },
+    ]);
+  });
 });

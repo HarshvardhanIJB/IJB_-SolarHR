@@ -162,6 +162,96 @@ export interface BuiltPerson {
   fingerprint: string;
 }
 
+/** The closed months that cover some days, as they were closed: whom, and what each paid. */
+async function closedMonthsOf(
+  t: ScopedSession,
+  personIds: readonly string[],
+  days: readonly string[],
+) {
+  const sorted = [...days].sort();
+  return t.tx
+    .select({
+      personId: periodCloseSnapshotPeople.personId,
+      from: periodClosePeriods.fromDate,
+      to: periodClosePeriods.toDate,
+      holidayWork: periodCloseSnapshotPeople.holidayWork,
+    })
+    .from(periodCloseSnapshotPeople)
+    .innerJoin(
+      periodCloseSnapshots,
+      eq(periodCloseSnapshots.id, periodCloseSnapshotPeople.snapshotId),
+    )
+    .innerJoin(periodClosePeriods, eq(periodClosePeriods.id, periodCloseSnapshotPeople.periodId))
+    .where(
+      and(
+        eq(periodCloseSnapshotPeople.orgId, t.actor.orgId),
+        inArray(periodCloseSnapshotPeople.personId, [...personIds]),
+        eq(periodClosePeriods.status, 'closed'),
+        eq(periodCloseSnapshots.version, periodClosePeriods.currentVersion),
+        lte(periodClosePeriods.fromDate, sorted[sorted.length - 1]!),
+        gte(periodClosePeriods.toDate, sorted[0]!),
+      ),
+    );
+}
+
+/**
+ * The holiday work for money on some days, as the closes that paid it recorded it: what was paid,
+ * not what the claims say today.
+ */
+export async function paidHolidayWork(
+  t: ScopedSession,
+  personIds: readonly string[],
+  days: readonly string[],
+): Promise<{ personId: string; workDate: string }[]> {
+  return (await closedMonthsOf(t, personIds, days)).flatMap((r) =>
+    r.holidayWork
+      .filter((h) => days.includes(h.workDate))
+      .map((h) => ({ personId: r.personId, workDate: h.workDate })),
+  );
+}
+
+/**
+ * Holiday work for money, on a day off in a week straddling this month's start, whose own month is
+ * not closed: what it pays stands against this month's overtime, so this month waits for it.
+ */
+export async function earlierHolidayWorkOpen(
+  t: ScopedSession,
+  state: PeriodState,
+): Promise<{ personId: string; date: string }[]> {
+  const { period } = state;
+  const ids = state.people.map((x) => x.personId);
+  if (ids.length === 0) return [];
+  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate, {
+    periodTo: period.toDate,
+  });
+  const eligible = ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
+  if (eligible.length === 0) return [];
+  const statutory = await statutoryPeriod(
+    t,
+    await policyBook(t),
+    period,
+    eligible,
+    state.records,
+    new Map(state.people.map((x) => [x.personId, x.employedTo])),
+  );
+  const carried = [...(statutory?.people ?? [])].flatMap(([personId, x]) =>
+    x.carriedDates.map((date) => ({ personId, date })),
+  );
+  if (carried.length === 0) return [];
+  const days = carried.map((x) => x.date).sort();
+  const claimed = new Set(
+    (
+      await exportHolidayWorkClaims(t, { from: days[0]!, to: days[days.length - 1]! })
+    ).extraPayItems.map((c) => `${c.personId}|${c.workDate}`),
+  );
+  const closed = await closedMonthsOf(t, eligible, days);
+  return carried.filter(
+    (x) =>
+      claimed.has(`${x.personId}|${x.date}`) &&
+      !closed.some((m) => m.personId === x.personId && m.from <= x.date && x.date <= m.to),
+  );
+}
+
 /** The statutory rules count among what made the figures only where they can change pay. */
 const statutoryVersions = (figures: StatutoryWorkFigures | undefined): string[][] =>
   figures && (figures.statutoryFloor || figures.statutoryHours) ? [figures.versionIds] : [];
@@ -228,27 +318,24 @@ export async function buildSnapshotFigures(
         )
       : null;
   const claims = await exportHolidayWorkClaims(t, { from: period.fromDate, to: period.toDate });
-  // A week straddling the start: the holiday-work claims of its earlier days off, paid last period.
+  // A week straddling the start: what the earlier period paid for its days off as holiday work.
   const carriedDays = [...(statutory?.people.values() ?? [])].flatMap((x) => x.carriedDates).sort();
-  const earlierClaims =
-    carriedDays.length > 0
-      ? (
-          await exportHolidayWorkClaims(t, {
-            from: carriedDays[0]!,
-            to: carriedDays[carriedDays.length - 1]!,
-          })
-        ).extraPayItems
-      : [];
+  const earlierPaid = carriedDays.length > 0 ? await paidHolidayWork(t, eligible, carriedDays) : [];
   const figuresOf = (id: string): StatutoryWorkFigures | null => {
     const person = statutory?.people.get(id);
     if (!person) return null;
-    const { carriedDates } = person;
     const figures = rejected.has(id) ? { ...person.figures, rejected: true } : person.figures;
-    if (!figures.carried) return figures;
-    const paid = earlierClaims.filter(
-      (c) => c.personId === id && carriedDates.includes(c.workDate),
-    );
-    return { ...figures, carried: { ...figures.carried, claims: paid.length } };
+    if (!figures.offWeeks) return figures;
+    const count = (claims: readonly { personId: string; workDate: string }[], dates: string[]) =>
+      claims.filter((c) => c.personId === id && dates.includes(c.workDate)).length;
+    return {
+      ...figures,
+      offWeeks: figures.offWeeks.map((week, i) => ({
+        ...week,
+        claims: count(claims.extraPayItems, person.offWeekDates[i]!.dates),
+        earlierClaims: count(earlierPaid, person.offWeekDates[i]!.carriedDates),
+      })),
+    };
   };
   const working = await workingDayFlags(t, state);
   // Worked out from the records themselves, so that what the law gives does not depend on anyone
