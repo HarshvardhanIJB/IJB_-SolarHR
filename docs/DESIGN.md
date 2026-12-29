@@ -65,7 +65,7 @@ Built on the Motion library plus the View Transitions API. Only `transform` and 
 
 | Pattern | Behaviour |
 |---|---|
-| Page change | Cross-fade with 8 px rise, about 250 ms; sidebar and top bar stay still |
+| Page change | One entrance per navigation: cross-fade with 8 px rise, about 250 ms, played once when the real content arrives; sidebar and top bar stay still (see "Navigation rules") |
 | List → detail | The row's avatar and name travel into the detail header (shared element) |
 | Inspector / sheet | Slides from the right with the page dimming 8%; swipe or Esc to dismiss |
 | Modal | Scales from 0.96 with fade; background blurs |
@@ -74,9 +74,23 @@ Built on the Motion library plus the View Transitions API. Only `transform` and 
 | Numbers | Totals count to their value over 400 ms when they change |
 | Success | Check mark draws; the solar gradient is allowed for one beat on big moments (offer accepted, payroll locked) |
 | Press | Scale to 0.97 while held |
-| Skeleton | Shape-matched placeholders with a slow shimmer |
+| Skeleton | Placeholders that match the page they stand in for, with a slow shimmer. They appear without an entrance animation and leave without a second one |
 
 Budget: nothing over 500 ms; nothing blocks input; `prefers-reduced-motion` swaps movement for a 150 ms fade; every transition must hold 60 fps on a mid-range laptop.
+
+### Navigation rules
+
+Measured on the live demo (December 2026): every screen change ran a view transition of about 330 ms, during which clicks are ignored. On a first visit, when the skeleton showed for 0.5 to 1.4 s, a click ran two or three of them in a row (the old page leaving, the skeleton entering, the real page entering again), with layout shift up to 0.053 where the skeleton's shape differed from the page. A return visit ran one transition with no skeleton and no shift, and felt smooth. Tabs, menus, rows and sheets inside pages stayed within 150 to 290 ms. So the rules below are about navigation:
+
+1. **One entrance per navigation.** A page's enter animation plays once, when its real content arrives. A loading skeleton never plays an entrance of its own and never plays an exit before the content replaces it; the swap is a straight replacement in place.
+2. **Fade overlapping layers as one group.** Old page, skeleton and new page never fade as separate stacked layers.
+3. **Never block input for longer than the motion needs.** A page transition is at most 250 ms with no more than 40 ms delay, and a transition that has been queued behind another is dropped, not played. A navigation that is waiting for data shows its skeleton at once and does not start a transition for it.
+4. **Skeletons match the page.** Each page kind has a skeleton with the same header height, gutters and row or tile count as the page it stands in for, so the swap shifts nothing. A route whose real layout differs from its kind's skeleton gets its own `loading.tsx`.
+5. **Animate only `transform` and `opacity`** (and `filter` at small radii). Never animate size, margin, position offsets, `grid-template-columns` or colour variables in a list, and never `transition: all`; name the properties.
+6. **Show a loading state only when the wait needs one.** Under about 100 ms nothing is shown; once a skeleton is shown it stays for at least 400 ms, so it does not flicker.
+7. **Stagger is for the first paint only.** Rows stagger in when a list first appears, not on a filter, sort or tab change, and never together with a page entrance on the same navigation: one of the two.
+8. **Reduced motion keeps a 150 ms fade and nothing that moves.** The same rules hold in that mode.
+9. **Frame budget.** A frame over 50 ms during a navigation is a fault. The target is 60 fps; there is no 24 fps floor.
 
 ## 4. App shell
 
@@ -125,6 +139,7 @@ Each component: all states (hover, focus, active, disabled, loading, error), lig
 ## 8. Quality gates
 
 - Performance score 90+ on the main screens; layout shift under 0.05; interaction latency under 100 ms.
+- Motion measured, not assumed: the "Navigation rules" in section 3 are checked on a built app with motion on (not reduced), on a first visit and a return visit, on a CPU slowed 4 times, over at least ten screens. The check counts view transitions per click (one), layout shift per click, frames over 50 ms and the time a skeleton shows. The browser specs run with reduced motion, so they cannot see these.
 - Accessibility AA; visible focus ring using `accent`; full keyboard paths tested.
 - Works from 360 px to ultrawide; print styles for letters, payslips, vouchers.
 - Visual regression screenshots for the showcase and signature screens in both themes.
@@ -132,4 +147,4 @@ Each component: all states (hover, focus, active, disabled, loading, error), lig
 
 ## 9. Not allowed
 
-Raw colours or ad-hoc durations in feature code · spinners where a skeleton fits · animation that delays an action · more than one accent-filled button in a view · modal on top of modal · hover-only actions · text over the brand gradient · copied brand assets or bundled proprietary fonts.
+Raw colours or ad-hoc durations in feature code · spinners where a skeleton fits · animation that delays an action · a skeleton with its own entrance and exit animation · two page entrances for one navigation · more than one accent-filled button in a view · modal on top of modal · hover-only actions · text over the brand gradient · copied brand assets or bundled proprietary fonts.
