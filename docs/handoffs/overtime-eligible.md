@@ -59,11 +59,13 @@ A choice applies from the first pay period that starts on or after the day it is
 - **Taken on again:** the new job's pay is never touched. What was owed cannot be paid as to a former employee; the month's close lists it as "rehired" until HR settles it by an adjustment, after checking what their pay already included (a rehire in the same attendance month is paid that month's hours whole). It stays listed: nothing marks it settled.
 - **No wage to price it** (the floor binds and the pay has no statutory wage): the settlement does not go ahead until the pay structure is put right.
 - Recording, replacing, removing and paying what is owed are each audited (person and month, no amount).
-- **A settlement with nothing left for a run to pay** (nothing payable, with or without money due from the person) stays approved; it does not stop the after-exit payment of owed work.
-- **The close waits** while someone owed a month has approved time over and no overtime worked out for it.
+- **A settlement with nothing left for a run to pay** (nothing payable, with or without money due from the person) stays approved. Where owed work in a closed month would be paid something, the person can be added to a supplementary run **for that line only**: anything else for them is still refused. The run warns where money is due from them.
+- A month on record with no hours is removed once it closes with nothing to pay.
+- The run leaves a month out by the job the settlement ended, so correcting its end date afterwards does not pay the month twice.
+- **The close waits** while someone owed a month has an approved day of time over that the month's overtime does not hold.
 - A row is marked paid only where the run paid money for it; a month priced at nothing stays listed.
 - A month closed again with more after it was paid is listed as a difference, to be settled by an adjustment.
-- The register, its export and the comparison say "paid after exit"; a run says when owed work waits for its month to close.
+- The register, its export and the comparison say "paid after exit" where the month's run paid nothing for it (never after a death); a run says when owed work waits for its month to close or cannot be priced.
 - **Settling now does not by itself pay anyone sooner.** A settlement is paid by the leaving month's pay run, and a run computes only once its attendance month has closed (as on `main`). See question 5.
 - After a death nothing is paid after exit through payroll: the owed work stays listed, to be paid to whoever is entitled outside it.
 
@@ -82,6 +84,7 @@ The 144-hour proviso sits under the sub-rule for dock, mine and construction wor
 - **Settling now does not pay sooner.** A settlement is paid by the leaving month's pay run, and that run computes only once the month is closed, as on `main`.
 - **The deadline is two working days.** Code on Wages, 2019, s.17(2): wages are paid within two working days of removal, dismissal, retrenchment or resignation (read in the [PDUNASS copy](https://pdunass.epfo.gov.in/wp-content/uploads/pdunass-documents/research/e-resources/labour-codes/code-on-wages-2019.pdf)); s.17(3) lets the appropriate government set another limit. So a mid-month leaver is normally paid late. How should this be handled? This branch does not try to.
 - **Owed extra work is paid in full, not set against money due from the person.** A settlement with a recoverable balance records both; the after-exit run nets nothing. Should it be set off? This branch does not.
+- **A wider gap on `main`, not fixed here:** once a month's overtime has been worked out, an approved day worked later is in no row and nothing says so (the pre-close check for approved work that gave nothing passes a day that would count). The month closes and it is not paid, for anyone. This branch holds the close only for people owed after exit.
 - **A gap on `main`:** a leaver's extra work after the 25th (after the attendance month their last pay reads) is paid by no run. This branch records it as owed and pays it after exit.
 
 ## For HR, and their adviser if they want one
