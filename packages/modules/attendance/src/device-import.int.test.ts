@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, asc, eq, sql } from '@solarhr/db/orm';
 import {
+  approvalRequests,
   attendanceDailyRecords,
   attendanceDeviceImports,
   attendanceDeviceLines,
@@ -19,6 +20,7 @@ import {
   rejectRequest,
   sendBackRequest,
   systemActor,
+  withdrawRequest,
   withScope,
   type Actor,
 } from '@solarhr/core';
@@ -32,7 +34,7 @@ import { loadDirectory, recomputeDays } from './compute';
 import { previewConfirmation, previewDeviceImport, runDeviceImport } from './device-import';
 import { owningDayIn } from './device-days';
 import { confirmationOutcome, rejectedReads, releaseRejectedReads } from './device-held';
-import { saveDeviceSettings } from './device-settings';
+import { deviceSettings, requestPunchedDaysRule, saveDeviceSettings } from './device-settings';
 import { requestRegularisation } from './regularisation';
 import {
   clearStaleReads,
@@ -706,7 +708,7 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
   it('takes an ordinary import of days already worked out as absent straight in', async () => {
     await worked('POS-0005', '2026-10-19');
     const done = await bring(rohan, dayOf(['2'], '2026-10-19'));
-    expect(done).toMatchObject({ toImport: 2, toConfirm: 0, statusChanges: 0 });
+    expect(done).toMatchObject({ toImport: 2, toConfirm: 0, touchedDays: 0 });
     expect(await punchesOf('POS-0005', '2026-10-19')).toHaveLength(2);
     expect(await as(kavita, (s) => pendingConfirmations(s))).toEqual([]);
   });
@@ -738,14 +740,14 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
       toImport: 0,
       toConfirm: 1,
       ownReads: 0,
-      statusChanges: 1,
+      touchedDays: 1,
       worse: [],
     });
     const done = await bring(rohan, lines);
     expect(await punchesOf('POS-0005', '2026-10-21')).toHaveLength(1);
     // Sent once: the same file again neither imports nor asks again.
     expect(await bring(rohan, lines)).toMatchObject({ toImport: 0, toConfirm: 0, pending: 1 });
-    expect(await seen(kavita, done.importId)).toMatchObject({ toImport: 1, statusChanges: 1 });
+    expect(await seen(kavita, done.importId)).toMatchObject({ toImport: 1, touchedDays: 1 });
     await approve(kavita, done.importId);
     expect(await punchesOf('POS-0005', '2026-10-21')).toHaveLength(2);
     const [day] = await t.client.db
@@ -771,7 +773,7 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
     expect(await look(rohan, dayOf(['2'], '2026-11-18'))).toMatchObject({
       toImport: 0,
       toConfirm: 2,
-      statusChanges: 1,
+      touchedDays: 1,
     });
   });
 
@@ -1059,5 +1061,94 @@ describe.skipIf(!gate.available)('a second person for device reads (database)', 
     expect((await linesOf(done.importId)).map((l) => [l.status, l.waitingReason])).toEqual([
       ['waiting', 'unmatched'],
     ]);
+  });
+
+  it('waits on a punched day although nothing about the day would change yet', async () => {
+    await configure({ directionRule: 'alternate' });
+    await webPunch(sameer, '2026-11-02', '09:00');
+    await webPunch(sameer, '2026-11-02', '09:30');
+    await worked('POS-0005', '2026-11-02');
+    // One added arrival leaves the day absent now, and present once the automatic check-out runs.
+    expect(await look(rohan, [read('2', '2026-11-02 10:00:00', '0')])).toMatchObject({
+      toImport: 0,
+      toConfirm: 1,
+      touchedDays: 1,
+      worse: [],
+    });
+  });
+
+  it('waits before a late read lengthens a colleague’s punched day', async () => {
+    await webPunch(sameer, '2026-11-09', '09:00');
+    await webPunch(sameer, '2026-11-09', '18:00');
+    expect(await look(rohan, [read('2', '2026-11-09 23:00:00', '1')])).toMatchObject({
+      toImport: 0,
+      toConfirm: 1,
+      touchedDays: 1,
+    });
+  });
+
+  it('still asks a second person for the sender’s own reads once a colleague runs them', async () => {
+    const own = [read('1', '2026-11-13 09:00:00', '0'), read('1', '2026-11-13 18:00:00', '1')];
+    const done = await bring(rohan, own);
+    expect(done).toMatchObject({ toImport: 0, toConfirm: 2, ownReads: 2 });
+    const request = await requestFor(done.importId);
+    await as(rohan, (s) => withdrawRequest(s, request.requestId, {}, { now: NOW }));
+    expect((await linesOf(done.importId)).map((l) => l.waitingReason)).toEqual(['own', 'own']);
+    expect(await look(kavita, own)).toMatchObject({ toImport: 0, toConfirm: 2 });
+    await bring(kavita, own);
+    expect(await punchesOf('POS-0003', '2026-11-13')).toEqual([]);
+  });
+
+  it('holds reads somebody brought under an id matched to them only afterwards', async () => {
+    const lines = [read('950', '2026-11-17 09:00:00', '0')];
+    await bring(rohan, lines);
+    await as(kavita, (s) =>
+      mapDeviceUser(s, { deviceId, deviceUserId: '950', personId: person('POS-0003') }),
+    );
+    expect(await look(kavita, lines)).toMatchObject({ toImport: 0, toConfirm: 1 });
+  });
+
+  it('asks a second person about a day whose reads were rejected, however they come back', async () => {
+    const first = [read('1', '2026-11-16 09:00:00', '0')];
+    const done = await bring(rohan, first);
+    await reject(kavita, done.importId);
+    // Another minute, another sender: the day is not an empty one any more.
+    expect(await look(kavita, [read('1', '2026-11-16 09:07:00', '0')])).toMatchObject({
+      toImport: 0,
+      toConfirm: 1,
+      touchedDays: 1,
+    });
+    // Released, the read may be run again, and somebody still has to confirm it.
+    await release(kavita, done.importId);
+    expect(await look(kavita, first)).toMatchObject({ toImport: 0, toConfirm: 1, rejected: [] });
+  });
+
+  it('lets a company stop asking for punched days only when two people say so', async () => {
+    await webPunch(sameer, '2026-11-19', '09:00');
+    const out = [read('2', '2026-11-19 18:00:00', '1')];
+    const ask = (actor: Actor) =>
+      as(actor, (s) => requestPunchedDaysRule(s, { confirmPunchedDays: false }));
+    expect(await refused(ask(rohan))).toBe(true);
+    await ask(kavita);
+    expect(await as(kavita, (s) => deviceSettings(s))).toMatchObject({
+      confirmPunchedDays: true,
+      proposed: { confirmPunchedDays: false },
+    });
+    const [request] = await t.client.db
+      .select()
+      .from(approvalRequests)
+      .where(
+        and(
+          eq(approvalRequests.entityType, 'attendance.device_rule'),
+          eq(approvalRequests.status, 'pending'),
+        ),
+      );
+    expect(await refused(decide(kavita, request!.id))).toBe(true);
+    await decide(meera, request!.id);
+    expect(await as(kavita, (s) => deviceSettings(s))).toMatchObject({
+      confirmPunchedDays: false,
+      proposed: null,
+    });
+    expect(await look(rohan, out)).toMatchObject({ toImport: 1, toConfirm: 0 });
   });
 });

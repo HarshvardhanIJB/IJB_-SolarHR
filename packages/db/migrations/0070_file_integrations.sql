@@ -47,6 +47,7 @@ CREATE TABLE "attendance_device_settings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid NOT NULL,
 	"confirm_older_than_days" integer DEFAULT 45 NOT NULL,
+	"confirm_punched_days" boolean DEFAULT true NOT NULL,
 	"created_by" uuid,
 	"updated_by" uuid,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,

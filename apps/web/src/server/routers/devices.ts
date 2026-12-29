@@ -21,6 +21,7 @@ import {
   punchOrigin,
   rejectedReads,
   releaseRejectedReads,
+  requestPunchedDaysRule,
   runDeviceImport,
   saveDevice,
   saveDeviceSettings,
@@ -136,6 +137,9 @@ export const devices = router({
   saveSettings: manage
     .input(z.object({ confirmOlderThanDays: z.number().int().min(1).max(3650) }))
     .mutation(({ ctx, input }) => ctx.scope((s) => saveDeviceSettings(s, input))),
+  requestRule: manage
+    .input(z.object({ confirmPunchedDays: z.boolean() }))
+    .mutation(({ ctx, input }) => ctx.scope((s) => requestPunchedDaysRule(s, input))),
   origin: records
     .input(z.object({ punchId: id }))
     .query(({ ctx, input }) => ctx.scope((s) => punchOrigin(s, input.punchId))),

@@ -220,6 +220,8 @@ export interface JournalView {
     employeeCode: string;
     name: string;
     paid: boolean;
+    /** No payment of the run is theirs: paid only as the run is recorded. */
+    restsOnRun: boolean;
     /** A voucher file has been made: until then their pay is in no journal. */
     made: boolean;
   }[];
@@ -291,15 +293,16 @@ async function build(s: ScopedSession, runId: string) {
 }
 
 /**
- * Whether a person's settlement is paid: by their own latest payment of the run, or, where there was
- * nothing to pay them, by the run being paid. Someone else's failed payment does not decide it.
+ * Whose settlement is paid, and on what that rests: their own latest payment of the run, or, where
+ * the run made no payment for them at all (nothing to pay, or paid by cheque outside a bank file),
+ * the run being recorded as paid. Someone else's failed payment does not decide it.
  */
 async function settlementPaid(
   s: ScopedSession,
   run: { id: string; status: string },
-  people: readonly { personId: string; payNet: bigint }[],
-): Promise<Set<string>> {
-  if (people.length === 0) return new Set();
+  people: readonly { personId: string }[],
+): Promise<Map<string, 'payment' | 'run'>> {
+  if (people.length === 0) return new Map();
   const rows = await s.tx
     .select({
       personId: payrollPayments.personId,
@@ -319,13 +322,12 @@ async function settlementPaid(
     )
     .orderBy(asc(payrollPayments.attempt));
   const latest = new Map(rows.map((r) => [r.personId, r.status]));
-  return new Set(
-    people
-      .filter(
-        (p) => latest.get(p.personId) === 'paid' || (p.payNet === 0n && run.status === 'paid'),
-      )
-      .map((p) => p.personId),
-  );
+  const paid = new Map<string, 'payment' | 'run'>();
+  for (const { personId } of people) {
+    if (latest.get(personId) === 'paid') paid.set(personId, 'payment');
+    else if (!latest.has(personId) && run.status === 'paid') paid.set(personId, 'run');
+  }
+  return paid;
 }
 
 /** The words of a line's allocation: what a cost centre is called in the files. */
@@ -388,6 +390,7 @@ export async function getJournal(s: ScopedSession, input: { runId: string }): Pr
       employeeCode: p.employeeCode ?? '',
       name: p.name,
       paid: paid.has(p.personId),
+      restsOnRun: paid.get(p.personId) === 'run',
       made: made.has(p.personId),
     })),
   };
@@ -951,8 +954,8 @@ export async function exportSettlementVoucher(
   if (posting !== 'separate') throw new ConflictError('errors.payrollOutputs.postedWithRun');
   const person = separate.find((p) => p.personId === input.personId);
   if (!person) throw new NotFoundError();
-  if (!(await settlementPaid(s, run, [person])).has(person.personId))
-    throw new ConflictError('errors.payrollOutputs.settlementNotPaid');
+  const paidBy = (await settlementPaid(s, run, [person])).get(person.personId);
+  if (!paidBy) throw new ConflictError('errors.payrollOutputs.settlementNotPaid');
   const { journal, unmapped } = buildJournal([person], mapping, [], costBasis);
   if (unmapped.length > 0 || !journal) throw new ConflictError('errors.payrollOutputs.unmapped');
   if (!journal.balanced) throw new ConflictError('errors.payrollOutputs.journalUnbalanced');
@@ -966,7 +969,10 @@ export async function exportSettlementVoucher(
       journal,
       voucherNumber: `FNF/${month}/${run.id.slice(0, 4)}/${code}`,
       date: run.payDate,
-      narration: `Final settlement ${code} ${runWords(run.periodFrom, run.kind)}`,
+      // The voucher says so when nothing but the run's own mark shows the money left.
+      narration: `Final settlement ${code} ${runWords(run.periodFrom, run.kind)}${
+        paidBy === 'run' ? '; no bank payment, paid as the run is recorded' : ''
+      }`,
       costName: costNames(names),
     },
   ];

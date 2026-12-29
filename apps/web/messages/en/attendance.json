@@ -919,7 +919,7 @@
       "reads": "Reads",
       "unknownTitle": "User ids that stand for nobody yet",
       "unknownText": "Say who they are, then run the dry run again. Reads already kept can be checked again without the file.",
-      "later": "{count, plural, one {# read is left waiting: one import makes at most 2,000 punches. Check the waiting reads again after this.} other {# reads are left waiting: one import makes at most 2,000 punches. Check the waiting reads again after this.}}",
+      "later": "{count, plural, one {# read is left waiting: one import makes at most {limit, number} punches. Check the waiting reads again after this.} other {# reads are left waiting: one import makes at most {limit, number} punches. Check the waiting reads again after this.}}",
       "imported": "What the import did",
       "moved": "Something changed since your dry run, so nothing was imported. This is what would happen now.",
       "skipped": "{count, plural, one {# day could not be worked out: check its policy, seat and period.} other {# days could not be worked out: check their policy, seat and period.}}",
@@ -944,7 +944,7 @@
       "sent": "{count, plural, one {# read sent to a second person.} other {# reads sent to a second person.}}",
       "nearPunch": "{count, plural, one {# read is the same event as a web or phone punch and is not counted again.} other {# reads are the same events as web or phone punches and are not counted again.}}",
       "pending": "{count, plural, one {# read is already waiting for a second person.} other {# reads are already waiting for a second person.}}",
-      "statusChanges": "{count, plural, one {# day with punches or a decision would change status, or a day would get worse, so a second person confirms it.} other {# days with punches or a decision would change status, or days would get worse, so a second person confirms them.}}",
+      "touchedDays": "{count, plural, one {# day has punches or a decision of its own, so a second person confirms what is added to it.} other {# days have punches or a decision of their own, so a second person confirms what is added to them.}}",
       "ownReads": "{count, plural, one {# read is your own, so someone else confirms it.} other {# reads are your own, so someone else confirms them.}}",
       "worseTitle": "{count, plural, one {# day would get worse} other {# days would get worse}}",
       "worseDay": "{name}, {date}: {before} becomes {after}",
@@ -999,7 +999,8 @@
         "ready": "Ready to run",
         "own": "The importer’s own, for someone else",
         "confirm": "With a second person",
-        "rejected": "Rejected by the second person"
+        "rejected": "Rejected by the second person",
+        "released": "Rejected before, so a second person confirms"
       }
     },
     "history": {
@@ -1020,7 +1021,7 @@
     },
     "confirm": {
       "title": "Device reads to confirm",
-      "text": "These would change days that have punches or a decision, are old, or are the importer’s own. An HR administrator decides, never the person who sent them or one whose own days are among them. Sent back, the reads can be imported again; rejected, they stay out until released.",
+      "text": "These add to days that have punches or a decision, are old, are the importer’s own, or were rejected before. An HR administrator decides, never the person who sent them or one whose own days are among them. Sent back, the reads can be imported again; rejected, they stay out until released.",
       "row": "{device}, sent by {by} on {date}",
       "see": "What it would do",
       "another": "Another person decides",
@@ -1034,8 +1035,19 @@
       "title": "Days to check after a release",
       "text": "The real check-out now stands in place of the automatic one. These days show less than before, or could not be worked out again.",
       "row": "{name}, {date}: {before} became {after}",
-      "notWorkedOut": "{name}, {date}: still {before}. It could not be worked out again: check the policy and seat for that day.",
+      "notWorkedOut": "{name}, {date}: still {before}. It was not worked out again: check that day.",
       "showAll": "Show all {count} days"
+    },
+    "rule": {
+      "title": "Reads on days that already have punches",
+      "text": "A device read added to a day somebody already punched, by phone, web or gate, can change what the day is worth. Days with a correction, leave or other decision always wait, whatever is chosen here.",
+      "on": "A second person confirms them.",
+      "off": "They go straight in, unless the day would come out worse.",
+      "askOff": "Ask to let them go straight in",
+      "askOn": "Ask to have them confirmed",
+      "asked": "Sent to a second HR administrator.",
+      "waitingOn": "{by} asked to have them confirmed. A second HR administrator decides it under Approvals.",
+      "waitingOff": "{by} asked to let them go straight in. A second HR administrator decides it under Approvals."
     },
     "age": {
       "title": "Old reads",

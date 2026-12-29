@@ -53,6 +53,7 @@ const calls: Record<string, (c: Caller) => Promise<unknown>> = {
   'devices.worseDays': (c) => c.devices.worseDays(),
   'devices.settings': (c) => c.devices.settings(),
   'devices.saveSettings': (c) => c.devices.saveSettings({ confirmOlderThanDays: 45 }),
+  'devices.requestRule': (c) => c.devices.requestRule({ confirmPunchedDays: false }),
 };
 
 const READ = [

@@ -1339,10 +1339,28 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
       try {
         await settings({ settlementPosting: 'separate' });
         const unpaid = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
-        // The run says paid, but nothing records this person's own payment.
-        expect(unpaid.settlements.map((x) => [x.personId, x.paid])).toEqual([
-          [leaver.personId, false],
+        // Paid outside a bank file: the run's paid mark is all there is, and it is said so.
+        expect(unpaid.settlements.map((x) => [x.personId, x.paid, x.restsOnRun])).toEqual([
+          [leaver.personId, true, true],
         ]);
+        const cheque = await as(st, st.preparer, (s) =>
+          exportSettlementVoucher(
+            s,
+            { runId: id, personId: leaver.personId, format: 'tally' },
+            { store: store.store },
+          ),
+        );
+        expect(readTallyVouchers(await file(cheque.url))[0]!.narration).toContain(
+          'no bank payment',
+        );
+        // A payment of their own that has not gone through is not overridden by the run's mark.
+        const paymentIds = await payRows(id, [leaver.personId, rows[1]!.personId]);
+        await db()
+          .update(payrollPayments)
+          .set({ status: 'failed' })
+          .where(eq(payrollPayments.id, paymentIds[0]!));
+        const failed = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
+        expect(failed.settlements[0]).toMatchObject({ paid: false, restsOnRun: false });
         expect(
           (
             await refusal(
@@ -1356,10 +1374,13 @@ describe.skipIf(!gate.available)('payroll outputs (database)', () => {
             )
           )?.message,
         ).toBe('errors.payrollOutputs.settlementNotPaid');
-        const paymentIds = await payRows(id, [leaver.personId, rows[1]!.personId]);
+        await db()
+          .update(payrollPayments)
+          .set({ status: 'paid' })
+          .where(eq(payrollPayments.id, paymentIds[0]!));
         const rest = await as(st, st.preparer, (s) => getJournal(s, { runId: id }));
         expect(rest.posting).toBe('separate');
-        expect(rest.settlements.map((x) => [x.personId, x.paid, x.made])).toEqual([
+        expect(rest.settlements.map((x) => [x.personId, x.paid, x.restsOnRun])).toEqual([
           [leaver.personId, true, false],
         ]);
         expect(rest.totals!.balanced).toBe(true);

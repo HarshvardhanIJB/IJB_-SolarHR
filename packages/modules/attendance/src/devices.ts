@@ -417,7 +417,9 @@ export async function deviceUsers(s: ScopedSession, deviceId: string): Promise<D
         ? 'unmatched'
         : line.reason === null || line.reason === 'unmatched'
           ? 'ready'
-          : line.reason;
+          : line.reason === 'rejected'
+            ? 'released'
+            : line.reason;
     reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
     if (covered) continue;
     const row = unmatched.get(line.deviceUserId);
@@ -534,7 +536,8 @@ export async function clearStaleReads(
   const userColumn = String(logFormatSchema.parse(device.definition).userColumn);
   const cleared = await s.tx
     .update(attendanceDeviceLines)
-    .set({ status: 'discarded', waitingReason: null })
+    // Why it waited stays with it: a file that brings it again is held to the same.
+    .set({ status: 'discarded' })
     .where(
       and(
         eq(attendanceDeviceLines.orgId, s.actor.orgId),

@@ -294,6 +294,48 @@ function Outcome({ deviceId, confirmationId }: { deviceId: string; confirmationI
   );
 }
 
+/** Whether reads added to a punched day need a second person. Changing it takes two people. */
+function PunchedDaysRule({
+  on,
+  proposed,
+}: {
+  on: boolean;
+  proposed: { confirmPunchedDays: boolean; by: string | null } | null;
+}) {
+  const t = useTranslations('attendance.devices.rule');
+  const errorText = useErrorText();
+  const utils = trpc.useUtils();
+  const ask = trpc.devices.requestRule.useMutation({
+    onSuccess: () => {
+      toast({ title: t('asked'), tone: 'positive' });
+      void utils.devices.invalidate();
+    },
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  return (
+    <Card padding="md" className="mt-6" data-testid="punched-days-rule">
+      <h2 className="text-headline">{t('title')}</h2>
+      <p className="mt-1 text-callout text-text-2">{t('text')}</p>
+      <p className="mt-3">{t(on ? 'on' : 'off')}</p>
+      {proposed ? (
+        <p className="mt-2 text-callout text-text-2" data-testid="rule-proposed">
+          {t(proposed.confirmPunchedDays ? 'waitingOn' : 'waitingOff', { by: proposed.by ?? '' })}
+        </p>
+      ) : (
+        <Button
+          size="sm"
+          className="mt-3"
+          loading={ask.isPending}
+          onClick={() => ask.mutate({ confirmPunchedDays: !on })}
+          data-testid="ask-rule-change"
+        >
+          {t(on ? 'askOff' : 'askOn')}
+        </Button>
+      )}
+    </Card>
+  );
+}
+
 /** How old a read may be before a second person confirms it. */
 function AgeSetting() {
   const errorText = useErrorText();
@@ -305,6 +347,7 @@ function AgeSetting() {
     <>
       {settings.isError && <LoadError query={settings} title={errorText(settings.error)} />}
       <AgeForm days={settings.data.confirmOlderThanDays} />
+      <PunchedDaysRule on={settings.data.confirmPunchedDays} proposed={settings.data.proposed} />
     </>
   );
 }

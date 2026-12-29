@@ -22,6 +22,7 @@ import {
   SELFIE_DOCUMENT_TYPE,
   SELFIE_SEALED,
 } from './constants';
+import { DEVICE_RULE_APPROVAL } from './device-settings';
 import { DEVICE_IMPORT_APPROVAL } from './devices';
 import { ATTENDANCE_PACKS } from './packs';
 import { ROLE_GRANTS } from './permissions';
@@ -164,10 +165,19 @@ export async function applyAttendanceReference(ctx: ReferenceContext): Promise<n
     return true;
   });
   await packsReference(ctx, 'attendance', ATTENDANCE_PACKS);
-  // Device reads that would change days already worked out wait for a second importer (WP-63a).
+  // Device reads that add to a day with punches or a decision wait for a second person (WP-63a).
   await workflowOnce(ctx, 'attendance', `attendance:workflow:${DEVICE_IMPORT_APPROVAL}:v1`, {
     entityType: DEVICE_IMPORT_APPROVAL,
     name: 'Confirm device reads (a second HR administrator)',
+    effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
+    fallbackRoleKey: 'hr_admin',
+    steps: [
+      { name: 'HR administrator', approver: { kind: 'role', ref: 'hr_admin' }, slaHours: 72 },
+    ],
+  });
+  await workflowOnce(ctx, 'attendance', `attendance:workflow:${DEVICE_RULE_APPROVAL}:v1`, {
+    entityType: DEVICE_RULE_APPROVAL,
+    name: 'Change who confirms device reads (a second HR administrator)',
     effectiveFrom: new Date('2024-04-01T00:00:00+05:30'),
     fallbackRoleKey: 'hr_admin',
     steps: [

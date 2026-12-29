@@ -139,9 +139,8 @@ describe.skipIf(!gate.available)('automatic check-out rule at release (database)
     ).toHaveLength(1);
   });
 
-  it('lists a day it could not work out, instead of leaving it unsaid', async () => {
-    // Before the attendance policy starts, so no run can work the day out.
-    const early = '2026-03-10';
+  /** A day stored before the change: a person's own check-out, then the automatic one. */
+  const stored = async (date: string) => {
     await t.client.db.insert(attendancePunches).values(
       (
         [
@@ -152,25 +151,43 @@ describe.skipIf(!gate.available)('automatic check-out rule at release (database)
       ).map(([direction, time, source]) => ({
         orgId: t.orgId,
         personId: person(),
-        punchedAt: ist(early, time),
+        punchedAt: ist(date, time),
         direction,
         source,
         idempotencyKey:
-          source === 'system' ? `auto:${person()}:${early}` : `own:${direction}:${early}`,
+          source === 'system' ? `auto:${person()}:${date}` : `own:${direction}:${date}`,
       })),
     );
     const like = await record(OPEN);
     await t.client.db.insert(attendanceDailyRecords).values({
       ...like,
       id: randomUUID(),
-      workDate: early,
-      firstInAt: ist(early, '09:00'),
-      lastOutAt: ist(early, '18:00'),
+      workDate: date,
+      firstInAt: ist(date, '09:00'),
+      lastOutAt: ist(date, '18:00'),
     });
+  };
+
+  it('lists a day it could not work out, instead of leaving it unsaid', async () => {
+    // Before the attendance policy starts, so no run can work the day out.
+    const early = '2026-03-10';
+    await stored(early);
     const done = await system((s) => applyAutomaticCheckoutRule(s, { now: NOW }));
-    expect(done).toMatchObject({ affected: 1, changed: 0, skipped: 1 });
+    expect(done).toMatchObject({ affected: 1, changed: 0, skipped: 1, left: 0 });
     expect(await system((s) => releaseWorseDays(s))).toContainEqual(
       expect.objectContaining({ date: early, after: null }),
     );
+  });
+
+  it('works out no more than its limit, newest first, and lists the rest', async () => {
+    const newer = '2026-11-12';
+    await stored(newer);
+    // The newer day and the one before the policy are open; only the newer is within the limit.
+    const done = await system((s) => applyAutomaticCheckoutRule(s, { now: NOW, limit: 1 }));
+    expect(done).toMatchObject({ affected: 2, changed: 1, skipped: 0, left: 1 });
+    expect((await record(newer)).lastOutAt).toEqual(ist(newer, '16:00'));
+    // Told twice by now, listed once.
+    const listed = await system((s) => releaseWorseDays(s));
+    expect(listed.filter((x) => x.date === '2026-03-10')).toHaveLength(1);
   });
 });

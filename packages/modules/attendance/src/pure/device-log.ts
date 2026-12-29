@@ -98,6 +98,12 @@ export const DEVICE_LOG_FORMATS: readonly LogFormatEntry[] = [
 
 export const LOG_LIMITS = { bytes: 5_000_000, lines: 100_000 } as const;
 
+/**
+ * The most punches one import makes: what one request writes (and tries out first) comfortably.
+ * The rest of a longer log waits and is run next. The screen's words take the number from here.
+ */
+export const IMPORT_PUNCH_LIMIT = 2_000;
+
 /** Splits one line into cells, honouring quotes for the punctuation delimiters. */
 export function splitLogLine(line: string, delimiter: LogDelimiter): string[] {
   if (delimiter === 'spaces') return line.trim().split(/\s+/);

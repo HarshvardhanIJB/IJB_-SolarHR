@@ -848,6 +848,8 @@ export const attendanceDeviceSettings = pgTable(
     id: id(),
     orgId: orgRef(),
     confirmOlderThanDays: integer('confirm_older_than_days').notNull().default(45),
+    /** Reads added to a day that already has punches wait for a second person. */
+    confirmPunchedDays: boolean('confirm_punched_days').notNull().default(true),
     ...makers(),
     ...timestamps(),
   },

@@ -1,6 +1,8 @@
-import { and, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
 import {
   attendanceDayMarkers,
+  attendanceDeviceLines,
+  attendanceDeviceUsers,
   attendanceLateDecisions,
   attendanceRegularisations,
 } from '@solarhr/db';
@@ -10,8 +12,9 @@ import { leaveFor } from './seams';
 
 /*
  * The days a person has already decided something about: a correction asked for or given, a day
- * marked on duty or from home, approved leave, or a confirmed deduction for arriving late. A device
- * read that would change such a day is not an ordinary import (WP-63a).
+ * marked on duty or from home, approved leave, a confirmed deduction for arriving late, or device
+ * reads of the day that a second person rejected. A device read added to such a day is not an
+ * ordinary import (WP-63a), so sending the same day again a minute off does not get round a no.
  */
 
 export async function decidedDays(
@@ -64,8 +67,35 @@ export async function decidedDays(
         eq(attendanceLateDecisions.decision, 'confirmed'),
       ),
     );
+  const refused = await s.tx
+    .select({
+      personId: attendanceDeviceUsers.personId,
+      date: attendanceDeviceLines.workDate,
+    })
+    .from(attendanceDeviceLines)
+    .innerJoin(
+      attendanceDeviceUsers,
+      and(
+        eq(attendanceDeviceUsers.orgId, attendanceDeviceLines.orgId),
+        eq(attendanceDeviceUsers.deviceId, attendanceDeviceLines.deviceId),
+        eq(attendanceDeviceUsers.deviceUserId, attendanceDeviceLines.deviceUserId),
+        sql`${attendanceDeviceLines.workDate} between ${attendanceDeviceUsers.effectiveFrom}
+            and coalesce(${attendanceDeviceUsers.effectiveTo}, 'infinity'::date)`,
+      ),
+    )
+    .where(
+      and(
+        eq(attendanceDeviceLines.orgId, s.actor.orgId),
+        eq(attendanceDeviceLines.status, 'waiting'),
+        eq(attendanceDeviceLines.waitingReason, 'rejected'),
+        inArray(attendanceDeviceUsers.personId, people),
+        gte(attendanceDeviceLines.workDate, from),
+        lte(attendanceDeviceLines.workDate, to),
+      ),
+    );
   const leave = await leaveFor(s, { personIds: people, from, to });
   for (const row of [...corrections, ...markers, ...leave]) out.add(dayKey(row.personId, row.date));
+  for (const row of refused) out.add(dayKey(row.personId, row.date!));
   for (const row of late)
     for (const date of [row.date, ...row.arrivals]) out.add(dayKey(row.personId, date));
   return out;

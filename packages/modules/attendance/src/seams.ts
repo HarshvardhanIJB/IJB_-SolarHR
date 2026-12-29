@@ -149,6 +149,10 @@ export async function dutyWasApproved(
 ): Promise<void> {
   if (dutyApproved) await dutyApproved(s, input, options);
 }
+/** Whether leave and holidays are known: days worked out without them come out wrong. */
+export const dayProvidersRegistered = (): boolean =>
+  holidayProvider !== null && leaveProvider !== null;
+
 export function resetSeams(): void {
   holidayProvider = null;
   leaveProvider = null;

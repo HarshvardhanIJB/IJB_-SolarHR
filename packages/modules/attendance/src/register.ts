@@ -1,5 +1,6 @@
 import '@solarhr/module-org';
 import { registerDeviceImportApproval } from './device-confirm';
+import { registerDeviceRuleApproval } from './device-settings';
 import { registerDutyApproval } from './duty';
 import { registerHolidayWorkApproval } from './holiday-work';
 import { registerRegularisationApproval } from './regularisation';
@@ -12,4 +13,5 @@ export function registerAttendanceApprovals(): void {
   registerDutyApproval();
   registerLocationRetentionApproval();
   registerDeviceImportApproval();
+  registerDeviceRuleApproval();
 }

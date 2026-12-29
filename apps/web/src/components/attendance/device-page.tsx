@@ -18,12 +18,14 @@ import {
   StatTile,
   toast,
 } from '@solarhr/ui';
+import { IMPORT_PUNCH_LIMIT } from '@solarhr/module-attendance/client';
 import { useLocale, useTranslations } from 'next-intl';
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
 import { DeviceDialog } from './device-dialog';
+import { canImport, readsToKeep } from './device-state';
 import {
   formatDay,
   useClock,
@@ -153,14 +155,6 @@ function ImportCard({ device }: { device: DeviceRow }) {
     );
   };
   const r = report?.data;
-  const waits = r
-    ? r.unknown.reduce((n, x) => n + x.reads, 0) +
-      r.closed.reads +
-      r.noEmployment +
-      r.outsideAccess +
-      r.held +
-      r.toConfirm
-    : 0;
   return (
     <Card padding="md" data-testid="device-import">
       <h2 className="text-headline">{t('title')}</h2>
@@ -251,14 +245,13 @@ function ImportCard({ device }: { device: DeviceRow }) {
                   label={t('hold')}
                 />
               )}
-              {r.toImport === 0 && waits === 0 && (
+              {r.toImport === 0 && readsToKeep(r) === 0 && (
                 <p className="text-callout text-text-2">{t('nothing')}</p>
               )}
               <div>
                 <Button
                   variant="primary"
-                  // A file's reads that must wait are kept by an import, so they can be run later.
-                  disabled={r.toImport === 0 && (report.of === 'waiting' || waits === 0)}
+                  disabled={!canImport(r, report.of)}
                   loading={run.isPending}
                   onClick={() => commit(report)}
                   data-testid="import-commit"
@@ -350,9 +343,9 @@ export function Report({ report: r }: { report: DeviceReport }) {
         </div>
       )}
       {r.pending > 0 && <Banner tone="info" title={t('pending', { count: r.pending })} />}
-      {r.statusChanges > 0 && (
+      {r.touchedDays > 0 && (
         <div data-testid="needs-confirmation">
-          <Banner tone="warning" title={t('statusChanges', { count: r.statusChanges })} />
+          <Banner tone="warning" title={t('touchedDays', { count: r.touchedDays })} />
         </div>
       )}
       {r.ownReads > 0 && <Banner tone="info" title={t('ownReads', { count: r.ownReads })} />}
@@ -379,7 +372,9 @@ export function Report({ report: r }: { report: DeviceReport }) {
         </div>
       )}
       {r.held > 0 && <Banner tone="info" title={t('held', { count: r.held })} />}
-      {r.later > 0 && <Banner tone="info" title={t('later', { count: r.later })} />}
+      {r.later > 0 && (
+        <Banner tone="info" title={t('later', { count: r.later, limit: IMPORT_PUNCH_LIMIT })} />
+      )}
       {r.otherColumns > 0 && (
         <Banner tone="warning" title={t('otherColumns', { count: r.otherColumns })} />
       )}

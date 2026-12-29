@@ -1,4 +1,4 @@
-import { and, eq } from '@solarhr/db/orm';
+import { and, eq, sql } from '@solarhr/db/orm';
 import {
   attendanceDeviceImports,
   attendanceDeviceLines,
@@ -87,11 +87,18 @@ async function peopleAwaiting(s: ScopedSession, confirmationId: string): Promise
   return [...found];
 }
 
-/** Sent back or withdrawn: the reads are free for any import again. */
+/**
+ * Sent back or withdrawn: the reads are free to be run again. A read that was the sender's own, or
+ * had been rejected before, keeps saying so: whoever runs it, a second person still confirms it.
+ */
 const release = async (s: ScopedSession, confirmationId: string): Promise<void> => {
   await s.tx
     .update(attendanceDeviceLines)
-    .set({ confirmationId: null, waitingReason: null })
+    .set({
+      confirmationId: null,
+      waitingReason: sql`case when ${attendanceDeviceLines.waitingReason} in ('own', 'rejected')
+                              then ${attendanceDeviceLines.waitingReason} end`,
+    })
     .where(awaiting(s, confirmationId));
 };
 

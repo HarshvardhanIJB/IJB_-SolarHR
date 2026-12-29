@@ -36,7 +36,7 @@ import {
   personLabels,
   type DeviceRow,
 } from './devices';
-import { confirmOlderThanDays } from './device-settings';
+import { devicePolicy } from './device-settings';
 import { addDays, dayStartMs, zonedMs } from './engine';
 import { attendanceEvents } from './events';
 import { attendancePermissions as p } from './permissions';
@@ -44,6 +44,7 @@ import { writePunch } from './punch';
 import {
   columnsOf,
   directionOf,
+  IMPORT_PUNCH_LIMIT,
   LOG_LIMITS,
   logFormatSchema,
   parseDeviceLog,
@@ -62,12 +63,6 @@ import {
  * become a punch yet (nobody mapped, period closed, held back by the importer) waits, and is read
  * again under the settings the device has by then when it is run.
  */
-
-/**
- * The most punches one import makes: what one request writes (and tries out first) comfortably.
- * The rest of a longer log waits and is run next.
- */
-export const IMPORT_PUNCH_LIMIT = 2_000;
 
 export interface DeviceImportInput {
   deviceId: string;
@@ -163,8 +158,8 @@ export interface DeviceImportReport {
   /** Reads that wait for a second person, and why. */
   toConfirm: number;
   ownReads: number;
-  /** Days with punches or a decision whose status would change, or that would come out worse. */
-  statusChanges: number;
+  /** Days with punches or a decision of their own, whose added reads wait for a second person. */
+  touchedDays: number;
   /** Reads older than the company's limit, which therefore wait for a second person. */
   oldReads: number;
   olderThanDays: number;
@@ -202,6 +197,8 @@ interface Candidate {
   as?: 'in' | 'out';
   /** Who rejected the kept read, and when. */
   refusal?: { by: string | null; at: Date };
+  /** Why the kept read needs a second person whoever runs it. */
+  prior?: 'own' | 'rejected';
 }
 
 export interface RecomputeOutcome {
@@ -246,6 +243,12 @@ const chunks = <T>(list: readonly T[], size: number): T[][] => {
   return out;
 };
 
+/** What a kept read carries with it through every later run. */
+const priorOf = (line: KeptLine): Pick<Candidate, 'prior'> =>
+  line.waitingReason === 'own' || line.waitingReason === 'rejected'
+    ? { prior: line.waitingReason }
+    : {};
+
 /** A kept read that a second person holds, or has rejected: no plan takes it. */
 function heldBy(line: KeptLine): Pick<Candidate, 'outcome' | 'refusal'> {
   if (line.rejectedAt)
@@ -274,6 +277,7 @@ function fromKept(format: LogFormat, timeZone: string, line: KeptLine): Candidat
     ...(!again && !line.rejectedAt && !line.confirmationId
       ? { outcome: 'columns' as const }
       : heldBy(line)),
+    ...priorOf(line),
   };
 }
 
@@ -379,6 +383,7 @@ async function fromFile(
         writtenAs: was.writtenAs,
         keptId: was.id,
         ...heldBy(was),
+        ...priorOf(was),
       });
     } else repeats += 1;
   }
@@ -598,6 +603,45 @@ async function importerPerson(s: ScopedSession): Promise<string | null> {
   return row?.id ?? null;
 }
 
+/**
+ * The kept reads that the person they are about brought in themself: their own, whoever runs them
+ * now, and also when the id was matched to them only afterwards.
+ */
+async function sentByTheirOwn(
+  s: ScopedSession,
+  candidates: readonly Candidate[],
+): Promise<Set<string>> {
+  const out = new Set<string>();
+  for (const part of chunks(
+    candidates.filter((c) => c.keptId),
+    500,
+  )) {
+    const rows = await s.tx
+      .select({ lineId: attendanceDeviceLines.id, personId: people.id })
+      .from(attendanceDeviceLines)
+      .innerJoin(
+        attendanceDeviceImports,
+        eq(attendanceDeviceImports.id, attendanceDeviceLines.importId),
+      )
+      .innerJoin(
+        people,
+        and(
+          eq(people.orgId, attendanceDeviceLines.orgId),
+          eq(people.userId, attendanceDeviceImports.importedBy),
+        ),
+      )
+      .where(
+        inArray(
+          attendanceDeviceLines.id,
+          part.map((c) => c.keptId!),
+        ),
+      );
+    const sender = new Map(rows.map((r) => [r.lineId, r.personId]));
+    for (const c of part) if (sender.get(c.keptId!) === c.personId) out.add(c.keptId!);
+  }
+  return out;
+}
+
 /** The rejected reads of a plan, by who rejected them and on which day. */
 async function refusals(
   s: ScopedSession,
@@ -665,8 +709,10 @@ async function plan(
     input.holdOpenDays ?? false,
     await importerPerson(s),
   );
-  // Which person-days need a second person. An ordinary import (a day with no punch and nothing
-  // decided, not long past) goes straight in, although the day was worked out as absent.
+  // Which person-days need a second person. Straight in: a day with no punch of any source and
+  // nothing decided, not long past, although it was worked out as absent. What is added to any
+  // other day waits, whatever it would do to the status: comparing before and after can be beaten
+  // (a read that changes nothing today lets the automatic check-out change it tonight).
   const ready = candidates.filter((c) => c.outcome === 'import');
   const effects = await dayEffects(
     s,
@@ -678,26 +724,33 @@ async function plan(
     })),
     at,
   );
+  const keyOf = (c: Candidate) => dayKey(c.personId!, c.workDate!);
   const decided = await decidedDays(
     trustedSession(s),
-    effects.map((e) => ({ personId: e.personId, date: e.date })),
+    ready.map((c) => ({ personId: c.personId!, date: c.workDate! })),
   );
   const rank = (status: string | null) => (status === null ? 0 : statusRank(status));
   const worse = effects.filter((e) => e.before !== null && rank(e.after) < rank(e.before));
-  const changes = effects.filter((e) => {
-    const key = dayKey(e.personId, e.date);
-    const touched = punched.has(key) || decided.has(key);
-    return e.after !== e.before && (touched || worse.includes(e));
-  });
-  const olderThanDays = await confirmOlderThanDays(s);
+  const worseKeys = new Set(worse.map((e) => dayKey(e.personId, e.date)));
+  const policy = await devicePolicy(s);
+  // A company may let reads join a punched day; a day that would come out worse still waits.
+  const touched = new Set(
+    ready
+      .map(keyOf)
+      .filter(
+        (key) =>
+          decided.has(key) ||
+          (punched.has(key) && (policy.confirmPunchedDays || worseKeys.has(key))),
+      ),
+  );
+  const olderThanDays = policy.confirmOlderThanDays;
   const oldest = addDays(localDate(at, await orgTimeZone(s)), -olderThanDays);
   const old = ready.filter((c) => c.workDate! < oldest);
   if (!confirming) {
-    const wait = new Set([
-      ...changes.map((e) => dayKey(e.personId, e.date)),
-      ...old.map((c) => dayKey(c.personId!, c.workDate!)),
-    ]);
-    for (const c of ready) if (wait.has(dayKey(c.personId!, c.workDate!))) c.outcome = 'confirm';
+    const theirs = await sentByTheirOwn(s, ready);
+    const marked = ready.filter((c) => c.prior || (c.keptId && theirs.has(c.keptId)));
+    const wait = new Set([...touched, ...old.map(keyOf), ...marked.map(keyOf)]);
+    for (const c of ready) if (wait.has(keyOf(c))) c.outcome = 'confirm';
   }
   const of = (outcome: Outcome) => candidates.filter((c) => c.outcome === outcome);
   // Those that will be punches now, and those that will be once someone confirms them.
@@ -818,7 +871,7 @@ async function plan(
       rejected: await refusals(s, of('rejected'), orgZone),
       toConfirm: of('confirm').length + of('own').length,
       ownReads: of('own').length,
-      statusChanges: changes.length,
+      touchedDays: touched.size,
       oldReads: old.length,
       olderThanDays,
       worse: worse
@@ -921,8 +974,10 @@ async function writeReads(
   // Reads kept before that are still no punch: a repeat is finished, the rest say why they wait.
   const waits = (c: Candidate) => ({
     status: 'waiting',
-    waitingReason: c.outcome ?? null,
+    waitingReason: c.prior ?? c.outcome ?? null,
     confirmationId: c.outcome === 'confirm' || c.outcome === 'own' ? (awaiting?.(c) ?? null) : null,
+    // The day it is about: a rejected read makes that day one a second person looks at.
+    ...(c.workDate ? { workDate: c.workDate } : {}),
   });
   const repeated = (c: Candidate) => c.outcome === 'repeat' || c.outcome === 'near';
   for (const c of candidates) {
@@ -933,7 +988,7 @@ async function writeReads(
       .update(attendanceDeviceLines)
       .set(
         c.outcome === 'columns' || c.outcome === 'future'
-          ? { status: 'waiting', waitingReason: c.outcome, confirmationId: null }
+          ? { status: 'waiting', waitingReason: c.prior ?? c.outcome, confirmationId: null }
           : repeated(c)
             ? { ...reading(c), status: 'repeat', waitingReason: null, confirmationId: null }
             : { ...reading(c), ...waits(c) },
@@ -948,8 +1003,7 @@ async function writeReads(
     await s.tx.insert(attendanceDeviceLines).values(
       part.map((c) => ({
         ...newLine(c, randomUUID()),
-        workDate: c.workDate ?? null,
-        ...(repeated(c) ? { status: 'repeat' } : waits(c)),
+        ...(repeated(c) ? { status: 'repeat', workDate: c.workDate ?? null } : waits(c)),
       })),
     );
 
@@ -1231,7 +1285,7 @@ export async function confirmReads(
     metadata: {
       deviceId: device.id,
       confirmationId: input.confirmationId,
-      statusChanges: report.statusChanges,
+      touchedDays: report.touchedDays,
       ...outcome,
     },
   });

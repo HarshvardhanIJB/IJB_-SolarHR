@@ -1,5 +1,5 @@
 {
-  "id": "13253c40-9c4a-45ec-b7c7-eb82958b8628",
+  "id": "bd6e4afd-0ec3-4bfd-813a-7453249c8041",
   "prevId": "9db5e19a-629a-4d29-9a1c-13125321872d",
   "version": "7",
   "dialect": "postgresql",
@@ -23553,6 +23553,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 45
+        },
+        "confirm_punched_days": {
+          "name": "confirm_punched_days",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "created_by": {
           "name": "created_by",

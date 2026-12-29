@@ -163,7 +163,8 @@ export async function releaseRejectedReads(
   if (refusal) throw new AccessDeniedError(refusal);
   await s.tx
     .update(attendanceDeviceLines)
-    .set({ confirmationId: null, waitingReason: null, rejectedBy: null, rejectedAt: null })
+    // Still marked as rejected once: free to be run, and confirmed by a second person when it is.
+    .set({ confirmationId: null, rejectedBy: null, rejectedAt: null })
     .where(
       and(
         eq(attendanceDeviceLines.orgId, s.actor.orgId),
