@@ -45,7 +45,7 @@ export function IssueLine({ issue }: { issue: EngineIssue }) {
   return (
     <span className="flex min-w-0 flex-col break-words">
       <span className="font-medium">{sentence}</span>
-      <span className="font-mono text-caption break-all text-text-2">{detail}</span>
+      <span className="code text-caption break-all text-text-2">{detail}</span>
     </span>
   );
 }
@@ -100,7 +100,7 @@ export function IssueList({
             {unverifiedUnique.map((i, n) => (
               <li key={n} className="flex min-w-0 flex-col break-words">
                 <span>{packLabel(i.params.pack ?? '')}</span>
-                <span className="font-mono text-caption break-all text-text-2">
+                <span className="code text-caption break-all text-text-2">
                   {[i.code, i.params.versionId].filter(Boolean).join(' · ')}
                 </span>
               </li>
@@ -109,12 +109,9 @@ export function IssueList({
         </details>
       )}
       {rest.length > 0 && (
-        <ul className="flex flex-col gap-2">
+        <ul className="divide-y divide-border border-y border-border">
           {rest.map((i, n) => (
-            <li
-              key={n}
-              className="flex items-start gap-2 rounded-control border border-border p-2 text-callout"
-            >
+            <li key={n} className="flex items-start gap-2 py-2 text-callout">
               {i.severity && (
                 <Badge tone={i.severity === 'blocking' ? 'negative' : 'warning'}>
                   {tb(`severity.${i.severity}`)}

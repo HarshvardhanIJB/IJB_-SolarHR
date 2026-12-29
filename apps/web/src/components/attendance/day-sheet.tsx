@@ -36,7 +36,6 @@ import { LoadError } from '../load-error';
 
 type Step = NonNullable<DayDetail['record']>['explanation'][number];
 
-/** The day sheet: status, punches, why the status is what it is, and the corrections around it. */
 /** Which device, file and line a device punch came from. */
 function PunchOrigin({ punchId }: { punchId: string }) {
   const t = useTranslations('attendance.day');
@@ -61,6 +60,7 @@ function PunchOrigin({ punchId }: { punchId: string }) {
   );
 }
 
+/** The day sheet: status, punches, why the status is what it is, and the corrections around it. */
 export function DaySheet({
   personId,
   date,
@@ -186,7 +186,7 @@ export function DaySheet({
             role="region"
             aria-label={t('regionLabel')}
             tabIndex={0}
-            className="flex flex-col gap-6 outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+            className="flex flex-col gap-6 focus-ring"
           >
             <div className="flex flex-wrap items-center gap-2">
               {record ? (

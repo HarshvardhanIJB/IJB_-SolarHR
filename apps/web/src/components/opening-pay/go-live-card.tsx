@@ -30,7 +30,7 @@ export function OpeningPayGoLiveCard({ number }: { number: number }) {
       <Card>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h2 className="text-title-3">
+            <h2 className="text-headline">
               <span className="num">{number}.</span> {t('title')}
             </h2>
             <p className="mt-1 text-callout text-text-2">{t('text')}</p>

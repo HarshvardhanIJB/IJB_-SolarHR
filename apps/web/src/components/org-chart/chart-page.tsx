@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  Badge,
   Banner,
   Button,
   Combobox,
@@ -9,6 +8,9 @@ import {
   EmptyState,
   Page,
   PageHeader,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
   SearchField,
   SegmentedControl,
   Skeleton,
@@ -259,142 +261,133 @@ export function ChartPage() {
   if (chart.isError && chart.error.data?.code === 'FORBIDDEN') {
     return (
       <Page>
-        <OrgSectionNav />
+        <PageHeader title={t('title')} tabs={<OrgSectionNav inHeader />} />
         <NoAccess />
       </Page>
     );
   }
 
   const search = (
-    <div className="w-full min-w-48 sm:w-64">
-      <Combobox
-        aria-label={t('search.label')}
-        placeholder={t('search.placeholder')}
-        searchPlaceholder={t('search.hint')}
-        emptyText={t('search.empty')}
-        options={searchOptions}
-        value={searchValue}
-        onValueChange={(id) => {
-          // The box stays a search box: choosing the same seat twice finds it twice.
-          if (id) reveal(id);
-          setSearchValue(null);
-        }}
-      />
-    </div>
+    <>
+      <div className="min-w-48 flex-1 sm:w-64 sm:flex-none">
+        <Combobox
+          aria-label={t('search.label')}
+          placeholder={t('search.placeholder')}
+          searchPlaceholder={t('search.hint')}
+          emptyText={t('search.empty')}
+          options={searchOptions}
+          value={searchValue}
+          onValueChange={(id) => {
+            // The box stays a search box: choosing the same seat twice finds it twice.
+            if (id) reveal(id);
+            setSearchValue(null);
+          }}
+        />
+      </div>
+      <Legend />
+    </>
   );
+  const showsChart = mode === 'chart' && !!departments && !!nodes && nodes.length > 0;
 
   return (
-    <Page width="full" className="pb-6">
-      <div className="mx-auto max-w-(--container-content)">
-        <PageHeader
-          title={t('title')}
-          subtitle={
-            chart.data
-              ? t('subtitle', { seats: counts.seats, vacant: counts.vacant })
-              : t('subtitleLoading')
-          }
-          meta={
-            chart.data ? (
-              <>
-                <Badge tone="positive">{t('filled', { count: counts.filled })}</Badge>
-                <Badge tone="accent" icon={<UserPlus aria-hidden="true" />}>
-                  {t('vacant', { count: counts.vacant })}
-                </Badge>
-              </>
-            ) : undefined
-          }
-          actions={
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-44">
-                <DatePicker
-                  clearable={false}
-                  aria-label={`${t('asOf.label')}: ${formatDate(asOf || today, locale)}`}
-                  value={asOf || today}
-                  onValueChange={(v) => changeAsOf(v ?? today)}
-                />
-              </div>
-              {asOf && asOf !== today && (
-                <Button size="sm" onClick={() => changeAsOf(today)}>
-                  {t('asOf.today')}
-                </Button>
-              )}
-              {mode && (
-                <SegmentedControl<ViewMode>
-                  aria-label={t('view.label')}
-                  value={mode}
-                  onValueChange={changeMode}
-                  options={[
-                    {
-                      value: 'chart',
-                      label: t('view.chart'),
-                      icon: <Network aria-hidden="true" />,
-                    },
-                    {
-                      value: 'outline',
-                      label: t('view.outline'),
-                      icon: <List aria-hidden="true" />,
-                    },
-                  ]}
-                />
-              )}
+    <Page
+      width="full"
+      // The chart takes what is left of the window under the top bar; the outline scrolls with the page.
+      fill={showsChart}
+      className="pb-4 md:pb-4"
+    >
+      <PageHeader
+        title={t('title')}
+        subtitle={
+          chart.data
+            ? `${t('subtitle', { seats: counts.seats, vacant: counts.vacant })} · ${t('filled', { count: counts.filled })}`
+            : t('subtitleLoading')
+        }
+        tabs={<OrgSectionNav inHeader />}
+        actions={
+          <>
+            <div className="w-44">
+              <DatePicker
+                clearable={false}
+                aria-label={`${t('asOf.label')}: ${formatDate(asOf || today, locale)}`}
+                value={asOf || today}
+                onValueChange={(v) => changeAsOf(v ?? today)}
+              />
             </div>
-          }
-        />
-        <OrgSectionNav />
-        {chart.isError && chart.error.data?.code !== 'FORBIDDEN' && (
-          <LoadError query={chart} title={t('loadFailed')}>
-            {errorText(chart.error)}
-          </LoadError>
-        )}
-        {chart.data?.restricted && (
-          <Banner tone="info" title={t('restrictedTitle')} className="mb-4">
-            {t('restrictedBody')}
-          </Banner>
-        )}
-      </div>
+            {asOf && asOf !== today && (
+              <Button size="sm" onClick={() => changeAsOf(today)}>
+                {t('asOf.today')}
+              </Button>
+            )}
+            {mode && (
+              <SegmentedControl<ViewMode>
+                aria-label={t('view.label')}
+                value={mode}
+                onValueChange={changeMode}
+                options={[
+                  {
+                    value: 'chart',
+                    label: t('view.chart'),
+                    icon: <Network aria-hidden="true" />,
+                  },
+                  {
+                    value: 'outline',
+                    label: t('view.outline'),
+                    icon: <List aria-hidden="true" />,
+                  },
+                ]}
+              />
+            )}
+          </>
+        }
+      />
+      {chart.isError && chart.error.data?.code !== 'FORBIDDEN' && (
+        <LoadError query={chart} title={t('loadFailed')}>
+          {errorText(chart.error)}
+        </LoadError>
+      )}
+      {chart.data?.restricted && (
+        <Banner tone="info" title={t('restrictedTitle')} className="mb-4">
+          {t('restrictedBody')}
+        </Banner>
+      )}
 
-      {(!mode || chart.isLoading) && <Skeleton className="h-[60dvh] w-full" rounded="card" />}
+      {(!mode || chart.isLoading) && <Skeleton className="h-[70dvh] w-full" rounded="card" />}
 
       {nodes && nodes.length === 0 && (
-        <div data-testid="chart-empty" className="mx-auto max-w-(--container-content)">
+        <div data-testid="chart-empty">
           <EmptyState illustration="org" title={t('empty.title')} description={t('empty.body')} />
         </div>
       )}
 
       {mode === 'chart' && nodes && nodes.length > 0 && departments && (
-        <>
-          <Legend />
-          <ChartCanvas
-            ref={canvas}
-            nodes={nodes}
-            departments={departments}
-            collapsedSeats={collapsedSeats}
-            collapsedDepartments={collapsedDepartments}
-            onToggleSeat={(id) => setCollapsedSeats((prev) => toggled(prev, id))}
-            onToggleDepartment={(id) => {
-              setCollapsedDepartments((prev) => toggled(prev, id));
-            }}
-            selectedId={selectedId}
-            highlightId={highlightId}
-            canManage={canManage}
-            onOpen={openSeat}
-            onHire={(id) => setRequisitionSeat(id)}
-            onMove={(id, targetId) => setReparent({ seatId: id, targetId: targetId ?? null })}
-            onConfirmLine={(id) => confirmLine.mutate({ id })}
-            onAnnounce={setAnnouncement}
-            onEscape={() => inspector.close()}
-            search={search}
-            className="h-[calc(100dvh-380px)] min-h-[520px]"
-          />
-          <p className="mx-auto mt-3 max-w-(--container-content) text-callout text-text-2">
-            {t('hint')}
-          </p>
-        </>
+        <ChartCanvas
+          ref={canvas}
+          nodes={nodes}
+          departments={departments}
+          collapsedSeats={collapsedSeats}
+          collapsedDepartments={collapsedDepartments}
+          onToggleSeat={(id) => setCollapsedSeats((prev) => toggled(prev, id))}
+          onToggleDepartment={(id) => {
+            setCollapsedDepartments((prev) => toggled(prev, id));
+          }}
+          selectedId={selectedId}
+          highlightId={highlightId}
+          canManage={canManage}
+          onOpen={openSeat}
+          onHire={(id) => setRequisitionSeat(id)}
+          onMove={(id, targetId) => setReparent({ seatId: id, targetId: targetId ?? null })}
+          onConfirmLine={(id) => confirmLine.mutate({ id })}
+          onAnnounce={setAnnouncement}
+          onEscape={() => inspector.close()}
+          search={search}
+          className="max-md:h-[70dvh] max-md:min-h-[420px] md:min-h-0 md:flex-1"
+        />
       )}
 
       {mode === 'outline' && nodes && nodes.length > 0 && departments && (
-        <div className="mx-auto max-w-(--container-content)">
-          <div className="mb-4 max-w-md">
+        <div className="max-w-(--container-content)">
+          <div className="mb-3 max-w-xs">
             <SearchField
               aria-label={t('outlineFilter.label')}
               placeholder={t('outlineFilter.placeholder')}
@@ -439,34 +432,35 @@ export function ChartPage() {
   );
 }
 
+/** What the marks on the seats and lines mean, and how to move about: behind one button in the toolbar. */
 function Legend() {
-  const t = useTranslations('org.chart.legend');
+  const t = useTranslations('org.chart');
+  const marks = [
+    { id: 'vacant', icon: UserPlus },
+    { id: 'frozen', icon: Snowflake },
+    { id: 'planned', icon: CalendarClock },
+    { id: 'inferred', icon: CircleHelp },
+    { id: 'pending', icon: Hourglass },
+  ] as const;
   return (
-    <ul
-      aria-label={t('label')}
-      className="mx-auto mb-3 flex max-w-(--container-content) flex-wrap items-center gap-x-4 gap-y-1 text-caption text-text-2"
-    >
-      <li className="inline-flex items-center gap-1.5">
-        <UserPlus aria-hidden="true" className="size-3.5" />
-        {t('vacant')}
-      </li>
-      <li className="inline-flex items-center gap-1.5">
-        <Snowflake aria-hidden="true" className="size-3.5" />
-        {t('frozen')}
-      </li>
-      <li className="inline-flex items-center gap-1.5">
-        <CalendarClock aria-hidden="true" className="size-3.5" />
-        {t('planned')}
-      </li>
-      <li className="inline-flex items-center gap-1.5">
-        <CircleHelp aria-hidden="true" className="size-3.5" />
-        {t('inferred')}
-      </li>
-      <li className="inline-flex items-center gap-1.5">
-        <Hourglass aria-hidden="true" className="size-3.5" />
-        {t('pending')}
-      </li>
-    </ul>
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="sm">
+          {t('legend.label')}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72" aria-label={t('legend.label')}>
+        <ul aria-label={t('legend.label')} className="flex flex-col gap-2 text-callout">
+          {marks.map(({ id, icon: Icon }) => (
+            <li key={id} className="flex items-center gap-2">
+              <Icon aria-hidden="true" className="size-4 shrink-0 text-text-2" />
+              {t(`legend.${id}`)}
+            </li>
+          ))}
+        </ul>
+        <p className="mt-3 border-t border-border pt-3 text-callout text-text-2">{t('hint')}</p>
+      </PopoverContent>
+    </Popover>
   );
 }
 

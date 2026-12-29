@@ -12,6 +12,12 @@ import {
   Page,
   PageHeader,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   toast,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
@@ -40,6 +46,7 @@ export function DevicesPage() {
       <PageHeader
         title={t('title')}
         subtitle={t('subtitle')}
+        tabs={<AttendanceSectionNav inHeader />}
         actions={
           access.deviceManage ? (
             <Button
@@ -53,40 +60,56 @@ export function DevicesPage() {
           ) : undefined
         }
       />
-      <AttendanceSectionNav />
       {access.deviceImport && <Confirmations />}
       {list.isLoading && <Skeleton className="h-48" rounded="card" />}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length === 0 && (
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
       )}
-      <ul className="flex flex-col gap-3" data-testid="devices">
-        {(list.data ?? []).map((d) => (
-          <Card key={d.id} as="li" padding="md" data-testid="device-row">
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div className="min-w-0 flex-1 basis-56">
-                <p className="text-headline">{d.name}</p>
-                <p className="text-callout text-text-2">
-                  {d.location} ·{' '}
-                  {d.lastImportOn
-                    ? t('lastImport', { when: formatDay(d.lastImportOn, locale) })
-                    : t('neverImported')}
-                </p>
-              </div>
-              {d.waiting > 0 && <Badge tone="warning">{t('waiting', { count: d.waiting })}</Badge>}
-              {!d.active && <Badge tone="neutral">{t('inactive')}</Badge>}
-              <Button size="sm" asChild>
-                <Link
-                  href={`/staff/attendance/devices/${d.id}`}
-                  aria-label={t('openNamed', { name: d.name })}
-                >
-                  {t('open')}
-                </Link>
-              </Button>
-            </div>
-          </Card>
-        ))}
-      </ul>
+      {list.data && list.data.length > 0 && (
+        <Table label={t('title')} pinFirstColumn data-testid="devices">
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('device')}</TableHeaderCell>
+              <TableHeaderCell>{t('form.site')}</TableHeaderCell>
+              <TableHeaderCell>{t('lastImportHead')}</TableHeaderCell>
+              <TableHeaderCell>{t('state')}</TableHeaderCell>
+              <TableHeaderCell>
+                <span className="sr-only">{t('open')}</span>
+              </TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {list.data.map((d) => (
+              <TableRow key={d.id} data-testid="device-row">
+                <TableCell header>{d.name}</TableCell>
+                <TableCell className="text-text-2">{d.location}</TableCell>
+                <TableCell className="text-text-2">
+                  {d.lastImportOn ? formatDay(d.lastImportOn, locale) : t('neverImported')}
+                </TableCell>
+                <TableCell>
+                  <span className="flex flex-wrap items-center gap-2">
+                    {d.waiting > 0 && (
+                      <Badge tone="warning">{t('waiting', { count: d.waiting })}</Badge>
+                    )}
+                    {!d.active && <Badge tone="neutral">{t('inactive')}</Badge>}
+                  </span>
+                </TableCell>
+                <TableCell align="right">
+                  <Button size="sm" asChild>
+                    <Link
+                      href={`/staff/attendance/devices/${d.id}`}
+                      aria-label={t('openNamed', { name: d.name })}
+                    >
+                      {t('open')}
+                    </Link>
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
       {list.data && list.data.length > 0 && (
         <DeviceOnlyDays
           // Opens on the month the latest log reached, so it does not open on a month with none.
@@ -146,37 +169,26 @@ function DeviceOnlyDays({ latest }: { latest: string | null }) {
         <p className="mt-3 text-callout text-text-2">{t('empty')}</p>
       )}
       {days.data && days.data.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
-          <table
-            className="w-full min-w-[24rem] border-collapse text-callout"
-            aria-label={t('title')}
-          >
-            <thead>
-              <tr className="text-left text-caption text-text-2">
-                <th scope="col" className="py-2 pr-3">
-                  {t('date')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('person')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('reads')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {days.data.map((d) => (
-                <tr key={`${d.date}|${d.personId}`} className="border-t border-border">
-                  <td className="py-2 pr-3">{formatDay(d.date, locale)}</td>
-                  <td className="px-3 py-2">
-                    {d.name} <span className="text-text-2">{d.employeeCode}</span>
-                  </td>
-                  <td className="num px-3 py-2 text-right">{d.reads}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table label={t('title')} bordered={false} className="mt-3">
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('date')}</TableHeaderCell>
+              <TableHeaderCell>{t('person')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('reads')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {days.data.map((d) => (
+              <TableRow key={`${d.date}|${d.personId}`}>
+                <TableCell header>{formatDay(d.date, locale)}</TableCell>
+                <TableCell>
+                  {d.name} <span className="text-text-2">{d.employeeCode}</span>
+                </TableCell>
+                <TableCell align="right">{d.reads}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
     </Card>
   );

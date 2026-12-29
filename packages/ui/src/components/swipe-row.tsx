@@ -13,10 +13,10 @@ export interface SwipeAction {
 }
 
 const toneBg = {
-  accent: 'bg-accent-fill',
-  positive: 'bg-positive',
-  negative: 'bg-negative',
-  neutral: 'bg-text-2',
+  accent: 'bg-primary-fill text-on-primary',
+  positive: 'bg-positive text-surface',
+  negative: 'bg-negative-fill text-on-negative',
+  neutral: 'bg-text-2 text-surface',
 };
 
 /**
@@ -58,7 +58,7 @@ export function SwipeRow({
               settle(0);
             }}
             className={cn(
-              'flex w-[76px] flex-col items-center justify-center gap-1 text-caption text-on-accent [&_svg]:size-5',
+              'flex w-[76px] flex-col items-center justify-center gap-1 text-caption [&_svg]:size-5',
               toneBg[a.tone ?? 'neutral'],
             )}
           >

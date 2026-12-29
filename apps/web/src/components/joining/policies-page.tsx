@@ -39,8 +39,11 @@ export function PoliciesPage() {
   const { can } = useCan();
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <JoiningSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<JoiningSectionNav inHeader />}
+      />
       <SegmentedControl
         aria-label={t('view')}
         value={view}

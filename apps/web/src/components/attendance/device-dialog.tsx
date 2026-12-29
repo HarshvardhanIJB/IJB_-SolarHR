@@ -10,6 +10,12 @@ import {
   Input,
   Select,
   Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   toast,
 } from '@solarhr/ui';
 import {
@@ -221,34 +227,29 @@ export function DeviceDialog({
                 />
               </Field>
               {rows.length > 0 && (
-                <div className="mt-2 overflow-x-auto rounded-card border border-border">
-                  <table
-                    className="w-full border-collapse text-caption"
-                    aria-label={t('sampleTable')}
-                    data-testid="sample-table"
-                  >
-                    <thead>
-                      <tr className="bg-surface-2 text-left text-text-2">
-                        {columns.map((c) => (
-                          <th key={c.value} scope="col" className="px-2 py-1 whitespace-nowrap">
-                            {c.label}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((r, i) => (
-                        <tr key={i} className="border-t border-border">
-                          {columns.map((c) => (
-                            <td key={c.value} className="px-2 py-1 whitespace-nowrap">
-                              {r[Number(c.value)] ?? ''}
-                            </td>
-                          ))}
-                        </tr>
+                <Table
+                  label={t('sampleTable')}
+                  density="compact"
+                  className="mt-2"
+                  data-testid="sample-table"
+                >
+                  <TableHead>
+                    <TableRow>
+                      {columns.map((c) => (
+                        <TableHeaderCell key={c.value}>{c.label}</TableHeaderCell>
                       ))}
-                    </tbody>
-                  </table>
-                </div>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {rows.map((r, i) => (
+                      <TableRow key={i}>
+                        {columns.map((c) => (
+                          <TableCell key={c.value}>{r[Number(c.value)] ?? ''}</TableCell>
+                        ))}
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               )}
             </div>
             <Field label={t('delimiter')}>

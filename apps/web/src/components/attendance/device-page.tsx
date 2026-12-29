@@ -15,7 +15,12 @@ import {
   Page,
   PageHeader,
   Skeleton,
-  StatTile,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   toast,
 } from '@solarhr/ui';
 import { IMPORT_PUNCH_LIMIT } from '@solarhr/module-attendance/client';
@@ -51,6 +56,7 @@ export function DevicePage() {
         back={{ href: '/staff/attendance/devices', label: t('back') }}
         title={d?.name ?? t('title')}
         subtitle={d?.location}
+        tabs={<AttendanceSectionNav inHeader />}
         actions={
           d?.canManage ? (
             <Button onClick={() => setEditing(true)} data-testid="edit-device">
@@ -59,7 +65,6 @@ export function DevicePage() {
           ) : undefined
         }
       />
-      <AttendanceSectionNav />
       {device.isLoading && <Skeleton className="h-64" rounded="card" />}
       {device.isError && <LoadError query={device} title={errorText(device.error)} />}
       {d && (
@@ -76,7 +81,7 @@ export function DevicePage() {
   );
 }
 
-const TILES = [
+const COUNTS = [
   'rows',
   'toImport',
   'already',
@@ -276,7 +281,7 @@ export function Report({ report: r }: { report: DeviceReport }) {
   const t = useTranslations('attendance.devices.import');
   const status = useTranslations('attendance.day.status');
   const locale = useLocale();
-  const count: Record<(typeof TILES)[number], number> = {
+  const count: Record<(typeof COUNTS)[number], number> = {
     rows: r.rows,
     toImport: r.toImport,
     already: r.already,
@@ -299,13 +304,14 @@ export function Report({ report: r }: { report: DeviceReport }) {
           })}
         </p>
       )}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {TILES.map((key) => (
-          <div key={key} data-testid={`count-${key}`}>
-            <StatTile label={t(key)} value={count[key]} />
+      <dl className="flex flex-wrap gap-x-6 gap-y-1 text-body">
+        {COUNTS.map((key) => (
+          <div key={key} className="flex items-baseline gap-2" data-testid={`count-${key}`}>
+            <dt className="text-text-2">{t(key)}</dt>
+            <dd className="num font-semibold">{count[key]}</dd>
           </div>
         ))}
-      </div>
+      </dl>
       <p className="text-callout" data-testid="days-changing">
         {t('daysChanging', { count: r.daysChanging })} {t('daysNew', { count: r.daysNew })}
       </p>
@@ -421,54 +427,45 @@ export function Report({ report: r }: { report: DeviceReport }) {
         </div>
       )}
       {r.people.length > 0 && (
-        <div className="overflow-x-auto">
-          <table
-            className="w-full min-w-[36rem] border-collapse text-callout"
-            aria-label={t('peopleTitle')}
-            data-testid="dry-run-people"
-          >
-            <thead>
-              <tr className="text-left text-caption text-text-2">
-                <th scope="col" className="py-2 pr-3">
-                  {t('userId')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('person')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('reads')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('samples')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {r.people.map((p) => (
-                <tr key={p.deviceUserId} className="border-t border-border align-top">
-                  <td className="num py-2 pr-3">{p.deviceUserId}</td>
-                  <td className="px-3 py-2">
-                    {p.name} <span className="text-text-2">{p.employeeCode}</span>
-                  </td>
-                  <td className="num px-3 py-2 text-right">{p.reads}</td>
-                  <td className="px-3 py-2">
-                    <ul>
-                      {p.samples.map((x) => (
-                        <li key={x.written} className="num" data-testid="read-sample">
-                          <span className="text-text-2">{x.written}</span>{' '}
-                          {t(`stored.${x.direction}`, {
-                            date: formatDay(x.date, locale),
-                            time: x.time,
-                          })}
-                        </li>
-                      ))}
-                    </ul>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table
+          label={t('peopleTitle')}
+          bordered={false}
+          pinFirstColumn
+          data-testid="dry-run-people"
+        >
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('userId')}</TableHeaderCell>
+              <TableHeaderCell>{t('person')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('reads')}</TableHeaderCell>
+              <TableHeaderCell>{t('samples')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {r.people.map((p) => (
+              <TableRow key={p.deviceUserId}>
+                <TableCell header>{p.deviceUserId}</TableCell>
+                <TableCell>
+                  {p.name} <span className="text-text-2">{p.employeeCode}</span>
+                </TableCell>
+                <TableCell align="right">{p.reads}</TableCell>
+                <TableCell>
+                  <ul>
+                    {p.samples.map((x) => (
+                      <li key={x.written} className="num" data-testid="read-sample">
+                        <span className="text-text-2">{x.written}</span>{' '}
+                        {t(`stored.${x.direction}`, {
+                          date: formatDay(x.date, locale),
+                          time: x.time,
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
     </>
   );
@@ -615,53 +612,40 @@ function People({ device }: { device: DeviceRow }) {
         </ul>
       )}
       {u && u.mapped.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
-          <table
-            className="w-full min-w-[30rem] border-collapse text-callout"
-            aria-label={t('title')}
-          >
-            <thead>
-              <tr className="text-left text-caption text-text-2">
-                <th scope="col" className="py-2 pr-3">
-                  {t('userId')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('person')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('from')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('to')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {u.mapped.map((m) => (
-                <tr key={m.id} className="border-t border-border" data-testid="device-user-row">
-                  <td className="num py-2 pr-3">{m.deviceUserId}</td>
-                  <td className="px-3 py-2">
-                    {m.person ? (
-                      <>
-                        {m.person.name} <span className="text-text-2">{m.person.employeeCode}</span>
-                      </>
-                    ) : (
-                      <span className="text-text-2">{t('outside')}</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 text-text-2">
-                    {m.effectiveFrom === '2000-01-01'
-                      ? t('fromStart')
-                      : formatDay(m.effectiveFrom, locale)}
-                  </td>
-                  <td className="px-3 py-2 text-text-2">
-                    {m.effectiveTo ? formatDay(m.effectiveTo, locale) : t('now')}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table label={t('title')} bordered={false} className="mt-3">
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('userId')}</TableHeaderCell>
+              <TableHeaderCell>{t('person')}</TableHeaderCell>
+              <TableHeaderCell>{t('from')}</TableHeaderCell>
+              <TableHeaderCell>{t('to')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {u.mapped.map((m) => (
+              <TableRow key={m.id} data-testid="device-user-row">
+                <TableCell header>{m.deviceUserId}</TableCell>
+                <TableCell>
+                  {m.person ? (
+                    <>
+                      {m.person.name} <span className="text-text-2">{m.person.employeeCode}</span>
+                    </>
+                  ) : (
+                    <span className="text-text-2">{t('outside')}</span>
+                  )}
+                </TableCell>
+                <TableCell className="text-text-2">
+                  {m.effectiveFrom === '2000-01-01'
+                    ? t('fromStart')
+                    : formatDay(m.effectiveFrom, locale)}
+                </TableCell>
+                <TableCell className="text-text-2">
+                  {m.effectiveTo ? formatDay(m.effectiveTo, locale) : t('now')}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
       {matching !== null && (
         <MatchDialog deviceId={device.id} userId={matching} onClose={() => setMatching(null)} />
@@ -783,89 +767,65 @@ function History({ deviceId }: { deviceId: string }) {
         <p className="mt-3 text-callout text-text-2">{t('empty')}</p>
       )}
       {list.data && list.data.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
-          <table
-            className="w-full min-w-[40rem] border-collapse text-callout"
-            aria-label={t('title')}
-          >
-            <thead>
-              <tr className="text-left text-caption text-text-2">
-                <th scope="col" className="py-2 pr-3">
-                  {t('when')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('by')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('file')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('imported')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('waiting')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('other')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('notTaken')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.map((i) => (
-                <tr key={i.id} className="border-t border-border" data-testid="import-row">
-                  <td className="py-2 pr-3">{formatDay(i.on, locale)}</td>
-                  <td className="px-3 py-2">{i.by ?? ''}</td>
-                  <td className="px-3 py-2">
-                    <span className="break-all">{i.fileName ?? t('rerun')}</span>
-                    {i.sha256 && (
-                      <span className="num block text-caption text-text-2">
-                        {t('hash', { value: i.sha256.slice(0, 16) })}
-                      </span>
-                    )}
-                  </td>
-                  <td className="num px-3 py-2 text-right">
-                    {(i.counts.imported ?? 0) + (i.confirmed?.imported ?? 0)}
-                    {i.confirmed && (
-                      <span
-                        className="block text-caption text-text-2"
-                        data-testid="confirmed-later"
-                      >
-                        {t('confirmed', { count: i.confirmed.imported })}
-                        {i.confirmed.skipped + i.confirmed.unraised > 0 &&
-                          ` ${t('failed', { count: i.confirmed.skipped + i.confirmed.unraised })}`}
-                      </span>
-                    )}
-                  </td>
-                  <td className="num px-3 py-2 text-right">
-                    {Math.max(
-                      0,
-                      waiting(i.counts) -
-                        (i.confirmed?.imported ?? 0) -
-                        (i.confirmed?.repeats ?? 0),
-                    )}
-                  </td>
-                  <td className="num px-3 py-2 text-right">
-                    {(i.counts.already ?? 0) +
-                      (i.counts.repeats ?? 0) +
-                      (i.counts.nearPunch ?? 0) +
-                      (i.confirmed?.repeats ?? 0)}
-                    {(i.counts.nearPunch ?? 0) > 0 && (
-                      <span className="block text-caption text-text-2">
-                        {t('near', { count: i.counts.nearPunch ?? 0 })}
-                      </span>
-                    )}
-                  </td>
-                  <td className="num px-3 py-2 text-right">
-                    {(i.counts.future ?? 0) + (i.counts.unreadable ?? 0)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table label={t('title')} bordered={false} pinFirstColumn className="mt-3">
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('when')}</TableHeaderCell>
+              <TableHeaderCell>{t('by')}</TableHeaderCell>
+              <TableHeaderCell>{t('file')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('imported')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('waiting')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('other')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('notTaken')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {list.data.map((i) => (
+              <TableRow key={i.id} data-testid="import-row">
+                <TableCell header>{formatDay(i.on, locale)}</TableCell>
+                <TableCell>{i.by ?? ''}</TableCell>
+                <TableCell className="whitespace-normal">
+                  <span className="break-all">{i.fileName ?? t('rerun')}</span>
+                  {i.sha256 && (
+                    <span className="num block text-caption text-text-2">
+                      {t('hash', { value: i.sha256.slice(0, 16) })}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell align="right">
+                  {(i.counts.imported ?? 0) + (i.confirmed?.imported ?? 0)}
+                  {i.confirmed && (
+                    <span className="block text-caption text-text-2" data-testid="confirmed-later">
+                      {t('confirmed', { count: i.confirmed.imported })}
+                      {i.confirmed.skipped + i.confirmed.unraised > 0 &&
+                        ` ${t('failed', { count: i.confirmed.skipped + i.confirmed.unraised })}`}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell align="right">
+                  {Math.max(
+                    0,
+                    waiting(i.counts) - (i.confirmed?.imported ?? 0) - (i.confirmed?.repeats ?? 0),
+                  )}
+                </TableCell>
+                <TableCell align="right">
+                  {(i.counts.already ?? 0) +
+                    (i.counts.repeats ?? 0) +
+                    (i.counts.nearPunch ?? 0) +
+                    (i.confirmed?.repeats ?? 0)}
+                  {(i.counts.nearPunch ?? 0) > 0 && (
+                    <span className="block text-caption text-text-2">
+                      {t('near', { count: i.counts.nearPunch ?? 0 })}
+                    </span>
+                  )}
+                </TableCell>
+                <TableCell align="right">
+                  {(i.counts.future ?? 0) + (i.counts.unreadable ?? 0)}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
     </Card>
   );

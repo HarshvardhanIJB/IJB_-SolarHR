@@ -48,16 +48,21 @@ export function SourcesPage() {
   if (types.isError && types.error.data?.code === 'FORBIDDEN') {
     return (
       <Page>
-        <HiringSectionNav />
+        <PageHeader title={t('title')} tabs={<HiringSectionNav inHeader />} />
         <NoAccess />
       </Page>
     );
   }
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <HiringSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<HiringSectionNav inHeader />}
+      />
       <Tabs
+        aria-label={t('title')}
+        variant="segmented"
         items={[
           { value: 'agencies', label: t('tabs.agencies') },
           { value: 'types', label: t('tabs.types') },
@@ -113,9 +118,10 @@ function Agencies() {
                 ? formatMoney(BigInt(a.feeFixedPaise))
                 : null;
           return (
-            <span className="block min-w-0">
+            <span className="block max-w-80 truncate">
               {figure && <span className="num font-medium">{figure}</span>}
-              <span className="block truncate text-callout text-text-2">{a.feeTerms ?? '—'}</span>
+              {figure && a.feeTerms ? ' · ' : ''}
+              <span className="text-text-2">{a.feeTerms ?? (figure ? '' : '—')}</span>
             </span>
           );
         },
@@ -414,8 +420,8 @@ function SourceTypes() {
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
-    <Card>
-      <p className="mb-4 text-callout text-text-2">{t('body')}</p>
+    <section className="max-w-3xl">
+      <p className="mb-3 text-callout text-text-2">{t('body')}</p>
       {list.isError && <LoadError query={list} />}
       {list.isLoading ? (
         <Skeleton className="h-40" />
@@ -439,7 +445,7 @@ function SourceTypes() {
           ))}
         </ul>
       )}
-    </Card>
+    </section>
   );
 }
 

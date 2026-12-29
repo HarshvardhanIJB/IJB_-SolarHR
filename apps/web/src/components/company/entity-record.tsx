@@ -26,6 +26,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { trpc } from '../../trpc/client';
 import { LoadError } from '../load-error';
+import { SectionSideLayout } from '../section-tabs';
 import { BrandingCard } from '../pay-documents/branding-card';
 import { ApprovalPanel } from '../org/approval-panel';
 import { useCan, type RouterOutputs } from '../org/hooks';
@@ -38,6 +39,7 @@ import {
   NoAccess,
   SentBanner,
   forbidden,
+  useNoApprover,
   useStateLabel,
   useCompanyErrorText,
 } from './shared';
@@ -73,6 +75,8 @@ export function EntityRecord({ id }: { id: string }) {
   const [shownPan, setShownPan] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const tb = useTranslations('payDocuments.branding');
+  const mayManage = can('core.entity.manage');
+  const noApprover = useNoApprover(mayManage);
 
   const refresh = () => {
     void utils.company.invalidate();
@@ -116,7 +120,7 @@ export function EntityRecord({ id }: { id: string }) {
   const data: Overview = overview.data;
   const entity = data.entity;
   const row = (entityList.data ?? []).find((e) => e.id === id) ?? null;
-  const canManage = can('core.entity.manage') && !entity.closedOn;
+  const canManage = mayManage && !entity.closedOn;
   const open = (changes.data ?? []).filter(
     (c) => c.targetId === id && (c.status === 'pending' || c.status === 'sent_back'),
   );
@@ -183,22 +187,27 @@ export function EntityRecord({ id }: { id: string }) {
     .filter(Boolean)
     .join(', ');
 
+  // Without one, no empty space above the tabs.
+  const hasNotice =
+    sent || (canManage && noApprover) || overview.isError || Boolean(entity.closedOn);
+
   return (
-    <>
+    <SectionSideLayout nav={<CompanySectionNav side />}>
       <RecordPage
         notice={
-          <>
-            <CompanySectionNav />
-            {sent && <SentBanner onDismiss={() => setSent(false)} />}
-            {canManage && <NoApproverNotice />}
-            {overview.isError && <LoadError query={overview} />}
-            {entity.closedOn && (
-              <Banner
-                tone="info"
-                title={t('closedBanner', { date: formatDate(entity.closedOn) })}
-              />
-            )}
-          </>
+          hasNotice ? (
+            <>
+              {sent && <SentBanner onDismiss={() => setSent(false)} />}
+              {canManage && <NoApproverNotice />}
+              {overview.isError && <LoadError query={overview} />}
+              {entity.closedOn && (
+                <Banner
+                  tone="info"
+                  title={t('closedBanner', { date: formatDate(entity.closedOn) })}
+                />
+              )}
+            </>
+          ) : undefined
         }
         header={{
           title: entity.legalName,
@@ -478,6 +487,6 @@ export function EntityRecord({ id }: { id: string }) {
           </Field>
         </DialogContent>
       </Dialog>
-    </>
+    </SectionSideLayout>
   );
 }

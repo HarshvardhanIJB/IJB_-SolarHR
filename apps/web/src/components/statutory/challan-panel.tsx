@@ -102,7 +102,7 @@ export function ChallanPanel({
   return (
     <div className="flex flex-col gap-4" data-testid="challan-panel">
       <div>
-        <h2 className="text-title-3">{t('challanTitle')}</h2>
+        <h2 className="text-headline">{t('challanTitle')}</h2>
         <p className="text-callout text-text-2">
           {proofOnly ? t('challanTextTds') : t('challanTextFiling')}
         </p>

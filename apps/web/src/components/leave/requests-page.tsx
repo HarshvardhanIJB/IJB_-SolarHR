@@ -88,7 +88,11 @@ export function RequestsPage() {
       helper.accessor('milliDays', {
         header: t('days'),
         cell: (c) => <span className="num">{toDays(c.getValue())}</span>,
-        meta: { label: t('days'), exportValue: (r) => String(toDays((r as RequestRow).milliDays)) },
+        meta: {
+          label: t('days'),
+          align: 'right',
+          exportValue: (r) => String(toDays((r as RequestRow).milliDays)),
+        },
       }),
       helper.accessor('status', {
         header: t('status'),

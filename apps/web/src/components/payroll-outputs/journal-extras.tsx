@@ -1,6 +1,18 @@
 'use client';
 
-import { Banner, Button, Card, Skeleton, toast } from '@solarhr/ui';
+import {
+  Banner,
+  Button,
+  Card,
+  Skeleton,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  toast,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { trpc } from '../../trpc/client';
@@ -216,54 +228,43 @@ export function JournalHistory({ runId }: { runId: string }) {
       {list.isLoading && <Skeleton className="mt-3 h-24" rounded="card" />}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {list.data && list.data.length > 0 && (
-        <div className="mt-3 overflow-x-auto">
-          <table
-            className="w-full min-w-[36rem] border-collapse text-callout"
-            aria-label={t('title')}
-          >
-            <thead>
-              <tr className="text-left text-caption text-text-2">
-                <th scope="col" className="py-2 pr-3">
-                  {t('when')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('by')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('file')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('hash')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  <span className="sr-only">{t('download')}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.data.map((f) => (
-                <tr key={f.id} className="border-t border-border" data-testid="journal-file">
-                  <td className="py-2 pr-3">{day(f.madeOn)}</td>
-                  <td className="px-3 py-2">{f.madeBy ?? ''}</td>
-                  <td className="px-3 py-2 break-all">{f.fileName || t('unnamed')}</td>
-                  <td className="num px-3 py-2 text-text-2" title={f.sha256 ?? undefined}>
-                    {f.sha256?.slice(0, 16) ?? ''}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    <Button
-                      size="sm"
-                      loading={download.isPending && download.variables?.fileId === f.id}
-                      onClick={() => download.mutate({ runId, fileId: f.id })}
-                      aria-label={t('downloadNamed', { name: f.fileName || t('unnamed') })}
-                    >
-                      {t('download')}
-                    </Button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table label={t('title')} bordered={false} pinFirstColumn className="mt-3">
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('when')}</TableHeaderCell>
+              <TableHeaderCell>{t('by')}</TableHeaderCell>
+              <TableHeaderCell>{t('file')}</TableHeaderCell>
+              <TableHeaderCell>{t('hash')}</TableHeaderCell>
+              <TableHeaderCell>
+                <span className="sr-only">{t('download')}</span>
+              </TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {list.data.map((f) => (
+              <TableRow key={f.id} data-testid="journal-file">
+                <TableCell header>{day(f.madeOn)}</TableCell>
+                <TableCell>{f.madeBy ?? ''}</TableCell>
+                <TableCell className="break-all whitespace-normal">
+                  {f.fileName || t('unnamed')}
+                </TableCell>
+                <TableCell className="num text-text-2" title={f.sha256 ?? undefined}>
+                  {f.sha256?.slice(0, 16) ?? ''}
+                </TableCell>
+                <TableCell align="right">
+                  <Button
+                    size="sm"
+                    loading={download.isPending && download.variables?.fileId === f.id}
+                    onClick={() => download.mutate({ runId, fileId: f.id })}
+                    aria-label={t('downloadNamed', { name: f.fileName || t('unnamed') })}
+                  >
+                    {t('download')}
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
     </Card>
   );

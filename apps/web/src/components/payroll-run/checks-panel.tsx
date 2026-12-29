@@ -1,6 +1,6 @@
 'use client';
 
-import { Badge, Banner, Button, Card, Skeleton } from '@solarhr/ui';
+import { Badge, Banner, Button, Skeleton } from '@solarhr/ui';
 import { CheckCircle2, ChevronDown, ChevronUp } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
@@ -22,7 +22,7 @@ export function ChecksPanel({ runId, onTab }: { runId: string; onTab: (tab: stri
   const cards = data.checks.filter((c) => c.key !== 'unverified_rules');
   return (
     <section aria-labelledby="checks-heading" className="flex flex-col gap-3">
-      <h2 id="checks-heading" className="text-title-3">
+      <h2 id="checks-heading" className="text-title-2">
         {t('title')}
       </h2>
       {/* A refresh that failed leaves the checks on screen with the error above them. */}
@@ -30,7 +30,10 @@ export function ChecksPanel({ runId, onTab }: { runId: string; onTab: (tab: stri
       {cards.length === 0 ? (
         <Banner tone="positive" title={t('allClear')} />
       ) : (
-        <ul className="flex flex-col gap-3" data-testid="checks">
+        <ul
+          className="divide-y divide-border rounded-card border border-border bg-surface"
+          data-testid="checks"
+        >
           {cards.map((check) => (
             <CheckCard key={check.key} check={check} onTab={onTab} />
           ))}
@@ -69,66 +72,69 @@ function CheckCard({ check, onTab }: { check: CheckRow; onTab: (tab: string) => 
         : 'neutral';
   const whole = linkOf(check, null);
   return (
-    <li>
-      <Card padding="md" data-testid="check" data-key={check.key} data-severity={check.severity}>
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
-            <p className="text-headline">{t(`item.${check.key}.title`)}</p>
-            <p className="text-callout text-text-2">{t(`item.${check.key}.text`)}</p>
-          </div>
-          <Badge tone={tone} icon={check.severity === 'info' ? <CheckCircle2 /> : undefined}>
-            {check.items.length > 0 ? t('people', { count }) : t(`severity.${check.severity}`)}
-          </Badge>
-          {whole && (
-            <Button asChild size="sm">
-              <Link href={whole}>{t('fix')}</Link>
-            </Button>
-          )}
-          {check.link.kind === 'adjustments' && (
-            <Button size="sm" onClick={() => onTab('adjustments')}>
-              {t('fix')}
-            </Button>
-          )}
-          {check.link.kind === 'holds' && (
-            <Button size="sm" onClick={() => onTab('adjustments')}>
-              {t('fix')}
-            </Button>
-          )}
-          {check.items.length > 0 && (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-expanded={expanded}
-              leading={expanded ? <ChevronUp /> : <ChevronDown />}
-              onClick={() => setExpanded((v) => !v)}
-            >
-              {expanded ? t('hide') : t('show')}
-            </Button>
-          )}
+    <li
+      className="px-4 py-3"
+      data-testid="check"
+      data-key={check.key}
+      data-severity={check.severity}
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
+          <p className="text-headline">{t(`item.${check.key}.title`)}</p>
+          <p className="text-callout text-text-2">{t(`item.${check.key}.text`)}</p>
         </div>
-        {expanded && check.items.length > 0 && (
-          <ul className="mt-3 divide-y divide-border rounded-control border border-border">
-            {check.items.map((item, i) => {
-              const href = linkOf(check, item.personId);
-              return (
-                <li
-                  key={`${item.personId}-${item.detail}-${i}`}
-                  className="flex flex-wrap items-center gap-x-3 px-3 py-2 text-callout"
-                  data-testid="check-item"
-                >
-                  <span className="font-medium">{item.personName}</span>
-                  {item.detail && <span className="text-text-2">{detailText(item.detail)}</span>}
-                  {href && (
-                    <Link href={href} className="ml-auto text-accent-ink hover:underline">
-                      {t('fix')}
-                    </Link>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+        <Badge tone={tone} icon={check.severity === 'info' ? <CheckCircle2 /> : undefined}>
+          {check.items.length > 0 ? t('people', { count }) : t(`severity.${check.severity}`)}
+        </Badge>
+        {whole && (
+          <Button asChild size="sm">
+            <Link href={whole}>{t('fix')}</Link>
+          </Button>
         )}
-      </Card>
+        {check.link.kind === 'adjustments' && (
+          <Button size="sm" onClick={() => onTab('adjustments')}>
+            {t('fix')}
+          </Button>
+        )}
+        {check.link.kind === 'holds' && (
+          <Button size="sm" onClick={() => onTab('adjustments')}>
+            {t('fix')}
+          </Button>
+        )}
+        {check.items.length > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-expanded={expanded}
+            leading={expanded ? <ChevronUp /> : <ChevronDown />}
+            onClick={() => setExpanded((v) => !v)}
+          >
+            {expanded ? t('hide') : t('show')}
+          </Button>
+        )}
+      </div>
+      {expanded && check.items.length > 0 && (
+        <ul className="mt-2 divide-y divide-border border-t border-border">
+          {check.items.map((item, i) => {
+            const href = linkOf(check, item.personId);
+            return (
+              <li
+                key={`${item.personId}-${item.detail}-${i}`}
+                className="flex flex-wrap items-center gap-x-3 py-2 text-callout"
+                data-testid="check-item"
+              >
+                <span className="font-medium">{item.personName}</span>
+                {item.detail && <span className="text-text-2">{detailText(item.detail)}</span>}
+                {href && (
+                  <Link href={href} className="ml-auto text-accent-ink hover:underline">
+                    {t('fix')}
+                  </Link>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </li>
   );
 }

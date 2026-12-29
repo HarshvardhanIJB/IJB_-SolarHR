@@ -24,6 +24,7 @@ import {
 import { HelpCircle } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { foundationText as f } from '../data/foundation';
 import { Row, Specimen, SpecimenGrid } from '../specimen';
 
 export function OverlaysGroup() {
@@ -150,6 +151,20 @@ export function OverlaysGroup() {
             />
           </SheetContent>
         </Sheet>
+      </Specimen>
+      <Specimen title={f.sheet.title} description={f.sheet.description}>
+        <Row>
+          {(['sm', 'md', 'lg', 'xl'] as const).map((size) => (
+            <Sheet key={size}>
+              <SheetTrigger asChild>
+                <Button>{f.sheet.sizes[size]}</Button>
+              </SheetTrigger>
+              <SheetContent size={size} title={f.sheet.sizes[size]}>
+                <p className="text-body">{f.sheet.body}</p>
+              </SheetContent>
+            </Sheet>
+          ))}
+        </Row>
       </Specimen>
     </SpecimenGrid>
   );

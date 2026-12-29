@@ -18,7 +18,7 @@ export interface BannerProps {
 }
 
 const tones = {
-  info: { cls: 'bg-accent-soft', icon: <Info aria-hidden="true" className="text-accent" /> },
+  info: { cls: 'bg-surface-2', icon: <Info aria-hidden="true" className="text-text-2" /> },
   positive: {
     cls: 'bg-positive-soft',
     icon: <CheckCircle2 aria-hidden="true" className="text-positive" />,
@@ -72,7 +72,7 @@ export function Banner({
               type="button"
               onClick={onDismiss}
               aria-label={t('dismiss')}
-              className="-mr-1 grid size-7 shrink-0 place-items-center rounded-full text-text-2 hover:bg-hover [&_svg]:size-4"
+              className="-mr-1 grid size-7 shrink-0 place-items-center rounded-control text-text-2 hover:bg-hover [&_svg]:size-4"
             >
               <X aria-hidden="true" />
             </button>

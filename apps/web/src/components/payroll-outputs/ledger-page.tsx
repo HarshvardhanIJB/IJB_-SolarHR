@@ -15,6 +15,13 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  SkeletonTable,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   toast,
 } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
@@ -79,10 +86,14 @@ export function LedgerPage() {
         {...(runId
           ? { back: { href: `/staff/payroll/runs/${runId}/journal`, label: t('backToJournal') } }
           : {})}
+        tabs={<PayrollSectionNav inHeader />}
       />
-      <PayrollSectionNav />
       <SettingsLinks />
-      {list.isLoading && <Skeleton className="h-48" rounded="card" />}
+      {list.isLoading && (
+        <div className="rounded-card border border-border bg-surface">
+          <SkeletonTable />
+        </div>
+      )}
       {list.isError && <LoadError query={list} title={errorText(list.error)} />}
       {needs.isError && <LoadError query={needs} title={errorText(needs.error)} />}
       {banks.isError && <LoadError query={banks} title={errorText(banks.error)} />}
@@ -90,11 +101,11 @@ export function LedgerPage() {
         <Card padding="md" className="mb-6" data-testid="needed-list">
           <h2 className="text-headline">{t('neededTitle', { count: missing.length })}</h2>
           <p className="mt-1 text-callout text-text-2">{t('neededText')}</p>
-          <ul className="mt-3 flex flex-col gap-2">
+          <ul className="mt-3 divide-y divide-border border-t border-border">
             {missing.map((n) => (
               <li
                 key={n.key}
-                className="flex flex-wrap items-center justify-between gap-2"
+                className="flex flex-wrap items-center justify-between gap-2 py-2"
                 data-testid="needed-row"
               >
                 <span>{n.label}</span>
@@ -121,69 +132,62 @@ export function LedgerPage() {
         <EmptyState illustration="documents" title={t('emptyTitle')} description={t('emptyText')} />
       )}
       {current.length > 0 && (
-        <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-          <table
-            className="w-full min-w-[40rem] border-collapse text-callout"
-            aria-label={t('tableLabel')}
-            data-testid="mappings"
-          >
-            <thead>
-              <tr className="bg-surface-2 text-left text-caption text-text-2">
-                <th scope="col" className="px-4 py-2">
-                  {t('line')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('ledger')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('split')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  {t('from')}
-                </th>
-                <th scope="col" className="px-3 py-2">
-                  <span className="sr-only">{t('actions')}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {current.map((m) => (
-                <tr key={m.id} className="border-t border-border" data-testid="mapping-row">
-                  <td className="px-4 py-2">{labelOf(m)}</td>
-                  <td className="px-3 py-2 font-medium">{m.ledger}</td>
-                  <td className="px-3 py-2 text-text-2">
-                    {[
-                      m.splitDepartment ? t('byDepartment') : null,
-                      m.splitCostCentre ? t('byCostCentre') : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || t('noSplit')}
-                  </td>
-                  <td className="px-3 py-2 text-text-2">{day(m.effectiveFrom)}</td>
-                  <td className="px-3 py-2 text-right">
-                    {access.mapping && (
-                      <Button
-                        size="sm"
-                        onClick={() =>
-                          setEditing({
-                            key: m.key,
-                            label: m.label,
-                            ledger: m.ledger,
-                            splitDepartment: m.splitDepartment,
-                            splitCostCentre: m.splitCostCentre,
-                          })
-                        }
-                        aria-label={t('changeFor', { line: labelOf(m) })}
-                      >
-                        {t('change')}
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table
+          label={t('tableLabel')}
+          pinFirstColumn
+          maxHeight="calc(100dvh - 72px)"
+          data-testid="mappings"
+        >
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('line')}</TableHeaderCell>
+              <TableHeaderCell>{t('ledger')}</TableHeaderCell>
+              <TableHeaderCell>{t('split')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('from')}</TableHeaderCell>
+              <TableHeaderCell>
+                <span className="sr-only">{t('actions')}</span>
+              </TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {current.map((m) => (
+              <TableRow key={m.id} data-testid="mapping-row">
+                <TableCell header>{labelOf(m)}</TableCell>
+                <TableCell className="font-medium">{m.ledger}</TableCell>
+                <TableCell className="text-text-2">
+                  {[
+                    m.splitDepartment ? t('byDepartment') : null,
+                    m.splitCostCentre ? t('byCostCentre') : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || t('noSplit')}
+                </TableCell>
+                <TableCell align="right" className="text-text-2">
+                  {day(m.effectiveFrom)}
+                </TableCell>
+                <TableCell className="text-right">
+                  {access.mapping && (
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        setEditing({
+                          key: m.key,
+                          label: m.label,
+                          ledger: m.ledger,
+                          splitDepartment: m.splitDepartment,
+                          splitCostCentre: m.splitCostCentre,
+                        })
+                      }
+                      aria-label={t('changeFor', { line: labelOf(m) })}
+                    >
+                      {t('change')}
+                    </Button>
+                  )}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
       )}
       <Booking canEdit={access.mapping} />
       {access.cost && settings.isError && (
@@ -207,7 +211,7 @@ export function LedgerPage() {
         />
       )}
       <p className="mt-6 text-callout text-text-2">
-        <Link href="/staff/payroll" className="text-accent">
+        <Link href="/staff/payroll" className="text-accent-ink hover:underline">
           {t('toRuns')}
         </Link>
       </p>

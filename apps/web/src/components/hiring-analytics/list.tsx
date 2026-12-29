@@ -115,7 +115,7 @@ function Requisitions({ rows, pick }: { rows: RowsOf<'requisitions'>; pick: stri
         helper.accessor('days', {
           header: t('cols.days'),
           cell: (c) => <span className="num">{f.days(c.getValue())}</span>,
-          meta: { label: t('cols.days') },
+          meta: { label: t('cols.days'), align: 'right' },
         }),
         helper.accessor('endedOn', {
           header: ended,
@@ -130,7 +130,7 @@ function Requisitions({ rows, pick }: { rows: RowsOf<'requisitions'>; pick: stri
         helper.accessor('heldDays', {
           header: t('cols.held'),
           cell: (c) => <span className="num">{c.getValue()}</span>,
-          meta: { label: t('cols.held') },
+          meta: { label: t('cols.held'), align: 'right' },
         }),
       ]}
     />
@@ -206,7 +206,7 @@ function Applications({ rows }: { rows: RowsOf<'applications'> }) {
               helper.accessor('days', {
                 header: t('cols.daysInStage'),
                 cell: (c) => <span className="num">{f.days(c.getValue())}</span>,
-                meta: { label: t('cols.daysInStage') },
+                meta: { label: t('cols.daysInStage'), align: 'right' },
               }),
             ]
           : []),
@@ -242,7 +242,7 @@ function Costs({ rows }: { rows: RowsOf<'costs'> }) {
         helper.accessor('costPaise', {
           header: t('cols.cost'),
           cell: (c) => <span className="num">{f.money(c.getValue())}</span>,
-          meta: { label: t('cols.cost') },
+          meta: { label: t('cols.cost'), align: 'right' },
         }),
         helper.accessor('filledOn', {
           header: t('cols.filled'),

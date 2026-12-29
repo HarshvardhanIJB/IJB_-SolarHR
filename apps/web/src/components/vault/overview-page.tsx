@@ -45,8 +45,11 @@ export function VaultOverviewPage() {
   }
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <VaultLinks can={can} />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<VaultLinks can={can} inHeader />}
+      />
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start">
         <Field label={t('find')} className="flex-1">
           <Input
@@ -77,7 +80,7 @@ export function VaultOverviewPage() {
               <li key={person.id}>
                 <Link
                   href={personHref(person.id)}
-                  className="block rounded-control px-3 py-2 text-body outline-none hover:bg-hover focus-visible:ring-3 focus-visible:ring-accent-soft"
+                  className="block rounded-control px-3 py-2 text-body focus-ring hover:bg-hover"
                 >
                   {person.name}
                 </Link>
@@ -127,8 +130,7 @@ function EntityCard({
   seesHolds: boolean;
 }) {
   const t = useNs('vault.overview');
-  const linkClass =
-    'rounded-control text-accent outline-none hover:underline focus-visible:ring-3 focus-visible:ring-accent-soft';
+  const linkClass = 'rounded-control text-accent focus-ring hover:underline';
   return (
     <Card as="section" data-testid="vault-entity">
       <CardHeader

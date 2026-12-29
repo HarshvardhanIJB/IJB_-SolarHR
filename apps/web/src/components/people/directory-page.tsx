@@ -11,8 +11,9 @@ import {
   DescriptionList,
   FirstRun,
   GradePill,
+  Page,
+  PageHeader,
   SharedElement,
-  Tag,
   createDataTableColumns,
   formatDate,
   sharedName,
@@ -45,7 +46,7 @@ const hidden = { location: false, managerName: false };
 
 const statusTone = {
   active: 'positive',
-  joining: 'accent',
+  joining: 'neutral',
   exited: 'neutral',
   no_employment: 'neutral',
 } as const;
@@ -134,21 +135,26 @@ export function DirectoryPage() {
             <SharedElement name={sharedName('person', c.row.original.personId)}>
               <Avatar name={c.getValue()} size="sm" decorative />
             </SharedElement>
-            <span className="min-w-0">
-              <span className="block truncate font-medium">
-                <RowLink
-                  href={`/staff/people/${c.row.original.personId}`}
-                  onPlainClick={() => open(c.row.original)}
-                >
-                  {c.getValue()}
-                </RowLink>
-              </span>
-              <span className="num block truncate text-callout text-text-2">
-                {c.row.original.employeeCode ?? t('noCode')}
-              </span>
-            </span>
+            <RowLink
+              href={`/staff/people/${c.row.original.personId}`}
+              onPlainClick={() => open(c.row.original)}
+              className="font-medium"
+            >
+              {c.getValue()}
+            </RowLink>
           </span>
         ),
+      }),
+      helper.accessor((row) => row.employeeCode ?? '', {
+        id: 'employeeCode',
+        header: t('cols.code'),
+        cell: (c) =>
+          c.getValue() ? (
+            <span className="code text-text-2">{c.getValue()}</span>
+          ) : (
+            <span className="text-text-2">{t('noCode')}</span>
+          ),
+        meta: { label: t('cols.code'), export: false },
       }),
       helper.accessor('title', {
         header: t('cols.title'),
@@ -241,7 +247,13 @@ export function DirectoryPage() {
     [t, lookups, open],
   );
 
-  if (list.isError && list.error.data?.code === 'FORBIDDEN') return <NoAccess />;
+  if (list.isError && list.error.data?.code === 'FORBIDDEN')
+    return (
+      <Page>
+        <PageHeader title={t('title')} />
+        <NoAccess />
+      </Page>
+    );
   const empty = !list.isLoading && rows.length === 0;
 
   return (
@@ -249,6 +261,7 @@ export function DirectoryPage() {
       header={{
         title: t('title'),
         subtitle: list.data ? t('subtitle', { count: rows.length }) : t('subtitleLoading'),
+        tabs: <PeopleSectionNav inHeader />,
         actions: (
           <>
             {can('people.employment.manage') && withoutCode > 0 && (
@@ -270,14 +283,11 @@ export function DirectoryPage() {
         ),
       }}
       above={
-        <>
-          <PeopleSectionNav />
-          {list.isError && list.error.data?.code !== 'FORBIDDEN' && (
-            <LoadError query={list} title={t('loadFailed')}>
-              {errorText(list.error)}
-            </LoadError>
-          )}
-        </>
+        list.isError ? (
+          <LoadError query={list} title={t('loadFailed')}>
+            {errorText(list.error)}
+          </LoadError>
+        ) : undefined
       }
       cards={
         <CardGrid>
@@ -315,6 +325,7 @@ export function DirectoryPage() {
             searchPlaceholder={t('search')}
             exportFileName="people"
             selectable={false}
+            maxHeight="fill"
             onRowOpen={open}
             renderMobileRow={(p) => (
               <span className="flex items-center gap-3">
@@ -341,8 +352,8 @@ function PersonCard({ row, onOpen }: { row: Row; onOpen: () => void }) {
   return (
     <Card
       interactive
-      padding="md"
-      className="relative has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-accent"
+      padding="sm"
+      className="relative has-[a:focus-visible]:outline-2 has-[a:focus-visible]:outline-focus"
     >
       <div className="flex items-start gap-3">
         <Avatar name={row.fullName} size="lg" decorative />
@@ -351,7 +362,7 @@ function PersonCard({ row, onOpen }: { row: Row; onOpen: () => void }) {
             <RowLink
               href={`/staff/people/${row.personId}`}
               onPlainClick={onOpen}
-              className="outline-none after:absolute after:inset-0"
+              className="focus-visible:outline-none after:absolute after:inset-0"
             >
               {row.fullName}
             </RowLink>
@@ -366,7 +377,9 @@ function PersonCard({ row, onOpen }: { row: Row; onOpen: () => void }) {
         {row.completeness === 'incomplete' && (
           <Badge tone="warning">{t('missingCount', { count: row.missing?.length ?? 0 })}</Badge>
         )}
-        {row.employeeCode && <Tag>{row.employeeCode}</Tag>}
+        {row.employeeCode && (
+          <span className="code text-callout text-text-2">{row.employeeCode}</span>
+        )}
       </div>
     </Card>
   );
@@ -384,7 +397,7 @@ function PersonInspector({ row }: { row: Row }) {
         <div className="flex flex-wrap items-center gap-2">
           {row.grade && <GradePill grade={row.grade} />}
           <Badge tone={statusTone[row.status]}>{t(`status.${row.status}`)}</Badge>
-          {row.level === 'basic' && <Tag>{t('reduced')}</Tag>}
+          {row.level === 'basic' && <Badge>{t('reduced')}</Badge>}
         </div>
       </div>
       <DescriptionList

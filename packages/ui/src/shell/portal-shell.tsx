@@ -5,6 +5,7 @@ import { cn } from '../lib/cn';
 import { useUiT } from '../i18n/use-ui-t';
 import { Logo } from './logo';
 import { Toaster } from '../components/toast';
+import { useBodyRegister } from './use-body-register';
 
 export interface PortalShellProps {
   /** Organisation name shown beside the mark. */
@@ -19,12 +20,13 @@ export interface PortalShellProps {
 
 /**
  * Lighter chrome for the `candidate` and `careers` areas: no sidebar, a quiet header, generous
- * reading width, large type. Same tokens as the HR app.
+ * reading width, the personal register. Same tokens as the HR app.
  */
 export function PortalShell({ orgName, actions, children, progress, className }: PortalShellProps) {
   const t = useUiT();
+  useBodyRegister('personal');
   return (
-    <div className="flex min-h-dvh flex-col bg-bg text-text">
+    <div data-register="personal" className="flex min-h-dvh flex-col bg-bg text-text">
       <a
         href="#main"
         className="sr-only z-[100] rounded-control bg-surface px-3 py-2 shadow-popover focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
@@ -47,10 +49,10 @@ export function PortalShell({ orgName, actions, children, progress, className }:
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(progress * 100)}
-            className="h-0.5 w-full bg-transparent"
+            className="h-[3px] w-full bg-surface-3"
           >
             <div
-              className="h-full w-full origin-left bg-accent-fill transition-transform duration-500 ease-gentle"
+              className="h-full w-full origin-left bg-signal transition-transform duration-500 ease-gentle"
               style={{ transform: `scaleX(${progress})` }}
             />
           </div>

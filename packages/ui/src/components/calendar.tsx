@@ -62,7 +62,7 @@ export interface CalendarProps {
 }
 
 const tintBlock = [
-  'bg-accent-soft border-accent text-text',
+  'bg-surface-2 border-border-strong text-text',
   'bg-tint-1/14 border-tint-1 text-text',
   'bg-tint-2/14 border-tint-2 text-text',
   'bg-tint-3/16 border-tint-3 text-text',
@@ -158,7 +158,7 @@ function MonthView({
   return (
     <div
       className={cn(
-        'flex flex-col overflow-hidden rounded-card border border-border bg-surface shadow-card',
+        'flex flex-col overflow-hidden rounded-card border border-border bg-surface',
         className,
       )}
     >
@@ -216,10 +216,10 @@ function MonthView({
                     if (hit && hit !== drag.b) setDrag({ ...drag, b: hit });
                   }}
                   className={cn(
-                    'relative flex min-h-[96px] min-w-0 flex-col gap-1 border-border p-1.5 outline-none transition-colors focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent',
+                    'relative flex min-h-[96px] min-w-0 flex-col gap-1 border-border p-1.5 outline-none transition-colors focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
                     j !== 6 && 'border-r',
                     (outside || isWeekend(d)) && 'bg-surface-2/50',
-                    inDrag && 'bg-accent-soft',
+                    inDrag && 'bg-surface-3',
                     onCreate && 'cursor-cell',
                   )}
                 >
@@ -233,7 +233,7 @@ function MonthView({
                       className={cn(
                         'num grid size-6 place-items-center rounded-full text-callout',
                         outside ? 'text-text-2' : 'text-text',
-                        d === today && 'bg-accent-fill font-semibold text-on-accent',
+                        d === today && 'bg-primary-fill font-semibold text-on-primary',
                       )}
                     >
                       {fromISO(d).getDate()}
@@ -252,7 +252,7 @@ function MonthView({
                         onClick={() => onEventOpen?.(ev)}
                         className={cn(
                           // Real pixels: the root font is 15px, so `min-h-6` is 22.5px, under WCAG 2.2's 24px target.
-                          'min-h-[24px] min-w-[24px] truncate rounded-xs border-l-2 px-1.5 py-0.5 text-left text-caption leading-5',
+                          'min-h-[24px] min-w-[24px] truncate rounded-xs border px-1.5 py-0.5 text-left text-caption leading-5',
                           tintBlock[ev.tint ?? 0],
                           ev.tentative && 'border-dashed',
                         )}
@@ -281,7 +281,7 @@ function MonthView({
                               type="button"
                               onClick={() => onEventOpen?.(ev)}
                               className={cn(
-                                'shrink-0 truncate rounded-xs border-l-2 px-2 py-1 text-left text-callout',
+                                'shrink-0 truncate rounded-xs border px-2 py-1 text-left text-callout',
                                 tintBlock[ev.tint ?? 0],
                                 ev.tentative && 'border-dashed',
                               )}
@@ -368,12 +368,7 @@ function WeekView({
     `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 
   return (
-    <div
-      className={cn(
-        'overflow-hidden rounded-card border border-border bg-surface shadow-card',
-        className,
-      )}
-    >
+    <div className={cn('overflow-hidden rounded-card border border-border bg-surface', className)}>
       <div className="grid grid-cols-[56px_repeat(7,minmax(0,1fr))] border-b border-border bg-surface-2">
         <span />
         {days.map((d) => (
@@ -382,7 +377,7 @@ function WeekView({
             <span
               className={cn(
                 'num grid size-7 place-items-center rounded-full text-headline',
-                d === today && 'bg-accent-fill text-on-accent',
+                d === today && 'bg-primary-fill text-on-primary',
               )}
             >
               {fromISO(d).getDate()}
@@ -472,7 +467,7 @@ function WeekView({
                     // Pointers are handled by the column (drag); a click with no pointer is assistive tech.
                     onClick={(e) => e.detail === 0 && createAt(d, h)}
                     style={{ top: (h - dayStartHour) * ROW_PX, height: ROW_PX }}
-                    className="absolute inset-x-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                    className="absolute inset-x-0 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
                   />
                 ))}
               {dayEvents.map((ev) => {
@@ -488,13 +483,13 @@ function WeekView({
                     onClick={() => onEventOpen?.(ev)}
                     style={{ top, height }}
                     className={cn(
-                      'absolute inset-x-1 min-w-[24px] overflow-hidden rounded-control border-l-[3px] px-2 py-1 text-left text-caption shadow-card',
+                      'absolute inset-x-1 min-w-[24px] overflow-hidden rounded-control border px-2 py-1 text-left text-caption',
                       tintBlock[ev.tint ?? 0],
                       ev.tentative && 'border-dashed',
                     )}
                   >
                     <span className="block truncate font-semibold">{ev.title}</span>
-                    <span className="num block truncate text-text-2">
+                    <span className="num block truncate">
                       {fmtMin(ev.startMinute ?? 0)}–{fmtMin(ev.endMinute ?? 0)}
                     </span>
                   </button>
@@ -507,7 +502,7 @@ function WeekView({
                     top: ((sel.top - dayStartHour * 60) / 60) * ROW_PX,
                     height: ((sel.bottom - sel.top) / 60) * ROW_PX,
                   }}
-                  className="absolute inset-x-1 rounded-control border border-accent bg-accent-soft px-2 py-1 text-caption text-accent-ink"
+                  className="absolute inset-x-1 rounded-control border border-focus bg-surface-2 px-2 py-1 text-caption text-text"
                 >
                   <span className="num">
                     {fmtMin(sel.top)}–{fmtMin(sel.bottom)}

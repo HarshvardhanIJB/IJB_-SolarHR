@@ -1,6 +1,14 @@
 'use client';
 
-import { Badge } from '@solarhr/ui';
+import {
+  Badge,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { monthText, useMoney } from '../loans/hooks';
 import type { OpeningMonthRow } from './hooks';
@@ -18,38 +26,36 @@ export function MonthsTable({ rows, label }: { rows: OpeningMonthRow[]; label: s
   return (
     <>
       <div className="hidden md:block">
-        <table className="w-full text-callout" aria-label={label}>
-          <thead>
-            <tr className="text-left text-text-2">
-              <th scope="col">{t('month')}</th>
+        <Table label={label} pinFirstColumn bordered={false} className="-mx-4 max-w-none">
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell className="whitespace-normal">{t('month')}</TableHeaderCell>
               {columns.map((c) => (
-                <th key={c} scope="col" className="text-right">
+                <TableHeaderCell key={c} align="right" className="whitespace-normal">
                   {t(c)}
-                </th>
+                </TableHeaderCell>
               ))}
-              <th scope="col" className="text-right">
+              <TableHeaderCell align="right" className="whitespace-normal">
                 {t('onRecord')}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
             {rows.map((row) => (
-              <tr key={row.month} data-testid="opening-month" data-month={row.month}>
-                <th scope="row" className="py-1 text-left font-normal">
-                  {monthText(row.month)}
-                </th>
+              <TableRow key={row.month} data-testid="opening-month" data-month={row.month}>
+                <TableCell header>{monthText(row.month)}</TableCell>
                 {columns.map((c) => (
-                  <td key={c} className="num text-right">
+                  <TableCell key={c} align="right">
                     {money(row[c])}
-                  </td>
+                  </TableCell>
                 ))}
-                <td className="num text-right">
+                <TableCell align="right">
                   {record(row)} {row.flagged && <Badge tone="warning">{t('differs')}</Badge>}
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       </div>
       <ul className="divide-y divide-border md:hidden" aria-label={label}>
         {rows.map((row) => (

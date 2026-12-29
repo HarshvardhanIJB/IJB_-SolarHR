@@ -12,9 +12,10 @@ import {
   SegmentedControl,
   Select,
   Textarea,
+  cn,
   toast,
 } from '@solarhr/ui';
-import { Plus, Trash2 } from 'lucide-react';
+import { Lock, Plus, Send, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { LoadError } from '../load-error';
 import { useFlow } from './flow';
@@ -239,6 +240,7 @@ export function Repeater<T>({
   testId?: string | undefined;
 }) {
   const t = useT('common');
+  const own = useFlow().mode === 'candidate';
   const { keys, drop, put } = useRowKeys(rows.length);
   // The undo button outlives this render: it puts the row back into the list as it is by then.
   const latest = useRef({ rows, setRows, put });
@@ -266,9 +268,15 @@ export function Repeater<T>({
   return (
     <div className="flex flex-col gap-4" data-testid={testId}>
       {rows.map((row, index) => (
-        <Card key={keys[index] ?? index} padding="md" className="flex flex-col gap-4 bg-surface-2">
+        <Card
+          key={keys[index] ?? index}
+          padding="md"
+          className={cn('flex flex-col', own ? 'gap-5' : 'gap-4 bg-surface-2')}
+        >
           <div className="flex items-center justify-between gap-2">
-            <p className="text-callout font-medium">{rowLabel(index + 1)}</p>
+            <p className={own ? 'text-headline' : 'text-callout font-medium'}>
+              {rowLabel(index + 1)}
+            </p>
             {rows.length > minRows && (
               <Button
                 variant="ghost"
@@ -326,15 +334,36 @@ export function ConsentRow({
   );
 }
 
-export function StatusBadge({ status }: { status: ItemStatus }) {
+/** For the joiner only what HR sent back or what is still promised stands out; the rest is quiet. */
+const ownTone = {
+  not_started: 'neutral',
+  in_progress: 'neutral',
+  submitted: 'neutral',
+  accepted: 'positive',
+  rejected: 'warning',
+  to_follow: 'warning',
+} as const;
+
+/** `own`: read by the joiner themself, for whom an item waiting for HR's check needs nothing. */
+export function StatusBadge({ status, own = false }: { status: ItemStatus; own?: boolean }) {
   const t = useT('status');
-  return <Badge tone={itemTone[status]}>{t(status)}</Badge>;
+  if (!own) return <Badge tone={itemTone[status]}>{t(status)}</Badge>;
+  return (
+    <Badge
+      tone={ownTone[status]}
+      {...(status === 'submitted' ? { icon: <Send aria-hidden="true" /> } : {})}
+    >
+      {t(status)}
+    </Badge>
+  );
 }
 
 /**
- * The card around one section. It shows the status and anything HR said, locks the fields once the item
- * is accepted, lists what is missing, and runs "save" and "save and continue" through the flow: the first
- * writes what was typed, the second also sends the item for checking.
+ * The frame of one section: a card at HR's desk, and for the joiner a plain part of the step, so that
+ * the rows and boxes inside it are never a card in a card. It shows the status and anything HR said,
+ * locks the fields once the item is accepted, lists what is missing, and runs "save" and "save and
+ * continue" through the flow: the first writes what was typed, the second also sends the item for
+ * checking.
  */
 export function SectionCard({
   itemKey,
@@ -371,6 +400,7 @@ export function SectionCard({
   const view = query.data;
   const status = (view?.status ?? 'not_started') as ItemStatus;
   const locked = status === 'accepted';
+  const own = flow.mode === 'candidate';
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
 
   const run = async (mode: 'save' | 'send') => {
@@ -401,13 +431,26 @@ export function SectionCard({
 
   const shown = problems.length > 0 ? problems : [];
   return (
-    <Card className="flex flex-col gap-5" data-testid={`section-${itemKey}`} data-status={status}>
+    <Card
+      as="section"
+      padding={own ? 'none' : 'md'}
+      className={cn(
+        'flex flex-col',
+        own ? 'gap-6 rounded-none border-0 border-t bg-transparent pt-8' : 'gap-5',
+      )}
+      data-testid={`section-${itemKey}`}
+      data-status={status}
+    >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="text-title-3">{title}</h2>
-          {description && <p className="mt-1 text-callout text-text-2">{description}</p>}
+          <h2 className={own ? 'text-title-2' : 'text-headline'}>{title}</h2>
+          {description && (
+            <p className={cn('mt-1 text-text-2', own ? 'text-body' : 'text-callout')}>
+              {description}
+            </p>
+          )}
         </div>
-        <StatusBadge status={status} />
+        <StatusBadge status={status} own={own} />
       </div>
       {view?.returnReason && status === 'rejected' && (
         <Banner tone="warning" title={t('returnedTitle')}>
@@ -422,7 +465,12 @@ export function SectionCard({
       {/* What was saved did not load, or a later refresh failed: say so, with a retry. With nothing
           loaded the form below is disabled rather than shown empty. */}
       {query.isError && <LoadError query={query} />}
-      {locked ? (
+      {locked && own ? (
+        <p className="flex items-start gap-2 text-body text-text-2">
+          <Lock aria-hidden="true" className="mt-[4px] size-[16px] shrink-0" />
+          {t('acceptedBody')}
+        </p>
+      ) : locked ? (
         <Banner tone="positive" title={t('acceptedTitle')}>
           {t('acceptedBody')}
         </Banner>

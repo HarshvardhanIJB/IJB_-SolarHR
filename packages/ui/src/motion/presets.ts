@@ -1,7 +1,7 @@
 import type { Transition } from 'motion/react';
 
 /**
- * The three spring presets (docs/DESIGN.md §3). Feature code never writes its own durations or
+ * The three spring presets (docs/DESIGN.md §4). Feature code never writes its own durations or
  * springs; it picks one of these by name, usually through usePreset() so reduced motion applies.
  */
 export const springs = {
@@ -31,7 +31,7 @@ export const timings = {
 
 export type TimingName = keyof typeof timings;
 
-/** Stagger for list load: 20 ms apart, capped at 10 rows. */
+/** A 20 ms stagger, capped at 10. Lists and tables no longer use it: their rows appear at once. */
 export const STAGGER_STEP = 0.02;
 export const STAGGER_CAP = 10;
 export function staggerDelay(index: number): number {

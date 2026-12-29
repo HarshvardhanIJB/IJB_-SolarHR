@@ -127,8 +127,11 @@ export function DayCodesPage() {
 
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <AttendanceSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<AttendanceSectionNav inHeader />}
+      />
       {sets.isLoading && <Skeleton className="h-64" rounded="card" />}
       {sets.isError && <LoadError query={sets} title={errorText(sets.error)} />}
       {sets.data && (

@@ -88,7 +88,7 @@ export function CommandPalette({
           <D.Portal forceMount>
             <D.Overlay asChild forceMount>
               <m.div
-                className="fixed inset-0 z-[70] bg-scrim-modal backdrop-blur-[6px]"
+                className="fixed inset-0 z-[70] bg-scrim-modal"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
@@ -145,16 +145,16 @@ export function CommandPalette({
                                 setQuery('');
                                 it.onRun();
                               }}
-                              className="group flex h-11 cursor-default select-none items-center gap-3 rounded-card px-3 text-body data-[selected=true]:bg-accent-fill data-[selected=true]:text-on-accent"
+                              className="group flex h-11 cursor-default select-none items-center gap-3 rounded-control px-3 text-body data-[selected=true]:bg-primary-fill data-[selected=true]:text-on-primary"
                             >
                               {it.leading ?? (
-                                <span className="grid size-7 place-items-center rounded-control bg-surface-2 text-text-2 group-data-[selected=true]:bg-on-accent/20 group-data-[selected=true]:text-on-accent [&_svg]:size-4">
+                                <span className="grid size-7 place-items-center rounded-control bg-surface-2 text-text-2 group-data-[selected=true]:bg-on-primary/20 group-data-[selected=true]:text-on-primary [&_svg]:size-4">
                                   {it.icon}
                                 </span>
                               )}
                               <span className="min-w-0 flex-1 truncate">{it.label}</span>
                               {it.hint && (
-                                <span className="max-w-[45%] truncate text-callout text-text-2 group-data-[selected=true]:text-on-accent">
+                                <span className="max-w-[45%] truncate text-callout text-text-2 group-data-[selected=true]:text-on-primary">
                                   {it.hint}
                                 </span>
                               )}

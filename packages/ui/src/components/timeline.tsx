@@ -36,7 +36,7 @@ export function Timeline({
           <span
             className={cn(
               'relative z-10 grid size-7 shrink-0 place-items-center rounded-full border border-border bg-surface text-text-2 [&_svg]:size-3.5',
-              it.tone === 'accent' && 'border-transparent bg-accent-soft text-accent',
+              it.tone === 'accent' && 'border-transparent bg-signal-wash text-signal-ink',
               it.tone === 'positive' && 'border-transparent bg-positive-soft text-positive',
               it.tone === 'negative' && 'border-transparent bg-negative-soft text-negative',
             )}
@@ -118,9 +118,9 @@ export function ApprovalTrail({
             <span
               className={cn(
                 'relative z-10 mt-0.5 grid size-6 shrink-0 place-items-center rounded-full [&_svg]:size-3.5',
-                s.state === 'approved' && 'bg-positive text-on-accent',
-                s.state === 'rejected' && 'bg-negative-fill text-on-accent',
-                s.state === 'pending' && 'bg-accent-soft text-accent ring-2 ring-accent',
+                s.state === 'approved' && 'bg-positive text-surface',
+                s.state === 'rejected' && 'bg-negative-fill text-on-negative',
+                s.state === 'pending' && 'bg-signal-wash text-signal-ink ring-2 ring-signal',
                 s.state === 'waiting' && 'border border-dashed border-border-strong bg-surface',
               )}
             >
@@ -134,7 +134,7 @@ export function ApprovalTrail({
                     'text-callout',
                     s.state === 'approved' && 'text-positive-ink',
                     s.state === 'rejected' && 'text-negative-ink',
-                    s.state === 'pending' && 'text-accent-ink',
+                    s.state === 'pending' && 'text-signal-ink',
                     s.state === 'waiting' && 'text-text-2',
                   )}
                 >

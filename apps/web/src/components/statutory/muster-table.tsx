@@ -1,6 +1,6 @@
 'use client';
 
-import { cn } from '@solarhr/ui';
+import { Table, TableBody, TableCell, TableHead, TableHeaderCell, TableRow, cn } from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import type { RouterOutputs } from './hooks';
 
@@ -21,7 +21,7 @@ export function MusterSheet({
     <div className="flex flex-col gap-3" data-testid="muster-sheet">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-title-3">{doc.entityName}</p>
+          <p className="text-headline">{doc.entityName}</p>
           {doc.titleLines.map((line) => (
             <p key={line} className="text-callout">
               {line}
@@ -54,58 +54,48 @@ export function MusterSheet({
           ))}
         </ul>
       </div>
-      <div
-        role="region"
-        aria-label={t('gridLabel')}
-        tabIndex={0}
-        className="max-h-[70vh] overflow-auto rounded-card border border-border bg-surface shadow-card outline-none focus-visible:ring-3 focus-visible:ring-accent"
-      >
-        <table className="w-max min-w-full border-collapse text-caption" data-testid="muster-grid">
-          <thead>
-            <tr className="bg-surface-2">
-              {doc.headings.map((heading, i) => (
-                <th
-                  key={i}
-                  scope="col"
-                  className="sticky top-0 border-b border-border bg-surface-2 px-2 py-2 text-left text-text-2"
-                >
-                  {heading}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {doc.rows.map((row, r) => (
-              <tr key={view.personIds[r]} className="border-t border-border">
-                {row.map((value, i) => (
-                  <td
-                    key={i}
-                    className={cn(
-                      'px-2 py-1',
-                      doc.kinds[i] === 'number' && 'num text-right',
-                      doc.kinds[i] === 'day' && 'text-center',
-                    )}
-                  >
-                    {onRow && i === 0 ? (
-                      <button
-                        type="button"
-                        onClick={() => onRow(r)}
-                        aria-label={`${t('editRow', { row: r + 1 })}: ${value}`}
-                        data-testid="muster-row"
-                        className="rounded-control px-2 text-accent-ink underline outline-none focus-visible:ring-3 focus-visible:ring-accent"
-                      >
-                        {value}
-                      </button>
-                    ) : (
-                      value
-                    )}
-                  </td>
-                ))}
-              </tr>
+      <Table label={t('gridLabel')} maxHeight="70vh" density="compact" data-testid="muster-grid">
+        <TableHead>
+          <TableRow>
+            {doc.headings.map((heading, i) => (
+              <TableHeaderCell
+                key={i}
+                align={doc.kinds[i] === 'number' ? 'right' : 'left'}
+                className={cn('px-2', doc.kinds[i] === 'day' && 'text-center')}
+              >
+                {heading}
+              </TableHeaderCell>
             ))}
-          </tbody>
-        </table>
-      </div>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {doc.rows.map((row, r) => (
+            <TableRow key={view.personIds[r]}>
+              {row.map((value, i) => (
+                <TableCell
+                  key={i}
+                  align={doc.kinds[i] === 'number' ? 'right' : 'left'}
+                  className={cn('px-2 text-caption', doc.kinds[i] === 'day' && 'text-center')}
+                >
+                  {onRow && i === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => onRow(r)}
+                      aria-label={`${t('editRow', { row: r + 1 })}: ${value}`}
+                      data-testid="muster-row"
+                      className="rounded-control px-2 text-accent-ink underline focus-ring"
+                    >
+                      {value}
+                    </button>
+                  ) : (
+                    value
+                  )}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   );
 }

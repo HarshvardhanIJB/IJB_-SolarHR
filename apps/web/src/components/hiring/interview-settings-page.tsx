@@ -3,8 +3,6 @@
 import {
   Badge,
   Button,
-  Card,
-  CardHeader,
   Dialog,
   DialogContent,
   EmptyState,
@@ -36,6 +34,7 @@ import { NoAccess } from './no-access';
 import { HiringSectionNav } from './section-nav';
 import { referencesAfterSave, referencesOrganisation } from './settings-forms';
 import { LoadError } from '../load-error';
+import { RecordSection } from '../org/record-section';
 
 type Round = RouterOutputs['interviews']['rounds']['list'][number];
 type Template = RouterOutputs['interviews']['templates']['list']['templates'][number];
@@ -58,8 +57,11 @@ export function InterviewSettingsPage() {
   }
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <HiringSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<HiringSectionNav inHeader />}
+      />
       <div className="scrollbar-none -mx-1 mb-5 max-w-full overflow-x-auto px-1">
         <SegmentedControl
           aria-label={t('sections')}
@@ -108,16 +110,16 @@ function RoundsSection() {
   const move = trpc.interviews.rounds.move.useMutation({ onSuccess: refresh, onError });
   const active = trpc.interviews.rounds.setActive.useMutation({ onSuccess: refresh, onError });
   return (
-    <Card data-testid="rounds-settings">
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle')}
-        action={
-          <Button leading={<Plus />} onClick={() => setEditing('new')}>
-            {t('add')}
-          </Button>
-        }
-      />
+    <RecordSection
+      data-testid="rounds-settings"
+      title={t('title')}
+      subtitle={t('subtitle')}
+      action={
+        <Button leading={<Plus />} onClick={() => setEditing('new')}>
+          {t('add')}
+        </Button>
+      }
+    >
       <div className="mb-4 max-w-sm">
         <Field label={ts('scope')}>
           <Combobox
@@ -183,7 +185,7 @@ function RoundsSection() {
         openingId={scope === ORG ? null : scope}
         onClose={() => setEditing(null)}
       />
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -317,16 +319,16 @@ function ScorecardsSection() {
     onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
   });
   return (
-    <Card data-testid="scorecard-settings">
-      <CardHeader
-        title={t('title')}
-        subtitle={t('subtitle')}
-        action={
-          <Button leading={<Plus />} onClick={() => setEditing('new')}>
-            {t('add')}
-          </Button>
-        }
-      />
+    <RecordSection
+      data-testid="scorecard-settings"
+      title={t('title')}
+      subtitle={t('subtitle')}
+      action={
+        <Button leading={<Plus />} onClick={() => setEditing('new')}>
+          {t('add')}
+        </Button>
+      }
+    >
       {q.isError && <LoadError query={q} />}
       {q.isLoading ? (
         <Skeleton className="h-24" />
@@ -371,7 +373,7 @@ function ScorecardsSection() {
         designations={q.data?.designations ?? []}
         onClose={() => setEditing(null)}
       />
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -677,8 +679,7 @@ function ScreeningSection() {
           : { accept: q.accept },
   }));
   return (
-    <Card data-testid="screening-settings">
-      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+    <RecordSection data-testid="screening-settings" title={t('title')} subtitle={t('subtitle')}>
       <div className="mb-4 max-w-sm">
         <Field label={t('opening')}>
           <Combobox
@@ -847,7 +848,7 @@ function ScreeningSection() {
           </div>
         </div>
       )}
-    </Card>
+    </RecordSection>
   );
 }
 
@@ -882,8 +883,7 @@ function ReferencesSection() {
     label: t('count', { count: n }),
   }));
   return (
-    <Card data-testid="reference-settings">
-      <CardHeader title={t('title')} subtitle={t('subtitle')} />
+    <RecordSection data-testid="reference-settings" title={t('title')} subtitle={t('subtitle')}>
       {settings.isError && !settings.isLoadingError && <LoadError query={settings} />}
       {settings.isLoadingError ? (
         <LoadError query={settings} />
@@ -965,6 +965,6 @@ function ReferencesSection() {
         </Button>
       </div>
       <p className="mt-4 text-callout text-text-2">{t('note')}</p>
-    </Card>
+    </RecordSection>
   );
 }

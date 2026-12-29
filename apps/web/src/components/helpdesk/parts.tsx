@@ -58,7 +58,7 @@ export function CaseListItem({ row, showRequester }: { row: CaseRow; showRequest
     <li>
       <Link
         href={`/staff/help/${row.id}`}
-        className="block rounded-card focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+        className="block rounded-card focus-ring"
         data-testid="case-row"
         data-reference={row.reference}
       >

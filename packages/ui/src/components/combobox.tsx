@@ -73,7 +73,7 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
   };
 
   const ring =
-    'h-auto min-h-9 cursor-default justify-between gap-2 py-1 text-left outline-none focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent-soft';
+    'h-auto min-h-(--sh-control-md) cursor-default justify-between gap-2 py-1 text-left outline-none focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus-soft';
   const chips = props.multiple ? selectedOptions : [];
   const triggerProps = {
     ref: trigger,
@@ -133,7 +133,7 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
                     )
                       trigger.current?.click();
                   }}
-                  className="relative z-10 inline-flex h-6 items-center gap-1 rounded-full bg-surface-2 pl-2 pr-1 text-callout"
+                  className="relative z-10 inline-flex h-6 items-center gap-1 rounded-xs bg-surface-2 pl-2 pr-1 text-callout"
                 >
                   <span id={`${chipId}-${i}`}>{o.label}</span>
                   {/* Not a tab stop. Keys remove picks from the open list: Enter on a picked
@@ -223,7 +223,7 @@ export function Combobox(props: ComboboxProps | MultiComboboxProps) {
                   )}
                 </span>
                 {selected.includes(o.value) && (
-                  <Check aria-hidden="true" className="size-4 text-accent" strokeWidth={2} />
+                  <Check aria-hidden="true" className="size-4 text-text" strokeWidth={2} />
                 )}
               </Command.Item>
             ))}

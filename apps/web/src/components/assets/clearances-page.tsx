@@ -30,8 +30,7 @@ export function ClearancesPage() {
 
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <AssetsNav />
+      <PageHeader title={t('title')} subtitle={t('subtitle')} tabs={<AssetsNav inHeader />} />
       {query.isError && (
         <div className="mb-4">
           <LoadError query={query} title={errorText(query.error)} />

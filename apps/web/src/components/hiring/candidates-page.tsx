@@ -12,6 +12,8 @@ import {
   formatDate,
   toast,
   type DataTableView,
+  Page,
+  PageHeader,
 } from '@solarhr/ui';
 import { Sun } from 'lucide-react';
 import { useRouter } from 'next/navigation';
@@ -87,15 +89,16 @@ export function CandidatesPage() {
         meta: { label: t('cols.name'), primary: true },
         enableHiding: false,
         cell: (c) => (
-          <span className="block min-w-0">
-            <span className="block truncate font-medium">
-              <RowLink href={PIPELINE_PATHS.candidate(c.row.original.id)}>{c.getValue()}</RowLink>
-            </span>
-            <span className="num block truncate text-callout text-text-2">
-              {c.row.original.phone ?? ''}
-            </span>
-          </span>
+          <RowLink href={PIPELINE_PATHS.candidate(c.row.original.id)} className="font-medium">
+            {c.getValue()}
+          </RowLink>
         ),
+      }),
+      helper.accessor((r) => r.phone ?? '', {
+        id: 'phone',
+        header: t('cols.phone'),
+        cell: (c) => <span className="num text-text-2">{c.getValue() || '—'}</span>,
+        meta: { label: t('cols.phone'), export: false },
       }),
       helper.accessor((r) => r.applications[0]?.stageKind ?? 'new', {
         id: 'stage',
@@ -132,7 +135,7 @@ export function CandidatesPage() {
             {c.getValue() < 0 ? '—' : t('years', { years: c.getValue() })}
           </span>
         ),
-        meta: { label: t('cols.experience'), width: '120px' },
+        meta: { label: t('cols.experience'), width: '120px', align: 'right' },
       }),
       helper.accessor((r) => r.location ?? '', {
         id: 'location',
@@ -186,7 +189,7 @@ export function CandidatesPage() {
       helper.accessor('lastActivityAt', {
         header: t('cols.activity'),
         cell: (c) => <span className="num">{formatDate(c.getValue())}</span>,
-        meta: { label: t('cols.activity'), width: '130px' },
+        meta: { label: t('cols.activity'), width: '130px', align: 'right' },
       }),
     ],
     [t, tk],
@@ -194,10 +197,10 @@ export function CandidatesPage() {
 
   if (list.isError && ['FORBIDDEN', 'NOT_FOUND'].includes(list.error.data?.code ?? '')) {
     return (
-      <>
-        <HiringSectionNav />
+      <Page>
+        <PageHeader title={t('title')} tabs={<HiringSectionNav inHeader />} />
         <NoAccess />
-      </>
+      </Page>
     );
   }
   const empty = !list.isLoading && rows.length === 0;
@@ -209,21 +212,23 @@ export function CandidatesPage() {
         header={{
           title: t('title'),
           subtitle: list.data ? t('subtitle', { count: list.data.total }) : t('subtitleLoading'),
+          tabs: <HiringSectionNav inHeader />,
         }}
         above={
-          <>
-            <HiringSectionNav />
-            {list.isError && (
-              <LoadError query={list} title={t('loadFailed')}>
-                {errorText(list.error)}
-              </LoadError>
-            )}
-            {duplicates > 0 && (
-              <Banner tone="warning" title={t('duplicatesTitle', { count: duplicates })}>
-                {t('duplicatesBody')}
-              </Banner>
-            )}
-          </>
+          list.isError || duplicates > 0 ? (
+            <div className="flex flex-col gap-4">
+              {list.isError && (
+                <LoadError query={list} title={t('loadFailed')}>
+                  {errorText(list.error)}
+                </LoadError>
+              )}
+              {duplicates > 0 && (
+                <Banner tone="warning" title={t('duplicatesTitle', { count: duplicates })}>
+                  {t('duplicatesBody')}
+                </Banner>
+              )}
+            </div>
+          ) : undefined
         }
         table={
           list.isLoadingError ? null : empty ? (
@@ -242,6 +247,7 @@ export function CandidatesPage() {
               }}
               searchPlaceholder={t('search')}
               exportFileName="candidates"
+              maxHeight="fill"
               onRowOpen={(r) => router.push(PIPELINE_PATHS.candidate(r.id))}
               bulkActions={(ids, clear) => (
                 <>
@@ -253,7 +259,7 @@ export function CandidatesPage() {
                   </Button>
                   <Button
                     size="sm"
-                    variant="destructive"
+                    variant="destructive-quiet"
                     onClick={() => setDialog({ kind: 'reject', ids: applicationIds(ids) })}
                   >
                     {t('bulk.reject')}

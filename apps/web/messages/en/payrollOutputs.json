@@ -106,6 +106,9 @@
     "docTitleAdvice": "Payment advice of {name}, {period}",
     "download": "Download PDF",
     "print": "Print",
+    "summary": "Summary",
+    "paperCopy": "Paper copy",
+    "paperNames": "The paper copy below groups your pay under the company's own headings, so some line names there differ from the ones above.",
     "fileComing": "The PDF is being made. You can read the payslip here meanwhile.",
     "net": "Net pay",
     "paidOn": "Paid on {date} to {bank}",
@@ -178,6 +181,7 @@
     "title": "Payslips",
     "back": "Back to the run",
     "empty": "No payslips yet.",
+    "cols": { "person": "Person", "type": "Type", "state": "State", "actions": "Actions" },
     "heldNote": "A person whose pay is held gets a payslip when the pay is released and paid.",
     "heldPay": "Held pay, {month}",
     "status": {
@@ -237,6 +241,7 @@
       "lockedOn": "Locked on"
     },
     "totals": "Totals",
+    "runTotal": "Run total",
     "total": {
       "gross": "Gross pay",
       "deductions": "Deductions",
@@ -412,6 +417,7 @@
     "debit": "Debit",
     "credit": "Credit",
     "netPayable": "Net payable",
+    "total": "Total",
     "balanced": "Balanced",
     "notBalanced": "Not balanced",
     "tableLabel": "Journal lines",

@@ -13,7 +13,6 @@ import {
   FileUploader,
   Input,
   RadioGroup,
-  SolarBloom,
   Stepper,
   Textarea,
   UploadList,
@@ -23,7 +22,7 @@ import {
 } from '@solarhr/ui';
 import { RESUME_MAX_BYTES, RESUME_MEDIA_TYPES } from '@solarhr/module-recruitment/client';
 import type { PublicOpening } from '@solarhr/module-recruitment';
-import { ArrowLeft, ArrowRight, Send } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CheckCircle2, Send } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
@@ -381,16 +380,25 @@ export function ApplyWizard({
       >
         <div ref={headingRef} tabIndex={-1} className="outline-none">
           <h2 className="text-title-2">{t(`${step}.title`)}</h2>
-          <p className="mt-1 text-callout text-text-2">{t(`${step}.body`)}</p>
+          <p className="mt-1 text-body text-text-2">{t(`${step}.body`)}</p>
         </div>
         {/* The screening questions failed to load: say so, so the step is not silently left out. */}
         {asked.isError && <LoadError query={asked} />}
 
         {step === 'contact' && (
           <div className="flex flex-col gap-4">
-            <Banner tone="positive" title={t('contact.verifiedTitle')}>
-              {phone ? t('contact.verifiedBody', { phone }) : t('contact.verifiedNoPhone')}
-            </Banner>
+            <div className="flex items-start gap-2 border-b border-border pb-4">
+              <CheckCircle2
+                aria-hidden="true"
+                className="mt-[2px] size-[20px] shrink-0 text-positive"
+              />
+              <div className="min-w-0">
+                <p className="text-body font-medium">{t('contact.verifiedTitle')}</p>
+                <p className="num text-callout text-text-2">
+                  {phone ? t('contact.verifiedBody', { phone }) : t('contact.verifiedNoPhone')}
+                </p>
+              </div>
+            </div>
             <Field
               label={t('contact.name')}
               required
@@ -626,30 +634,24 @@ export function ApplyWizard({
   );
 }
 
-/** The confirmation: a drawn check, one beat of the brand gradient, and what happens next. */
+/** The confirmation: a drawn check, the reference to quote, and what happens next. */
 function Confirmation({ opening, number }: { opening: PublicOpening; number: string }) {
   const t = useTranslations('hiring.careers.apply.done');
-  const [bloom, setBloom] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setBloom(true), 120);
-    return () => clearTimeout(timer);
-  }, []);
   return (
-    <FadeRise className="relative mx-auto flex max-w-xl flex-col items-center gap-5 overflow-hidden rounded-hero px-4 py-14 text-center">
-      <SolarBloom show={bloom} />
-      <CheckDraw size={72} label={t('checkLabel')} />
+    <FadeRise className="mx-auto flex max-w-(--container-reading) flex-col items-start gap-5 px-4 py-6">
+      <CheckDraw size={56} label={t('checkLabel')} />
       <h1 className="text-title-1 md:text-display" data-testid="application-confirmed">
         {t('title')}
       </h1>
-      <p className="text-headline font-normal text-text-2">{t('body', { title: opening.title })}</p>
-      <p className="rounded-control bg-surface-2 px-4 py-2 text-callout">
-        {t('reference')}{' '}
-        <span className="num font-medium" data-testid="application-number">
+      <p className="text-body text-text-2">{t('body', { title: opening.title })}</p>
+      <div className="w-full border-y border-border py-4">
+        <p className="text-callout text-text-2">{t('reference')}</p>
+        <p className="code break-all text-title-2" data-testid="application-number">
           {number}
-        </span>
-      </p>
-      <p className="max-w-md text-callout text-text-2">{t('next')}</p>
-      <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+        </p>
+      </div>
+      <p className="text-body text-text-2">{t('next')}</p>
+      <div className="mt-2 flex w-full flex-col gap-2 sm:flex-row">
         <Button asChild variant="primary" size="lg">
           <Link href="/candidate/applications">{t('mine')}</Link>
         </Button>

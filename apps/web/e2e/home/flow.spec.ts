@@ -140,12 +140,11 @@ test('HR sees four kinds in one list, approves two leave requests together and o
     await expect(page.getByTestId(`inbox-open-${kind}`).first(), kind).toBeVisible();
   }
   // Only routine kinds can be ticked.
-  await expect(
-    page
-      .getByTestId('inbox-open-people.bank_change')
-      .locator('xpath=ancestor::li')
-      .getByRole('checkbox'),
-  ).toHaveCount(0);
+  const bankRow = page
+    .getByTestId('inbox-row')
+    .filter({ has: page.getByTestId('inbox-open-people.bank_change') });
+  await expect(bankRow).toHaveCount(1);
+  await expect(bankRow.getByRole('checkbox')).toHaveCount(0);
   const leaveRows = page
     .getByTestId('inbox-row')
     .filter({ has: page.getByTestId('inbox-open-leave.request') });

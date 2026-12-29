@@ -18,6 +18,8 @@ import {
   formatDate,
   toast,
   type DataTableView,
+  Page,
+  PageHeader,
 } from '@solarhr/ui';
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -73,7 +75,7 @@ export function JobDescriptionsPage() {
         id: 'version',
         header: t('cols.version'),
         cell: (c) => <span className="num">v{c.getValue()}</span>,
-        meta: { label: t('cols.version'), width: '96px' },
+        meta: { label: t('cols.version'), width: '96px', align: 'right' },
       }),
       h.accessor('status', {
         header: t('cols.status'),
@@ -96,7 +98,7 @@ export function JobDescriptionsPage() {
       h.accessor('updatedAt', {
         header: t('cols.updated'),
         cell: (c) => <span className="num">{formatDate(c.getValue())}</span>,
-        meta: { label: t('cols.updated') },
+        meta: { label: t('cols.updated'), align: 'right' },
       }),
     ];
   }, [t]);
@@ -104,10 +106,10 @@ export function JobDescriptionsPage() {
 
   if (list.isError && list.error.data?.code === 'FORBIDDEN') {
     return (
-      <>
-        <HiringSectionNav />
+      <Page>
+        <PageHeader title={t('title')} tabs={<HiringSectionNav inHeader />} />
         <NoAccess />
-      </>
+      </Page>
     );
   }
   const empty = !list.isLoading && rows.length === 0;
@@ -118,6 +120,7 @@ export function JobDescriptionsPage() {
         header={{
           title: t('title'),
           subtitle: list.data ? t('subtitle', { count: rows.length }) : t('subtitleLoading'),
+          tabs: <HiringSectionNav inHeader />,
           actions: canManage ? (
             <Button
               variant="primary"
@@ -129,14 +132,11 @@ export function JobDescriptionsPage() {
           ) : undefined,
         }}
         above={
-          <>
-            <HiringSectionNav />
-            {list.isError && list.error.data?.code !== 'FORBIDDEN' && (
-              <LoadError query={list} title={t('loadFailed')}>
-                {errorText(list.error)}
-              </LoadError>
-            )}
-          </>
+          list.isError ? (
+            <LoadError query={list} title={t('loadFailed')}>
+              {errorText(list.error)}
+            </LoadError>
+          ) : undefined
         }
         table={
           list.isLoadingError ? null : empty ? (
@@ -170,6 +170,7 @@ export function JobDescriptionsPage() {
               }}
               searchPlaceholder={t('search')}
               selectable={false}
+              maxHeight="fill"
               onRowOpen={(r) => setEditing({ template: r })}
               renderMobileRow={(r) => (
                 <span className="flex items-center gap-3">

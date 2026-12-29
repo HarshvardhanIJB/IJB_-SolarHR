@@ -125,7 +125,11 @@ export function ClaimsPage() {
       helper.accessor('workedMinutes', {
         header: t('worked'),
         cell: (c) => <span className="num">{formatMinutes(c.getValue())}</span>,
-        meta: { label: t('worked'), exportValue: (r) => String((r as ClaimRow).workedMinutes) },
+        meta: {
+          label: t('worked'),
+          align: 'right',
+          exportValue: (r) => String((r as ClaimRow).workedMinutes),
+        },
       }),
       helper.accessor('outcome', {
         header: t('outcome'),

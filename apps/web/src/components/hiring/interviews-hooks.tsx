@@ -31,11 +31,11 @@ export const modeIcon: Record<Mode, ReactNode> = {
 };
 
 export const statusTone = {
-  scheduled: 'accent',
+  scheduled: 'neutral',
   completed: 'positive',
   cancelled: 'neutral',
   no_show: 'warning',
-} as const satisfies Record<Status, 'accent' | 'positive' | 'neutral' | 'warning'>;
+} as const satisfies Record<Status, 'positive' | 'neutral' | 'warning'>;
 
 export const responseTone = {
   pending: 'neutral',
