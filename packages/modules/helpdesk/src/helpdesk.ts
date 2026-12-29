@@ -18,7 +18,9 @@ import {
   loadActor,
   notify,
   type Actor,
-  type ScopedSession,
+  getFieldCipher,
+  ScopedSession,
+  systemActor,
 } from '@solarhr/core';
 import { now as clockNow } from './clock';
 import { AUDIT, EVENTS, MAX_BODY_LENGTH } from './constants';
@@ -728,6 +730,99 @@ export async function assignCase(
     before: { ownerUserId: loaded.row.ownerUserId, priority: loaded.row.priority },
     after: { ownerUserId: input.ownerUserId, priority: input.priority ?? loaded.row.priority },
   });
+}
+
+/* ── What automation reads and sets (CORE-13) ──────────────────────────────────────────────────── */
+
+const OPEN_CASES_LIMIT = 10_000;
+
+export interface OpenCaseForRules {
+  id: string;
+  reference: string;
+  priority: Priority;
+  openedAt: Date;
+  requesterUserId: string;
+}
+
+/**
+ * Open ordinary cases waiting on the desk that the caller may work, never their own and never one of
+ * a sensitive category: what an automation rule's "waiting" trigger reads. Nothing of the matter.
+ */
+export async function openOrdinaryCases(s: ScopedSession): Promise<OpenCaseForRules[]> {
+  const me = actingUser(s);
+  if (!hasPermission(s.actor, p['helpdesk.case.work'])) throw new AccessDeniedError();
+  const rows = await s.tx
+    .select({ row: helpdeskCases })
+    .from(helpdeskCases)
+    .innerJoin(helpdeskCategories, eq(helpdeskCategories.id, helpdeskCases.categoryId))
+    .where(
+      and(
+        eq(helpdeskCases.orgId, s.actor.orgId),
+        eq(helpdeskCases.status, 'open'),
+        eq(helpdeskCategories.sensitive, false),
+        sql`${helpdeskCases.requesterUserId} <> ${me}`,
+      ),
+    )
+    .orderBy(asc(helpdeskCases.openedAt))
+    .limit(OPEN_CASES_LIMIT);
+  // A rule must not quietly stop seeing cases: it says so instead.
+  if (rows.length === OPEN_CASES_LIMIT) throw new ValidationError('errors.helpdesk.tooMany');
+  return rows.map(({ row }) => ({
+    id: row.id,
+    reference: row.reference,
+    priority: row.priority as Priority,
+    openedAt: row.openedAt,
+    requesterUserId: row.requesterUserId,
+  }));
+}
+
+/**
+ * Raises the priority of an open ordinary case the caller may work. It never lowers one: the write
+ * itself holds that, so an assignment made at the same moment is not undone. With `rule`, the
+ * caller's right is still what is checked, and the history names the system acting for that rule.
+ */
+export async function raiseCasePriority(
+  s: ScopedSession,
+  caseId: string,
+  priority: 'high' | 'urgent',
+  rule?: { ruleId: string; runId: string },
+): Promise<'raised' | 'already' | 'closed'> {
+  const me = actingUser(s);
+  const loaded = await load(s, caseId);
+  if (!loaded.worker || loaded.category.sensitive) {
+    throw new NotFoundError('errors.helpdesk.notFound');
+  }
+  const lower = PRIORITIES.slice(0, PRIORITIES.indexOf(priority));
+  const [before] = await s.tx
+    .select({ priority: helpdeskCases.priority, status: helpdeskCases.status })
+    .from(helpdeskCases)
+    .where(eq(helpdeskCases.id, loaded.row.id))
+    .for('update');
+  if (before?.status !== 'open') return 'closed';
+  const changed = await s.tx
+    .update(helpdeskCases)
+    .set({ priority, updatedBy: rule ? null : me })
+    .where(
+      and(
+        eq(helpdeskCases.id, loaded.row.id),
+        eq(helpdeskCases.status, 'open'),
+        inArray(helpdeskCases.priority, [...lower]),
+      ),
+    )
+    .returning({ id: helpdeskCases.id });
+  if (changed.length === 0) return 'already';
+  const writer = rule
+    ? new ScopedSession(s.tx, systemActor(s.actor.orgId, s.actor.request), getFieldCipher())
+    : s;
+  await writer.audit({
+    action: 'helpdesk.case.priority',
+    entityType: AUDIT.helpCase,
+    entityId: loaded.row.id,
+    before: { priority: before.priority },
+    after: { priority },
+    ...(rule ? { metadata: { automationRuleId: rule.ruleId, automationRunId: rule.runId } } : {}),
+  });
+  return 'raised';
 }
 
 /* ── FAQ ───────────────────────────────────────────────────────────────────────────────────────── */

@@ -1,6 +1,7 @@
 import type { ReferenceData } from '@solarhr/core';
 import { coreReference } from '@solarhr/core/reference-data';
 import { reference as assets } from '@solarhr/module-assets/reference';
+import { reference as automation } from '@solarhr/module-automation/reference';
 import { reference as attendance } from '@solarhr/module-attendance/reference';
 import { reference as backup } from '@solarhr/module-backup/reference';
 import { reference as benefits } from '@solarhr/module-benefits/reference';
@@ -76,6 +77,7 @@ export const REFERENCE_MODULES: readonly { package: string; reference: Reference
   { package: '@solarhr/module-learning', reference: learning },
   { package: '@solarhr/module-reports', reference: reports },
   { package: '@solarhr/module-vault', reference: vault },
+  { package: '@solarhr/module-automation', reference: automation },
 ];
 
 export const referenceModules = (): ReferenceData[] => REFERENCE_MODULES.map((m) => m.reference);

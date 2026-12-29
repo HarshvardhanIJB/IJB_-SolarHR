@@ -77,6 +77,7 @@ const ICONS: Record<Need['kind'], ReactNode> = {
   review_release: <FileCheck2 />,
   review_acknowledge: <FileSignature />,
   goal_overdue: <Hourglass />,
+  automation_task: <ListChecks />,
   help_waiting: <LifeBuoy />,
   help_breaching: <Hourglass />,
   help_unassigned: <LifeBuoy />,

@@ -5,6 +5,7 @@ import access from './access.json';
 import analytics from './analytics.json';
 import app from './app.json';
 import assets from './assets.json';
+import automation from './automation.json';
 import attendance from './attendance.json';
 import benefits from './benefits.json';
 import auth from './auth.json';
@@ -60,6 +61,7 @@ const en = {
   analytics,
   app,
   assets,
+  automation,
   attendance,
   benefits,
   auth,

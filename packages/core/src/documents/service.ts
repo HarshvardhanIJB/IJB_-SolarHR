@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { and, desc, eq, ne, sql, type SQL } from '@solarhr/db/orm';
+import { and, desc, eq, gte, lte, ne, sql, type SQL } from '@solarhr/db/orm';
 import {
   documentConsents,
   documentTemplates,
@@ -427,6 +427,11 @@ export interface ListDocumentsInput {
   typeKey?: string | undefined;
   includeDeleted?: boolean | undefined;
   limit?: number | undefined;
+  /** Only documents whose expiry date is in this range (both ends included, YYYY-MM-DD). */
+  expiresFrom?: string | undefined;
+  expiresTo?: string | undefined;
+  /** For a caller that must see every match: refuse rather than return a list cut at `limit`. */
+  complete?: boolean | undefined;
 }
 
 /** Documents the actor may read (sensitive ones only when `documents.sensitive.read` covers them). */
@@ -439,6 +444,8 @@ export async function listDocuments(
   if (input.ownerEntityId) conditions.push(eq(documents.ownerEntityId, input.ownerEntityId));
   if (input.subjectUserId) conditions.push(eq(documents.subjectUserId, input.subjectUserId));
   if (!input.includeDeleted) conditions.push(eq(documents.status, 'active'));
+  if (input.expiresFrom) conditions.push(gte(documents.expiresOn, input.expiresFrom));
+  if (input.expiresTo) conditions.push(lte(documents.expiresOn, input.expiresTo));
   if (input.typeKey) {
     const type = await getDocumentTypeByKey(s, input.typeKey);
     conditions.push(eq(documents.documentTypeId, type.id));
@@ -448,6 +455,10 @@ export async function listDocuments(
     orderBy: [desc(documents.createdAt)],
     limit: input.limit ?? 200,
   });
+  // Counted before the sensitive ones are left out: the database may have had more to give.
+  if (input.complete && rows.length === (input.limit ?? 200)) {
+    throw new ValidationError('errors.documents.tooMany');
+  }
   const types = new Map<string, DocumentTypeRow>();
   const result: { document: DocumentRow; typeKey: string; typeName: string }[] = [];
   for (const row of rows) {

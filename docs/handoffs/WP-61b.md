@@ -1,0 +1,20 @@
+# WP-61b Automation (CORE-13): handoff
+
+**What exists** `@solarhr/module-automation`; migration `0067_automation`: `automation_rules`, `_rule_versions` (never change), `_runs` (unique rule + occurrence), `_run_actions`, `_tasks`, `_webhook_endpoints`, `_webhook_deliveries`. Screens `/staff/settings/automation[/new|/[id][/edit]|/webhooks]`, `/staff/tasks`; tRPC `automation.*`; worker `automation.sweep` (every 5 min), `automation.webhooks` (every minute); demo chapter `automation`.
+**Access changes** new permissions below. Approval `automation.rule_version` (a version that sets a field or calls a webhook): any company-wide holder of approve except its maker; nobody else: it waits and the screen says so.
+| Permission | admin | hr_admin |
+| --- | --- | --- |
+| `automation.rule.read`, `.manage`, `.approve` | yes | yes |
+| `automation.webhook.manage` | yes | no |
+
+A “their manager” rule on “a new joiner is due” tells the seat's manager the joiner's name, title, department and joining date without a permission check, limited to the author's scope and that one trigger.
+**Database** a local, test or preview database that ran this branch's earlier migration, numbered 0069, must be recreated (0067 would try to create the tables again). No deployed site ran it.
+**Triggers** joined, probation/contract/document ending, birthday, anniversary, joiner due, leave/claim/help waiting, exit approved, date on a person, schedule. Modules add with `defineAutomationTrigger` / `defineAutomationField` (settable today: ordinary help priority, raise only; a joiner's reporting place/time/contact, blanks only).
+**Reach** a rule reads and acts as its version's author; a recipient is told only if they may see that thing about the person; a task is seen by its assignee and the rule's owner.
+**Says what happened** runs are done, partly, failed, nothing done, dropped (hourly cap, default 200) or missed (not checked in time); a failed action, a run that did nothing or a webhook that gave up marks the rule, and the owner is told of the last. A passing database fault undoes the firing and it is tried again. Recipients who could never be told, and words the notification guard would refuse, are refused at save.
+**Webhooks** HTTPS 443 public addresses only, every resolved address checked and the socket pinned to it, no redirects, HMAC over `<time>.<body>`, 6 tries (1, 5, 30, 120, 360 min). A demo sends nothing ("not sent on a demo site").
+**Added to other modules** helpdesk `openOrdinaryCases(s)`, `raiseCasePriority(s, caseId, 'high'|'urgent')` (type `OpenCaseForRules`); joining `fillArrangement(s, joiningId, field, value)` (type `ArrangementField`), `positionId`/`departmentId`/`gradeId`/`legalEntityId`/`locationId` on `JoinerSummary`; core `listDocuments` options `expiresFrom`/`expiresTo`/`complete`, a stable order in `searchRequests`; `phrase` in the web app's tRPC error data.
+**Shared changes** home: tasks row and Settings entry; approval kinds; `db:seed` and reference list; browser group `auto` (`e2e.yml`: LANES, case, aliases `automation`/`tasks`, `settings`; `playwright.config.ts`: 4 projects).
+**Weak** each rule reads the whole directory each sweep (not measured at scale; documents capped at 5000, waiting requests at 1000). A failed action is logged, not retried. Ticked personal fields sit unencrypted in the delivery row, with no retention. "Joined" is the joining date, else the seat's start. Switching on or changing a rule starts from then. `/staff/tasks` has no menu entry (home row and notice). No e-mail/SMS gateway.
+**Keys and reset** No key-rotation job exists in the product yet; one must include `automation_webhook_endpoints.secret_enc` (purpose `automation_webhook_endpoints.secret`). The demo reset drops the schema, so the new tables go with it; backups take the whole database, delivery payloads included.
+**Open for the owner / HR** Is HR admin the right second approver, and should HR also add webhook addresses? How long to keep run and delivery logs? Which other fields are harmless enough for a rule to set?

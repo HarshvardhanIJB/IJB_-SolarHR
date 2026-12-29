@@ -50,6 +50,7 @@ export const NEED_KINDS = [
   'help_breaching',
   'help_unassigned',
   'confidential_late',
+  'automation_task',
 ] as const;
 export type NeedKind = (typeof NEED_KINDS)[number];
 

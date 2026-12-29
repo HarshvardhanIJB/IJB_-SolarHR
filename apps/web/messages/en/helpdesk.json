@@ -421,6 +421,7 @@
     "accessDenied": "You do not have access to this.",
     "makerChecker": "You cannot approve your own change.",
     "subjectChecker": "You cannot decide a change about yourself.",
+    "helpdesk_tooMany": "There are more open help requests than can be read at once.",
     "confidential_notFound": "This does not exist, or it is not yours to see.",
     "confidential_wordsNeeded": "Please write a little more.",
     "confidential_tooLong": "That is too long.",
