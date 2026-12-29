@@ -453,6 +453,23 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
       await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: y })),
     ).toMatchObject([{ personId: dev(), blocked: true }]);
     expect(await refusal(addDev(y))).toContain('errors.payrollRun.formerSettlementUnpaid');
+    // Where no run can be made for the month he left, the refusal says that instead.
+    const lift = registerFormerPaymentCheck(
+      'test-no-run',
+      async () =>
+        new Map([
+          [
+            dev(),
+            {
+              reason: 'settlement_unpaid' as const,
+              told: true,
+              noPayRun: { month: '2026-12', why: 'group_inactive' as const },
+            },
+          ],
+        ]),
+    );
+    expect(await refusal(addDev(y))).toContain('errors.payrollRun.formerNoPayRun');
+    lift();
     // As a draft (reopened, computed again) it takes the bonus row; he may then be added, and his
     // run carries neither the bonus nor any settlement item: nothing to pay there.
     await as(k.st, k.st.preparer, (s) =>

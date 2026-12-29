@@ -13,6 +13,7 @@ import {
   periodCloseSnapshotPeople,
   periodCloseSnapshots,
   personOvertimeClasses,
+  settlementEvents,
   settlementOvertimeOwed,
   settlements,
 } from '@solarhr/db';
@@ -640,21 +641,28 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     expect(await listedKinds()).toEqual(['leaver_rehired_owed']);
     const [open] = (await view('chetan')).owedToSettle;
     expect(open).toMatchObject({ kind: 'rehired', closed: true, minutes: 240 });
-    const settle = (who: typeof st.preparer, owedId = open!.id, when = now) =>
+    // Closed by a fourth person: the story's approver approved this settlement.
+    const closer = st.team.hr;
+    const settle = (who: typeof st.preparer = closer, owedId = open!.id, when = now) =>
       as(st, who, (s) =>
         settleOwedByAdjustment(
           s,
-          { id: ids.chetan, owedId, note: 'Added to the September adjustment.' },
+          {
+            id: ids.chetan,
+            owedId,
+            note: 'Added to the September adjustment.',
+            reference: 'September 2026 run',
+          },
           { now: when },
         ),
       );
     const figure = (owedId = open!.id) =>
-      as(st, st.approver, (s) => owedFigure(s, { id: ids.chetan, owedId }, { now }));
+      as(st, closer, (s) => owedFigure(s, { id: ids.chetan, owedId }, { now }));
     // While the month is not closed nobody knows the amount: it cannot be closed by hand.
     const august = eq(periodClosePeriods.id, st.periods.sep!);
     await t.client.db.update(periodClosePeriods).set({ status: 'reopened' }).where(august);
     expect((await view('chetan')).owedToSettle).toMatchObject([{ closed: false, minutes: 0 }]);
-    await expect(settle(st.approver)).rejects.toThrow(/owedMonthOpen/);
+    await expect(settle()).rejects.toThrow(/owedMonthOpen/);
     await expect(figure()).rejects.toThrow(/owedMonthOpen/);
     await t.client.db.update(periodClosePeriods).set({ status: 'closed' }).where(august);
     // Taken on again after the month: the register and the comparison say who settles it.
@@ -676,10 +684,42 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     expect(compared.paidAfterExit).not.toContain(st.team.fx.names.chetan);
     await startsOn('2026-09-25');
     expect(BigInt((await figure()).amount!) > 0n).toBe(true);
-    // Never by the one who prepared the settlement.
-    await expect(settle(st.preparer)).rejects.toThrow();
-    await settle(st.approver);
+    // Never by whoever prepared, checked or approved the settlement.
+    for (const acted of [st.preparer, st.verifier, st.approver])
+      await expect(settle(acted)).rejects.toThrow();
+    await settle();
     expect(await listedKinds()).toBeUndefined();
+    // It shows as settled by adjustment wherever it showed: the trail, the warnings, the statement
+    // and the register, never as paid after exit.
+    const settled = await view('chetan');
+    expect(settled.trail.at(-1)).toMatchObject({ action: 'overtime_settled_by_adjustment' });
+    expect(settled.trail.at(-1)!.comment).toContain('September 2026 run');
+    expect(settled.trail.at(-1)!.comment).toContain('4 hours of overtime');
+    const [entry] = await t.client.db
+      .select({ amountEnc: settlementEvents.amountEnc })
+      .from(settlementEvents)
+      .where(eq(settlementEvents.action, 'overtime_settled_by_adjustment'));
+    expect(entry!.amountEnc).toBeTruthy();
+    expect(settled.warnings).toContain('OVERTIME_SETTLED_BY_ADJUSTMENT:2026-08-26:2026-09-25');
+    expect(settled.warnings.join(' ')).not.toContain('OVERTIME_OWED_AFTER_EXIT:2026-08-26');
+    const { result: figures } = await as(st, st.preparer, (s) =>
+      getSettlementFigures(s, { id: ids.chetan, reason: 'Overtime test check' }),
+    );
+    const [settlementRow] = await t.client.db
+      .select()
+      .from(settlements)
+      .where(eq(settlements.id, ids.chetan));
+    const drawn = await as(st, st.preparer, (s) => statementData(s, settlementRow!, figures!));
+    expect(drawn.notes.join(' ')).toContain('was settled by adjustment (September 2026 run)');
+    expect(drawn.notes.join(' ')).not.toContain('paid after your last day');
+    const closedRegister = await as(st, st.team.hr, (s) =>
+      closedOvertimeRegister(s, { periodId: st.periods.sep! }, { now }),
+    );
+    expect(
+      closedRegister.lines
+        .filter((l) => l.personId === chetanId)
+        .map((l) => [l.paidAfterExit, l.adjustment]),
+    ).toContainEqual([false, 'settled']);
     expect((await view('chetan')).owedToSettle).toEqual([]);
     expect(await audited(ids.chetan)).toEqual(['recorded', 'amount_read', 'settled_by_adjustment']);
     // Test data only, to go on: the new job and the closing are taken back.
@@ -688,7 +728,7 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       await tx.delete(employments).where(eq(employments.id, newJob!.id));
       await tx
         .update(settlementOvertimeOwed)
-        .set({ paidAt: null })
+        .set({ paidAt: null, adjustedAt: null, adjustmentRef: null })
         .where(eq(settlementOvertimeOwed.settlementId, ids.chetan));
     });
 
@@ -832,7 +872,7 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     expect(BigInt((await figure(more!.id)).amount!) > 0n).toBe(true);
     // Later than both the lock and the second close (the database's own clock).
     const later = new Date(Math.max(Date.now(), now.getTime()) + 3_600_000);
-    await settle(st.approver, more!.id, later);
+    await settle(closer, more!.id, later);
     expect((await view('chetan')).owedToSettle).toEqual([]);
     expect(await listed(st.periods.oct!, now)).toBe(0);
     expect((await audited(ids.chetan)).slice(-2)).toEqual(['amount_read', 'difference_settled']);

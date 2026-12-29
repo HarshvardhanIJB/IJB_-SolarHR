@@ -27,7 +27,13 @@ describe('the words for extra work owed after exit', () => {
     has(settlements.byHand, 'rehired', 'difference', 'monthOpen', 'close', 'amount', 'noAmount');
     has(periodClose.overtimeRegister, 'owedByAdjustment', 'settledByAdjustment');
     has(periodClose.comparison, 'byAdjustment');
-    has(payrollRun.people.former, 'blocked');
+    has(payrollRun.people.former, 'blocked', 'noPayRun');
+    has(payrollRun.errors, 'formerNoPayRun');
+    has(payrollRun.errors.noPayRunWhy, 'group_inactive', 'no_settings', 'no_pay_group');
+    has(settlements.warning, 'OVERTIME_SETTLED_BY_ADJUSTMENT', 'OVERTIME_OWED_BY_ADJUSTMENT');
+    has(settlements.errors, 'adjustmentRefRequired', 'closerActedBefore');
+    has(settlements.byHand, 'reference', 'referenceHelp', 'use');
+    has(settlements.trail, 'overtime_settled_by_adjustment');
   });
 
   it('never read as no hours on no days', () => {
