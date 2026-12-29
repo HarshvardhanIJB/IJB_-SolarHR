@@ -479,6 +479,12 @@ async function computeRow(
         .tx.update(settlements)
         .set({ payGroupId })
         .where(eq(settlements.id, row.id));
+      await s.audit({
+        action: 'settlements.settlement.pay_group_found',
+        entityType: AUDIT.settlement,
+        entityId: row.id,
+        after: { payGroupId },
+      });
       row = { ...row, payGroupId };
     }
   }
@@ -1298,7 +1304,12 @@ async function noPayRunFor(
   const runs = delegated(s, ['payroll.run.read']);
   const known = new Map<string, boolean>();
   for (const row of rows) {
-    if (row.status === 'paid' || row.status === 'cancelled' || !row.payGroupId) continue;
+    if (row.status === 'paid' || row.status === 'cancelled') continue;
+    // With no pay group there is no run that could be made for them.
+    if (!row.payGroupId) {
+      out.add(row.id);
+      continue;
+    }
     const month = row.lastWorkingDay.slice(0, 7);
     const key = `${row.payGroupId}:${month}`;
     let can = known.get(key);

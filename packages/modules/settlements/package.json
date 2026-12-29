@@ -9,7 +9,8 @@
     "./client": "./src/client.ts",
     "./reference": "./src/reference.ts",
     "./seed": "./src/seed.ts",
-    "./testing": "./src/testing.ts"
+    "./testing": "./src/testing.ts",
+    "./claims-kit": "./src/claims-kit.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

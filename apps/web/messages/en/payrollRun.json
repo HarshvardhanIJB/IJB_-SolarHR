@@ -14,7 +14,11 @@
     "emptyText": "Open the first run for a pay group once its attendance period is closed.",
     "stillUnpaid": {
       "title": "Left out and not paid",
-      "text": "A locked run left these people out of the month and no run has paid them since. Pay each by a supplementary run of that month, including them in it.",
+      "text": "A locked run has not paid these people the month, and no run has since.",
+      "toPay": "Pay by a supplementary run of the month, including them in it: {names}",
+      "absent": "Left out by an absence case: {names}",
+      "paidOneOff": "{name} (paid a one-off: {items})",
+      "older": "Months more than twelve back are not listed.",
       "month": "{month} · {group}",
       "openRun": "Open the run"
     },
@@ -100,6 +104,7 @@
         "absence_changed": "The absence case or the pay choice changed for {names}.",
         "people_changed": "The people in the run changed.",
         "policy_changed": "The payroll policy changed.",
+        "left_out_since": "Leaving out by hand changed elsewhere in this month since the calculation, for {names}. Check who this run pays, then calculate again.",
         "supplementary_rule_changed": "Who a supplementary run takes in by itself has changed. Check who is in this one, then calculate again."
       }
     },
@@ -832,6 +837,10 @@
     "monthNotLocked": "The month has no locked run to add to.",
     "notDraft": "The run has moved on and can no longer be changed.",
     "notSupplementary": "Only a supplementary run takes this.",
+    "oneOffLeftOut": "Left out of this run. Include them first, or use a separate run:",
+    "oneOffPaidElsewhere": "Already paid this month, so listed as left out here. Use an off-cycle run for a one-off:",
+    "oneOffAlreadyIn": "Already in this run. Enter the one-off for them on the Adjustments tab:",
+    "oneOffNotMember": "Not paid by this pay group this month, so not added. A former employee is added from the list of former employees:",
     "nobodyInRun": "Nobody is in this run: everyone is left out. Include someone, or cancel the run.",
     "computing": "The run is being calculated. Wait for it to finish.",
     "notComputed": "Calculate the run first.",

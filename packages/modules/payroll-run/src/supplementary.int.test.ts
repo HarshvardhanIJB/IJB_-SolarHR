@@ -10,13 +10,20 @@ import { zonedMs } from '@solarhr/module-attendance/client';
 import { createCompStaff } from '@solarhr/module-compensation/testing';
 import { registerLeaveSeams, setLeaveClockOverride } from '@solarhr/module-leave';
 import { setPeriodCloseClockOverride } from '@solarhr/module-period-close';
-import { absenceCases, absencePayChoices, approvalRequests, employments } from '@solarhr/db';
-import { eq, sql } from '@solarhr/db/orm';
+import {
+  absenceCases,
+  absencePayChoices,
+  approvalRequests,
+  departments,
+  employments,
+} from '@solarhr/db';
+import { and, eq, ne, sql } from '@solarhr/db/orm';
 import { setPayrollRunClockOverride } from './clock';
 import { SALARY_DAYS_WORKED } from './constants';
 import {
   addOneOffPeople,
   approveRun,
+  cancelRun,
   createPayGroup,
   createRun,
   excludePerson,
@@ -195,7 +202,26 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     expect(why(bala)).toMatch(
       /^Left out of the regular run by .+: Unpaid on purpose for the test\.$/,
     );
-    expect(why(head)).toMatch(/^Left out for their absence, approved by .+: Not heard from\.$/);
+    // A payroll reader is told that a case left him out and who decided; what HR wrote with the
+    // choice is for someone who may read absence cases.
+    expect(why(head)).toMatch(/^Left out by an absence case, approved by [^:]+$/);
+    const absenceReader: Actor = {
+      ...preparer,
+      grants: [
+        ...preparer.grants,
+        {
+          permission: 'offboarding.absence.read',
+          scopeType: 'all',
+          scopeRef: null,
+          departmentIds: [],
+          roleKey: 'test',
+        },
+      ],
+    };
+    const told = await as(absenceReader, (s) => listRunPeople(s, { runId: first }));
+    expect(told.find((r) => r.personId === head)!.reason).toMatch(
+      /^Left out by an absence case, approved by [^:]+: Not heard from\.$/,
+    );
 
     // Whoever verifies or approves is told whom the month still owes and this run leaves out.
     const named = async (key: 'left_unpaid' | 'left_out_paid') =>
@@ -208,6 +234,22 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     expect(await named('left_unpaid')).toEqual([bala, head].sort());
     // Included by HR is HR's decision: nothing warns about it.
     expect(await named('left_out_paid')).toBeUndefined();
+    // Calculated, then Asha is left out in another draft of the month: this one is out of date,
+    // and stays so when that draft is given up.
+    await compute(first);
+    const outOfDate = async () =>
+      (await as(preparer, (s) => getRun(s, { runId: first }))).stale.map((x) => [
+        x.reason,
+        x.people.map((q) => q.id),
+      ]);
+    expect(await outOfDate()).toEqual([]);
+    const beside = await open('supplementary', 'August, a draft beside it');
+    await as(preparer, (s) =>
+      excludePerson(s, { runId: beside, personId: asha, reason: 'Bank details to be confirmed.' }),
+    );
+    expect(await outOfDate()).toContainEqual(['left_out_since', [asha]]);
+    await as(preparer, (s) => cancelRun(s, { runId: beside }));
+    expect(await outOfDate()).toContainEqual(['left_out_since', [asha]]);
     // Asha would be paid by it; HR takes her out by hand.
     await as(preparer, (s) =>
       excludePerson(s, { runId: first, personId: asha, reason: 'Bank details to be confirmed.' }),
@@ -224,10 +266,16 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     expect(await runTotals(first)).toMatchObject({ gross: '5000000', net: '4800000' });
 
     // Once locked the checks are gone from the screen: the payroll home still says who is owed.
+    // Who is to be paid, and apart from them who an absence case keeps out.
     const owed = await as(preparer, (s) => monthsStillUnpaid(s, { now: clock }));
-    expect(owed.map((m) => [m.periodFrom, m.runId, m.people.map((x) => x.id).sort()])).toEqual([
-      ['2026-08-01', first, [asha, bala, head].sort()],
-    ]);
+    expect(
+      owed.map((m) => [
+        m.periodFrom,
+        m.runId,
+        m.people.map((x) => x.id).sort(),
+        m.absent.map((x) => x.id),
+      ]),
+    ).toEqual([['2026-08-01', first, [asha, bala].sort(), [head]]]);
 
     // Taken out of a supplementary run is left out of the month: the next run does not pay her by
     // itself.
@@ -246,6 +294,44 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     await finish(second);
     expect(await totals(second, asha)).toMatchObject({ gross: '6000000', net: '5800000' });
     expect(await runTotals(second)).toMatchObject({ gross: '6000000', net: '5800000' });
+  }, 900_000);
+
+  it('takes no notice of an include in a run that was given up, and lets the last decision stand', async () => {
+    const { bala } = team.fx.persons;
+    const draft = await open('supplementary', 'August, a draft given up');
+    await as(preparer, (s) => includePerson(s, { runId: draft, personId: bala }));
+    await as(preparer, (s) => cancelRun(s, { runId: draft }));
+    const next = await open('supplementary', 'August, after that draft');
+    expect(await states(next)).toContainEqual([bala, 'excluded']);
+    // Included and left out again: the last thing decided stands.
+    await as(preparer, (s) => includePerson(s, { runId: next, personId: bala }));
+    await as(preparer, (s) =>
+      excludePerson(s, { runId: next, personId: bala, reason: 'Still waiting on the papers.' }),
+    );
+    const third = await open('supplementary', 'August, once more');
+    expect((await rows(third)).find((r) => r.personId === bala)).toMatchObject({
+      state: 'excluded',
+      reason: expect.stringContaining('Still waiting on the papers.'),
+    });
+    for (const runId of [next, third]) await as(preparer, (s) => cancelRun(s, { runId }));
+  }, 900_000);
+
+  it('refuses a one-off it cannot add, and says which way it is done', async () => {
+    const { asha, bala } = team.fx.persons;
+    const run = await open('supplementary', 'August, one-offs');
+    const add = (personId: string) =>
+      as(preparer, (s) => addOneOffPeople(s, { runId: run, personIds: [personId] }));
+    // Listed as left out and still owed.
+    await expect(add(bala)).rejects.toMatchObject({
+      code: 'errors.payrollRun.oneOffLeftOut',
+      refusedNames: [team.fx.names.bala],
+    });
+    expect(await add(asha)).toBe(1);
+    await expect(add(asha)).rejects.toMatchObject({ code: 'errors.payrollRun.oneOffAlreadyIn' });
+    await expect(add('00000000-0000-4000-8000-000000000009')).rejects.toMatchObject({
+      code: 'errors.payrollRun.oneOffNotMember',
+    });
+    await as(preparer, (s) => cancelRun(s, { runId: run }));
   }, 900_000);
 
   it('pays someone already paid the difference as days worked, and nobody left out with it', async () => {
@@ -349,7 +435,8 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
       );
     await finish(regular);
 
-    const listed = await rows(await openOther('supplementary', 'The second group'));
+    const second = await openOther('supplementary', 'The second group');
+    const listed = await rows(second);
     for (const personId of [asha, chetan, dev])
       expect(listed.find((r) => r.personId === personId)).toMatchObject({
         state: 'excluded',
@@ -358,5 +445,87 @@ describe.skipIf(!gate.available)('who a supplementary run pays (database)', () =
     // Bala, paid by this group's own run, is not listed at all.
     expect(listed.map((r) => r.personId)).not.toContain(bala);
     expect(listed.filter((r) => r.state !== 'excluded')).toEqual([]);
+    // Listed for being paid elsewhere, she cannot be added for a one-off here.
+    await expect(
+      as(preparer, (s) => addOneOffPeople(s, { runId: second, personIds: [asha] })),
+    ).rejects.toMatchObject({ code: 'errors.payrollRun.oneOffPaidElsewhere' });
+  }, 900_000);
+
+  // After everything: it moves two seats to another department.
+  it('locks a regular run whose only person is left out, so a supplementary run can follow', async () => {
+    const { chetan, dev } = team.fx.persons;
+    await closeAttendancePeriod(t, team, { from: '2026-08-26', to: '2026-09-25', now: clock });
+    // A group of one: Dev's seat, and Chetan's (not yet on record), in another department.
+    const [elsewhere] = await db()
+      .select({ id: departments.id })
+      .from(departments)
+      .where(and(eq(departments.orgId, t.orgId), ne(departments.id, team.fx.departmentId)))
+      .limit(1);
+    const connection = await t.client.pool.connect();
+    try {
+      await connection.query('begin');
+      await connection.query('set local session_replication_role = replica');
+      await connection.query(
+        'update position_versions set department_id = $1 where position_id in ($2, $3)',
+        [elsewhere!.id, team.fx.seats.dev, team.fx.seats.chetan],
+      );
+      await connection.query('commit');
+    } finally {
+      connection.release();
+    }
+    const one = await as(team.hr, (s) =>
+      createPayGroup(s, {
+        legalEntityId: team.fx.entityId,
+        code: 'WSU-ONE',
+        name: 'WSU small payroll',
+        settings: {
+          effectiveFrom: '2026-01-01',
+          payDate: { kind: 'last_day' },
+          attendanceRule: 'period_ending_in_month',
+          narrowing: { departmentIds: [elsewhere!.id] },
+        },
+      }),
+    );
+    const openOne = async (kind: 'regular' | 'supplementary', label?: string) =>
+      (
+        await as(preparer, (s) =>
+          createRun(s, {
+            payGroupId: one.id,
+            kind,
+            month: '2026-09',
+            ...(label ? { label } : {}),
+          }),
+        )
+      ).id;
+    const job = team.employments.chetan;
+    const [was] = await db()
+      .select({ start: employments.startDate })
+      .from(employments)
+      .where(eq(employments.id, job));
+    await db().update(employments).set({ startDate: '2026-10-01' }).where(eq(employments.id, job));
+    const regular = await openOne('regular');
+    expect(await states(regular)).toEqual([[dev, 'included']]);
+    await as(preparer, (s) =>
+      excludePerson(s, { runId: regular, personId: dev, reason: 'Settled separately this month.' }),
+    );
+    // Nobody left in it, and it locks all the same.
+    await finish(regular);
+    await db().update(employments).set({ startDate: was!.start }).where(eq(employments.id, job));
+
+    // Still owed: Dev, left out, and Chetan, recorded after the run was made.
+    const owed = (await as(preparer, (s) => monthsStillUnpaid(s, { now: clock }))).find(
+      (m) => m.periodFrom === '2026-09-01',
+    );
+    expect(owed!.people.map((x) => x.id).sort()).toEqual([chetan, dev].sort());
+    const next = await openOne('supplementary', 'September, after');
+    expect(await states(next)).toEqual(
+      [
+        [chetan, 'included'],
+        [dev, 'excluded'],
+      ].sort(),
+    );
+    await as(preparer, (s) => includePerson(s, { runId: next, personId: dev }));
+    await finish(next);
+    expect((await rows(next)).every((r) => Number(r.net) > 0)).toBe(true);
   }, 900_000);
 });

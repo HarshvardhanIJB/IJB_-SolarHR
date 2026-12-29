@@ -523,7 +523,11 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
       ),
     ).toContain('errors.payrollRun.notFormerEmployee');
     // And a former employee is never a one-off member (membership needs an employment).
-    await as(k.st, k.st.preparer, (s) => addOneOffPeople(s, { runId: a, personIds: [dev()] }));
+    expect(
+      await refusal(
+        as(k.st, k.st.preparer, (s) => addOneOffPeople(s, { runId: a, personIds: [dev()] })),
+      ),
+    ).toContain('errors.payrollRun.oneOffNotMember');
     expect(await rowOf(a)).toBeUndefined();
     // Not by someone without the right.
     expect(
@@ -934,7 +938,11 @@ describe.skipIf(!gate.available)('payments after exit (database)', { timeout: LI
     const d = await supplementary('After the rehire');
     const options = await as(k.st, k.st.preparer, (s) => formerEmployeeOptions(s, { runId: d }));
     expect(options.map((o) => [o.personId, o.exitDate])).toEqual([[dev(), '2026-12-15']]);
-    await as(k.st, k.st.preparer, (s) => addOneOffPeople(s, { runId: d, personIds: [dev()] }));
+    expect(
+      await refusal(
+        as(k.st, k.st.preparer, (s) => addOneOffPeople(s, { runId: d, personIds: [dev()] })),
+      ),
+    ).toContain('errors.payrollRun.oneOffNotMember');
     expect(await rowOf(d)).toBeUndefined();
     await as(k.st, k.st.preparer, (s) => cancelRun(s, { runId: d }));
     const left = await db()

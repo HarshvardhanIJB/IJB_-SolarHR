@@ -28,6 +28,7 @@ import {
   type RunTotals,
 } from './pure';
 import { unseal as unsealText } from './context';
+import { withAbsenceReasons } from './supplementary';
 
 /*
  * Reading a run's results: the people table, one person's calculation sheet, and the read functions
@@ -93,6 +94,12 @@ export async function listRunPeople(
   );
   for (const r of codes.rows) code.set(r.person_id, r.code);
   const amounts = can(s, p['payroll.result.read']);
+  // Why each was left out, with an absence choice's own words for those who may read the case.
+  const reasons = await withAbsenceReasons(
+    s,
+    run.periodFrom,
+    new Map(rows.flatMap((r) => (r.reason ? [[r.personId, r.reason] as const] : []))),
+  );
   const out: PersonRowView[] = [];
   for (const r of rows) {
     const view: PersonRowView = {
@@ -101,7 +108,7 @@ export async function listRunPeople(
       employeeCode: code.get(r.personId) ?? null,
       state: r.state as PersonRowView['state'],
       mode: r.mode as PersonRowView['mode'],
-      reason: r.reason,
+      reason: reasons.get(r.personId) ?? null,
       resultStatus: (r.resultStatus as PersonRowView['resultStatus']) ?? null,
       issueCodes: r.issueCodes,
       releasesHold: paysRelease(r),

@@ -34,9 +34,10 @@ export function useErrorText() {
       const own = message.replace(/^errors\.payrollRun\./, '');
       if (own !== message && own.length > 0) {
         const flat = own.replace(/^stage\./, 'stage.');
-        // Who was already paid, where that is what stops a lock.
-        const paid = (error as { data?: { paidNames?: string[] } }).data?.paidNames;
-        const names = paid?.length ? ` ${paid.join(', ')}` : '';
+        // Who was already paid, where that is what stops a lock; who a one-off cannot be added for.
+        const data = (error as { data?: { paidNames?: string[]; refusedNames?: string[] } }).data;
+        const about = data?.paidNames ?? data?.refusedNames;
+        const names = about?.length ? ` ${about.join(', ')}` : '';
         if (t.has(flat as never)) return t(flat as never) + names;
       }
       const approvals = message.replace(/^errors\.approvals\./, '');

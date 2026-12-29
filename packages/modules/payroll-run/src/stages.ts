@@ -612,7 +612,7 @@ export async function lockRun(s: ScopedSession, input: { runId: string }): Promi
   // twice.
   const twice = await paidElsewhere(s, run, rows);
   if (twice.length > 0) throw new MonthAlreadyPaidError([...(await namesOf(s, twice)).values()]);
-  if (rows.every((r) => r.state === 'excluded'))
+  if (run.kind === 'supplementary' && rows.every((r) => r.state === 'excluded'))
     throw new ConflictError('errors.payrollRun.nobodyInRun');
   const now = new Date();
   const findings = staleFindings(
@@ -712,18 +712,20 @@ export async function recordPayment(
   const run = await s.get(runsResource, input.runId);
   if (run.status !== 'locked') throw new ConflictError('errors.payrollRun.notLocked');
   await refuse('pay', s.actor.userId, run, s);
-  const [someone] = await s.tx
-    .select({ id: payrollRunPeople.id })
-    .from(payrollRunPeople)
-    .where(
-      and(
-        eq(payrollRunPeople.orgId, s.actor.orgId),
-        eq(payrollRunPeople.runId, run.id),
-        ne(payrollRunPeople.state, 'excluded'),
-      ),
-    )
-    .limit(1);
-  if (!someone) throw new ConflictError('errors.payrollRun.nobodyInRun');
+  if (run.kind === 'supplementary') {
+    const [someone] = await s.tx
+      .select({ id: payrollRunPeople.id })
+      .from(payrollRunPeople)
+      .where(
+        and(
+          eq(payrollRunPeople.orgId, s.actor.orgId),
+          eq(payrollRunPeople.runId, run.id),
+          ne(payrollRunPeople.state, 'excluded'),
+        ),
+      )
+      .limit(1);
+    if (!someone) throw new ConflictError('errors.payrollRun.nobodyInRun');
+  }
   if (!isDate(input.paidOn)) throw new ValidationError('errors.payrollRun.badDate');
   const reference = input.bankReference.trim();
   if (reference.length < 3 || reference.length > 60)

@@ -6,6 +6,8 @@ import {
   payrollRunPeople,
   payrollRuns,
   payrollVarianceReviews,
+  payrollAdjustments,
+  payrollAdjustmentTypes,
 } from '@solarhr/db';
 import {
   assertEntityOpenOn,
@@ -30,12 +32,14 @@ import {
   loadFormerMembers,
   loadMembers,
   loadRun,
+  type Member,
   type RunRow,
 } from './gather';
 import { settingsOn } from './groups';
 import { guardRelease, lockRunRow } from './release-check';
 import { notThroughPayroll } from './former-checks';
 import { payrollRunPermissions as p } from './permissions';
+import { leaveOutChoices, monthPaidBy } from './supplementary';
 import { runPeopleResource, runsResource } from './resources';
 import {
   addMonths,
@@ -215,6 +219,47 @@ export async function createRun(
   return run;
 }
 
+/** A one-off that cannot be added, naming whom it is about; the words say what to do instead. */
+export class OneOffRefusedError extends ConflictError {
+  constructor(
+    code: string,
+    readonly refusedNames: readonly string[],
+  ) {
+    super(code);
+  }
+}
+
+/** Why each of these people cannot be added for one-off payments: the first reason that applies. */
+async function assertCanAddOneOff(
+  s: ScopedSession,
+  run: RunRow,
+  members: readonly Member[],
+  personIds: readonly string[],
+): Promise<void> {
+  const rows = await s.tx
+    .select({ personId: payrollRunPeople.personId, state: payrollRunPeople.state })
+    .from(payrollRunPeople)
+    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
+  const stateOf = new Map(rows.map((r) => [r.personId, r.state]));
+  const paid = await monthPaidBy(s, run, personIds);
+  const member = new Set(members.map((m) => m.personId));
+  const refused = [
+    ['oneOffLeftOut', (id: string) => stateOf.get(id) === 'excluded' && !paid.has(id)],
+    ['oneOffPaidElsewhere', (id: string) => stateOf.get(id) === 'excluded'],
+    ['oneOffAlreadyIn', (id: string) => stateOf.has(id)],
+    ['oneOffNotMember', (id: string) => !member.has(id)],
+  ] as const;
+  for (const [code, applies] of refused) {
+    const ids = personIds.filter(applies);
+    if (ids.length === 0) continue;
+    const names = await namesOf(s, ids);
+    throw new OneOffRefusedError(
+      `errors.payrollRun.${code}`,
+      ids.map((id) => names.get(id) ?? 'someone'),
+    );
+  }
+}
+
 /** Adds people of the pay group who were not in a supplementary run, for one-off payments only. */
 export async function addOneOffPeople(
   s: ScopedSession,
@@ -227,14 +272,8 @@ export async function addOneOffPeople(
     throw new ConflictError('errors.payrollRun.computing');
   if (run.kind !== 'supplementary') throw new ConflictError('errors.payrollRun.notSupplementary');
   const members = await loadMembers(s, run);
-  const have = await s.tx
-    .select({ personId: payrollRunPeople.personId })
-    .from(payrollRunPeople)
-    .where(and(eq(payrollRunPeople.orgId, s.actor.orgId), eq(payrollRunPeople.runId, run.id)));
-  const haveIds = new Set(have.map((h) => h.personId));
-  const chosen = members.filter(
-    (m) => input.personIds.includes(m.personId) && !haveIds.has(m.personId),
-  );
+  await assertCanAddOneOff(s, run, members, [...new Set(input.personIds)]);
+  const chosen = members.filter((m) => input.personIds.includes(m.personId));
   await guardRelease(() => trustedInsert(s, run, chosen, 'one_off'));
   return chosen.length;
 }
@@ -689,19 +728,30 @@ export async function listRuns(
   return toViews(s, rows);
 }
 
+export interface UnpaidPerson {
+  id: string;
+  name: string;
+  /** What one-offs have paid them for the month, by name: they are not the month's pay. */
+  oneOffs: string[];
+}
+
 export interface UnpaidMonth {
   /** First day of the pay month. */
   periodFrom: string;
-  /** The latest run that left them out. */
+  /** The latest run that left them out, or the regular run they were never in. */
   runId: string;
   groupName: string;
-  people: { id: string; name: string }[];
+  /** To be paid by a supplementary run of the month. */
+  people: UnpaidPerson[];
+  /** Left out by an approved choice on their absence case: not payroll's to pay as things stand. */
+  absent: UnpaidPerson[];
 }
 
 /**
- * Who a locked run left out of a month that no run has paid them since. The checks of a run go once
- * it is locked, so this is where a month still owed stays in sight. The last twelve months, newest
- * first. Needs `payroll.run.read`; no figure is returned.
+ * Who a locked run has not paid a month, and no run since: left out of it, or employed in the month
+ * and in no locked run of it (recorded after the run was made). The checks of a run go once it is
+ * locked, so this is where a month still owed stays in sight. The last twelve months, newest first.
+ * Needs `payroll.run.read`; no figure is returned.
  */
 export async function monthsStillUnpaid(
   s: ScopedSession,
@@ -724,6 +774,7 @@ export async function monthsStillUnpaid(
       runId: payrollRunPeople.runId,
       personId: payrollRunPeople.personId,
       state: payrollRunPeople.state,
+      mode: payrollRunPeople.mode,
     })
     .from(payrollRunPeople)
     .where(
@@ -733,31 +784,47 @@ export async function monthsStillUnpaid(
           payrollRunPeople.runId,
           runs.map((r) => r.id),
         ),
-        eq(payrollRunPeople.mode, 'full'),
       ),
     );
   const byRun = new Map(runs.map((r) => [r.id, r]));
-  const monthKey = (runId: string, personId: string) => {
-    const run = byRun.get(runId)!;
-    return `${run.legalEntityId}:${run.periodFrom}:${personId}`;
-  };
+  const monthKey = (run: RunRow, personId: string) =>
+    `${run.legalEntityId}:${run.periodFrom}:${personId}`;
+  const keyed = rows.map((r) => ({ ...r, key: monthKey(byRun.get(r.runId)!, r.personId) }));
   const paid = new Set(
-    rows.filter((r) => r.state !== 'excluded').map((r) => monthKey(r.runId, r.personId)),
+    keyed.filter((r) => r.mode === 'full' && r.state !== 'excluded').map((r) => r.key),
   );
   const seen = new Set<string>();
   const owed: { run: RunRow; personIds: string[] }[] = [];
-  for (const run of runs) {
-    const personIds = rows
-      .filter((r) => r.runId === run.id && r.state === 'excluded')
-      .filter((r) => {
-        const key = monthKey(r.runId, r.personId);
-        if (paid.has(key) || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
-      .map((r) => r.personId);
-    if (personIds.length > 0) owed.push({ run, personIds });
+  const add = (run: RunRow, personIds: readonly string[]) => {
+    const fresh = personIds.filter((id) => {
+      const key = monthKey(run, id);
+      if (paid.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    if (fresh.length === 0) return;
+    const entry = owed.find((o) => o.run.id === run.id);
+    if (entry) entry.personIds.push(...fresh);
+    else owed.push({ run, personIds: fresh });
+  };
+  for (const run of runs)
+    add(
+      run,
+      keyed
+        .filter((r) => r.runId === run.id && r.mode === 'full' && r.state === 'excluded')
+        .map((r) => r.personId),
+    );
+  // Someone recorded after a regular run was made, whom no run of the month has at all.
+  const inSomeRun = new Set(keyed.filter((r) => r.mode === 'full').map((r) => r.key));
+  for (const run of runs.filter((r) => r.kind === 'regular')) {
+    const members = await loadMembers(s, run);
+    add(
+      run,
+      members.map((m) => m.personId).filter((id) => !inSomeRun.has(monthKey(run, id))),
+    );
   }
+  if (owed.length === 0) return [];
+  const ids = [...new Set(owed.flatMap((o) => o.personIds))];
   const views = new Map(
     (
       await toViews(
@@ -766,18 +833,70 @@ export async function monthsStillUnpaid(
       )
     ).map((v) => [v.id, v]),
   );
-  const names = await namesOf(
+  const names = await namesOf(s, ids);
+  const oneOffs = await oneOffsPaid(
     s,
-    owed.flatMap((o) => o.personIds),
+    keyed.filter((r) => r.mode === 'one_off' && r.state !== 'excluded' && ids.includes(r.personId)),
   );
-  return owed.map((o) => ({
-    periodFrom: o.run.periodFrom,
-    runId: o.run.id,
-    groupName: views.get(o.run.id)?.groupName ?? '',
-    people: o.personIds
-      .map((id) => ({ id, name: names.get(id) ?? '' }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
-  }));
+  const absences = new Set<string>();
+  for (const periodFrom of new Set(owed.map((o) => o.run.periodFrom)))
+    for (const c of await leaveOutChoices(s, periodFrom, ids))
+      absences.add(`${periodFrom}:${c.personId}`);
+  return owed
+    .sort((a, b) => (a.run.periodFrom < b.run.periodFrom ? 1 : -1))
+    .map((o) => {
+      const person = (id: string): UnpaidPerson => ({
+        id,
+        name: names.get(id) ?? '',
+        oneOffs: oneOffs.get(monthKey(o.run, id)) ?? [],
+      });
+      const sorted = o.personIds.map(person).sort((a, b) => a.name.localeCompare(b.name));
+      const away = (x: UnpaidPerson) => absences.has(`${o.run.periodFrom}:${x.id}`);
+      return {
+        periodFrom: o.run.periodFrom,
+        runId: o.run.id,
+        groupName: views.get(o.run.id)?.groupName ?? '',
+        people: sorted.filter((x) => !away(x)),
+        absent: sorted.filter(away),
+      };
+    });
+}
+
+/** What the one-off rows of locked runs paid, by month and person: the names of the entries. */
+async function oneOffsPaid(
+  s: ScopedSession,
+  rows: readonly { runId: string; personId: string; key: string }[],
+): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (rows.length === 0) return out;
+  const entered = await s.tx
+    .select({
+      runId: payrollAdjustments.runId,
+      personId: payrollAdjustments.personId,
+      label: payrollAdjustmentTypes.label,
+    })
+    .from(payrollAdjustments)
+    .innerJoin(payrollAdjustmentTypes, eq(payrollAdjustmentTypes.id, payrollAdjustments.typeId))
+    .where(
+      and(
+        eq(payrollAdjustments.orgId, s.actor.orgId),
+        eq(payrollAdjustments.status, 'approved'),
+        inArray(
+          payrollAdjustments.runId,
+          rows.map((r) => r.runId),
+        ),
+      ),
+    );
+  for (const row of rows) {
+    const labels = entered
+      .filter((e) => e.runId === row.runId && e.personId === row.personId)
+      .map((e) => e.label);
+    // A one-off made of another module's items (a claim, an incentive) has no entry of its own.
+    out.set(row.key, [
+      ...new Set([...(out.get(row.key) ?? []), ...(labels.length ? labels : ['other items'])]),
+    ]);
+  }
+  return out;
 }
 
 export interface RunDetail extends RunView {

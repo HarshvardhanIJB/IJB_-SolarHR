@@ -6,9 +6,9 @@ import {
   payrollRunPeople,
   payrollRuns,
 } from '@solarhr/db';
-import type { ScopedSession } from '@solarhr/core';
+import { defineResource, type ScopedSession } from '@solarhr/core';
 import { AUDIT } from './constants';
-import { userNames } from './context';
+import { can, userNames } from './context';
 import type { RunRow } from './gather';
 
 /*
@@ -23,6 +23,68 @@ import type { RunRow } from './gather';
  * before a change of rule is out of date.
  */
 export const SUPPLEMENTARY_RULE = 2;
+
+/** How a row left out for an approved absence choice reads, before who decided. */
+export const ABSENCE_WORDS = 'Left out by an absence case';
+
+/** Offboarding's permission to read an absence case; payroll does not depend on that module. */
+const ABSENCE_READ = 'offboarding.absence.read';
+
+/** A pay choice, for who may read the words written with it (the scope of its case). */
+const absenceChoiceWords = defineResource({
+  type: 'offboarding.absence',
+  table: absencePayChoices,
+  permissions: {
+    read: ABSENCE_READ,
+    create: ABSENCE_READ,
+    update: ABSENCE_READ,
+    delete: ABSENCE_READ,
+  },
+  scope: {
+    entity: absencePayChoices.legalEntityId,
+    department: absencePayChoices.departmentId,
+    subject: absencePayChoices.personId,
+  },
+});
+
+/**
+ * The same words, with what HR wrote on the absence choice added for those the viewer may read the
+ * case of. A payroll reader is told that a case left the person out and who decided, no more.
+ */
+export async function withAbsenceReasons(
+  s: ScopedSession,
+  periodFrom: string,
+  words: ReadonlyMap<string, string>,
+): Promise<Map<string, string>> {
+  const out = new Map(words);
+  const absent = [...words].filter(([, w]) => w.startsWith(ABSENCE_WORDS)).map(([id]) => id);
+  if (absent.length === 0 || !can(s, ABSENCE_READ)) return out;
+  const choices = await leaveOutChoices(s, periodFrom, absent);
+  for (const c of choices)
+    if (await s.allows(absenceChoiceWords, ABSENCE_READ, c))
+      out.set(c.personId, `${out.get(c.personId)}: ${c.reason}`);
+  return out;
+}
+
+/** The approved absence choices that leave these people out of a month. */
+export function leaveOutChoices(
+  s: ScopedSession,
+  periodFrom: string,
+  personIds: readonly string[],
+) {
+  return s.tx
+    .select()
+    .from(absencePayChoices)
+    .where(
+      and(
+        eq(absencePayChoices.orgId, s.actor.orgId),
+        inArray(absencePayChoices.personId, [...personIds]),
+        eq(absencePayChoices.month, periodFrom),
+        eq(absencePayChoices.status, 'approved'),
+        eq(absencePayChoices.choice, 'leave_out'),
+      ),
+    );
+}
 
 /**
  * The pay group whose locked run has already paid each of these people the month in full, by person
@@ -65,18 +127,7 @@ export async function leftOutOnPurpose(
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   if (personIds.length === 0) return out;
-  const choices = await s.tx
-    .select()
-    .from(absencePayChoices)
-    .where(
-      and(
-        eq(absencePayChoices.orgId, s.actor.orgId),
-        inArray(absencePayChoices.personId, [...personIds]),
-        eq(absencePayChoices.month, run.periodFrom),
-        eq(absencePayChoices.status, 'approved'),
-        eq(absencePayChoices.choice, 'leave_out'),
-      ),
-    );
+  const choices = await leaveOutChoices(s, run.periodFrom, personIds);
   const byHand = await lastByHand(s, run, personIds);
   const names = await userNames(s, [
     ...choices.map((c) => c.decidedBy),
@@ -86,8 +137,7 @@ export async function leftOutOnPurpose(
     const name = userId ? names.get(userId) : undefined;
     return name ? ` by ${name}` : '';
   };
-  for (const c of choices)
-    out.set(c.personId, `Left out for their absence, approved${by(c.decidedBy)}: ${c.reason}`);
+  for (const c of choices) out.set(c.personId, `${ABSENCE_WORDS}, approved${by(c.decidedBy)}`);
   // HR's own leave-out says more than the choice it may have followed.
   for (const [personId, d] of byHand) {
     if (!d.leftOut) continue;
@@ -99,9 +149,11 @@ export async function leftOutOnPurpose(
 
 /**
  * The latest leave-out or include HR did by hand for each of these people in the month. Only a
- * person writes these on the audit trail: a row a run lists as left out by itself has none.
+ * person writes these on the audit trail: a row a run lists as left out by itself has none. A
+ * leave-out stands even where its run was cancelled; an include made in a cancelled run paid nobody
+ * and decides nothing.
  */
-async function lastByHand(
+export async function lastByHand(
   s: ScopedSession,
   run: Pick<RunRow, 'legalEntityId' | 'periodFrom'>,
   personIds: readonly string[],
@@ -112,6 +164,7 @@ async function lastByHand(
       personId: payrollRunPeople.personId,
       reason: payrollRunPeople.reason,
       kind: payrollRuns.kind,
+      status: payrollRuns.status,
     })
     .from(payrollRunPeople)
     .innerJoin(payrollRuns, eq(payrollRuns.id, payrollRunPeople.runId))
@@ -147,8 +200,10 @@ async function lastByHand(
   // In the order they happened, so the last one for a person stands.
   for (const e of events) {
     const row = byId.get(e.rowId)!;
+    const leftOut = e.action === 'payroll.run.person_excluded';
+    if (!leftOut && row.status === 'cancelled') continue;
     out.set(row.personId, {
-      leftOut: e.action === 'payroll.run.person_excluded',
+      leftOut,
       userId: e.userId,
       reason: row.reason,
       kind: row.kind,

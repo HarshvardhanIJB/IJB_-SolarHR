@@ -324,8 +324,21 @@ describe.skipIf(!gate.available)('settlements (database)', () => {
       .update(settlements)
       .set({ payGroupId: null })
       .where(eq(settlements.id, settlementId));
+    // With no group no run can be made for him, and the screen says so.
+    const stuck = await as(st, st.preparer, (s) => getSettlement(s, { id: settlementId }));
+    expect(stuck.noPayRun).toBe(true);
     const again = await as(st, st.preparer, (s) => recomputeSettlement(s, { id: settlementId }));
     expect(again.payGroupId).toBe(st.team.payGroupId);
+    const found = await db()
+      .select({ after: auditLog.after })
+      .from(auditLog)
+      .where(
+        and(
+          eq(auditLog.entityId, settlementId),
+          eq(auditLog.action, 'settlements.settlement.pay_group_found'),
+        ),
+      );
+    expect(found).toEqual([{ after: { payGroupId: st.team.payGroupId } }]);
     const redone = await as(st, st.preparer, (s) =>
       getSettlementFigures(s, { id: settlementId, reason: 'Settlement test check' }),
     );

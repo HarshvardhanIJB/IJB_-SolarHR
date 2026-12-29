@@ -58,13 +58,15 @@ const t = initTRPC
             documentIds?: readonly string[];
             unknownDays?: readonly string[];
             paidNames?: readonly string[];
+            refusedNames?: readonly string[];
           }
         | undefined;
       const kept = cause?.documentIds;
       const days = cause?.unknownDays;
       const paidNames = cause?.paidNames;
+      const refusedNames = cause?.refusedNames;
       const shape =
-        kept || days || paidNames
+        kept || days || paidNames || refusedNames
           ? {
               ...plain,
               data: {
@@ -72,6 +74,7 @@ const t = initTRPC
                 ...(kept ? { documentIds: kept } : {}),
                 ...(days ? { unknownDays: days } : {}),
                 ...(paidNames ? { paidNames } : {}),
+                ...(refusedNames ? { refusedNames } : {}),
               },
             }
           : plain;

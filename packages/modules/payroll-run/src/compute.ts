@@ -64,7 +64,13 @@ import {
   type RunRow,
 } from './gather';
 import { payrollRunPermissions as p } from './permissions';
-import { leftOutOnPurpose, monthPaidBy, paidByWords, SUPPLEMENTARY_RULE } from './supplementary';
+import {
+  lastByHand,
+  leftOutOnPurpose,
+  monthPaidBy,
+  paidByWords,
+  SUPPLEMENTARY_RULE,
+} from './supplementary';
 import { lockRunRow, paysRelease } from './release-check';
 import {
   assembleInput,
@@ -740,9 +746,24 @@ export async function fingerprintOf(
     .select({ id: payrollHolds.id })
     .from(payrollHolds)
     .where(and(eq(payrollHolds.runId, run.id), eq(payrollHolds.status, 'approved')));
+  // Whom this run pays that HR has since left out by hand, here or in another run of the month.
+  const leftOutSince =
+    run.kind === 'supplementary'
+      ? [
+          ...(await lastByHand(
+            s,
+            run,
+            rows.filter((r) => r.state !== 'excluded' && r.mode === 'full').map((r) => r.personId),
+          )),
+        ]
+          .filter(([, decision]) => decision.leftOut)
+          .map(([personId]) => personId)
+          .sort()
+      : [];
   return {
     v: 1,
     ...(run.kind === 'supplementary' ? { supplementaryRule: SUPPLEMENTARY_RULE } : {}),
+    ...(leftOutSince.length > 0 ? { leftOutSince } : {}),
     snapshot: {
       periodId: env.attendance.period?.id ?? null,
       version: env.attendance.period?.currentVersion ?? null,

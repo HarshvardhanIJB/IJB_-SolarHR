@@ -29,6 +29,8 @@ export interface Fingerprint {
   absences?: Record<string, string>;
   /** Supplementary runs only: the rule that decided who was taken in (absent before it had one). */
   supplementaryRule?: number;
+  /** Supplementary runs only: whom it pays that HR has left out by hand (absent when none). */
+  leftOutSince?: string[];
 }
 
 export interface StaleFinding {
@@ -48,6 +50,14 @@ export function staleFindings(stored: Fingerprint, current: Fingerprint): StaleF
   const out: StaleFinding[] = [];
   if (stored.supplementaryRule !== current.supplementaryRule)
     out.push({ reason: 'supplementary_rule_changed', personIds: [] });
+  const then = stored.leftOutSince ?? [];
+  const now = current.leftOutSince ?? [];
+  // Whoever's standing changed, either way.
+  if (!same(then, now))
+    out.push({
+      reason: 'left_out_since',
+      personIds: [...then, ...now].filter((id) => then.includes(id) !== now.includes(id)).sort(),
+    });
   if (stored.snapshot.status !== current.snapshot.status && current.snapshot.status !== 'closed')
     out.push({ reason: 'period_reopened', personIds: [] });
   else if (

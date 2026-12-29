@@ -33,7 +33,7 @@ import { payrollRunPermissions as p } from './permissions';
 import { paysRelease } from './release-check';
 import { runsResource } from './resources';
 import { listPayrollInputSources, type HeldElsewhere } from './sources';
-import { leftOutOnPurpose, monthPaidBy } from './supplementary';
+import { leftOutOnPurpose, monthPaidBy, withAbsenceReasons } from './supplementary';
 import { monthOf, staleFindings, type Fingerprint } from './pure';
 
 /*
@@ -245,7 +245,8 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     });
   }
 
-  if (rows.every((r) => r.state === 'excluded'))
+  // A regular run may be locked with nobody in it: it is what lets a supplementary run follow.
+  if (run.kind === 'supplementary' && rows.every((r) => r.state === 'excluded'))
     out({
       key: 'nobody',
       severity: draft ? 'blocking' : 'info',
@@ -278,7 +279,9 @@ export async function runChecks(s: ScopedSession, input: { runId: string }): Pro
     out({
       key: 'left_out_paid',
       severity: 'warning',
-      items: [...why].map(([personId, words]) => item(personId, names, words)),
+      items: [...(await withAbsenceReasons(s, run.periodFrom, why))].map(([personId, words]) =>
+        item(personId, names, words),
+      ),
       count: 0,
       link: { kind: 'person', section: 'pay' },
     });

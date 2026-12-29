@@ -139,6 +139,15 @@ function StillUnpaid() {
   const errorText = useErrorText();
   const month = useMonthLabel();
   const unpaid = trpc.payrollRun.runs.stillUnpaid.useQuery(undefined, { retry: false });
+  // Each name, with what one-offs have paid them for that month.
+  const list = (people: { name: string; oneOffs: string[] }[]) =>
+    people
+      .map((p) =>
+        p.oneOffs.length > 0
+          ? t('paidOneOff', { name: p.name, items: p.oneOffs.join(', ') })
+          : p.name,
+      )
+      .join(', ');
   if (unpaid.isError) return <LoadError query={unpaid} title={errorText(unpaid.error)} />;
   if (!unpaid.data || unpaid.data.length === 0) return null;
   return (
@@ -150,20 +159,30 @@ function StillUnpaid() {
         <p className="text-callout text-text-2">{t('text')}</p>
         <ul className="mt-3 divide-y divide-border">
           {unpaid.data.map((m) => (
-            <li key={m.runId} className="flex flex-wrap items-center gap-x-3 py-2 text-callout">
-              <span className="font-medium">
-                {t('month', { month: month(m.periodFrom, true), group: m.groupName })}
-              </span>
-              <span className="min-w-0 text-text-2">{m.people.map((p) => p.name).join(', ')}</span>
-              <Link
-                href={`/staff/payroll/runs/${m.runId}?tab=people`}
-                className="ml-auto text-accent-ink hover:underline"
-              >
-                {t('openRun')}
-              </Link>
+            <li key={m.runId} className="flex flex-col gap-1 py-2 text-callout">
+              <div className="flex flex-wrap items-center gap-x-3">
+                <span className="font-medium">
+                  {t('month', { month: month(m.periodFrom, true), group: m.groupName })}
+                </span>
+                <Link
+                  href={`/staff/payroll/runs/${m.runId}?tab=people`}
+                  className="ml-auto text-accent-ink hover:underline"
+                >
+                  {t('openRun')}
+                </Link>
+              </div>
+              {m.people.length > 0 && (
+                <p data-testid="still-unpaid-to-pay">{t('toPay', { names: list(m.people) })}</p>
+              )}
+              {m.absent.length > 0 && (
+                <p className="text-text-2" data-testid="still-unpaid-absent">
+                  {t('absent', { names: list(m.absent) })}
+                </p>
+              )}
             </li>
           ))}
         </ul>
+        <p className="mt-2 text-caption text-text-2">{t('older')}</p>
       </Card>
     </section>
   );
