@@ -216,7 +216,7 @@ export async function previewPersonPay(
           overtimeMinutes: 0,
           holidayClaims: 0,
           overtimeStatutory: null,
-          weeklyOffClaims: 0,
+          offDayClaims: 0,
           inSnapshot: false,
         }
       : await timeFactsOf(s, env, member);
@@ -328,7 +328,7 @@ export async function previewPersonPay(
       holidayClaims: tf.holidayClaims,
       statutory: tf.overtimeStatutory,
       codeWage: first.facts.wageBases?.['code_wages'] ?? 0n,
-      weeklyOffClaims: tf.weeklyOffClaims,
+      offDayClaims: tf.offDayClaims,
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
     };

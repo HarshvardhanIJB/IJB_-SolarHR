@@ -84,7 +84,7 @@ async function rowsOf(
       statutoryMinutes: found.statutoryMinutes,
       basis: found.basis,
       overtime: found.overtimePaise.toString(),
-      weeklyOffHoliday: found.weeklyOffHolidayPaise.toString(),
+      weeklyOffHoliday: found.offDayHolidayPaise.toString(),
       covered: found.coveredPaise.toString(),
       statutory: found.statutoryPaise.toString(),
       difference: found.differencePaise.toString(),

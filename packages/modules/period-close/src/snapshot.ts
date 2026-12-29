@@ -211,13 +211,6 @@ export async function buildSnapshotFigures(
         inArray(periodCloseOvertime.personId, ids),
       ),
     );
-  const claims = await exportHolidayWorkClaims(t, { from: period.fromDate, to: period.toDate });
-  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate, {
-    periodTo: period.toDate,
-  });
-  const working = await workingDayFlags(t, state);
-  // Worked out from the records themselves, so that what the law gives does not depend on anyone
-  // having asked for the company's count, or on its approval.
   const eligible = ids.filter((id) => classes.get(id)?.overtimeClass === 'eligible');
   const statutory =
     eligible.length > 0
@@ -230,6 +223,34 @@ export async function buildSnapshotFigures(
           new Map(state.people.map((x) => [x.personId, x.employedTo])),
         )
       : null;
+  const claims = await exportHolidayWorkClaims(t, { from: period.fromDate, to: period.toDate });
+  // A week straddling the start: the holiday-work claims of its earlier days off, paid last period.
+  const carriedDays = [...(statutory?.people.values() ?? [])].flatMap((x) => x.carriedDates).sort();
+  const earlierClaims =
+    carriedDays.length > 0
+      ? (
+          await exportHolidayWorkClaims(t, {
+            from: carriedDays[0]!,
+            to: carriedDays[carriedDays.length - 1]!,
+          })
+        ).extraPayItems
+      : [];
+  const figuresOf = (id: string): StatutoryWorkFigures | null => {
+    const person = statutory?.people.get(id);
+    if (!person) return null;
+    const { figures, carriedDates } = person;
+    if (!figures.carried) return figures;
+    const paid = earlierClaims.filter(
+      (c) => c.personId === id && carriedDates.includes(c.workDate),
+    );
+    return { ...figures, carried: { ...figures.carried, claims: paid.length } };
+  };
+  const classes = await overtimeClassesOn(t.tx, t.actor.orgId, ids, period.fromDate, {
+    periodTo: period.toDate,
+  });
+  const working = await workingDayFlags(t, state);
+  // Worked out from the records themselves, so that what the law gives does not depend on anyone
+  // having asked for the company's count, or on its approval.
   const overtimeOf = new Map(overtime.map((o) => [o.personId, o]));
   const carried = await carriedElsewhere(t, period.id, ids);
   const out: BuiltPerson[] = [];
@@ -281,7 +302,7 @@ export async function buildSnapshotFigures(
       figures,
       overtimeClass: classed,
       overtimeMinutes: ot && !exempt ? ot.countedMinutes : 0,
-      overtimeStatutory: statutory?.people.get(id)?.figures ?? null,
+      overtimeStatutory: figuresOf(id),
       holidayWork: exempt ? [] : holidayWork,
       ruleVersionIds: unique([
         ...(state.records.get(id) ?? []).map((r) => r.versionIds),

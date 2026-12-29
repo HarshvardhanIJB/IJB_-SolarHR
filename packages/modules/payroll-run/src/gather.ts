@@ -109,7 +109,7 @@ export interface RowExtras {
     holidayClaims: number;
     /** Statutory overtime of someone eligible for it; absent on rows computed before it. */
     overtimeStatutory?: StatutoryWorkFigures | null;
-    weeklyOffClaims?: number;
+    offDayClaims?: number;
     lateLop: { payPeriodFrom: string; milli: number }[];
     reversals: { payPeriodFrom: string; milli: number }[];
   };
@@ -526,7 +526,7 @@ export async function timeFactsOf(
   overtimeMinutes: number;
   holidayClaims: number;
   overtimeStatutory: StatutoryWorkFigures | null;
-  weeklyOffClaims: number;
+  offDayClaims: number;
   inSnapshot: boolean;
 }> {
   const payable = env.attendance.payable;
@@ -547,7 +547,7 @@ export async function timeFactsOf(
       overtimeMinutes: 0,
       holidayClaims: 0,
       overtimeStatutory: null,
-      weeklyOffClaims: 0,
+      offDayClaims: 0,
       inSnapshot: false,
     };
   const late = new Map<string, number>();
@@ -575,7 +575,7 @@ export async function timeFactsOf(
     overtimeMinutes: row.overtimeMinutes,
     holidayClaims: row.holidayWorkExtraPay.length,
     overtimeStatutory: row.overtimeStatutory,
-    weeklyOffClaims: row.holidayWorkExtraPay.filter((c) => c.dayKind === 'weekly_off').length,
+    offDayClaims: row.holidayWorkExtraPay.length,
     inSnapshot: true,
   };
 }

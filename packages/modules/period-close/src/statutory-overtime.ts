@@ -4,6 +4,7 @@ import { overtimeRulesOn, type OvertimeRules, type ScopedSession } from '@solarh
 import type { StatutoryWorkFigures } from '@solarhr/db';
 import type { RuleBook } from '@solarhr/rules';
 import { readStatutoryRules, type StatutoryRules } from './policy';
+import { periodStartOn } from './setting-months';
 import { addDays } from './pure/dates';
 import {
   roundOvertimeMinutes,
@@ -24,6 +25,8 @@ export interface StatutoryPerson {
   figures: StatutoryWorkFigures;
   days: StatutoryWorkDay[];
   result: StatutoryMinutes;
+  /** The days off before the period whose hours this period's figure includes. */
+  carriedDates: string[];
 }
 
 export interface StatutoryPeriod {
@@ -63,6 +66,15 @@ export async function statutoryPeriod(
   // hours count toward the week either way.
   const before = await overtimeClassesOn(t.tx, orgId, eligibleIds, weekFrom);
   const approvals = await countingDutyRequests(t, eligibleIds, weekFrom, period.toDate);
+  // Whether the period before netted holiday pay off its own overtime of those days.
+  const earlierRules =
+    weekFrom < period.fromDate
+      ? await overtimeRulesOn(t.tx, orgId, await periodStartOn(t, weekFrom))
+      : null;
+  const netted =
+    earlierRules !== null &&
+    earlierRules.weeklyOffMoney === 'larger' &&
+    (earlierRules.statutoryFloor || earlierRules.statutoryHours);
   const people = new Map<string, StatutoryPerson>();
   for (const personId of eligibleIds) {
     const own = [
@@ -77,8 +89,9 @@ export async function statutoryPeriod(
       return {
         date: r.workDate,
         workedMinutes: r.workedMinutes,
-        approvedMinutes: approved ? roundOvertimeMinutes(approved.minutes, rules) : 0,
-        weeklyOff: r.dayType === 'weekly_off',
+        // Up to what was approved, as approved: rounding is of the time worked over, never of this.
+        approvedMinutes: approved?.minutes ?? 0,
+        dayOff: r.dayType !== 'working',
       };
     });
     const result = statutoryMinutes(
@@ -90,12 +103,33 @@ export async function statutoryPeriod(
     const weekly = result.weeks.some(
       (w) => w.topUpMinutes > 0 && w.paidOn >= period.fromDate && w.paidOn <= period.toDate,
     );
+    const carriedDates =
+      result.carriedMinutes > 0
+        ? days.filter((d) => d.dayOff && d.date < period.fromDate).map((d) => d.date)
+        : [];
+    const paidDailyMinutes = netted
+      ? days
+          .filter((d) => carriedDates.includes(d.date))
+          .reduce(
+            (sum, d) =>
+              sum +
+              Math.min(
+                roundOvertimeMinutes(Math.max(0, d.workedMinutes - rules.dailyMinutes), rules),
+                d.approvedMinutes,
+              ),
+            0,
+          )
+      : 0;
     people.set(personId, {
       days,
       result,
+      carriedDates,
       figures: {
         minutes: result.minutes,
         offDayMinutes: result.offDayMinutes,
+        ...(carriedDates.length > 0
+          ? { carried: { minutes: result.carriedMinutes, paidDailyMinutes, claims: 0 } }
+          : {}),
         basis: weekly ? 'weekly' : 'daily',
         multipleHundredths: rules.multipleHundredths,
         rateMultipleHundredths: company.rateMultipleHundredths,

@@ -50,8 +50,8 @@ export interface StatutoryWorkDay {
   workedMinutes: number;
   /** Minutes approved for the day; 0 where nothing was approved. */
   approvedMinutes: number;
-  /** A weekly off the person worked (not a public holiday). */
-  weeklyOff: boolean;
+  /** A day off the person worked: a weekly off or a public holiday. */
+  dayOff: boolean;
 }
 
 export interface StatutoryWeek {
@@ -78,8 +78,10 @@ export interface StatutoryMinutes {
   weeks: StatutoryWeek[];
   /** The overtime of this period. */
   minutes: number;
-  /** Of those, what working on weekly offs added. */
+  /** Of those, what working on days off added. */
   offDayMinutes: number;
+  /** Of those, what days off from before the period added: a week that straddles its start. */
+  carriedMinutes: number;
 }
 
 function minutesOf(
@@ -87,14 +89,18 @@ function minutesOf(
   period: { from: string; to: string },
   rule: StatutoryHours,
   lastDay: string | null,
-): Omit<StatutoryMinutes, 'offDayMinutes'> {
+): Omit<StatutoryMinutes, 'offDayMinutes' | 'carriedMinutes'> {
   const weeks = new Map<string, StatutoryWorkDay[]>();
   for (const day of [...days].sort((a, b) => a.date.localeCompare(b.date))) {
     const key = weekOf(day.date, rule.firstWeekday).from;
     weeks.set(key, [...(weeks.get(key) ?? []), day]);
   }
   const inPeriod = (date: string) => date >= period.from && date <= period.to;
-  const out: Omit<StatutoryMinutes, 'offDayMinutes'> = { days: [], weeks: [], minutes: 0 };
+  const out: Omit<StatutoryMinutes, 'offDayMinutes' | 'carriedMinutes'> = {
+    days: [],
+    weeks: [],
+    minutes: 0,
+  };
   for (const [from, list] of weeks) {
     const { to } = weekOf(from, rule.firstWeekday);
     if (to < period.from || from > period.to) continue;
@@ -147,11 +153,19 @@ export function statutoryMinutes(
   lastDay: string | null = null,
 ): StatutoryMinutes {
   const all = minutesOf(days, period, rule, lastDay);
-  const without = minutesOf(
-    days.map((d) => (d.weeklyOff ? { ...d, workedMinutes: 0, approvedMinutes: 0 } : d)),
-    period,
-    rule,
-    lastDay,
-  );
-  return { ...all, offDayMinutes: Math.max(0, all.minutes - without.minutes) };
+  /** What the days picked add: the period's minutes less those without their work. */
+  const addedBy = (pick: (d: StatutoryWorkDay) => boolean) => {
+    const without = minutesOf(
+      days.map((d) => (pick(d) ? { ...d, workedMinutes: 0, approvedMinutes: 0 } : d)),
+      period,
+      rule,
+      lastDay,
+    );
+    return Math.max(0, all.minutes - without.minutes);
+  };
+  return {
+    ...all,
+    offDayMinutes: addedBy((d) => d.dayOff),
+    carriedMinutes: addedBy((d) => d.dayOff && d.date < period.from),
+  };
 }

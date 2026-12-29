@@ -608,7 +608,7 @@ export async function buildRows(
         overtimeMinutes: outside ? 0 : (tf?.overtimeMinutes ?? 0),
         holidayClaims: outside ? 0 : (tf?.holidayClaims ?? 0),
         overtimeStatutory: outside ? null : (tf?.overtimeStatutory ?? null),
-        weeklyOffClaims: outside ? 0 : (tf?.weeklyOffClaims ?? 0),
+        offDayClaims: outside ? 0 : (tf?.offDayClaims ?? 0),
         lateLop: tf?.time?.lateLop ?? [],
         reversals: tf?.time?.reversals ?? [],
       },
@@ -788,7 +788,7 @@ async function computeInTransaction(
       holidayClaims: t.holidayClaims,
       statutory: t.overtimeStatutory ?? null,
       codeWage: first.facts.wageBases?.['code_wages'] ?? 0n,
-      weeklyOffClaims: t.weeklyOffClaims ?? 0,
+      offDayClaims: t.offDayClaims ?? 0,
       overtimeCategory: env.policy.overtimeCategory,
       holidayWorkCategory: env.policy.holidayWorkCategory,
     };

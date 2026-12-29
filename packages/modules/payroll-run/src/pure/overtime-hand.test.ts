@@ -31,7 +31,7 @@ const day = (
   date,
   workedMinutes: hours * 60,
   approvedMinutes: approvedHours * 60,
-  weeklyOff,
+  dayOff: weeklyOff,
 });
 
 describe('statutory overtime, from hours to rupees', () => {

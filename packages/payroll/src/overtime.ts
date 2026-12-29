@@ -51,19 +51,35 @@ export function overtimeDue(input: {
   companyOffDayPaise: bigint;
   /** The statutory figure and its weekly-off part; null unless it is the floor. */
   statutory: { paise: bigint; offDayPaise: bigint } | null;
-  /** Holiday-work pay for the same weekly offs. */
+  /** Holiday-work pay for the same days off. */
   offDayHolidayPaise: bigint;
+  /**
+   * Days off before the period whose hours it pays, in a week straddling its start: their price, and
+   * what holiday-work pay for them was not already netted last period.
+   */
+  carried?: { companyPaise: bigint; statutoryPaise: bigint; holidayPaise: bigint };
   weeklyOffMoney: 'larger' | 'both';
 }): OvertimeDue {
-  const net = (paise: bigint, offDayPaise: bigint) => {
+  const net = (paise: bigint, offDayPaise: bigint, carriedPaise: bigint) => {
     const alreadyPaidPaise =
-      input.weeklyOffMoney === 'larger' ? lesser(offDayPaise, input.offDayHolidayPaise) : 0n;
+      input.weeklyOffMoney === 'larger'
+        ? lesser(offDayPaise, input.offDayHolidayPaise) +
+          lesser(carriedPaise, input.carried?.holidayPaise ?? 0n)
+        : 0n;
     const left = paise - alreadyPaidPaise;
     return { paise: left > 0n ? left : 0n, alreadyPaidPaise };
   };
-  const company = net(input.companyPaise, input.companyOffDayPaise);
+  const company = net(
+    input.companyPaise,
+    input.companyOffDayPaise,
+    input.carried?.companyPaise ?? 0n,
+  );
   if (!input.statutory) return { ...company, basis: 'company' };
-  const statutory = net(input.statutory.paise, input.statutory.offDayPaise);
+  const statutory = net(
+    input.statutory.paise,
+    input.statutory.offDayPaise,
+    input.carried?.statutoryPaise ?? 0n,
+  );
   return company.paise > statutory.paise
     ? { ...company, basis: 'company' }
     : { ...statutory, basis: 'statutory' };

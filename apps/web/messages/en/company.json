@@ -433,7 +433,7 @@
       "active": "Offered for new uploads",
       "overtimeDefaultClass": "Overtime class of new joiners",
       "overtimeRules": {
-        "weeklyOffMoney": "Pay for work on a weekly off",
+        "weeklyOffMoney": "Pay for work on a weekly off or public holiday",
         "holidayRestDay": "Rest day for work on a public holiday",
         "rateMultipleHundredths": "Overtime multiple of wages",
         "registerRequired": "Close needs a verified register",
@@ -523,7 +523,7 @@
     "rules": {
       "title": "Overtime for eligible staff",
       "subtitle": "The law supplies the figures shown for comparison. You decide what changes pay or refuses anything: all of that is off until you choose.",
-      "weeklyOffMoney": "Pay for work on a weekly off",
+      "weeklyOffMoney": "Pay for work on a weekly off or public holiday",
       "weeklyOffHint": "Applies only when either pay choice above is on.",
       "larger": "The larger of the two, for those hours",
       "both": "Both",

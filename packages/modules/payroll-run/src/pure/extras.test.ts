@@ -50,7 +50,7 @@ describe('overtime on the payslip', () => {
     // The whole priced result, working and rule versions too, is what anyone unclassed gets.
     for (const overtimeMinutes of [0, 600, 720])
       for (const holidayClaims of [0, 1]) {
-        const input = { ...base, overtimeMinutes, holidayClaims, weeklyOffClaims: holidayClaims };
+        const input = { ...base, overtimeMinutes, holidayClaims, offDayClaims: holidayClaims };
         expect(priceExtras({ ...input, statutory: figures })).toEqual(priceExtras(input));
       }
     expect(lines(base)).toEqual([['ot.overtime', 'Overtime', 222_200n]]);
@@ -74,11 +74,11 @@ describe('overtime on the payslip', () => {
       ...base,
       overtimeMinutes: 480,
       holidayClaims: 1,
-      weeklyOffClaims: 1,
+      offDayClaims: 1,
       statutory: { ...figures, minutes: 480, offDayMinutes: 0 },
     };
     const compared = compareOvertime(input, priceExtras(input))!;
-    expect(compared.weeklyOffHolidayPaise).toBeGreaterThan(0n);
+    expect(compared.offDayHolidayPaise).toBeGreaterThan(0n);
     expect(compared).toMatchObject({
       overtimePaise: 177_800n,
       statutoryPaise: 200_000n,
@@ -116,7 +116,7 @@ describe('overtime on the payslip', () => {
       ...base,
       overtimeMinutes: 0,
       holidayClaims: 1,
-      weeklyOffClaims: 1,
+      offDayClaims: 1,
       statutory: { ...floored, minutes: 480, offDayMinutes: 480 },
     };
     const paid = new Map(priceExtras(input).map((x) => [x.earning.code, x.earning.amount]));

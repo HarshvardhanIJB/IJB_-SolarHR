@@ -33,8 +33,13 @@ import { people } from './org-structure';
  */
 export interface StatutoryWorkFigures {
   minutes: number;
-  /** Of those, what working on weekly offs added. */
+  /** Of those, what working on days off (weekly offs and public holidays) added. */
   offDayMinutes: number;
+  /**
+   * Of those, what days off before the period added, in a week straddling its start: the holiday-work
+   * claims paid for them last period, and the minutes of them already netted there.
+   */
+  carried?: { minutes: number; paidDailyMinutes: number; claims: number } | null;
   /** 'weekly' where a week's figure over its days added to the period. */
   basis: 'daily' | 'weekly';
   /** The statute's multiple, which the comparison always uses. */

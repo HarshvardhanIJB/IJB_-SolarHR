@@ -23,11 +23,23 @@ describe('statutory overtime minutes', () => {
 
   it('says a week ran past its hours even where none of it was approved', () => {
     const days = ['2026-10-05', '2026-10-06', '2026-10-07', '2026-10-08', '2026-10-09'].map(
-      (date) => ({ date, workedMinutes: 600, approvedMinutes: 0, weeklyOff: false }),
+      (date) => ({ date, workedMinutes: 600, approvedMinutes: 0, dayOff: false }),
     );
     const result = statutoryMinutes(days, { from: '2026-09-26', to: '2026-10-25' }, RULE);
     expect(result.minutes).toBe(0);
     expect(result.weeks[0]).toMatchObject({ pastWeeklyHours: true, workedMinutes: 3000 });
+  });
+
+  it('says what a day off before the period adds to it, in a week that straddles its start', () => {
+    // Sunday the 25th, eight hours approved, closes one period; six days of eight open the next.
+    const days = ['25', '26', '27', '28', '29', '30', '31'].map((d, i) => ({
+      date: `2026-10-${d}`,
+      workedMinutes: 480,
+      approvedMinutes: i === 0 ? 480 : 0,
+      dayOff: i === 0,
+    }));
+    const next = statutoryMinutes(days, { from: '2026-10-26', to: '2026-11-25' }, RULE);
+    expect(next).toMatchObject({ minutes: 480, offDayMinutes: 480, carriedMinutes: 480 });
   });
 
   it('pays a leaver’s weekly top-up with their last month, though the week ends after it', () => {
@@ -37,7 +49,7 @@ describe('statutory overtime minutes', () => {
       date: `2026-10-${d}`,
       workedMinutes: i === 0 ? 480 : 540,
       approvedMinutes: i === 0 ? 480 : 0,
-      weeklyOff: i === 0,
+      dayOff: i === 0,
     }));
     const period = { from: '2026-09-26', to: '2026-10-23' };
     expect(statutoryMinutes(days, period, RULE).minutes).toBe(0);
