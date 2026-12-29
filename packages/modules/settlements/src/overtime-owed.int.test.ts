@@ -26,6 +26,7 @@ import { recomputeForPeople, requestDuty } from '@solarhr/module-attendance';
 import {
   addFormerEmployees,
   approveRun,
+  cancelRun,
   createRun,
   getPersonSheet,
   getVariance,
@@ -34,6 +35,7 @@ import {
   markReviewed,
   overtimeComparisons,
   previewPersonPay,
+  priceClosedMonth,
   registerFormerPaymentCheck,
   requestAdjustment,
   runChecks,
@@ -58,6 +60,7 @@ import {
   approveSettlement,
   cancelSettlement,
   chooseOvertime,
+  settleOwedByAdjustment,
   getSettlement,
   getSettlementFigures,
   recomputeSettlement,
@@ -381,6 +384,10 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     const [row] = await t.client.db.select().from(settlements).where(eq(settlements.id, id));
     const statement = await as(st, st.preparer, (s) => statementData(s, row!, result!));
     expect(statement.notes.join(' ')).toMatch(/Extra hours that may fall in the attendance month/);
+    const after = await as(st, st.preparer, (s) =>
+      statementData(s, { ...row!, reason: 'death' }, result!),
+    );
+    expect(after.notes.join(' ')).toMatch(/Payroll pays nothing after a death/);
     expect(await audited(id)).toEqual(['recorded']);
 
     // Something approved in the month itself: what is owed is replaced, and said so.
@@ -478,6 +485,17 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     expect(await owed('asha')).toEqual([]);
     expect(await audited(ids.asha)).toEqual(['recorded', 'removed']);
     expect(await listed(st.periods.sep, at('2026-09-28'))).toBe(1);
+    // With no wage to work it from, the closed month prices at nothing: never taken as paid.
+    const unpriced = await as(st, st.preparer, (s) =>
+      priceClosedMonth(s, {
+        personId: chetanId,
+        legalEntityId: st.team.fx.entityId,
+        periodFrom: '2026-08-26',
+        payDate: '2026-09-28',
+        wages: { ordinary: 0n, code: 0n, state: 'MH' },
+      }),
+    );
+    expect((unpriced?.overtime ?? 0n) + (unpriced?.holiday ?? 0n)).toBe(0n);
     // With the month closed, what is owed prices above nothing: a settlement with nothing left for
     // a run to pay lets that line past, and says whether money is due.
     for (const recoverable of [0n, 500_000n]) {
@@ -562,6 +580,55 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
           }),
         )
       ).id;
+    // Taken on again after leaving, and gone again: never paid by a run, and closed by hand.
+    const [old] = await t.client.db
+      .select()
+      .from(employments)
+      .where(eq(employments.personId, chetanId));
+    const [again] = await t.client.db
+      .insert(employments)
+      .values({ ...old!, id: undefined, startDate: '2026-09-25', endDate: '2026-09-30' })
+      .returning({ id: employments.id });
+    const rehiredRun = await supplementary('Taken on again');
+    await as(st, st.preparer, (s) =>
+      addFormerEmployees(s, { runId: rehiredRun, personIds: [chetanId] }),
+    );
+    await as(st, st.preparer, (s) => queueCompute(s, { runId: rehiredRun }, { now }));
+    expect((await runComputeSweep(t.client.db, { now })).failed).toBe(0);
+    expect(await linesOf(rehiredRun)).toEqual([]);
+    await as(st, st.preparer, (s) => cancelRun(s, { runId: rehiredRun }));
+    const listedKinds = async () =>
+      (
+        await as(st, st.team.hr, (s) => preCloseChecks(s, { periodId: st.periods.oct! }, { now }))
+      ).checks
+        .find((c) => c.key === 'leaver_extra_owed')
+        ?.items.map((i) => i.kind);
+    expect(await listedKinds()).toEqual(['leaver_rehired_owed']);
+    const [open] = (await view('chetan')).rehiredOwed;
+    const settle = (who: typeof st.preparer) =>
+      as(st, who, (s) =>
+        settleOwedByAdjustment(s, {
+          id: ids.chetan,
+          owedId: open!.id,
+          note: 'Added to the September adjustment.',
+        }),
+      );
+    // Never by the one who prepared the settlement.
+    await expect(settle(st.preparer)).rejects.toThrow();
+    await settle(st.approver);
+    expect(await listedKinds()).toBeUndefined();
+    expect((await view('chetan')).rehiredOwed).toEqual([]);
+    expect(await audited(ids.chetan)).toEqual(['recorded', 'settled_by_adjustment']);
+    // Test data only, to go on: the new job and the closing are taken back.
+    await t.client.db.transaction(async (tx) => {
+      await tx.execute(sql`set local session_replication_role = replica`);
+      await tx.delete(employments).where(eq(employments.id, again!.id));
+      await tx
+        .update(settlementOvertimeOwed)
+        .set({ paidAt: null })
+        .where(eq(settlementOvertimeOwed.settlementId, ids.chetan));
+    });
+
     const after = await supplementary('Owed on leaving');
     // As though Chetan's settlement had nothing to pay and money due: owed work only, and said so.
     const lift = registerFormerPaymentCheck(
@@ -636,7 +703,7 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
     lift();
     expect(await owed('chetan')).toMatchObject([{ paidRunId: after }]);
     expect(await listed(st.periods.oct, now)).toBe(0);
-    expect(await audited(ids.chetan)).toEqual(['recorded', 'paid']);
+    expect(await audited(ids.chetan)).toEqual(['recorded', 'settled_by_adjustment', 'paid']);
 
     // The month closed again with an hour more than was paid. A run that has read a month keeps it
     // from being reopened in the product, so the second close is written here.
