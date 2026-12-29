@@ -28,7 +28,7 @@ export async function seedPayrollRunForTest(
 
 import { and, eq, inArray, sql } from '@solarhr/db/orm';
 import { approvalAssignments, approvalRequests, employments, type Database } from '@solarhr/db';
-import { approveRequest, withScope, type Actor } from '@solarhr/core';
+import { approveRequest, rejectRequest, withScope, type Actor } from '@solarhr/core';
 import {
   actorByEmail,
   createCompStaff,
@@ -182,6 +182,8 @@ export interface CloseOptions {
   absences?: { person: TeamKey; date: string }[];
   /** Late check-outs that become overtime (approved by the lead). */
   overtime?: { person: TeamKey; date: string; out: string }[];
+  /** Whose month of overtime figures is rejected instead of approved. */
+  rejectOvertime?: TeamKey[];
   /** Holidays of the demo calendar inside the period (no punches on them). */
   holidays?: string[];
   now: Date;
@@ -262,8 +264,11 @@ export async function closeAttendancePeriod(
           [...Object.values(team.managers), team.reviewer, team.admin, team.hr].find(
             (m) => m.userId === assigned?.userId,
           ) ?? team.managers.lead;
+        const rejected = options.rejectOvertime?.some((k) => fx.persons[k] === row.personId);
         await as(db, approver, (s) =>
-          approveRequest(s, request.id, { comment: null }, { now: options.now }),
+          rejected
+            ? rejectRequest(s, request.id, { comment: 'Not this month.' }, { now: options.now })
+            : approveRequest(s, request.id, { comment: null }, { now: options.now }),
         );
       }
     }
