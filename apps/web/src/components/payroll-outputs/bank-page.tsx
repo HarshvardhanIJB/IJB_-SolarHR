@@ -4,7 +4,6 @@ import {
   Badge,
   Banner,
   Button,
-  Card,
   Checkbox,
   ConfirmDialog,
   DatePicker,
@@ -17,6 +16,13 @@ import {
   PageHeader,
   Select,
   Skeleton,
+  SkeletonTable,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
   Textarea,
   toast,
 } from '@solarhr/ui';
@@ -43,7 +49,8 @@ import { RunOutputsNav, WhenOutputsReady } from './run-outputs-nav';
 const FILE_TONE = { generated: 'warning', released: 'positive', void: 'neutral' } as const;
 const PAY_TONE = {
   prepared: 'neutral',
-  sent: 'accent',
+  // Sent waits on the bank, not on anyone here.
+  sent: 'neutral',
   paid: 'positive',
   failed: 'negative',
   returned: 'negative',
@@ -61,8 +68,8 @@ export function BankPage({ runId }: { runId: string }) {
         back={{ href: `/staff/payroll/runs/${runId}`, label: t('back') }}
         title={t('title')}
         subtitle={run.data ? title(run.data) : undefined}
+        tabs={<RunOutputsNav runId={runId} inHeader />}
       />
-      <RunOutputsNav runId={runId} />
       <WhenOutputsReady runId={runId}>
         <Bank runId={runId} />
       </WhenOutputsReady>
@@ -121,15 +128,17 @@ function Bank({ runId }: { runId: string }) {
     <div className="flex flex-col gap-6">
       {state.isError && <LoadError query={state} title={errorText(state.error)} />}
       {s && (
-        <Card padding="md" data-testid="settlement">
+        <section aria-labelledby="settlement-counts" data-testid="settlement">
+          <p id="settlement-counts" className="mb-1 text-caption text-text-2">
+            {t('settlementCounts')}
+          </p>
           <div className="flex flex-wrap items-center gap-x-8 gap-y-3">
-            <p className="basis-full text-caption text-text-2">{t('settlementCounts')}</p>
-            <dl className="grid flex-1 grid-cols-2 gap-x-6 gap-y-2 text-callout sm:grid-cols-3 lg:grid-cols-6">
+            <dl className="flex flex-1 flex-wrap items-baseline gap-x-6 gap-y-1 text-body">
               {(['payable', 'paid', 'sent', 'failed', 'returned', 'notInAFile'] as const).map(
                 (k) => (
-                  <div key={k}>
-                    <dt className="text-caption text-text-2">{t(`settlement.${k}`)}</dt>
-                    <dd className="num text-headline" data-testid={`settle-${k}`}>
+                  <div key={k} className="flex items-baseline gap-2">
+                    <dt className="text-text-2">{t(`settlement.${k}`)}</dt>
+                    <dd className="num font-semibold" data-testid={`settle-${k}`}>
                       {s[k]}
                     </dd>
                   </div>
@@ -177,12 +186,12 @@ function Bank({ runId }: { runId: string }) {
             cancelLabel={t('paidConfirm.notYet')}
             onConfirm={() => markPaid.mutate({ runId })}
           />
-        </Card>
+        </section>
       )}
 
       <section className="flex flex-col gap-3" aria-labelledby="bank-files-h">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="bank-files-h" className="text-title-3">
+          <h2 id="bank-files-h" className="text-title-2">
             {t('files')}
           </h2>
           <div className="flex gap-2">
@@ -209,7 +218,10 @@ function Bank({ runId }: { runId: string }) {
             compact
           />
         )}
-        <ul className="flex flex-col gap-3" data-testid="bank-files">
+        <ul
+          className="divide-y divide-border rounded-card border border-border bg-surface empty:hidden"
+          data-testid="bank-files"
+        >
           {(files.data ?? []).map((f) => (
             <FileCard key={f.id} file={f} primary={f.id === nextRelease} onChanged={refresh} />
           ))}
@@ -218,7 +230,7 @@ function Bank({ runId }: { runId: string }) {
 
       <section className="flex flex-col gap-3" aria-labelledby="payments-h">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 id="payments-h" className="text-title-3">
+          <h2 id="payments-h" className="text-title-2">
             {t('payments')}
           </h2>
           <div className="flex flex-wrap gap-2">
@@ -243,67 +255,59 @@ function Bank({ runId }: { runId: string }) {
             )}
           </div>
         </div>
-        {payments.isLoading && <Skeleton className="h-48" rounded="card" />}
+        {payments.isLoading && (
+          <div className="rounded-card border border-border bg-surface">
+            <SkeletonTable />
+          </div>
+        )}
         {payments.isError && <LoadError query={payments} title={errorText(payments.error)} />}
         {payments.data && payments.data.length === 0 && (
           <p className="text-callout text-text-2">{t('noPayments')}</p>
         )}
         {payments.data && payments.data.length > 0 && (
-          <div className="overflow-x-auto rounded-card border border-border bg-surface shadow-card">
-            <table
-              className="w-full min-w-[44rem] border-collapse text-callout"
-              aria-label={t('paymentsLabel')}
-              data-testid="payments-table"
-            >
-              <thead>
-                <tr className="bg-surface-2 text-left text-caption text-text-2">
-                  <th scope="col" className="w-10 px-3 py-2">
-                    <span className="sr-only">{t('pick')}</span>
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    {t('person')}
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    {t('reference')}
-                  </th>
-                  <th scope="col" className="px-3 py-2 text-right">
-                    {t('amount')}
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    {t('status')}
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    {t('reason')}
-                  </th>
-                  <th scope="col" className="px-3 py-2">
-                    <span className="sr-only">{t('actions')}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {payments.data.map((p) => (
-                  <PaymentLine
-                    key={p.id}
-                    p={p}
-                    money={money}
-                    canRecord={access.record && p.fileStatus === 'released'}
-                    pickable={
-                      access.generate &&
-                      p.latest &&
-                      (p.status === 'failed' || p.status === 'returned')
-                    }
-                    picked={picked.includes(p.personId)}
-                    onPick={(on) =>
-                      setPicked((cur) =>
-                        on ? [...cur, p.personId] : cur.filter((x) => x !== p.personId),
-                      )
-                    }
-                    onRecord={() => setRecording(p)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <Table
+            label={t('paymentsLabel')}
+            maxHeight="calc(100dvh - 72px)"
+            data-testid="payments-table"
+          >
+            <TableHead>
+              <TableRow>
+                <TableHeaderCell width="40px">
+                  <span className="sr-only">{t('pick')}</span>
+                </TableHeaderCell>
+                <TableHeaderCell>{t('person')}</TableHeaderCell>
+                <TableHeaderCell>{t('reference')}</TableHeaderCell>
+                <TableHeaderCell align="right">{t('amount')}</TableHeaderCell>
+                <TableHeaderCell>{t('status')}</TableHeaderCell>
+                <TableHeaderCell>{t('reason')}</TableHeaderCell>
+                <TableHeaderCell>
+                  <span className="sr-only">{t('actions')}</span>
+                </TableHeaderCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {payments.data.map((p) => (
+                <PaymentLine
+                  key={p.id}
+                  p={p}
+                  money={money}
+                  canRecord={access.record && p.fileStatus === 'released'}
+                  pickable={
+                    access.generate &&
+                    p.latest &&
+                    (p.status === 'failed' || p.status === 'returned')
+                  }
+                  picked={picked.includes(p.personId)}
+                  onPick={(on) =>
+                    setPicked((cur) =>
+                      on ? [...cur, p.personId] : cur.filter((x) => x !== p.personId),
+                    )
+                  }
+                  onRecord={() => setRecording(p)}
+                />
+              ))}
+            </TableBody>
+          </Table>
         )}
       </section>
       {making && (
@@ -348,13 +352,8 @@ function PaymentLine({
   const t = useTranslations('payrollOutputs.bank');
   const day = useDayLabel();
   return (
-    <tr
-      className="border-t border-border"
-      data-testid="payment-row"
-      data-status={p.status}
-      data-latest={p.latest}
-    >
-      <td className="px-3 py-3">
+    <TableRow data-testid="payment-row" data-status={p.status} data-latest={p.latest}>
+      <TableCell>
         {pickable && (
           <Checkbox
             checked={picked}
@@ -362,30 +361,36 @@ function PaymentLine({
             aria-label={t('pickFor', { name: p.personName })}
           />
         )}
-      </td>
-      <td className="px-3 py-3">
+      </TableCell>
+      <TableCell>
         <span className="font-medium">{p.personName}</span>
         {p.attempt > 1 && (
           <span className="ml-2 text-caption text-text-2">{t('attempt', { n: p.attempt })}</span>
         )}
-      </td>
-      <td className="num px-3 py-3 text-text-2">{p.reference}</td>
-      <td className="num px-3 py-3 text-right">{money(p.amount)}</td>
-      <td className="px-3 py-3">
+      </TableCell>
+      <TableCell className="text-text-2">
+        <span className="code">{p.reference}</span>
+      </TableCell>
+      <TableCell align="right">{money(p.amount)}</TableCell>
+      <TableCell>
         <Badge tone={PAY_TONE[p.status as keyof typeof PAY_TONE]}>
           {t(`payStatus.${p.status as 'paid'}`)}
         </Badge>
-        {p.statusDate && <span className="ml-2 text-caption text-text-2">{day(p.statusDate)}</span>}
-      </td>
-      <td className="px-3 py-3 text-text-2">{p.reason ?? ''}</td>
-      <td className="px-3 py-3 text-right">
+        {p.statusDate && (
+          <span className="num ml-2 text-caption text-text-2">{day(p.statusDate)}</span>
+        )}
+      </TableCell>
+      <TableCell className="min-w-[140px] whitespace-normal text-text-2">
+        {p.reason ?? ''}
+      </TableCell>
+      <TableCell className="text-right">
         {canRecord && p.latest && p.status !== 'void' && (
           <Button size="sm" onClick={onRecord} aria-label={t('recordFor', { name: p.personName })}>
             {t('record')}
           </Button>
         )}
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }
 
@@ -423,9 +428,8 @@ function FileCard({
   const mine = access.userId !== null && file.madeBy !== null && false;
   void mine;
   return (
-    <Card
-      as="li"
-      padding="md"
+    <li
+      className="px-4 py-3"
       data-testid="bank-file"
       data-status={file.status}
       data-kind={file.kind}
@@ -447,20 +451,20 @@ function FileCard({
         </div>
         <dl className="grid grid-cols-3 gap-x-6 text-callout">
           <div>
-            <dt className="text-caption text-text-2">{t('people')}</dt>
+            <dt className="text-text-2">{t('people')}</dt>
             <dd className="num text-headline" data-testid="file-count">
               {file.people}
             </dd>
           </div>
           <div>
-            <dt className="text-caption text-text-2">{t('total')}</dt>
+            <dt className="text-text-2">{t('total')}</dt>
             <dd className="num text-headline" data-testid="file-total">
               {money(file.total)}
             </dd>
           </div>
           <div>
-            <dt className="text-caption text-text-2">{t('controlHash')}</dt>
-            <dd className="num text-callout" data-testid="file-hash">
+            <dt className="text-text-2">{t('controlHash')}</dt>
+            <dd className="code" data-testid="file-hash">
               {file.controlHash}
             </dd>
           </div>
@@ -524,7 +528,7 @@ function FileCard({
       {rejecting && (
         <RejectDialog fileId={file.id} onClose={() => setRejecting(false)} onDone={onChanged} />
       )}
-    </Card>
+    </li>
   );
 }
 

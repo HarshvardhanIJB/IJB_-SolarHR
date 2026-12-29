@@ -75,7 +75,7 @@ function Record({ data }: { data: OpeningRecord }) {
           />
         )}
         <section aria-labelledby="versions" className="flex flex-col gap-3">
-          <h2 id="versions" className="text-title-3">
+          <h2 id="versions" className="text-title-2">
             {t('versions')}
           </h2>
           {data.versions.length === 0 && <p className="text-callout text-text-2">{t('none')}</p>}

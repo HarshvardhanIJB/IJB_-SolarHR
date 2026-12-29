@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useOutputsAccess } from './hooks';
 
-/** The settings pages this package adds, one row of links under the payroll navigation. */
+/** The parts of the payroll settings, as a view switch under the page header (links, so each has its address). */
 export function SettingsLinks() {
   const t = useTranslations('payrollOutputs.settingsNav');
   const pathname = usePathname();
@@ -25,7 +25,7 @@ export function SettingsLinks() {
   return (
     <nav
       aria-label={t('label')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
+      className="scrollbar-none mb-4 flex w-fit max-w-full overflow-x-auto rounded-card bg-surface-2 p-[2px]"
     >
       {items.map((item) => {
         const active = pathname === item.href;
@@ -35,8 +35,10 @@ export function SettingsLinks() {
             href={item.href}
             aria-current={active ? 'page' : undefined}
             className={cn(
-              'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent',
-              active ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
+              'inline-flex h-[calc(var(--sh-control-md)-4px)] shrink-0 items-center whitespace-nowrap rounded-control border px-3.5 text-callout font-medium transition-colors focus-visible:-outline-offset-2',
+              active
+                ? 'border-border-strong bg-surface text-text dark:bg-surface-3'
+                : 'border-transparent text-text-2 hover:text-text',
             )}
           >
             {t(item.id as 'general')}

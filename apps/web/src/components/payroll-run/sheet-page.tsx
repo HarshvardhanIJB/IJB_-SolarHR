@@ -35,7 +35,6 @@ import {
   type SheetLine,
 } from './hooks';
 import { LoadError } from '../load-error';
-import { PayrollSectionNav } from './section-nav';
 
 const TABS = ['lines', 'tax', 'notes'] as const;
 type Tab = (typeof TABS)[number];
@@ -68,7 +67,7 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
         back={{ href: `/staff/payroll/runs/${runId}?tab=people`, label: t('back') }}
         title={data?.personName ?? t('back')}
         subtitle={run.data ? title(run.data) : undefined}
-        leading={data ? <Avatar name={data.personName} size="lg" decorative /> : undefined}
+        leading={data ? <Avatar name={data.personName} size="md" decorative /> : undefined}
         meta={
           data ? (
             <>
@@ -79,7 +78,6 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
           ) : undefined
         }
       />
-      <PayrollSectionNav />
       {sheet.isLoading && <Skeleton className="h-96" rounded="card" />}
       {sheet.isError && <LoadError query={sheet} title={errorText(sheet.error)} />}
       {data && (
@@ -97,15 +95,15 @@ export function SheetPage({ runId, personId }: { runId: string; personId: string
             value={tab}
             onValueChange={choose}
           >
-            <TabPanel value="lines" className="pt-6">
+            <TabPanel value="lines">
               <Lines sheet={data} />
             </TabPanel>
             {data.tax && (
-              <TabPanel value="tax" className="pt-6">
+              <TabPanel value="tax">
                 <TaxSheet sheet={data} />
               </TabPanel>
             )}
-            <TabPanel value="notes" className="pt-6">
+            <TabPanel value="notes">
               <Notes sheet={data} />
             </TabPanel>
           </Tabs>
@@ -134,10 +132,11 @@ function Hero({ sheet }: { sheet: Sheet }) {
   const t = useTranslations('payrollRun.sheet');
   const money = useMoney();
   const held = sheet.state === 'held';
-  const format = (n: number | bigint) => formatMoney(n);
+  // Two decimals like every other amount on the sheet.
+  const format = (n: number | bigint) => formatMoney(n, { paise: 'always' });
   return (
     <section
-      className="grid gap-4 rounded-hero border border-border bg-surface p-6 shadow-card md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:p-8"
+      className="grid gap-4 rounded-card border border-border bg-surface p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]"
       aria-label={t('heroLabel')}
       data-testid="hero"
     >
@@ -146,7 +145,7 @@ function Hero({ sheet }: { sheet: Sheet }) {
           {held ? t('heroHeld') : t('heroLabel')}
         </p>
         <p className="mt-1 text-display" data-testid="net-pay">
-          <CountUp value={BigInt(sheet.totals.net)} format={format} />
+          <CountUp value={BigInt(sheet.totals.net)} format={format} fromZero={false} />
         </p>
         {held && <p className="mt-2 text-callout text-text-2">{t('heroNotPaid')}</p>}
       </div>
@@ -251,7 +250,7 @@ function Lines({ sheet }: { sheet: Sheet }) {
           <h2 id={`sec-${section.section}`} className="mb-2 text-headline">
             {t(`section.${section.section}` as never)}
           </h2>
-          <ul className="divide-y divide-border rounded-card border border-border bg-surface shadow-card">
+          <ul className="divide-y divide-border rounded-card border border-border bg-surface">
             {section.lines.map((line) => (
               <LineRow key={line.code} line={line} />
             ))}
@@ -339,7 +338,7 @@ function LineRow({ line }: { line: SheetLine }) {
             {line.explain.map((block, i) => (
               <div key={i} className="mb-2 last:mb-0">
                 <p className="text-caption font-medium text-text-2">{block.title}</p>
-                <ol className="mt-1 font-mono text-caption">
+                <ol className="num mt-1 font-mono text-caption">
                   {block.steps.map((step, j) => (
                     <li
                       key={j}
@@ -369,7 +368,7 @@ function TaxSheet({ sheet }: { sheet: Sheet }) {
   return (
     <div className="flex flex-col gap-6" data-testid="tax-sheet">
       <div>
-        <h2 className="text-title-3">{t('title')}</h2>
+        <h2 className="text-title-2">{t('title')}</h2>
         <p className="text-callout text-text-2">
           {t('intro', { law: tax.law, year: tax.taxYear, regime: regimeWord(tax.regime.applied) })}
         </p>
@@ -425,7 +424,7 @@ function TaxLines({
   const t = useTranslations('payrollRun.sheet.tax');
   const money = useMoney();
   return (
-    <ul className="divide-y divide-border rounded-card border border-border bg-surface shadow-card">
+    <ul className="divide-y divide-border rounded-card border border-border bg-surface">
       {lines.map((l) => (
         <li
           key={l.key}
@@ -499,9 +498,9 @@ function Notes({ sheet }: { sheet: Sheet }) {
         <Card key={p.code} padding="md">
           <h3 className="text-headline">{p.label}</h3>
           <p className="text-caption text-text-2">{t('priced')}</p>
-          <ol className="mt-2 font-mono text-caption">
+          <ol className="num mt-2 font-mono text-caption">
             {p.explain.map((line, i) => (
-              <li key={i} className="whitespace-pre text-text-2">
+              <li key={i} className="whitespace-pre-wrap text-text-2">
                 {line}
               </li>
             ))}

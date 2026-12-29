@@ -87,8 +87,11 @@ export function MyAttendance() {
 
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <AttendanceSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<AttendanceSectionNav inHeader />}
+      />
       {noPerson ? (
         <EmptyState
           illustration="people"

@@ -70,8 +70,8 @@ export function VerificationPage() {
             />
           ) : undefined
         }
+        tabs={<AttendanceSectionNav inHeader />}
       />
-      <AttendanceSectionNav />
       {noAccess && (
         <EmptyState
           illustration="people"
@@ -158,7 +158,7 @@ function TeamBody({ data, periodId }: { data: TeamView; periodId: string }) {
       ) : (
         <section aria-labelledby="team-heading" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 id="team-heading" className="text-title-3">
+            <h2 id="team-heading" className="text-title-2">
               {t('teamHeading')}
             </h2>
             {data.canSign && (
@@ -191,7 +191,7 @@ function TeamBody({ data, periodId }: { data: TeamView; periodId: string }) {
           data-testid="level-below"
         >
           <div>
-            <h2 id="below-heading" className="text-title-3">
+            <h2 id="below-heading" className="text-title-2">
               {t('belowHeading')}
             </h2>
             <p className="text-callout text-text-2">{t('belowText')}</p>

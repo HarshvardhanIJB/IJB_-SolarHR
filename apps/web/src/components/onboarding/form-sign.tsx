@@ -9,10 +9,11 @@ import {
   Input,
   SegmentedControl,
   Skeleton,
+  cn,
   formatDate,
   toast,
 } from '@solarhr/ui';
-import { ExternalLink } from 'lucide-react';
+import { CheckCircle2, ExternalLink } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import { SignaturePad, type SignaturePadHandle } from '../offers/signature-pad';
@@ -138,10 +139,17 @@ export function FormSignPanel({
   // The company's own form stands for this declaration: it is signed with the other company forms.
   // A declaration already signed on the product's own form stays as it is.
   if (kitForm && !form?.signedCurrent) {
+    const own = flow.mode !== 'hr';
     return (
-      <Card padding="md" className="flex flex-col gap-3 bg-surface-2" data-testid={`form-${kind}`}>
+      <Card
+        padding="md"
+        className={cn('flex flex-col gap-3', !own && 'bg-surface-2')}
+        data-testid={`form-${kind}`}
+      >
         <h3 className="text-headline">{t('companyTitle')}</h3>
-        <p className="text-callout text-text-2">{t('companyBody', { code: kitForm })}</p>
+        <p className={cn('text-text-2', own ? 'text-body' : 'text-callout')}>
+          {t('companyBody', { code: kitForm })}
+        </p>
         {flow.mode !== 'hr' && (
           <Button asChild variant="secondary">
             <Link href={KIT_PATHS.candidate}>{t('companyOpen')}</Link>
@@ -194,21 +202,22 @@ export function FormSignPanel({
   return (
     <Card
       padding="md"
-      className="flex flex-col gap-4 bg-surface-2"
+      className="flex flex-col gap-4"
       data-testid={`form-${kind}`}
       data-state={signed ? 'signed' : (form?.renderState ?? 'none')}
     >
       <h3 className="text-headline">{t('title')}</h3>
       {signed ? (
-        <Banner tone="positive" title={t('signedTitle')}>
-          <span data-testid="form-signed">
+        <p className="flex items-center gap-2 text-body text-positive-ink">
+          <CheckCircle2 aria-hidden="true" className="size-[20px] shrink-0" />
+          <span className="num" data-testid="form-signed">
             {form?.signedAt
               ? t('signedOn', { date: formatDate(form.signedAt.slice(0, 10)) })
               : t('signedTitle')}
           </span>
-        </Banner>
+        </p>
       ) : (
-        <p className="text-callout text-text-2">{t('body')}</p>
+        <p className="text-body text-text-2">{t('body')}</p>
       )}
       {form?.stale && !signed && (
         <Banner tone="warning" title={t('staleTitle')}>
@@ -228,7 +237,7 @@ export function FormSignPanel({
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button
-            variant="primary"
+            variant={html ? 'secondary' : 'primary'}
             loading={busy}
             onClick={() => void review()}
             data-testid={`review-${kind}`}
@@ -248,7 +257,7 @@ export function FormSignPanel({
       )}
       {html && !signed && waiting && (
         <div className="flex flex-col gap-2" data-testid="form-preparing" aria-live="polite">
-          <p className="text-callout text-text-2">{t('preparing')}</p>
+          <p className="text-body text-text-2">{t('preparing')}</p>
           <Skeleton className="h-12 w-full" rounded="card" />
         </div>
       )}

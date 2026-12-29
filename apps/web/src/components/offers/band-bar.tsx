@@ -26,7 +26,7 @@ export function OfferBandBar({
           style={{ width: `${pct}%` }}
         />
         <span
-          className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-accent-fill ring-2 ring-surface"
+          className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-signal ring-2 ring-surface"
           style={{ left: `${pct}%` }}
         />
       </div>

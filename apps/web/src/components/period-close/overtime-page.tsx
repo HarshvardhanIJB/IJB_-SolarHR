@@ -113,8 +113,8 @@ export function OvertimePage() {
             )}
           </>
         }
+        tabs={<AttendanceSectionNav inHeader />}
       />
-      <AttendanceSectionNav />
       {noAccess && (
         <EmptyState
           illustration="chart"

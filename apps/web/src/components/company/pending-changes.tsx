@@ -1,6 +1,16 @@
 'use client';
 
-import { Badge, Card, CardHeader } from '@solarhr/ui';
+import {
+  Badge,
+  Card,
+  CardHeader,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import { ApprovalPanel } from '../org/approval-panel';
 import { WaitingPictures } from '../pay-documents/branding-card';
@@ -52,28 +62,28 @@ export function ChangePreview({ change }: { change: Change }) {
   const text = useValueText();
   if (change.preview.length === 0) return null;
   return (
-    <table className="mb-4 w-full text-left text-body" aria-label={t('previewLabel')}>
-      <thead>
-        <tr className="text-callout text-text-2">
-          <th className="pb-1 pr-4 font-medium">{t('colField')}</th>
-          <th className="pb-1 pr-4 font-medium">{t('colBefore')}</th>
-          <th className="pb-1 font-medium">{t('colAfter')}</th>
-        </tr>
-      </thead>
-      <tbody>
+    <Table label={t('previewLabel')} bordered={false} className="-mx-4 mb-4 max-w-none">
+      <TableHead>
+        <TableRow>
+          <TableHeaderCell>{t('colField')}</TableHeaderCell>
+          <TableHeaderCell>{t('colBefore')}</TableHeaderCell>
+          <TableHeaderCell>{t('colAfter')}</TableHeaderCell>
+        </TableRow>
+      </TableHead>
+      <TableBody>
         {change.preview.map((row) => (
-          <tr key={row.field} className="align-top">
-            <th scope="row" className="py-1 pr-4 font-normal text-text-2">
+          <TableRow key={row.field} className="align-top">
+            <TableCell header className="whitespace-normal text-text-2">
               {label(row.field)}
-            </th>
-            <td className="py-1 pr-4">
+            </TableCell>
+            <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
               {row.before === null ? (
                 <span className="text-text-2">{t('nothing')}</span>
               ) : (
                 text(row.field, row.before)
               )}
-            </td>
-            <td className="py-1">
+            </TableCell>
+            <TableCell className="whitespace-normal [overflow-wrap:anywhere]">
               {row.after === null ? (
                 <span className="text-negative-ink">{t('cleared')}</span>
               ) : (
@@ -82,11 +92,11 @@ export function ChangePreview({ change }: { change: Change }) {
               {row.sameAsShown && (
                 <span className="block text-callout text-negative-ink">{t('sameAsShown')}</span>
               )}
-            </td>
-          </tr>
+            </TableCell>
+          </TableRow>
         ))}
-      </tbody>
-    </table>
+      </TableBody>
+    </Table>
   );
 }
 

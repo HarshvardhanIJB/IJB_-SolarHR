@@ -1,6 +1,6 @@
 'use client';
 
-import { Banner, Button, Card } from '@solarhr/ui';
+import { Banner, Button, Card, formatDate } from '@solarhr/ui';
 import { Lock } from 'lucide-react';
 import { useState } from 'react';
 import { ConsentRow, SectionCard, SelectField, TextField } from './fields';
@@ -15,6 +15,7 @@ import { orNull, str, useSectionForm } from './section-form';
  */
 
 type Rec = Record<string, unknown>;
+const day = (iso: string | null) => (iso ? formatDate(iso) : '—');
 interface NumberView {
   masked: string;
   state: 'draft' | 'pending' | 'active';
@@ -267,7 +268,7 @@ export function IdentitySection({ onDone }: { onDone?: () => void }) {
           <div>
             <p className="num text-headline">{data.passport.masked}</p>
             <p className="text-caption text-text-2">
-              {t('validUntil', { date: str(data.passport.expiryDate) })}
+              {t('validUntil', { date: day(data.passport.expiryDate) })}
             </p>
           </div>
           <Button variant="secondary" size="sm" onClick={edit('passport')}>
@@ -308,7 +309,7 @@ export function IdentitySection({ onDone }: { onDone?: () => void }) {
           <div>
             <p className="num text-headline">{data.drivingLicence.masked}</p>
             <p className="text-caption text-text-2">
-              {t('validUntil', { date: str(data.drivingLicence.expiryDate) })}
+              {t('validUntil', { date: day(data.drivingLicence.expiryDate) })}
             </p>
           </div>
           <Button variant="secondary" size="sm" onClick={edit('licence')}>

@@ -1,9 +1,8 @@
 'use client';
 
-import { cn } from '@solarhr/ui';
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { SectionTabs } from './section-tabs';
 
 const items = [
   { id: 'positions', href: '/staff/organisation', exact: false },
@@ -17,8 +16,11 @@ const items = [
   { id: 'costCentres', href: '/staff/settings/cost-centres', exact: true },
 ] as const;
 
-/** Links between the organisation screens (one row, scrolls on phones). */
-export function OrgSectionNav() {
+/**
+ * Links between the organisation screens, one tab row. `inHeader` when it sits in the page header's
+ * `tabs` slot.
+ */
+export function OrgSectionNav({ inHeader = false }: { inHeader?: boolean }) {
   const t = useTranslations('org.nav');
   const pathname = usePathname();
   const active = (item: (typeof items)[number]) => {
@@ -28,23 +30,15 @@ export function OrgSectionNav() {
     return item.exact ? pathname === item.href : pathname.startsWith(item.href);
   };
   return (
-    <nav
-      aria-label={t('section')}
-      className="scrollbar-none -mx-1 mb-6 flex gap-1 overflow-x-auto px-1"
-    >
-      {items.map((item) => (
-        <Link
-          key={item.id}
-          href={item.href}
-          aria-current={active(item) ? 'page' : undefined}
-          className={cn(
-            'inline-flex h-8 shrink-0 items-center rounded-control px-3 text-callout outline-none focus-visible:ring-3 focus-visible:ring-accent-soft',
-            active(item) ? 'bg-accent-soft text-accent-ink' : 'text-text-2 hover:bg-hover',
-          )}
-        >
-          {t(item.id)}
-        </Link>
-      ))}
-    </nav>
+    <SectionTabs
+      label={t('section')}
+      inHeader={inHeader}
+      items={items.map((item) => ({
+        id: item.id,
+        href: item.href,
+        label: t(item.id),
+        active: active(item),
+      }))}
+    />
   );
 }

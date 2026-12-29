@@ -477,9 +477,9 @@ export function FunnelChart({
           return (
             <li key={s.key} className="grid grid-cols-[96px_1fr_auto] items-center gap-3">
               <span className="truncate text-callout text-text-2">{s.label}</span>
-              <span className="relative h-7 overflow-hidden rounded-[4px] bg-surface-2">
+              <span className="relative h-7 overflow-hidden rounded-xs bg-surface-2">
                 <m.span
-                  className="absolute inset-y-0 left-0 w-full origin-left rounded-[4px]"
+                  className="absolute inset-y-0 left-0 w-full origin-left rounded-xs"
                   style={{ background: seriesColor(0), opacity: 1 - i * 0.12 }}
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: s.value / max }}

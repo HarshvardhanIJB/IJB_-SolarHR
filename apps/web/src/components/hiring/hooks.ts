@@ -31,7 +31,7 @@ export const requisitionTone = {
   draft: 'neutral',
   submitted: 'accent',
   approved: 'positive',
-  rejected: 'negative',
+  rejected: 'neutral',
   on_hold: 'warning',
   cancelled: 'neutral',
   filled: 'positive',
@@ -41,7 +41,7 @@ export const requisitionTone = {
 export const openingTone = {
   draft: 'neutral',
   published: 'positive',
-  unpublished: 'warning',
+  unpublished: 'neutral',
   closed: 'neutral',
 } as const;
 

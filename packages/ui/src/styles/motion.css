@@ -1,5 +1,5 @@
 /*
- * CSS side of the motion system (docs/DESIGN.md §3). Spring presets for JS live in src/motion/presets.ts.
+ * CSS side of the motion system (docs/DESIGN.md §4). Spring presets for JS live in src/motion/presets.ts.
  * Only transform and opacity animate. Under prefers-reduced-motion every movement becomes a 150 ms fade.
  */
 

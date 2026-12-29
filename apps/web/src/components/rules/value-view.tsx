@@ -1,6 +1,17 @@
 'use client';
 
-import { Badge, formatDate, formatMoney, formatMonthName } from '@solarhr/ui';
+import {
+  Badge,
+  formatDate,
+  formatMoney,
+  formatMonthName,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from '@solarhr/ui';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import type { FieldState } from './hooks';
@@ -87,35 +98,32 @@ export function FormulaView({ source, className }: { source: string; className?:
   );
 }
 
-const th = 'px-3 py-2 text-left text-caption font-medium text-text-2';
-const td = 'px-3 py-2 align-top text-callout';
-
-function Table({
+function ValueTable({
   caption,
   head,
+  numeric = [],
   children,
 }: {
   caption: string;
   head: string[];
+  /** Positions of the columns that hold numbers. */
+  numeric?: number[];
   children: ReactNode;
 }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)]">
-      <div className="overflow-x-auto rounded-control border border-border">
-        <table className="w-full min-w-[280px] border-collapse">
-          <caption className="sr-only">{caption}</caption>
-          <thead className="bg-surface-2">
-            <tr>
-              {head.map((h) => (
-                <th key={h} scope="col" className={th}>
-                  {h}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">{children}</tbody>
-        </table>
-      </div>
+      <Table label={caption}>
+        <TableHead>
+          <TableRow>
+            {head.map((h, i) => (
+              <TableHeaderCell key={h} align={numeric.includes(i) ? 'right' : 'left'}>
+                {h}
+              </TableHeaderCell>
+            ))}
+          </TableRow>
+        </TableHead>
+        <TableBody>{children}</TableBody>
+      </Table>
     </div>
   );
 }
@@ -143,13 +151,14 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
     case 'slabs': {
       const money = value.result === 'money';
       return (
-        <Table
+        <ValueTable
           caption={t('slabsCaption', { label })}
           head={[t('upTo'), money ? t('amount') : t('rate'), t('overrides')]}
+          numeric={[0, 1]}
         >
           {value.rows.map((row, i) => (
-            <tr key={i}>
-              <td className={td}>
+            <TableRow key={i}>
+              <TableCell align="right" className="align-top">
                 {row.upTo === null ? (
                   <span className="text-text-2">{t('noLimit')}</span>
                 ) : (
@@ -157,11 +166,11 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
                     {value.basis === 'money' ? rupees(row.upTo) : row.upTo}
                   </span>
                 )}
-              </td>
-              <td className={td}>
+              </TableCell>
+              <TableCell align="right" className="align-top">
                 <span className="num">{money ? rupees(row.value) : percent(row.value)}</span>
-              </td>
-              <td className={td}>
+              </TableCell>
+              <TableCell className="whitespace-normal align-top">
                 {row.monthOverrides && row.monthOverrides.length > 0 ? (
                   <span className="num">
                     {row.monthOverrides
@@ -174,34 +183,42 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
                 ) : (
                   <span className="text-text-2">—</span>
                 )}
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
-        </Table>
+        </ValueTable>
       );
     }
     case 'lookup':
       return (
         <div className="flex flex-col gap-2">
-          <Table caption={t('lookupCaption', { label })} head={[...value.dimensions, t('value')]}>
+          <ValueTable
+            caption={t('lookupCaption', { label })}
+            head={[...value.dimensions, t('value')]}
+            numeric={
+              value.result === 'boolean' || value.result === 'text' ? [] : [value.dimensions.length]
+            }
+          >
             {value.rows.map((row, i) => (
-              <tr key={i}>
+              <TableRow key={i}>
                 {row.keys.map((k, j) => (
-                  <td key={j} className={td}>
-                    {k}
-                  </td>
+                  <TableCell key={j}>{k}</TableCell>
                 ))}
-                <td className={td}>{scalar(value.result, row.value, t('yes'), t('no'))}</td>
-              </tr>
+                <TableCell
+                  align={value.result === 'boolean' || value.result === 'text' ? 'left' : 'right'}
+                >
+                  {scalar(value.result, row.value, t('yes'), t('no'))}
+                </TableCell>
+              </TableRow>
             ))}
             {value.rows.length === 0 && (
-              <tr>
-                <td className={td} colSpan={value.dimensions.length + 1}>
+              <TableRow>
+                <TableCell colSpan={value.dimensions.length + 1}>
                   <span className="text-text-2">{t('noRows')}</span>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             )}
-          </Table>
+          </ValueTable>
           {value.default !== undefined && (
             <p className="text-callout text-text-2">
               {t('default')} {scalar(value.result, value.default, t('yes'), t('no'))}
@@ -211,14 +228,17 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
       );
     case 'calendar':
       return (
-        <Table caption={t('calendarCaption', { label })} head={[t('entry'), t('due'), t('months')]}>
+        <ValueTable
+          caption={t('calendarCaption', { label })}
+          head={[t('entry'), t('due'), t('months')]}
+        >
           {value.entries.map((e) => (
-            <tr key={e.id}>
-              <td className={td}>
+            <TableRow key={e.id}>
+              <TableCell className="whitespace-normal align-top">
                 <span className="block">{e.label}</span>
                 <span className="block text-caption text-text-2">{e.id}</span>
-              </td>
-              <td className={td}>
+              </TableCell>
+              <TableCell className="whitespace-normal align-top">
                 <span className="num">
                   {t('dueText', { day: String(e.day), offset: e.monthOffset })}
                 </span>
@@ -232,17 +252,17 @@ export function ValueView({ value, label }: { value: Value; label: string }) {
                       .join('; ')}
                   </span>
                 )}
-              </td>
-              <td className={td}>
+              </TableCell>
+              <TableCell className="whitespace-normal align-top">
                 <span className="num">
                   {e.months && e.months.length < 12
                     ? e.months.map(monthName).join(', ')
                     : t('everyMonth')}
                 </span>
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
-        </Table>
+        </ValueTable>
       );
     case 'formula':
       return <FormulaView source={value.source} />;

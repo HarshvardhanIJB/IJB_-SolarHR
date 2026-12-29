@@ -9,6 +9,8 @@
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
     -webkit-tap-highlight-color: transparent;
+    caret-color: var(--sh-text);
+    accent-color: var(--sh-primary-fill);
     /* Keeps a focused or linked element clear of the 56px sticky top bar. */
     scroll-padding-top: 72px;
   }
@@ -34,12 +36,13 @@
   }
 
   ::selection {
-    background-color: var(--sh-accent-soft);
+    background-color: color-mix(in srgb, var(--sh-signal) 32%, transparent);
+    color: var(--sh-text);
   }
 
-  /* Visible focus ring using accent, keyboard focus only */
+  /* Visible focus ring, keyboard focus only */
   :focus-visible {
-    outline: 2px solid var(--sh-accent);
+    outline: 2px solid var(--sh-focus);
     outline-offset: 2px;
   }
   :focus:not(:focus-visible) {
@@ -73,6 +76,45 @@
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--sh-border-strong) transparent;
+  }
+}
+
+@layer base {
+  /* Text with no size of its own follows the register it sits in. The root font size (rem) does not. */
+  @media screen {
+    [data-register]:not(html) {
+      font-size: var(--text-body);
+      line-height: var(--text-body--line-height);
+    }
+    .sh-paper {
+      font-size: 15px;
+      line-height: 22px;
+    }
+  }
+  .sh-paper {
+    font-family: var(--font-paper);
+  }
+}
+
+@layer components {
+  /* The page's title: Display on a personal page, Title 1 in the operational band. */
+  .sh-page-title {
+    font-size: var(--sh-page-title);
+    line-height: var(--sh-page-title-lh);
+    font-weight: 600;
+    letter-spacing: -0.005em;
+  }
+  /* At most two lines in the operational band (the full text is in the `title`); wraps in full elsewhere. */
+  .sh-title-clamp {
+    display: -webkit-box;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--sh-title-lines);
+  }
+  /* Illustrations belong to the personal register. */
+  .sh-empty-art {
+    display: var(--sh-empty-art);
   }
 }
 

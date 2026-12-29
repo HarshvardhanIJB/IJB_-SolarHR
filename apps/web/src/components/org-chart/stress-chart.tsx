@@ -27,7 +27,7 @@ export function StressChart() {
     return next;
   };
   return (
-    <Page width="full" className="pb-6">
+    <Page width="full" fill className="pb-4">
       <PageHeader title="Chart stress test" subtitle={`${seats ?? ''} generated seats`} />
       {org && (
         <ChartCanvas
@@ -44,7 +44,7 @@ export function StressChart() {
           onHire={noop}
           onMove={noop}
           onConfirmLine={noop}
-          className="h-[calc(100dvh-240px)] min-h-[520px]"
+          className="max-md:h-[70dvh] max-md:min-h-[420px] md:min-h-0 md:flex-1"
         />
       )}
     </Page>

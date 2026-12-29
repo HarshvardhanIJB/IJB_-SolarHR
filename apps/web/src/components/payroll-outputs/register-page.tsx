@@ -3,15 +3,23 @@
 import {
   Badge,
   Button,
-  Card,
   DataTable,
+  LoadingRegion,
   Page,
   PageHeader,
   Skeleton,
+  SkeletonTable,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  cn,
   createDataTableColumns,
   toast,
 } from '@solarhr/ui';
-import { Download, FileSpreadsheet, Printer } from 'lucide-react';
+import { ChevronRight, Download, FileSpreadsheet, Printer } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useMemo } from 'react';
 import { trpc } from '../../trpc/client';
@@ -28,7 +36,8 @@ const helper = createDataTableColumns<Row>();
 const byPaise = (a: string, b: string) =>
   BigInt(a) === BigInt(b) ? 0 : BigInt(a) < BigInt(b) ? -1 : 1;
 
-const STATE_TONE = { paid: 'positive', held: 'warning', released: 'accent' } as const;
+// Only held pay needs someone: paid and released are normal states.
+const STATE_TONE = { paid: 'positive', held: 'warning', released: 'neutral' } as const;
 
 /** The salary register of a locked run: a row per person, a column per pay line, totals per column and per department. */
 export function RegisterPage({ runId }: { runId: string }) {
@@ -41,12 +50,76 @@ export function RegisterPage({ runId }: { runId: string }) {
         back={{ href: `/staff/payroll/runs/${runId}`, label: t('back') }}
         title={t('title')}
         subtitle={run.data ? title(run.data) : undefined}
+        actions={<RegisterActions runId={runId} />}
+        tabs={<RunOutputsNav runId={runId} inHeader />}
       />
-      <RunOutputsNav runId={runId} />
-      <WhenOutputsReady runId={runId}>
+      <WhenOutputsReady runId={runId} loading={<RegisterLoading />}>
         <Register runId={runId} />
       </WhenOutputsReady>
     </Page>
+  );
+}
+
+/** Excel, PDF and a reprint: in the header once the register below has been read. */
+function RegisterActions({ runId }: { runId: string }) {
+  const t = useTranslations('payrollOutputs.register');
+  const errorText = useErrorText();
+  // Read by the register itself, once the run's outputs exist; this only follows what it got.
+  const { data } = trpc.payrollOutputs.register.get.useQuery({ runId }, { enabled: false });
+  const exporter = trpc.payrollOutputs.register.export.useMutation({
+    onSuccess: (link) => saveLink(link.url, link.fileName),
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  const reprint = trpc.payrollOutputs.register.reprint.useMutation({
+    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
+  });
+  if (!data) return null;
+  return (
+    <>
+      <Button
+        leading={<FileSpreadsheet />}
+        loading={exporter.isPending && exporter.variables?.format === 'xlsx'}
+        onClick={() => exporter.mutate({ runId, format: 'xlsx' })}
+        data-testid="register-excel"
+      >
+        {t('excel')}
+      </Button>
+      <Button
+        leading={<Download />}
+        loading={exporter.isPending && exporter.variables?.format === 'pdf'}
+        onClick={() => exporter.mutate({ runId, format: 'pdf' })}
+        data-testid="register-pdf"
+      >
+        {t('pdf')}
+      </Button>
+      {data.reprintable && (
+        <Button
+          leading={<Printer />}
+          loading={reprint.isPending}
+          onClick={() => reprint.mutate({ runId })}
+          data-testid="register-reprint"
+        >
+          {t('reprint')}
+        </Button>
+      )}
+      <CopyDialog copy={reprint.data} note={t('reprintNote')} onClose={() => reprint.reset()} />
+    </>
+  );
+}
+
+/** The register's own shape: the run's facts, the search row, the table. */
+function RegisterLoading() {
+  const t = useTranslations('app');
+  return (
+    <LoadingRegion label={t('loading')} className="flex flex-col gap-3">
+      <Skeleton className="h-[18px] w-full max-w-[720px]" rounded="xs" />
+      <div className="flex flex-col gap-4">
+        <Skeleton className="h-(--sh-control-md) w-full sm:w-64" />
+        <div className="rounded-card border border-border bg-surface">
+          <SkeletonTable rows={12} />
+        </div>
+      </div>
+    </LoadingRegion>
   );
 }
 
@@ -56,13 +129,6 @@ function Register({ runId }: { runId: string }) {
   const money = useMoney();
   const day = useDayLabel();
   const reg = trpc.payrollOutputs.register.get.useQuery({ runId }, { retry: false });
-  const exporter = trpc.payrollOutputs.register.export.useMutation({
-    onSuccess: (link) => saveLink(link.url, link.fileName),
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
-  });
-  const reprint = trpc.payrollOutputs.register.reprint.useMutation({
-    onError: (error) => toast({ title: errorText(error), tone: 'negative' }),
-  });
   const data = reg.data;
   const columns = useMemo(() => {
     if (!data) return [];
@@ -84,6 +150,7 @@ function Register({ runId }: { runId: string }) {
       helper.accessor((r) => r.code ?? '', {
         id: 'code',
         header: t('code'),
+        cell: (c) => <span className="code">{c.getValue()}</span>,
         meta: { label: t('code') },
       }),
       helper.accessor((r) => r.department ?? '', {
@@ -144,65 +211,46 @@ function Register({ runId }: { runId: string }) {
       }),
     ];
   }, [data, money, t]);
-  if (reg.isLoading) return <Skeleton className="h-96" rounded="card" />;
+  if (reg.isLoading) return <RegisterLoading />;
   if (reg.isLoadingError) return <LoadError query={reg} title={errorText(reg.error)} />;
   if (!data) return null;
   const a = data.run.actors;
+  const trail = (
+    [
+      ['preparedBy', a.preparedBy],
+      ['verifiedBy', a.verifiedBy],
+      ['approvedBy', a.approvedBy],
+      ['lockedBy', a.lockedBy],
+    ] as const
+  ).filter(([, who]) => who);
+  // What the server added up, by column: a column it has no total for stays blank.
+  const totals: Record<string, string> = {
+    ...Object.fromEntries(
+      Object.entries(data.totals.byColumn).map(([key, v]) => [`col:${key}`, money(v)]),
+    ),
+    gross: money(data.totals.gross),
+    deductions: money(data.totals.deductions),
+    net: money(data.totals.net),
+    payNet: money(data.totals.payNet),
+  };
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-3">
       {/* A refresh that failed leaves the register on screen with the error above it. */}
       {reg.isError && <LoadError query={reg} title={errorText(reg.error)} />}
-      <Card padding="md" data-testid="register-header">
-        <dl className="grid gap-x-8 gap-y-3 text-callout sm:grid-cols-2 lg:grid-cols-4">
-          {(
-            [
-              ['group', data.run.groupName],
-              ['payDate', day(data.run.payDate)],
-              ['preparedBy', a.preparedBy],
-              ['verifiedBy', a.verifiedBy],
-              ['approvedBy', a.approvedBy],
-              ['lockedBy', a.lockedBy],
-              ['lockedOn', data.run.lockedAt ? day(data.run.lockedAt.slice(0, 10)) : null],
-            ] as const
-          )
-            .filter(([, v]) => v)
-            .map(([k, v]) => (
-              <div key={k}>
-                <dt className="text-caption text-text-2">{t(`header.${k}`)}</dt>
-                <dd className="font-medium">{v}</dd>
-              </div>
-            ))}
-        </dl>
-      </Card>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          leading={<FileSpreadsheet />}
-          loading={exporter.isPending && exporter.variables?.format === 'xlsx'}
-          onClick={() => exporter.mutate({ runId, format: 'xlsx' })}
-          data-testid="register-excel"
-        >
-          {t('excel')}
-        </Button>
-        <Button
-          leading={<Download />}
-          loading={exporter.isPending && exporter.variables?.format === 'pdf'}
-          onClick={() => exporter.mutate({ runId, format: 'pdf' })}
-          data-testid="register-pdf"
-        >
-          {t('pdf')}
-        </Button>
-        {data.reprintable && (
-          <Button
-            leading={<Printer />}
-            loading={reprint.isPending}
-            onClick={() => reprint.mutate({ runId })}
-            data-testid="register-reprint"
-          >
-            {t('reprint')}
-          </Button>
+      <dl
+        className="flex flex-wrap items-center gap-x-5 gap-y-1 text-callout"
+        data-testid="register-header"
+      >
+        <Fact label={t('header.group')} value={data.run.groupName} />
+        <Fact label={t('header.payDate')} value={day(data.run.payDate)} />
+        {/* Who prepared, verified, approved and locked it, in that order. */}
+        {trail.map(([k, who], i) => (
+          <Fact key={k} label={t(`header.${k}`)} value={who} next={i < trail.length - 1} />
+        ))}
+        {data.run.lockedAt && (
+          <Fact label={t('header.lockedOn')} value={day(data.run.lockedAt.slice(0, 10))} />
         )}
-      </div>
-      <CopyDialog copy={reprint.data} note={t('reprintNote')} onClose={() => reprint.reset()} />
+      </dl>
       <div data-testid="register-table">
         <DataTable
           label={t('tableLabel')}
@@ -212,11 +260,15 @@ function Register({ runId }: { runId: string }) {
           selectable={false}
           searchPlaceholder={t('search')}
           empty={t('empty')}
+          maxHeight="fill"
+          totals={totals}
+          totalsLabel={t('runTotal')}
+          mobileValue={(r) => money(r.net)}
         />
       </div>
-      <Card padding="md" data-testid="register-totals">
-        <h2 className="text-headline">{t('totals')}</h2>
-        <dl className="mt-3 grid gap-x-8 gap-y-3 text-callout sm:grid-cols-2 lg:grid-cols-4">
+      <section className="mt-5" data-testid="register-totals">
+        <h2 className="text-title-2">{t('totals')}</h2>
+        <dl className="mt-3 flex flex-wrap gap-x-8 gap-y-3">
           {(
             [
               ['gross', data.totals.gross],
@@ -229,52 +281,64 @@ function Register({ runId }: { runId: string }) {
             ] as const
           ).map(([k, v]) => (
             <div key={k}>
-              <dt className="text-caption text-text-2">{t(`total.${k}`)}</dt>
+              <dt className="text-callout text-text-2">{t(`total.${k}`)}</dt>
               <dd className="num text-headline" data-testid={`total-${k}`}>
                 {money(v)}
               </dd>
             </div>
           ))}
         </dl>
-        <h3 className="mt-6 text-callout font-semibold">{t('byDepartment')}</h3>
-        <div className="mt-2 overflow-x-auto">
-          <table
-            className="w-full min-w-[32rem] border-collapse text-callout"
-            data-testid="register-departments"
-          >
-            <thead>
-              <tr className="text-left text-caption text-text-2">
-                <th scope="col" className="py-2 pr-4">
-                  {t('department')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('headcount')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('gross')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('deductions')}
-                </th>
-                <th scope="col" className="px-3 py-2 text-right">
-                  {t('net')}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.byDepartment.map((d) => (
-                <tr key={d.key} className="border-t border-border">
-                  <td className="py-2 pr-4">{d.name || t('noDepartment')}</td>
-                  <td className="num px-3 py-2 text-right">{d.headcount}</td>
-                  <td className="num px-3 py-2 text-right">{money(d.gross)}</td>
-                  <td className="num px-3 py-2 text-right">{money(d.deductions)}</td>
-                  <td className="num px-3 py-2 text-right">{money(d.net)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+        <h3 className="mt-6 text-headline">{t('byDepartment')}</h3>
+        <Table
+          label={t('byDepartment')}
+          className="mt-2 max-w-3xl"
+          pinFirstColumn
+          data-testid="register-departments"
+        >
+          <TableHead>
+            <TableRow>
+              <TableHeaderCell>{t('department')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('headcount')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('gross')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('deductions')}</TableHeaderCell>
+              <TableHeaderCell align="right">{t('net')}</TableHeaderCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {data.byDepartment.map((d) => (
+              <TableRow key={d.key}>
+                <TableCell header>{d.name || t('noDepartment')}</TableCell>
+                <TableCell align="right">{d.headcount}</TableCell>
+                <TableCell align="right">{money(d.gross)}</TableCell>
+                <TableCell align="right">{money(d.deductions)}</TableCell>
+                <TableCell align="right">{money(d.net)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </section>
+    </div>
+  );
+}
+
+/**
+ * One fact of the run on the line under the header. `next`: another step follows it. The arrow belongs
+ * to the step before it, so a wrapped line always starts with a label.
+ */
+function Fact({
+  label,
+  value,
+  next = false,
+}: {
+  label: string;
+  value: string | null;
+  next?: boolean;
+}) {
+  return (
+    <div className={cn('flex max-w-full items-center gap-x-1.5', next && '-mr-3')}>
+      <dt className="whitespace-nowrap text-text-2">{label}</dt>
+      <dd className="min-w-0 font-medium">{value}</dd>
+      {next && <ChevronRight aria-hidden="true" className="size-[14px] shrink-0 text-text-2" />}
     </div>
   );
 }

@@ -55,8 +55,8 @@ export function ClosePage({ periodId }: { periodId: string }) {
         title={data ? t('title') : t('title')}
         subtitle={undefined}
         meta={data ? <PeriodStatusBadge status={data.status} /> : undefined}
+        tabs={<AttendanceSectionNav inHeader />}
       />
-      <AttendanceSectionNav />
       <PeriodNav periodId={periodId} />
       {checks.isLoading && <Skeleton className="h-80" rounded="card" />}
       {checks.isError && <LoadError query={checks} title={errorText(checks.error)} />}
@@ -175,7 +175,7 @@ function Body({
           className="flex flex-col gap-3"
           data-testid="close-request"
         >
-          <h2 id="request-heading" className="text-title-3">
+          <h2 id="request-heading" className="text-title-2">
             {open.kind === 'close' ? t('requestCloseHeading') : t('requestReopenHeading')}
           </h2>
           {open.reason && <p className="text-callout text-text-2">{open.reason}</p>}
@@ -199,7 +199,7 @@ function Body({
 
       {!closed && (
         <section aria-labelledby="checks-heading" className="flex flex-col gap-3">
-          <h2 id="checks-heading" className="text-title-3">
+          <h2 id="checks-heading" className="text-title-2">
             {t('checksHeading')}
           </h2>
           <ul className="flex flex-col gap-3" data-testid="checks">
@@ -432,7 +432,7 @@ function ClosedPanel({ periodId }: { periodId: string }) {
       {versions.isError && <LoadError query={versions} />}
       {versions.data && versions.data.length > 0 && (
         <section aria-labelledby="versions-heading" className="flex flex-col gap-3">
-          <h2 id="versions-heading" className="text-title-3">
+          <h2 id="versions-heading" className="text-title-2">
             {t('versionsHeading')}
           </h2>
           <ul className="flex flex-col gap-2" data-testid="versions">

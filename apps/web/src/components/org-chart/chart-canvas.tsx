@@ -10,6 +10,7 @@ import {
   m,
   useMotionValue,
   usePreset,
+  tintInk,
 } from '@solarhr/ui';
 import {
   buildTree,
@@ -825,7 +826,7 @@ export const ChartCanvas = forwardRef<ChartCanvasHandle, ChartCanvasProps>(funct
   return (
     <div
       className={cn(
-        'flex flex-col overflow-hidden rounded-hero border border-border bg-surface-2/50',
+        'flex flex-col overflow-hidden rounded-card border border-border bg-bg',
         className,
       )}
       data-testid="org-chart-canvas"
@@ -836,11 +837,7 @@ export const ChartCanvas = forwardRef<ChartCanvasHandle, ChartCanvasProps>(funct
         className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border bg-surface px-3 py-2"
       >
         {search}
-        <div
-          className="flex items-center gap-0.5 rounded-card border border-border p-1"
-          role="group"
-          aria-label={t('zoom.group')}
-        >
+        <div className="flex items-center gap-0.5" role="group" aria-label={t('zoom.group')}>
           <IconButton
             size="sm"
             label={t('zoom.out')}
@@ -907,7 +904,7 @@ export const ChartCanvas = forwardRef<ChartCanvasHandle, ChartCanvasProps>(funct
         onPointerUp={(e) => endPointer(e)}
         onPointerCancel={(e) => endPointer(e, true)}
         data-testid="org-chart-viewport"
-        className="relative min-h-[360px] flex-1 cursor-grab overflow-hidden touch-none select-none outline-none active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+        className="relative min-h-[360px] flex-1 cursor-grab overflow-hidden touch-none select-none focus-ring active:cursor-grabbing focus-visible:-outline-offset-2"
         style={{
           backgroundImage: 'radial-gradient(var(--sh-border) 1px, transparent 1px)',
           backgroundSize: '24px 24px',
@@ -1150,7 +1147,7 @@ function MinimapViewport({
         height={Math.max(4, win.h * mm.scale)}
         rx={3}
         strokeWidth={1.5}
-        className="fill-accent/10 stroke-accent"
+        className="fill-focus/10 stroke-focus"
       />
     </svg>
   );
@@ -1221,7 +1218,7 @@ const BlockBox = memo(function BlockBox({
                     dot.kind === 'vacant' && 'border-[1.5px] border-dashed border-accent',
                     dot.kind === 'frozen' && 'border-[1.5px] border-border-strong bg-surface',
                     dot.kind === 'planned' &&
-                      'border-[1.5px] border-dotted border-accent bg-surface',
+                      'border-[1.5px] border-dotted border-border-strong bg-surface',
                     dot.kind === 'filled' && 'bg-text-2',
                     dot.context && 'opacity-40',
                   )}
@@ -1229,7 +1226,7 @@ const BlockBox = memo(function BlockBox({
               ))}
             </div>
           ) : (
-            <p className="num mt-0.5 truncate text-callout text-text-2">{label}</p>
+            <p className={cn('num mt-0.5 truncate text-callout', tintInk[tint])}>{label}</p>
           )}
         </div>
       )}
@@ -1258,7 +1255,7 @@ function BlockControl({
         aria-label={labels.zoomTo}
         title={block.departmentName}
         onClick={() => onZoomTo(block)}
-        className="absolute rounded-hero outline-none focus-visible:ring-3 focus-visible:ring-accent"
+        className="absolute rounded-hero focus-ring"
         style={{ left: block.x, top: block.y, width: block.w, height: block.h }}
       />
     );
@@ -1271,7 +1268,7 @@ function BlockControl({
         data-testid="department-expand"
         aria-label={labels.expand}
         onClick={() => onToggle(block.departmentId)}
-        className="absolute flex items-start justify-end rounded-hero p-3 text-text-2 outline-none hover:text-text focus-visible:ring-3 focus-visible:ring-accent"
+        className="absolute flex items-start justify-end rounded-hero p-3 text-text-2 focus-ring hover:text-text"
         style={{ left: block.x, top: block.y, width: block.w, height: block.h }}
       >
         <ChevronsUpDown aria-hidden="true" className="size-4" />
@@ -1285,7 +1282,7 @@ function BlockControl({
       data-testid="department-collapse"
       aria-label={labels.collapse}
       onClick={() => onToggle(block.departmentId)}
-      className="absolute grid size-7 place-items-center rounded-control text-text-2 outline-none hover:bg-hover hover:text-text focus-visible:ring-3 focus-visible:ring-accent"
+      className="absolute grid size-7 place-items-center rounded-control text-text-2 focus-ring hover:bg-hover hover:text-text"
       style={{ left: block.x + block.w - 36, top: block.y + 8 }}
     >
       <ChevronsDownUp aria-hidden="true" className="size-4" />

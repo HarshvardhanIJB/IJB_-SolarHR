@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '../lib/cn';
 
 export interface CardProps extends HTMLAttributes<HTMLDivElement> {
-  /** Interactive cards lift slightly on hover and press. */
+  /** Interactive cards take a stronger outline on hover and give slightly on press. */
   interactive?: boolean;
   padding?: 'none' | 'sm' | 'md' | 'lg';
   as?: 'div' | 'section' | 'article' | 'li';
@@ -10,16 +10,16 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 
 const pads = { none: '', sm: 'p-3', md: 'p-5', lg: 'p-6' };
 
-/** Card: surface + hairline + soft shadow (depth level 1). */
+/** Card: surface and hairline, flat. Never put a card inside a card. */
 export function Card({ interactive, padding = 'md', className, as = 'div', ...rest }: CardProps) {
   const Comp = as as 'div';
   return (
     <Comp
       className={cn(
-        'rounded-card border border-border bg-surface text-text shadow-card',
+        'rounded-card border border-border bg-surface text-text',
         pads[padding],
         interactive &&
-          'cursor-pointer transition-[transform,box-shadow] duration-200 ease-smooth hover:shadow-popover active:scale-[0.99]',
+          'cursor-pointer transition-[transform,border-color] duration-150 ease-snappy hover:border-border-strong active:scale-[0.99]',
         className,
       )}
       {...rest}
@@ -57,10 +57,18 @@ export function DescriptionList({
 }: {
   items: { label: ReactNode; value: ReactNode }[];
   className?: string | undefined;
-  columns?: 1 | 2;
+  /** Columns from 640 px up; 3 shows two until 1024 px. Default 1. */
+  columns?: 1 | 2 | 3;
 }) {
   return (
-    <dl className={cn('grid gap-x-6 gap-y-3', columns === 2 && 'sm:grid-cols-2', className)}>
+    <dl
+      className={cn(
+        'grid gap-x-6 gap-y-3',
+        columns >= 2 && 'sm:grid-cols-2',
+        columns === 3 && 'lg:grid-cols-3',
+        className,
+      )}
+    >
       {items.map((it, i) => (
         <div key={i} className="flex min-w-0 flex-col gap-0.5">
           <dt className="text-callout text-text-2">{it.label}</dt>

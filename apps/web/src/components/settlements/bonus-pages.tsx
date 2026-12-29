@@ -22,6 +22,12 @@ import {
   StatTile,
   Textarea,
   toast,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
 } from '@solarhr/ui';
 import { Download, Plus } from 'lucide-react';
 import { saveLink } from '../payroll-outputs/hooks';
@@ -76,8 +82,8 @@ export function BonusRunsPage() {
             </Button>
           ) : undefined
         }
+        tabs={<SettlementsSectionNav inHeader />}
       />
-      <SettlementsSectionNav />
       {runs.isLoading && <Skeleton className="h-48" rounded="card" />}
       {runs.isError && <LoadError query={runs} title={errorText(runs.error)} />}
       {runs.data && runs.data.length === 0 && (
@@ -96,7 +102,7 @@ export function BonusRunsPage() {
               >
                 <Link
                   href={`/staff/payroll/bonus/${run.id}`}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 focus-ring focus-visible:outline-offset-4"
                 >
                   <span className="min-w-0 basis-full sm:basis-0 sm:flex-1">
                     <span className="block text-headline sm:truncate">
@@ -494,7 +500,7 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
             {u.action === 'after_exit_start_run' && u.payGroupId && (
               <Link
                 href={`/staff/payroll?new=supplementary&group=${encodeURIComponent(u.payGroupId)}&month=${run.payMonth.slice(0, 7)}&add=${encodeURIComponent(u.personId)}`}
-                className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                className="text-callout text-accent underline-offset-2 hover:underline focus-ring"
                 data-testid="unpaid-start-run"
               >
                 {t('startRun')}
@@ -510,7 +516,7 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
                       ? `/staff/payroll/runs/${encodeURIComponent(u.runId)}?tab=people&add=${encodeURIComponent(u.personId)}`
                       : `/staff/payroll/runs/${encodeURIComponent(u.runId)}?tab=people`
                   }
-                  className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                  className="text-callout text-accent underline-offset-2 hover:underline focus-ring"
                   data-testid="unpaid-open-run"
                 >
                   {t('openRun')}
@@ -519,7 +525,7 @@ function NotYetPaid({ run }: { run: BonusRunView }) {
             {u.settlementId && (
               <Link
                 href={`/staff/payroll/settlements/${u.settlementId}`}
-                className="text-callout text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                className="text-callout text-accent underline-offset-2 hover:underline focus-ring"
               >
                 {/* Blocked: the way forward is on the settlement (fix the cause, compute again). */}
                 {t(u.cannot === 'settlement_blocked' ? 'openToFix' : 'openSettlement')}
@@ -612,92 +618,73 @@ function Register({ run }: { run: BonusRunView }) {
       <div className="px-4 pt-4">
         <CardHeader title={t('title')} subtitle={t('subtitle')} />
       </div>
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={t('title')}>
-        <table className="w-full min-w-[720px] text-callout">
-          <caption className="sr-only">{t('title')}</caption>
-          <thead>
-            <tr className="border-b border-border text-left text-text-2">
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('name')}
-              </th>
-              <th scope="col" className="px-4 py-2 font-medium">
-                {t('outcome')}
-              </th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">
-                {t('months')}
-              </th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">
-                {t('days')}
-              </th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">
-                {t('wages')}
-              </th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">
-                {t('bonus')}
-              </th>
-              <th scope="col" className="px-4 py-2 text-right font-medium">
-                {t('exGratia')}
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-border">
-            {run.register.map((row) => (
-              <tr key={row.personId} data-testid="register-row" data-outcome={row.outcome}>
-                <th scope="row" className="px-4 py-2 text-left font-normal">
-                  {row.name}
-                </th>
-                <td className="px-4 py-2">
-                  <span className="block">{to(row.outcome)}</span>
-                  {row.exclusion && (
-                    <span className="block text-caption text-text-2">
-                      {tx.has(row.exclusion as never) ? tx(row.exclusion as never) : tx('no_wages')}
-                    </span>
-                  )}
-                  {row.paidIn &&
-                    // WP-39: the payroll run that paid the row (a link only for who may open it).
-                    (() => {
-                      const words = t(
-                        `paidIn.${row.paidIn.kind === 'supplementary' ? 'supplementary' : 'regular'}`,
-                        { month: month(row.paidIn.month, true) },
-                      );
-                      return row.paidIn.runId ? (
-                        <Link
-                          href={`/staff/payroll/runs/${encodeURIComponent(row.paidIn.runId)}`}
-                          className="block text-caption text-accent underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-                          data-testid="register-paid-in"
-                        >
-                          {words}
-                        </Link>
-                      ) : (
-                        <span
-                          className="block text-caption text-text-2"
-                          data-testid="register-paid-in"
-                        >
-                          {words}
-                        </span>
-                      );
-                    })()}
-                  {row.atExit && (
-                    // Paid pro rata at exit; this row's figures are at the run's declared rate.
-                    <span className="block text-caption text-text-2" data-testid="register-at-exit">
-                      {t('atExit', {
-                        bonus: shown(row.atExit.bonus),
-                        rate: row.atExit.ratePercent,
-                        shortfall: shown(row.atExit.shortfall),
-                      })}
-                    </span>
-                  )}
-                </td>
-                <td className="num px-4 py-2 text-right">{row.months}</td>
-                <td className="num px-4 py-2 text-right">{row.daysWorked}</td>
-                <td className="num px-4 py-2 text-right">{shown(row.bonusWages)}</td>
-                <td className="num px-4 py-2 text-right">{shown(row.bonus)}</td>
-                <td className="num px-4 py-2 text-right">{shown(row.exGratia)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Table label={t('title')} pinFirstColumn bordered={false}>
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>{t('name')}</TableHeaderCell>
+            <TableHeaderCell>{t('outcome')}</TableHeaderCell>
+            <TableHeaderCell align="right">{t('months')}</TableHeaderCell>
+            <TableHeaderCell align="right">{t('days')}</TableHeaderCell>
+            <TableHeaderCell align="right">{t('wages')}</TableHeaderCell>
+            <TableHeaderCell align="right">{t('bonus')}</TableHeaderCell>
+            <TableHeaderCell align="right">{t('exGratia')}</TableHeaderCell>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {run.register.map((row) => (
+            <TableRow key={row.personId} data-testid="register-row" data-outcome={row.outcome}>
+              <TableCell header>{row.name}</TableCell>
+              <TableCell className="min-w-56 whitespace-normal">
+                <span className="block">{to(row.outcome)}</span>
+                {row.exclusion && (
+                  <span className="block text-caption text-text-2">
+                    {tx.has(row.exclusion as never) ? tx(row.exclusion as never) : tx('no_wages')}
+                  </span>
+                )}
+                {row.paidIn &&
+                  // WP-39: the payroll run that paid the row (a link only for who may open it).
+                  (() => {
+                    const words = t(
+                      `paidIn.${row.paidIn.kind === 'supplementary' ? 'supplementary' : 'regular'}`,
+                      { month: month(row.paidIn.month, true) },
+                    );
+                    return row.paidIn.runId ? (
+                      <Link
+                        href={`/staff/payroll/runs/${encodeURIComponent(row.paidIn.runId)}`}
+                        className="block text-caption text-accent underline-offset-2 hover:underline focus-ring"
+                        data-testid="register-paid-in"
+                      >
+                        {words}
+                      </Link>
+                    ) : (
+                      <span
+                        className="block text-caption text-text-2"
+                        data-testid="register-paid-in"
+                      >
+                        {words}
+                      </span>
+                    );
+                  })()}
+                {row.atExit && (
+                  // Paid pro rata at exit; this row's figures are at the run's declared rate.
+                  <span className="block text-caption text-text-2" data-testid="register-at-exit">
+                    {t('atExit', {
+                      bonus: shown(row.atExit.bonus),
+                      rate: row.atExit.ratePercent,
+                      shortfall: shown(row.atExit.shortfall),
+                    })}
+                  </span>
+                )}
+              </TableCell>
+              <TableCell align="right">{row.months}</TableCell>
+              <TableCell align="right">{row.daysWorked}</TableCell>
+              <TableCell align="right">{shown(row.bonusWages)}</TableCell>
+              <TableCell align="right">{shown(row.bonus)}</TableCell>
+              <TableCell align="right">{shown(row.exGratia)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </Card>
   );
 }

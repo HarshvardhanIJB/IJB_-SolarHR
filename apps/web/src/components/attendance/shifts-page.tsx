@@ -51,8 +51,11 @@ export function ShiftsPage() {
 
   return (
     <Page>
-      <PageHeader title={t('title')} subtitle={t('subtitle')} />
-      <AttendanceSectionNav />
+      <PageHeader
+        title={t('title')}
+        subtitle={t('subtitle')}
+        tabs={<AttendanceSectionNav inHeader />}
+      />
       {shifts.isError && <LoadError query={shifts} title={errorText(shifts.error)} />}
 
       <section aria-labelledby="shifts-h" className="mb-10">

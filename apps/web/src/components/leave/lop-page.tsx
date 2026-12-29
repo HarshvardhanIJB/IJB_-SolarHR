@@ -80,6 +80,7 @@ export function LossOfPayPage() {
         cell: (c) => <span className="num">{toDays(c.getValue())}</span>,
         meta: {
           label: t('days'),
+          align: 'right',
           exportValue: (r) => String(toDays((r as LossOfPayRow).milliDays)),
         },
       }),

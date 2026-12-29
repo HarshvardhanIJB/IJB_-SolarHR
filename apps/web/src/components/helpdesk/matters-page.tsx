@@ -111,7 +111,7 @@ export function MattersPage() {
                     <li key={m.id}>
                       <Link
                         href={`/staff/confidential/${m.id}`}
-                        className="block rounded-card focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-accent-soft"
+                        className="block rounded-card focus-ring"
                         data-testid="matter-row"
                       >
                         <Card interactive className="flex flex-col gap-2">

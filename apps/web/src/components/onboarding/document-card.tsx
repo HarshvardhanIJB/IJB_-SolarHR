@@ -6,6 +6,7 @@ import {
   Card,
   FileUploader,
   UploadList,
+  cn,
   formatDate,
   toast,
   type UploadItem,
@@ -38,6 +39,7 @@ export function DocumentCard({ item }: { item: Item }) {
   const files = info?.files ?? [];
   const status = item.status;
   const locked = status === 'accepted';
+  const own = flow.mode === 'candidate';
   const fail = (error: unknown) => toast({ title: errorText(error), tone: 'negative' });
 
   const onFiles = async (picked: File[]) => {
@@ -112,7 +114,7 @@ export function DocumentCard({ item }: { item: Item }) {
     <Card className="flex flex-col gap-4" data-testid={`doc-${item.key}`} data-status={status}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-headline">
+          <h3 className="break-words text-headline">
             {item.label}
             {!item.mandatory && (
               <span className="ml-2 text-callout font-normal text-text-2">{c('optional')}</span>
@@ -120,7 +122,7 @@ export function DocumentCard({ item }: { item: Item }) {
           </h3>
           {item.hint && <p className="mt-1 text-callout text-text-2">{item.hint}</p>}
         </div>
-        <StatusBadge status={status} />
+        <StatusBadge status={status} own={own} />
       </div>
       {status === 'rejected' && item.returnReason && (
         <Banner tone="warning" title={c('returnedTitle')}>
@@ -136,8 +138,15 @@ export function DocumentCard({ item }: { item: Item }) {
       {info?.originalRequired && <p className="text-callout text-text-2">{t('originalNote')}</p>}
       {current && (
         <ul className="flex flex-col gap-2" data-testid="doc-files">
-          <li className="flex items-center gap-3 rounded-card border border-border bg-surface p-3">
-            <span className="grid size-10 shrink-0 place-items-center rounded-control bg-surface-2 text-text-2">
+          <li
+            className={cn(
+              'flex items-center gap-3',
+              own
+                ? 'border-t border-border pt-4'
+                : 'rounded-card border border-border bg-surface p-3',
+            )}
+          >
+            <span className="grid size-[40px] shrink-0 place-items-center rounded-control bg-surface-2 text-text-2">
               <FileText aria-hidden="true" className="size-5" />
             </span>
             <span className="min-w-0 flex-1">

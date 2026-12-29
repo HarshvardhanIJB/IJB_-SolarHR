@@ -122,7 +122,7 @@ export function PersonPicker({
                           setText('');
                         }}
                         data-testid="person-option"
-                        className="flex min-h-10 w-full flex-col items-start justify-center px-3 py-1.5 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent"
+                        className="flex min-h-10 w-full flex-col items-start justify-center px-3 py-1.5 text-left hover:bg-hover focus-ring focus-visible:outline-offset-[-2px]"
                       >
                         <span className="block max-w-full truncate text-body">{p.name}</span>
                         <span className="block max-w-full truncate text-callout text-text-2">

@@ -12,6 +12,13 @@ import {
   formatDate,
   Tile,
   TileGrid,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+  TableFoot,
 } from '@solarhr/ui';
 import { BarChart, seriesColor } from '@solarhr/ui/charts';
 import type { HeadcountData } from '@solarhr/module-org';
@@ -224,7 +231,7 @@ function PlanTable({
       <Link
         href={seatsHref(figure, filter, asOf)}
         aria-label={t('open', { figure: t(`figures.${figure}`), name, count: value })}
-        className="num rounded-control px-1 font-medium text-accent-ink underline-offset-2 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-accent-soft"
+        className="num rounded-control px-1 font-medium text-accent-ink underline-offset-2 focus-ring hover:underline"
       >
         {value}
       </Link>
@@ -232,49 +239,46 @@ function PlanTable({
   return (
     <Card>
       <CardHeader title={title} />
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[480px] text-left text-body" data-testid={testId}>
-          <caption className="sr-only">{title}</caption>
-          <thead>
-            <tr className="border-b border-border text-callout text-text-2">
-              <th scope="col" className="py-2 pr-4 font-medium">
-                {label}
-              </th>
-              {figures.map((f) => (
-                <th key={f} scope="col" className="px-2 py-2 text-right font-medium">
-                  {t(`figures.${f}`)}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map(({ key, name, row, filter }) => (
-              <tr key={key} className="border-b border-border last:border-0">
-                <th scope="row" className="py-2 pr-4 font-normal">
-                  {name}
-                </th>
-                {figures.map((f) => (
-                  <td key={f} className="px-2 py-2 text-right">
-                    {cell(row[f], f, filter, name)}
-                  </td>
-                ))}
-              </tr>
+      <Table
+        label={title}
+        pinFirstColumn
+        bordered={false}
+        className="-mx-4 max-w-none"
+        data-testid={testId}
+      >
+        <TableHead>
+          <TableRow>
+            <TableHeaderCell>{label}</TableHeaderCell>
+            {figures.map((f) => (
+              <TableHeaderCell key={f} align="right">
+                {t(`figures.${f}`)}
+              </TableHeaderCell>
             ))}
-          </tbody>
-          <tfoot>
-            <tr className="border-t border-border-strong font-semibold">
-              <th scope="row" className="py-2 pr-4">
-                {t('total')}
-              </th>
+          </TableRow>
+        </TableHead>
+        <TableBody>
+          {rows.map(({ key, name, row, filter }) => (
+            <TableRow key={key}>
+              <TableCell header>{name}</TableCell>
               {figures.map((f) => (
-                <td key={f} className="px-2 py-2 text-right">
-                  {cell(total[f], f, {}, t('total'))}
-                </td>
+                <TableCell key={f} align="right">
+                  {cell(row[f], f, filter, name)}
+                </TableCell>
               ))}
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+            </TableRow>
+          ))}
+        </TableBody>
+        <TableFoot>
+          <TableRow>
+            <TableCell header>{t('total')}</TableCell>
+            {figures.map((f) => (
+              <TableCell key={f} align="right">
+                {cell(total[f], f, {}, t('total'))}
+              </TableCell>
+            ))}
+          </TableRow>
+        </TableFoot>
+      </Table>
     </Card>
   );
 }
