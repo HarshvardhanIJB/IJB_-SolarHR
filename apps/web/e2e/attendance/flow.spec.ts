@@ -223,6 +223,9 @@ test('a device is added, a user id matched, its log dry run, imported, and impor
   await expect(page.getByTestId('import-outcome')).toBeVisible();
   await expect(page.getByTestId('count-unknownReads')).toContainText('1');
   await expect(page.getByTestId('import-row')).toHaveCount(1);
+  await expect(
+    page.getByTestId('device-history').getByRole('columnheader', { name: 'Not taken' }),
+  ).toBeVisible();
   await expect(page.getByTestId('waiting-ids')).toContainText('99');
 
   // The same file again changes nothing.
