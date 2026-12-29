@@ -534,4 +534,5 @@ export const OPEN_PROCEDURES: Readonly<Record<string, OpenProcedure>> = {
   'templates.render.status': 'own',
   'templates.saveDraft': 'checked',
   'templates.submit': 'checked',
+  'search.query': 'checked',
 };

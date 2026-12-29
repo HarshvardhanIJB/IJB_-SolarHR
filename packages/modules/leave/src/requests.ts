@@ -1840,3 +1840,48 @@ function defineCancellationDecision(): void {
     },
   });
 }
+
+export interface LeaveRequestMatch {
+  id: string;
+  personName: string;
+  typeName: string;
+  fromDate: string;
+  toDate: string;
+  status: LeaveRequestRow['status'];
+  /** The viewer's own request (it opens under "My leave"). */
+  mine: boolean;
+}
+
+/**
+ * Global search (UI-07): leave requests in the viewer's read scope (the rule of
+ * `listLeaveRequests`) where the person's name and the leave type hold every word, latest leave
+ * first. The reason is not searched. One statement. `words` are lower case.
+ */
+export async function findLeaveRequests(
+  s: ScopedSession,
+  words: readonly string[],
+  limit: number,
+): Promise<LeaveRequestMatch[]> {
+  const read = p['leave.request.read'];
+  if (words.length === 0 || !hasPermission(s.actor, read)) return [];
+  const scope = await s.where(requestsResource, read);
+  const text = sql`lower(concat_ws(' ', ${people.fullName}, ${leaveTypes.name}))`;
+  const rows = await s.tx
+    .select({
+      id: leaveRequests.id,
+      personName: people.fullName,
+      typeName: leaveTypes.name,
+      fromDate: leaveRequests.fromDate,
+      toDate: leaveRequests.toDate,
+      effectiveTo: leaveRequests.effectiveTo,
+      status: leaveRequests.status,
+      mine: sql<boolean>`coalesce(${people.userId} = ${s.actor.userId}, false)`,
+    })
+    .from(leaveRequests)
+    .innerJoin(people, eq(people.id, leaveRequests.personId))
+    .innerJoin(leaveTypes, eq(leaveTypes.id, leaveRequests.leaveTypeId))
+    .where(and(scope, ...words.map((word) => sql`strpos(${text}, ${word}) > 0`)))
+    .orderBy(desc(leaveRequests.fromDate), desc(leaveRequests.createdAt))
+    .limit(limit);
+  return rows.map(({ effectiveTo, ...row }) => ({ ...row, toDate: effectiveTo ?? row.toDate }));
+}

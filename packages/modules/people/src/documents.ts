@@ -1,13 +1,21 @@
-import { and, eq, sql } from '@solarhr/db/orm';
-import { documentUploadIntents, documents as documentsTable, people } from '@solarhr/db';
+import { and, desc, eq, or, sql, type SQL } from '@solarhr/db/orm';
+import {
+  documentTypes,
+  documentUploadIntents,
+  documents as documentsTable,
+  people,
+} from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
   ValidationError,
+  grantsFor,
   type ScopedSession,
 } from '@solarhr/core';
 import {
   completeUpload,
+  documentPermissions,
+  documentsResource,
   hasConsent,
   listDocuments,
   listDocumentTypes,
@@ -18,8 +26,8 @@ import {
   type DocumentDeps,
   type DocumentTypeRow,
 } from '@solarhr/core/documents';
-import { PERSON_AUDIT } from './permissions';
-import { requireFullPerson, today, type PersonAccess } from './scope';
+import { PERSON_AUDIT, peoplePermissions } from './permissions';
+import { personCondition, requireFullPerson, today, type PersonAccess } from './scope';
 import { loadSummaries } from './summary';
 
 /*
@@ -279,3 +287,73 @@ export async function recordPersonConsent(
 }
 
 export type { DocumentTypeRow };
+
+export interface PersonDocumentMatch {
+  id: string;
+  title: string;
+  typeName: string;
+  personId: string;
+  personName: string;
+}
+
+/**
+ * Global search (UI-07): documents on people's records whose title holds every word, newest first.
+ * The same rules as the record's Documents tab (`listPersonDocuments`), asked in one statement: the
+ * full record of the person, the document inside the actor's scope, `documents.sensitive.read` for
+ * a sensitive type and the type's own permission. Titles only, never content. `words` are lower case.
+ */
+export async function findPersonDocuments(
+  s: ScopedSession,
+  words: readonly string[],
+  limit: number,
+): Promise<PersonDocumentMatch[]> {
+  const read = documentPermissions['documents.document.read'];
+  const full = peoplePermissions['people.profile.read'];
+  if (
+    words.length === 0 ||
+    grantsFor(s.actor, read).length === 0 ||
+    grantsFor(s.actor, full).length === 0
+  ) {
+    return [];
+  }
+  const allowedBy = async (permission: string): Promise<SQL | null> =>
+    grantsFor(s.actor, permission).length > 0 ? await s.where(documentsResource, permission) : null;
+  const inScope = await s.where(documentsResource, read);
+  const sensitive = await allowedBy(documentPermissions['documents.sensitive.read']);
+  const extra: SQL[] = [sql`${documentTypes.readPermission} is null`];
+  const named = new Set(
+    (await listDocumentTypes(s)).flatMap((type) =>
+      type.readPermission ? [type.readPermission] : [],
+    ),
+  );
+  for (const permission of named) {
+    const allowed = await allowedBy(permission);
+    if (allowed) extra.push(and(eq(documentTypes.readPermission, permission), allowed)!);
+  }
+  const persons = await personCondition(s, full);
+  return s.tx
+    .select({
+      id: documentsTable.id,
+      title: documentsTable.title,
+      typeName: documentTypes.name,
+      personId: sql<string>`${documentsTable.ownerEntityId}`,
+      personName: sql<string>`(select full_name from people where people.id = ${documentsTable.ownerEntityId})`,
+    })
+    .from(documentsTable)
+    .innerJoin(documentTypes, eq(documentTypes.id, documentsTable.documentTypeId))
+    .where(
+      and(
+        inScope,
+        eq(documentsTable.ownerEntityType, PERSON_OWNER),
+        eq(documentsTable.status, 'active'),
+        sensitive
+          ? or(eq(documentTypes.sensitive, false), sensitive)
+          : eq(documentTypes.sensitive, false),
+        or(...extra),
+        sql`${documentsTable.ownerEntityId} in (select people.id from people where ${persons})`,
+        ...words.map((word) => sql`strpos(lower(${documentsTable.title}), ${word}) > 0`),
+      ),
+    )
+    .orderBy(desc(documentsTable.createdAt), desc(documentsTable.id))
+    .limit(limit);
+}

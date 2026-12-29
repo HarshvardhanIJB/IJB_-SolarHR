@@ -1144,3 +1144,57 @@ export async function withdrawConsent(s: ScopedSession, candidateId: string, not
     after: { note: note?.slice(0, 300) ?? null },
   });
 }
+
+export interface CandidateMatch {
+  id: string;
+  fullName: string;
+  /** The latest application the viewer may see: its opening and the stage it is at. */
+  openingTitle: string | null;
+  stageName: string | null;
+}
+
+/**
+ * Global search (UI-07): candidates the viewer may see (the same rule as `listCandidates`) whose
+ * name holds every word, most recently active first. Never matched on phone or e-mail. The context
+ * line comes only from applications inside the viewer's scope. One statement; unlike the list it
+ * writes nothing (no back-filling of old board positions). `words` are lower case.
+ */
+export async function findCandidates(
+  s: ScopedSession,
+  words: readonly string[],
+  limit: number,
+): Promise<CandidateMatch[]> {
+  const read = p['recruitment.application.read'];
+  if (words.length === 0 || !hasPermission(s.actor, read)) return [];
+  const scope = await s.where(applicationsResource, read);
+  const latest = sql`(select json_build_object('opening', ${jobOpenings.publicTitle}, 'stage', ${openingStages.name})
+      from ${applicationPipeline}
+      join ${applications} on ${applications.id} = ${applicationPipeline.applicationId}
+      join ${jobOpenings} on ${jobOpenings.id} = ${applicationPipeline.openingId}
+      join ${openingStages} on ${openingStages.id} = ${applicationPipeline.stageId}
+     where ${applicationPipeline.candidateId} = ${candidates.id} and ${scope}
+     order by ${applications.submittedAt} desc limit 1)`;
+  const rows = await s.tx
+    .select({
+      id: candidates.id,
+      fullName: candidates.fullName,
+      latest: sql<{ opening: string; stage: string } | null>`${latest}`,
+    })
+    .from(candidates)
+    .where(
+      and(
+        eq(candidates.orgId, s.actor.orgId),
+        eq(candidates.status, 'active'),
+        await candidatesInScope(s, read),
+        ...words.map((word) => sql`strpos(lower(${candidates.fullName}), ${word}) > 0`),
+      ),
+    )
+    .orderBy(desc(candidates.lastActivityAt), asc(candidates.fullName))
+    .limit(limit);
+  return rows.map((row) => ({
+    id: row.id,
+    fullName: row.fullName,
+    openingTitle: row.latest?.opening ?? null,
+    stageName: row.latest?.stage ?? null,
+  }));
+}

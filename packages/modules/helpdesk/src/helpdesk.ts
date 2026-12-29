@@ -6,6 +6,7 @@ import {
   helpdeskFaq,
   helpdeskMessages,
   roles,
+  users,
   type HelpdeskCaseRow,
   type HelpdeskCategoryRow,
 } from '@solarhr/db';
@@ -929,4 +930,65 @@ export async function helpdeskWork(s: ScopedSession): Promise<HelpdeskWork> {
       : null,
     committeeMember: r?.member === true,
   };
+}
+
+export interface CaseMatch {
+  id: string;
+  reference: string;
+  subject: string;
+  categoryName: string;
+  status: CaseStatus;
+}
+
+/**
+ * Global search (UI-07): ordinary help cases the viewer may open (the rule of `getCase`) where the
+ * reference, subject and requester's name hold every word, newest first: their own, and for a desk
+ * worker other people's, a sensitive category's only for its owner group. Messages are not
+ * searched. Confidential matters are never searched. One statement. `words` are lower case.
+ */
+export async function findCases(
+  s: ScopedSession,
+  words: readonly string[],
+  limit: number,
+): Promise<CaseMatch[]> {
+  const me = s.actor.userId;
+  if (words.length === 0 || !me) return [];
+  const own = hasPermission(s.actor, p['helpdesk.case.read'])
+    ? eq(helpdeskCases.requesterUserId, me)
+    : null;
+  const groups = [...roleKeysOfActor(s.actor)];
+  const worked = hasPermission(s.actor, p['helpdesk.case.work'])
+    ? and(
+        sql`${helpdeskCases.requesterUserId} <> ${me}`,
+        groups.length > 0
+          ? or(
+              eq(helpdeskCategories.sensitive, false),
+              inArray(helpdeskCategories.ownerRoleKey, groups),
+            )
+          : eq(helpdeskCategories.sensitive, false),
+      )
+    : null;
+  if (!own && !worked) return [];
+  const text = sql`lower(concat_ws(' ', ${helpdeskCases.reference}, ${helpdeskCases.subject}, ${users.name}))`;
+  const rows = await s.tx
+    .select({
+      id: helpdeskCases.id,
+      reference: helpdeskCases.reference,
+      subject: helpdeskCases.subject,
+      categoryName: helpdeskCategories.name,
+      status: helpdeskCases.status,
+    })
+    .from(helpdeskCases)
+    .innerJoin(helpdeskCategories, eq(helpdeskCategories.id, helpdeskCases.categoryId))
+    .innerJoin(users, eq(users.id, helpdeskCases.requesterUserId))
+    .where(
+      and(
+        eq(helpdeskCases.orgId, s.actor.orgId),
+        or(...[own, worked].filter((part) => part != null)),
+        ...words.map((word) => sql`strpos(${text}, ${word}) > 0`),
+      ),
+    )
+    .orderBy(desc(helpdeskCases.openedAt), desc(helpdeskCases.id))
+    .limit(limit);
+  return rows.map((row) => ({ ...row, status: row.status as CaseStatus }));
 }

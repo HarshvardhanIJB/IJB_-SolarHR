@@ -57,6 +57,7 @@ import { pipeline } from './pipeline';
 import { recordsRouter } from './records';
 import { reportsRouter } from './reports';
 import { rules } from './rules';
+import { search } from './search';
 import { settlements } from './settlements';
 import { signing } from './signing';
 import { statutory } from './statutory';
@@ -129,6 +130,7 @@ export const appRouter = router({
   engagement: engagementRouter,
   learning: learningRouter,
   reports: reportsRouter,
+  search,
   dayCodes: dayCodesRouter,
   lateArrivals: lateArrivalsRouter,
   muster: musterRouter,

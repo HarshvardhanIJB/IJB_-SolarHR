@@ -4,7 +4,7 @@ import { Command } from 'cmdk';
 import { CornerDownLeft, Search } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { Dialog as D } from 'radix-ui';
-import { useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { cn } from '../lib/cn';
 import { MODAL_SCALE } from '../motion/presets';
 import { usePreset } from '../motion/provider';
@@ -25,6 +25,27 @@ export interface CommandItem {
   leading?: ReactNode;
   onRun: () => void;
 }
+
+/**
+ * Results that arrive from outside as the person types (a server search). Items given here are
+ * already matched: they show whatever they are called, always below what matched in the browser, so
+ * an answer arriving late never takes the selection from a page. The app provides it around the
+ * shell through `CommandSearchContext`.
+ */
+export interface CommandSearch {
+  /** The typed text, and '' once the palette closes. */
+  onQueryChange: (query: string) => void;
+  items: CommandItem[];
+  status: 'idle' | 'loading' | 'error';
+  /** The words for the two states that are not results, and for the empty box. */
+  labels: { loading: string; failed: string; retry: string; placeholder?: string };
+  onRetry: () => void;
+}
+
+export const CommandSearchContext = createContext<CommandSearch | null>(null);
+
+/** Under every tier of `scoreCommand`: what was found elsewhere sorts below what matched here. */
+const FOUND_TIER = 10;
 
 export interface CommandPaletteProps {
   open: boolean;
@@ -47,22 +68,41 @@ export function CommandPalette({
   const spring = usePreset('snappy');
   const fade = usePreset('fade');
   const [query, setQuery] = useState('');
+  const search = useContext(CommandSearchContext);
+  const found = search?.items;
+  const report = search?.onQueryChange;
+  useEffect(() => {
+    report?.(open ? query : '');
+  }, [report, open, query]);
 
   const groups = useMemo(() => {
-    const map = new Map<string, CommandItem[]>();
-    for (const it of items) map.set(it.group, [...(map.get(it.group) ?? []), it]);
-    const names = [...map.keys()].sort((a, b) => {
-      const ia = groupOrder.indexOf(a);
-      const ib = groupOrder.indexOf(b);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
-    });
-    return names.map((n) => [n, map.get(n) ?? []] as const);
-  }, [items, groupOrder]);
+    const byName = (list: CommandItem[]) => {
+      const map = new Map<string, CommandItem[]>();
+      for (const it of list) map.set(it.group, [...(map.get(it.group) ?? []), it]);
+      return [...map];
+    };
+    const place = (name: string) => {
+      const at = groupOrder.indexOf(name);
+      return at < 0 ? 99 : at;
+    };
+    // Found groups come after every group matched here, in the order they were given, and stay apart
+    // from a local group that happens to have the same name.
+    return [
+      ...byName(items)
+        .sort(([a], [b]) => place(a) - place(b))
+        .map(([name, list]) => ({ key: `here:${name}`, name, list })),
+      ...byName(found ?? []).map(([name, list]) => ({ key: `found:${name}`, name, list })),
+    ];
+  }, [items, found, groupOrder]);
+  const foundKeys = useMemo(
+    () => new Set((found ?? []).map((it) => `${it.group}:${it.id}`)),
+    [found],
+  );
 
   // Each item's place in the list as shown (groups in order, then items as given): equal scores keep it.
   const positions = useMemo(() => {
     const map = new Map<string, number>();
-    for (const [, list] of groups) for (const it of list) map.set(`${it.group}:${it.id}`, map.size);
+    for (const { list } of groups) for (const it of list) map.set(`${it.group}:${it.id}`, map.size);
     return map;
   }, [groups]);
   // cmdk hands the filter the item's value (used here only as a key for its place) and its keywords,
@@ -70,9 +110,10 @@ export function CommandPalette({
   const filter = useMemo(
     () => (value: string, search: string, keywords?: string[]) => {
       const [label = '', ...others] = keywords ?? [];
-      return rankCommand(scoreCommand(search, { label, others }), positions.get(value) ?? 0);
+      const tier = foundKeys.has(value) ? FOUND_TIER : scoreCommand(search, { label, others });
+      return rankCommand(tier, positions.get(value) ?? 0);
     },
-    [positions],
+    [positions, foundKeys],
   );
 
   return (
@@ -116,18 +157,24 @@ export function CommandPalette({
                       <Command.Input
                         value={query}
                         onValueChange={setQuery}
-                        placeholder={placeholder ?? t('palette.placeholder')}
+                        placeholder={
+                          placeholder ?? search?.labels.placeholder ?? t('palette.placeholder')
+                        }
                         className="h-14 flex-1 bg-transparent text-headline font-normal outline-none placeholder:text-text-2"
                       />
                       <Kbd combo="esc" />
                     </div>
                     <Command.List className="max-h-[min(60vh,440px)] overflow-y-auto overscroll-contain p-2">
-                      <Command.Empty className="py-12 text-center text-body text-text-2">
-                        {t('palette.empty', { query })}
-                      </Command.Empty>
-                      {groups.map(([name, list]) => (
+                      {/* "Nothing found" only once there is an answer to say it about. */}
+                      {(!search || search.status === 'idle') && (
+                        <Command.Empty className="py-12 text-center text-body text-text-2">
+                          {t('palette.empty', { query })}
+                        </Command.Empty>
+                      )}
+                      {groups.map(({ key, name, list }) => (
                         <Command.Group
-                          key={name}
+                          key={key}
+                          value={key}
                           heading={name}
                           className="[&_[cmdk-group-heading]]:px-3 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-3 [&_[cmdk-group-heading]]:text-caption [&_[cmdk-group-heading]]:text-text-2"
                         >
@@ -167,7 +214,31 @@ export function CommandPalette({
                           ))}
                         </Command.Group>
                       ))}
+                      {/* At the end of the list, one row high, so what is above does not move. */}
+                      {search?.status === 'loading' && (
+                        <div
+                          aria-hidden="true"
+                          className="flex h-11 items-center px-3 text-callout text-text-2"
+                        >
+                          {search.labels.loading}
+                        </div>
+                      )}
+                      {search?.status === 'error' && (
+                        <Command.Item
+                          forceMount
+                          value="search-retry"
+                          onSelect={search.onRetry}
+                          className="group flex min-h-11 cursor-default select-none items-center gap-3 rounded-card px-3 text-body data-[selected=true]:bg-accent-fill data-[selected=true]:text-on-accent"
+                        >
+                          <span className="min-w-0 flex-1">{search.labels.failed}</span>
+                          <span className="text-callout font-semibold">{search.labels.retry}</span>
+                        </Command.Item>
+                      )}
                     </Command.List>
+                    <div role="status" className="sr-only">
+                      {search?.status === 'loading' && search.labels.loading}
+                      {search?.status === 'error' && search.labels.failed}
+                    </div>
                     {/* Key hints mean nothing to a finger. */}
                     <div className="flex items-center gap-4 border-t border-border px-4 py-2 text-caption text-text-2 pointer-coarse:hidden">
                       <span className="flex items-center gap-1.5">

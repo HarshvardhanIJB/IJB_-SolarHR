@@ -54,6 +54,7 @@ import rules from './rules.json';
 import showcase from './showcase.json';
 import screens from './screens.json';
 import settlements from './settlements.json';
+import search from './search.json';
 
 const en = {
   access,
@@ -109,5 +110,6 @@ const en = {
   showcase,
   screens,
   settlements,
+  search,
 };
 export default en;

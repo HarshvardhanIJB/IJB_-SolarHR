@@ -31,7 +31,9 @@ test('keyboard: find a person with the palette and reveal a value with a reason'
   await page.keyboard.press('ControlOrMeta+k');
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.type('Vikram');
-  await expect(page.getByRole('option', { name: /Vikram Demo-Bose/ })).toBeVisible();
+  await expect(
+    page.getByRole('group', { name: 'People' }).getByRole('option', { name: /Vikram Demo-Bose/ }),
+  ).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/staff\/people\/[0-9a-f-]{36}$/);
   await expect(

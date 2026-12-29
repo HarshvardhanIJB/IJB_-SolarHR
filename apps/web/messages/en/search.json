@@ -1,0 +1,17 @@
+{
+  "placeholder": "Search people, documents, requests and pages…",
+  "groups": {
+    "people": "People",
+    "candidates": "Candidates",
+    "documents": "Documents",
+    "leave": "Leave requests",
+    "corrections": "Attendance corrections",
+    "expenses": "Expense claims",
+    "travel": "Business trips",
+    "helpdesk": "Help requests",
+    "approvals": "Waiting for you"
+  },
+  "loading": "Searching…",
+  "failed": "Search failed.",
+  "retry": "Try again"
+}

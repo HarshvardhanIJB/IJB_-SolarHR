@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte } from '@solarhr/db/orm';
+import { and, asc, desc, eq, gte, inArray, lte, sql } from '@solarhr/db/orm';
 import {
   approvalRequests,
   attendanceDayMarkers,
@@ -12,6 +12,7 @@ import {
   ValidationError,
   businessDate,
   defineApprovalEntity,
+  hasPermission,
   submitForApproval,
   type ScopedSession,
 } from '@solarhr/core';
@@ -349,4 +350,41 @@ export function registerRegularisationApproval(): void {
       });
     },
   });
+}
+
+export interface RegularisationMatch {
+  id: string;
+  personName: string;
+  workDate: string;
+  status: RegularisationRow['status'];
+  /** The viewer's own correction (it opens under "My attendance"). */
+  mine: boolean;
+}
+
+/**
+ * Global search (UI-07): corrections in the viewer's read scope (the rule of
+ * `listRegularisations`) where the person's name holds every word, newest first. The reason is not
+ * searched. One statement. `words` are lower case.
+ */
+export async function findRegularisations(
+  s: ScopedSession,
+  words: readonly string[],
+  limit: number,
+): Promise<RegularisationMatch[]> {
+  const read = p['attendance.regularisation.read'];
+  if (words.length === 0 || !hasPermission(s.actor, read)) return [];
+  const scope = await s.where(regularisationsResource, read);
+  return s.tx
+    .select({
+      id: attendanceRegularisations.id,
+      personName: people.fullName,
+      workDate: attendanceRegularisations.workDate,
+      status: attendanceRegularisations.status,
+      mine: sql<boolean>`coalesce(${people.userId} = ${s.actor.userId}, false)`,
+    })
+    .from(attendanceRegularisations)
+    .innerJoin(people, eq(people.id, attendanceRegularisations.personId))
+    .where(and(scope, ...words.map((word) => sql`strpos(lower(${people.fullName}), ${word}) > 0`)))
+    .orderBy(desc(attendanceRegularisations.createdAt))
+    .limit(limit);
 }

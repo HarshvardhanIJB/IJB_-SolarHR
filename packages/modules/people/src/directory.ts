@@ -4,7 +4,7 @@ import { getSubjectResolver, grantsFor, type ScopedSession } from '@solarhr/core
 import { maskPhone } from '@solarhr/module-org';
 import { computeCompleteness, type CompletenessKey } from './completeness';
 import { peoplePermissions as p } from './permissions';
-import { personCondition } from './scope';
+import { personCondition, today } from './scope';
 import { loadSummaries, type PersonStatus, type PersonSummary } from './summary';
 
 /*
@@ -190,5 +190,75 @@ export async function peopleNames(
     title: row.title,
     department: row.department,
     status: row.status,
+  }));
+}
+
+export interface PersonMatch {
+  personId: string;
+  fullName: string;
+  employeeCode: string | null;
+  title: string | null;
+  department: string | null;
+}
+
+/**
+ * Global search (UI-07): the first people the actor may see at either level whose name, employee
+ * code, work e-mail, designation or department holds every word. Never a phone, a personal e-mail
+ * or an identifier. `words` are lower case. Name matches come first, people who left come last; one
+ * statement after the scope conditions.
+ */
+export async function findPeople(
+  s: ScopedSession,
+  words: readonly string[],
+  limit: number,
+): Promise<PersonMatch[]> {
+  if (
+    words.length === 0 ||
+    (grantsFor(s.actor, p['people.profile.read']).length === 0 &&
+      grantsFor(s.actor, p['people.profile.basic.read']).length === 0)
+  ) {
+    return [];
+  }
+  const { any } = await visibility(s);
+  const asOf = await today(s.tx, s.actor.orgId);
+  const ref = sql`(case when e.start_date > ${asOf}::date then e.start_date
+                        else least(coalesce(e.end_date, ${asOf}::date), ${asOf}::date) end)`;
+  const text = sql`lower(concat_ws(' ', people.full_name, people.work_email, ed.employee_code, v.title, d.name))`;
+  const first = words[0]!;
+  const result = await s.tx.execute<{
+    person_id: string;
+    full_name: string;
+    employee_code: string | null;
+    title: string | null;
+    department: string | null;
+  }>(sql`
+    select people.id as person_id, people.full_name, ed.employee_code, v.title, d.name as department
+      from people
+      left join lateral (
+        select * from employments x where x.person_id = people.id and x.org_id = people.org_id
+         order by x.start_date desc limit 1
+      ) e on true
+      left join position_versions v
+        on v.position_id = e.position_id and v.org_id = people.org_id
+       and v.effective_from <= ${ref} and (v.effective_to is null or v.effective_to >= ${ref})
+      left join departments d on d.id = v.department_id
+      left join employment_details ed on ed.employment_id = e.id
+     where ${any} and ${sql.join(
+       words.map((word) => sql`strpos(${text}, ${word}) > 0`),
+       sql` and `,
+     )}
+     order by (coalesce(ed.exit_date, e.end_date) < ${asOf}::date) is true,
+              case when strpos(lower(people.full_name), ${first}) = 1 then 0
+                   when strpos(lower(people.full_name), ${' ' + first}) > 0 then 1
+                   when strpos(lower(people.full_name), ${first}) > 0 then 2
+                   else 3 end,
+              lower(people.full_name), people.id
+     limit ${limit}`);
+  return result.rows.map((row) => ({
+    personId: row.person_id,
+    fullName: row.full_name,
+    employeeCode: row.employee_code,
+    title: row.title,
+    department: row.department,
   }));
 }

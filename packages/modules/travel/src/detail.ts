@@ -1,5 +1,5 @@
-import { and, asc, desc, eq, inArray, ne } from '@solarhr/db/orm';
-import { travelEvents, travelLegs, travelPayments, travelTrips } from '@solarhr/db';
+import { and, asc, desc, eq, inArray, ne, or, sql } from '@solarhr/db/orm';
+import { people, travelEvents, travelLegs, travelPayments, travelTrips } from '@solarhr/db';
 import {
   AccessDeniedError,
   NotFoundError,
@@ -505,4 +505,60 @@ export async function getTrip(
     },
     actedForTraveller,
   };
+}
+
+export interface TripMatch {
+  id: string;
+  serial: string | null;
+  purpose: string;
+  personName: string;
+  startsOn: string | null;
+  status: TripStatus;
+  /** The viewer's own trip (it opens under "My trips"). */
+  mine: boolean;
+}
+
+/**
+ * Global search (UI-07): trips the viewer may open where the trip number, purpose and traveller's
+ * name hold every word, newest first: their own (as `listMyTrips`) and, in their read scope,
+ * anyone's except drafts (as `listTrips`). No amounts. One statement. `words` are lower case.
+ */
+export async function findTrips(
+  s: ScopedSession,
+  words: readonly string[],
+  limit: number,
+): Promise<TripMatch[]> {
+  if (words.length === 0) return [];
+  const me = s.actor.userId;
+  const own =
+    me && hasPermission(s.actor, p['travel.trip.create'])
+      ? eq(travelTrips.claimantUserId, me)
+      : null;
+  const read = hasPermission(s.actor, p['travel.trip.read'])
+    ? and(await s.where(tripsResource, p['travel.trip.read']), ne(travelTrips.status, 'draft'))
+    : null;
+  if (!own && !read) return [];
+  const text = sql`lower(concat_ws(' ', ${travelTrips.serial}, ${travelTrips.purpose}, ${people.fullName}))`;
+  const rows = await s.tx
+    .select({
+      id: travelTrips.id,
+      serial: travelTrips.serial,
+      purpose: travelTrips.purpose,
+      personName: people.fullName,
+      startsOn: travelTrips.startsOn,
+      status: travelTrips.status,
+      mine: own ? sql<boolean>`coalesce(${own}, false)` : sql<boolean>`false`,
+    })
+    .from(travelTrips)
+    .innerJoin(people, eq(people.id, travelTrips.personId))
+    .where(
+      and(
+        eq(travelTrips.orgId, s.actor.orgId),
+        or(...[own, read].filter((part) => part != null)),
+        ...words.map((word) => sql`strpos(${text}, ${word}) > 0`),
+      ),
+    )
+    .orderBy(desc(travelTrips.createdAt), desc(travelTrips.id))
+    .limit(limit);
+  return rows.map((row) => ({ ...row, status: row.status as TripStatus }));
 }

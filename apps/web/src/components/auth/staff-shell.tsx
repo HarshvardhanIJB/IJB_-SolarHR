@@ -65,6 +65,7 @@ import type { AppRouter } from '../../server/routers/_app';
 import { usePollEvery } from '../../lib/user-activity';
 import { trpc } from '../../trpc/client';
 import { SuggestButton } from '../demo/suggest-button';
+import { PaletteSearch } from '../search/palette-search';
 import { HydrationMarker } from './hydration-marker';
 import { useSignOut } from './sign-out';
 
@@ -205,7 +206,6 @@ export function StaffShell({
   const tg = useTranslations('home.nav.groups');
   const ti = useTranslations('home.nav.items');
   const td = useTranslations('demo.suggestions');
-  const tp = useTranslations('people.nav');
   const tx = useTranslations();
   const router = useRouter();
   const { signOut } = useSignOut('staff');
@@ -257,35 +257,20 @@ export function StaffShell({
     onRun: () => router.push(c.href),
   }));
 
-  // People are found from the palette too, by name or employee code only: the names load in the
-  // background and join the list when they arrive. They are never matched on title or department, so
-  // a page typed by name ("payroll") can never be outranked by a person who merely works in payroll
-  // when the answer arrives between two key presses (which opened a person on Enter).
-  const people = trpc.people.directory.names.useQuery(undefined, {
-    staleTime: 120_000,
-    retry: false,
-  });
-  commands.push(
-    ...(people.data ?? []).map((person) => ({
-      id: `person-${person.personId}`,
-      label: person.fullName,
-      group: tp('people'),
-      icon: <UserRound />,
-      ...(person.employeeCode ? { hint: person.employeeCode } : {}),
-      onRun: () => router.push(`/staff/people/${person.personId}`),
-    })),
-  );
+  // People, candidates, documents and requests are found on the server as the person types.
   return (
-    <AppShell
-      nav={nav}
-      primaryNavIds={phoneBarIds(shown)}
-      commands={commands}
-      user={{ name, role: role ?? t('staffRoleFallback') }}
-      onSignOut={() => void signOut()}
-    >
-      <HydrationMarker />
-      {children}
-      {demo && <SuggestButton />}
-    </AppShell>
+    <PaletteSearch>
+      <AppShell
+        nav={nav}
+        primaryNavIds={phoneBarIds(shown)}
+        commands={commands}
+        user={{ name, role: role ?? t('staffRoleFallback') }}
+        onSignOut={() => void signOut()}
+      >
+        <HydrationMarker />
+        {children}
+        {demo && <SuggestButton />}
+      </AppShell>
+    </PaletteSearch>
   );
 }

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, ne, sql } from '@solarhr/db/orm';
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql } from '@solarhr/db/orm';
 import { billCaptures, expenseBills, expenseClaimEvents, expenseClaims, people } from '@solarhr/db';
 import {
   AccessDeniedError,
@@ -1413,4 +1413,61 @@ export async function describeLimits(
     fileRequiredOverPaise: policy.fileRequiredOver.toString(),
     windowDays: window.days,
   };
+}
+
+export interface ClaimMatch {
+  id: string;
+  serial: string | null;
+  purpose: string;
+  personName: string;
+  status: ClaimStatus;
+  /** Claimed or raised by the viewer (it opens under "My claims"). */
+  mine: boolean;
+}
+
+/**
+ * Global search (UI-07): claims the viewer may open where the claim number, purpose and claimant's
+ * name hold every word, newest first: their own (as `listMyClaims`) and, in their read scope,
+ * anyone's except drafts (as `listClaims`). No amounts. One statement. `words` are lower case.
+ */
+export async function findClaims(
+  s: ScopedSession,
+  words: readonly string[],
+  limit: number,
+): Promise<ClaimMatch[]> {
+  if (words.length === 0) return [];
+  const me = s.actor.userId;
+  const own =
+    me && hasPermission(s.actor, p['expenses.claim.create'])
+      ? sql`(${expenseClaims.raisedBy} = ${me} or ${expenseClaims.personId} in (select id from people where user_id = ${me} and org_id = ${s.actor.orgId}))`
+      : null;
+  const read = hasPermission(s.actor, p['expenses.claim.read'])
+    ? and(
+        await s.where(claimsResource, p['expenses.claim.read']),
+        ne(expenseClaims.status, 'draft'),
+      )
+    : null;
+  if (!own && !read) return [];
+  const text = sql`lower(concat_ws(' ', ${expenseClaims.serial}, ${expenseClaims.purpose}, ${people.fullName}))`;
+  const rows = await s.tx
+    .select({
+      id: expenseClaims.id,
+      serial: expenseClaims.serial,
+      purpose: expenseClaims.purpose,
+      personName: people.fullName,
+      status: expenseClaims.status,
+      mine: own ? sql<boolean>`coalesce(${own}, false)` : sql<boolean>`false`,
+    })
+    .from(expenseClaims)
+    .innerJoin(people, eq(people.id, expenseClaims.personId))
+    .where(
+      and(
+        eq(expenseClaims.orgId, s.actor.orgId),
+        or(...[own, read].filter((part) => part != null)),
+        ...words.map((word) => sql`strpos(${text}, ${word}) > 0`),
+      ),
+    )
+    .orderBy(desc(expenseClaims.createdAt), desc(expenseClaims.id))
+    .limit(limit);
+  return rows.map((row) => ({ ...row, status: row.status as ClaimStatus }));
 }

@@ -35,6 +35,7 @@ export {
   type SettlementView,
 } from './settlement';
 export {
+  findTrips,
   getTrip,
   listMyTrips,
   listTrips,
@@ -43,6 +44,7 @@ export {
   type LegView,
   type TrailEvent,
   type TripDetail,
+  type TripMatch,
   type TripSummary,
 } from './detail';
 export { unsettledAdvances, type UnsettledAdvance } from './unsettled';
