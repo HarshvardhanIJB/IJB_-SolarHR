@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { and, asc, eq, sql } from '@solarhr/db/orm';
+import { and, asc, eq, gte, lte, sql } from '@solarhr/db/orm';
 import {
   approvalAssignments,
   approvalRequests,
+  attendanceDailyRecords,
   attendanceDutyRequests,
   auditLog,
   companyChangeRequests,
@@ -412,6 +413,16 @@ describe.skipIf(!gate.available)('overtime owed to a leaver (database)', () => {
       blocking: true,
       items: [expect.objectContaining({ personId: chetanId, date: WORK_DAY })],
     });
+    // Looking at the checks wrote each day of the month down as it then stood, with no punches yet.
+    // The next test punches the month by hand, which recomputes nothing: cleared, to be worked out.
+    await t.client.db
+      .delete(attendanceDailyRecords)
+      .where(
+        and(
+          gte(attendanceDailyRecords.workDate, '2026-08-26'),
+          lte(attendanceDailyRecords.workDate, '2026-09-25'),
+        ),
+      );
   });
 
   it('keeps it out of the leaving month’s run, which pays the settlement as approved', async () => {
